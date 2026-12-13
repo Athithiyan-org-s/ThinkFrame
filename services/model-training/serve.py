@@ -19,6 +19,8 @@ os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 MODEL = "thinkframe-local"
+if os.getenv("THINKFRAME_BIND_ARTIFACT") == "true":
+    MODEL += "-" + os.environ["THINKFRAME_TORCH_MODEL_MANIFEST_SHA256"]
 MAX_CONTEXT = 4096
 MAX_BODY = 32768
 
@@ -35,6 +37,12 @@ def configuration():
     device = os.getenv("THINKFRAME_TORCH_DEVICE", "cpu")
     if device not in {"cpu", "cuda"}:
         raise ValueError("Explicit cpu or cuda device required")
+    if os.getenv("THINKFRAME_BIND_ARTIFACT") == "true" and (
+        os.getenv("THINKFRAME_REGISTRY_ENGINE") != "transformers"
+        or os.getenv("THINKFRAME_REGISTRY_DEVICE") != device
+        or os.getenv("THINKFRAME_REGISTRY_ARTIFACT") != os.environ["THINKFRAME_TORCH_MODEL_MANIFEST_SHA256"]
+    ):
+        raise ValueError("Mismatched deployment")
     return manifest, key, device
 
 

@@ -13,4 +13,5 @@
 <key>ThinkFrameAPIOrigin</key><string>$(THINKFRAME_API_ORIGIN)</string>
 <key>ThinkFrameSupabaseOrigin</key><string>$(THINKFRAME_SUPABASE_ORIGIN)</string>
 <key>ThinkFrameSupabasePublicKey</key><string>$(THINKFRAME_SUPABASE_PUBLIC_KEY)</string>
+<key>ThinkFrameHybridRecovery</key><string>$(THINKFRAME_HYBRID_RECOVERY)</string>
 </dict></plist>

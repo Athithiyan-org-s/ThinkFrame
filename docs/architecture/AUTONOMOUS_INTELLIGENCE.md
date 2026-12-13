@@ -223,3 +223,15 @@ A scheduled objective is a terminal consumer of one successful workflow result. 
 The optional hybrid recovery consumer accepts only an opted-in root with a confirmed pre-dispatch evidence failure. An unknown, held, settled, cancelled or reserved request cannot cross this boundary. The recovery has a separate local admission and can be followed through the original objective. The agent SDK adapter runs a bound model invocation under existing policy. Workflow dependency waves use deterministic readiness and retain the same authorization and lease checks.
 
 Only a human can promote saved studio output to external delivery. The author requests review, another active administrator reviews the payload and the author releases it. PostgreSQL authorizes the saved bytes, recipient and claim. A dedicated process handles the signed HTTPS request. Redis and model output have no authority to grant or repeat an effect. See the [integration record](../migration/INTEGRATION_IMPLEMENTATION.md#operations-and-rollback).
+
+### Adaptive intake and lease handover
+
+New hosted roots use bounded-v3 with explicit intake identity even for direct answers. Earlier formats use their own deterministic reconstruction. Intake signals distinguish questions and transformations from reference text. Model proposals remain subject to the same finite graph validator. An incomplete local result can use a remaining authorized slot to narrow the question. A replacement coordinator may claim an assignment for a newer fence only if no consumer ever claimed it and the original request, checkpoint revision and deadline are still valid. A completed reply can be collected without repeating inference.
+
+A schedule can take an eligible local answer into a separately admitted pure tool job. PostgreSQL stores a reference and the fixed tool choice. The workflow worker reauthorizes the source before and after sandbox execution. Model text cannot select the operation. The compute registry filters profiles by workspace and binds each inference to a configured engine, device, digest and maximum output. Its inventory does not grant access to other workspaces or hosts.
+
+### Context-aware hosted intake and execution lifetime
+
+The context preview for an adaptive objective binds the caller, workspace, exact outgoing prompt, model, output limit and request UUID. Recompute it on confirmation using private sources only. The saved copy remains in the retained request independently of the original. The context-v1 manifest evaluates the message for planning and treats excerpts as evidence only. Every additional request has its own preview and consent. New bounded-v4 and context-v1 roots prefer independently released finish reasons when assessing whether an assignment was cut short. Retain historical replay policies.
+
+Scheduled Rust follow-ups use a separate expiring authorization reference bound to the original job. A job created later with the same UUID cannot reinstate it. The reference is separate from the historical identifier used in the receipt.

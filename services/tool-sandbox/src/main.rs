@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod media;
+mod diff;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -53,6 +54,7 @@ fn execute(req: &Request) -> Result<Value, &'static str> {
             "lines": req.input.lines().count()
         })),
         "sha256" => Ok(json!({"sha256": format!("{:x}", Sha256::digest(req.input.as_bytes()))})),
+        "line_diff" => diff::measure(&req.input),
         "media_info" => media::inspect(&req.input),
         "json_keys" => {
             let value: Value = serde_json::from_str(&req.input).map_err(|_| "INVALID_JSON")?;

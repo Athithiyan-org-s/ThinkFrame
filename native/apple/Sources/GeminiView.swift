@@ -5,6 +5,10 @@ struct GeminiView: View {
     @Environment(\.scenePhase) private var scenePhase
     let api: NativeAPI
     let membership: Membership
+    @State private var recovery = false
+    @State private var localResult: LocalRun?
+    @State private var choosingDocument = false
+    @State private var excerpt = ""
     @State private var importing = false
     @State private var options: [GeminiAlternative] = []
     @State private var routingSource: UUID?
@@ -62,6 +66,22 @@ struct GeminiView: View {
                 if !streamNotice.isEmpty { Text(streamNotice).font(.caption) }
                 RunNotificationControl(enabled:$runAlerts)
             }
+            if available && membership.role != "viewer" {
+                ConversationIndex(api:api,workspace:membership.id,removed:{
+                    if source != nil { prompt = ""; source = nil }
+                    consent = false; recovery = false
+                    thread = nil; objective = nil; offset = 0; history = []
+                    selected = []; comparison = []; options = []; routingSource = nil
+                    localResult = nil; streamNotice = ""
+                    Task { await reload() }
+                }) { id, isObjective in
+                    if isObjective { Task { await openObjective(id) } }
+                    else {
+                        objective = nil; thread = id; offset = 0
+                        Task { await reload() }
+                    }
+                }.disabled(busy || pending != nil)
+            }
             Section("Gemini chat") {
                 Text("One explicitly authorized model. Answers remain private until an independent zero-cost receipt permits release. No paid fallback.").font(.footnote)
                 if available && membership.role != "viewer" {
@@ -75,7 +95,7 @@ struct GeminiView: View {
                     }
                     TextField("Prompt", text: $prompt, axis: .vertical).lineLimit(3...8)
                         .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
-                        .onChange(of: prompt) { _, _ in consent = false }
+                        .onChange(of: prompt) { _, _ in consent = false; recovery = false }
                     Button("Append UTF-8 text file for review") { importing = true }
                         .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
                         .fileImporter(isPresented:$importing,allowedContentTypes:[.plainText,.commaSeparatedText,.json]) { result in
@@ -95,7 +115,43 @@ struct GeminiView: View {
                                 prompt = draft
                             } catch { notice = "File not added. Choose a small UTF-8 file within the remaining prompt budget." }
                         }
+                    Text("Select a PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Gemini only receives text you add and approve.").font(.caption)
+                    Button("Select and upload for extraction") { choosingDocument = true }
+                        .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
+                        .fileImporter(isPresented:$choosingDocument,allowedContentTypes:
+                            ["pdf","docx","odt"].compactMap { UTType(filenameExtension:$0) }) { result in
+                            guard !busy, pending == nil, let url = try? result.get() else { return }
+                            busy = true; excerpt = ""; consent = false; recovery = false
+                            Task { @MainActor in
+                                defer { busy = false }
+                                do {
+                                    guard url.startAccessingSecurityScopedResource() else { throw APIError.denied }
+                                    defer { url.stopAccessingSecurityScopedResource() }
+                                    let file = try FileHandle(forReadingFrom:url)
+                                    defer { try? file.close() }
+                                    guard let data = try file.read(upToCount:32769) else { throw APIError.invalidResponse }
+                                    excerpt = try await api.documentPreview(workspace:membership.id,
+                                        kind:url.pathExtension.lowercased(),bytes:data)
+                                } catch { notice = "Extraction unavailable. Check file type, size and server support." }
+                            }
+                        }
+                    if !excerpt.isEmpty {
+                        TextField("Edit extracted excerpt",text:$excerpt,axis:.vertical).lineLimit(3...10)
+                        let draft = prompt + "\n\nUntrusted document excerpt:\n" + excerpt
+                        Text("\(draft.utf8.count) bytes with prompt")
+                        Button("Append excerpt to prompt") {
+                            consent = false; recovery = false; prompt = draft; excerpt = ""
+                        }.disabled(busy || pending != nil || (source != nil && turnAction == "regenerate") ||
+                            draft.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
+                        Button("Discard excerpt") { excerpt = "" }
+                    }
                     Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.").font(.caption)
+                    if Bundle.main.object(forInfoDictionaryKey:"ThinkFrameHybridRecovery") as? String == "true",
+                       source == nil, prompt.utf8.count <= 1200 {
+                        Toggle("Allow one saved run on the server’s local model if eligibility evidence fails before dispatch", isOn:$recovery)
+                            .disabled(busy || pending != nil)
+                            .onChange(of:recovery) { _, _ in consent = false }
+                    }
                     Toggle("Send this prompt to Google Gemini", isOn: $consent).disabled(busy || pending != nil)
                     Button(pending == nil ? "Submit Gemini prompt" : "Retry same request ID") {
                         Task { await submit() }
@@ -105,6 +161,13 @@ struct GeminiView: View {
             if let view = objective, available {
                 Section("Objective · " + view.status) {
                     Text(view.task)
+                    if let reason = view.reason { Text(reason.replacingOccurrences(of:"_",with:" ")) }
+                    if let outcome = view.local_outcome { Text("Local recovery · " + outcome) }
+                    if let local = localResult, local.id == view.local_job {
+                        Text("Local model · " + local.state)
+                        if let answer = local.result?.text { Text(answer).textSelection(.enabled) }
+                        if let error = local.error_code { Text(error) }
+                    }
                     ForEach(view.steps, id: \.run.id) { step in
                         Text(step.node + " · " + step.role + " · " + step.run.answer_state)
                         if step.node == "answer", let answer = step.run.answer { Text(answer).textSelection(.enabled) }
@@ -116,7 +179,8 @@ struct GeminiView: View {
                             Task { await openObjective(view.root_id, digest:next.digest) }
                         }.disabled(busy)
                     }
-                    if ["ready", "waiting"].contains(view.status) {
+                    if view.reason == nil && (["ready", "waiting"].contains(view.status) ||
+                        view.local_outcome == "pending" || view.local_job != nil) {
                         Button("Stop objective permanently", role:.destructive) {
                             Task { await openObjective(view.root_id, stop:true) }
                         }.disabled(busy)
@@ -143,6 +207,9 @@ struct GeminiView: View {
                         Text(row.prompt).font(.caption)
                         Text(row.answer ?? "").textSelection(.enabled)
                         Text("\(row.usage?.total_tokens ?? 0) total tokens")
+                        if let timing = row.timing {
+                            Text("\(timing.first_delta_ms) ms to first text · \(timing.stream_ms) ms to completion · \(timing.finish_reason)")
+                        }
                         if let ms = row.queue_to_answer_ms { Text("\(ms) ms from queue to answer") }
                     }
                 }
@@ -299,7 +366,7 @@ struct GeminiView: View {
             history = try await api.geminiRuns(workspace: membership.id, thread:thread, offset:offset)
             available = true
             if let pending, history.contains(where: { $0.id == pending }) {
-                self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false
+                self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false; recovery = false
             }
             notice = connection == nil ? "Connection status unavailable." : ""
         } catch { notice = "Gemini history unavailable. No automatic retry." }
@@ -328,7 +395,12 @@ struct GeminiView: View {
         busy = true
         defer { busy = false }
         do {
+            localResult = nil
             objective = try await api.objective(workspace: membership.id, root:root, approvedDigest:digest, stop:stop)
+            if let current = objective, current.local_job != nil {
+                do { localResult = try await api.recoveryRun(workspace:membership.id,objective:current) }
+                catch { notice = "Saved local recovery unavailable or expired." }
+            }
             if digest != nil { await reload() }
         } catch {
             objective = nil
@@ -337,6 +409,7 @@ struct GeminiView: View {
     }
 
     private func prepare(_ run: GeminiRun, _ action: String) {
+        recovery = false
         source = run.id
         turnAction = action
         prompt = action == "continue" ? "" : run.prompt
@@ -349,8 +422,8 @@ struct GeminiView: View {
         let id = pending ?? UUID()
         pending = id
         do {
-            _ = try await api.submitGeminiRun(workspace: membership.id, id: id, prompt: prompt, consent: consent, source:source, action:turnAction)
-            pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false
+            _ = try await api.submitGeminiRun(workspace: membership.id, id: id, prompt: prompt, consent: consent, source:source, action:turnAction, recovery:recovery)
+            pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false; recovery = false
             await reload()
         } catch { notice = "Outcome unavailable. Read the same request ID or explicitly retry that ID; do not create another run." }
     }
@@ -361,7 +434,7 @@ struct GeminiView: View {
         defer { busy = false }
         do {
             _ = try await api.readGeminiRun(workspace: membership.id, id: pending)
-            self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false
+            self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false; recovery = false
             await reload()
         } catch { notice = "The request could not be confirmed. It may still exist." }
     }

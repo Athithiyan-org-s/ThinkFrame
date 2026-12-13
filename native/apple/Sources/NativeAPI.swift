@@ -66,7 +66,20 @@ struct LocalCitation: Decodable {
     let ordinal: Int?
 }
 
+struct LocalPolicy: Codable, Equatable {
+    static let specialties = ["analyze","outline","compose","critique"]
+    var roles = specialties
+    var support_tokens = 768
+    var parallelism = 2
+
+    var valid: Bool {
+        Set(roles).count == roles.count && roles.allSatisfy { Self.specialties.contains($0) }
+            && (0...768).contains(support_tokens) && (1...2).contains(parallelism)
+    }
+}
+
 struct LocalRun: Decodable, Identifiable {
+    let policy: LocalPolicy?
     let knowledge_refs: [LocalCitation]?
     let activity: [ObjectiveActivity]?
     let id: UUID
@@ -82,7 +95,8 @@ struct LocalRun: Decodable, Identifiable {
     let error_code: String?
     var active: Bool { state == "queued" || state == "running" }
     func validate(workspace: UUID) throws {
-        guard id == resource_id, workspace_id == workspace, kind == "local_chat",
+        guard policy.map({ $0.valid && mode == "team" }) ?? true,
+              id == resource_id, workspace_id == workspace, kind == "local_chat",
               (knowledge_refs?.count ?? 0) <= 6,
               knowledge_refs?.allSatisfy({ ref in
                 ref.kind == "memory" || (ref.kind == "document" && (0...511).contains(ref.ordinal ?? -1)
@@ -122,6 +136,9 @@ struct GeminiUsage: Decodable {
     let cost_status: String
 }
 struct GeminiObjective: Decodable {
+    let local_job: UUID?
+    let local_outcome: String?
+    let reason: String?
     struct Step: Decodable {
         let node: String
         let role: String
@@ -143,7 +160,10 @@ struct GeminiObjective: Decodable {
     let next: Proposal?
 
     func validate(workspace: UUID, root: UUID) throws {
-        guard workspace_id == workspace, root == root_id, steps.first?.run.id == root,
+        guard (local_job != nil) == (local_outcome == "queued"),
+              local_outcome.map({ ["pending","queued","expired","unavailable"].contains($0) }) ?? true,
+              reason.map({ ["stopped","missing_request"].contains($0) && status == "blocked" }) ?? true,
+              workspace_id == workspace, root == root_id, steps.first?.run.id == root,
               (1...4).contains(steps.count), (1...1200).contains(task.utf8.count),
               ["waiting","ready","completed","blocked"].contains(status),
               (status == "ready") == (next != nil) else { throw APIError.invalidResponse }
@@ -177,6 +197,12 @@ private struct GeminiOptions: Decodable {
 }
 
 struct GeminiRun: Decodable, Identifiable {
+    struct Timing: Decodable {
+        let first_delta_ms: Int
+        let stream_ms: Int
+        let finish_reason: String
+    }
+    let timing: Timing?
     let queue_to_answer_ms: Int?
     let id: UUID
     let actor_id: UUID
@@ -198,6 +224,11 @@ struct GeminiRun: Decodable, Identifiable {
               (1...4000).contains(prompt.utf8.count), (1...512).contains(max_output),
               model_id.range(of: "^models/[a-zA-Z0-9._-]{1,193}$", options: .regularExpression) != nil
         else { throw APIError.invalidResponse }
+        if let timing {
+            guard answer_state == "available", (0...120000).contains(timing.stream_ms),
+                  (0...timing.stream_ms).contains(timing.first_delta_ms),
+                  ["stop","length"].contains(timing.finish_reason) else { throw APIError.invalidResponse }
+        }
         if answer_state == "available" {
             guard state == "succeeded", let answer, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   answer.utf8.count <= 12000, let usage, usage.cost_status == "zero_verified",
@@ -371,17 +402,26 @@ actor NativeAPI {
         for row in values { try row.validate(workspace: workspace) }
         return values
     }
-    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false) async throws -> LocalRun {
+    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false, collection: String = "", policy: LocalPolicy? = nil) async throws -> LocalRun {
         guard ["chat","team"].contains(mode), !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               prompt.utf8.count <= (mode == "team" ? 2000 : 4000), mode == "chat" || parent == nil else { throw APIError.configuration }
         var body: [String: Any] = ["operation":"submit","id":id.uuidString.lowercased(),"mode":mode,"prompt":prompt,"max_output":256]
         body["use_documents"] = documents
         body["use_memories"] = memories
+        if let policy {
+            guard mode == "team", policy.valid else { throw APIError.configuration }
+            body["policy"] = ["roles":policy.roles, "support_tokens":policy.support_tokens,
+                              "parallelism":policy.parallelism] as [String:Any]
+        }
+        if documents && !collection.isEmpty {
+            guard collection.count <= 80 else { throw APIError.configuration }
+            body["collection"] = collection
+        }
         if let parent { body["parent_id"] = parent.uuidString.lowercased() }
         let data = try await localRunRequest(workspace: workspace, values: body)
         let row = try JSONDecoder().decode(LocalRun.self, from: data)
         try row.validate(workspace: workspace)
-        guard row.id == id, row.mode == mode, row.parent_id == parent, row.prompt == prompt,
+        guard row.id == id, row.mode == mode, row.policy == policy, row.parent_id == parent, row.prompt == prompt,
               (documents || memories) == !(row.knowledge_refs ?? []).isEmpty,
               row.knowledge_refs?.allSatisfy({ $0.kind == "document" ? documents : memories }) ?? true else { throw APIError.invalidResponse }
         return row
@@ -423,6 +463,40 @@ actor NativeAPI {
         return try await request(endpoint("ThinkFrameAPIOrigin", path: "/v1/gemini/chats"),
                                  method: "POST", bearer: access(), body: body)
     }
+    func searchIndex(workspace:UUID,query:String,archived:Bool) async throws -> [IndexEntry] {
+        let data = try await geminiRequest(workspace:workspace,values:["operation":"browse","query":query,"archived":archived])
+        let rows = try JSONDecoder().decode([IndexEntry].self,from:data)
+        guard rows.count <= 100, Set(rows.map(\.id)).count == rows.count, Set(rows.map(\.actor_id)).count <= 1,
+              rows.allSatisfy({ row in
+                  row.workspace_id == workspace && row.archived == archived && row.turn_count > 0 &&
+                  row.revision >= 0 && (row.title?.count ?? 0) <= 100 && row.preview.count <= 100 &&
+                  row.conversation_stamp.range(of:"^[0-9a-f]{32}$",options:.regularExpression) != nil
+              }) else { throw APIError.invalidResponse }
+        return rows
+    }
+
+    func forgetConversation(workspace: UUID, row: IndexEntry) async throws {
+        guard row.workspace_id == workspace, !row.objective, (2...100).contains(row.turn_count)
+        else { throw APIError.invalidResponse }
+        let data = try await geminiRequest(workspace: workspace, values: [
+            "operation":"forget_thread", "id":row.id.uuidString.lowercased(),
+            "turn_count":row.turn_count, "conversation_stamp":row.conversation_stamp, "consent":true
+        ])
+        guard try JSONDecoder().decode(ForgetReply.self, from:data).removed else { throw APIError.invalidResponse }
+    }
+
+    func updateIndex(workspace:UUID,row:IndexEntry,title:String,pin:Bool,archive:Bool,group:Bool) async throws {
+        guard row.workspace_id == workspace, (0..<2147483647).contains(row.revision) else { throw APIError.invalidResponse }
+        var values:[String:Any] = ["operation":"organize","id":row.id.uuidString.lowercased(),
+                                   "title":title,"pinned":pin,"archived":archive,"revision":row.revision]
+        if group { values["conversation_stamp"] = row.conversation_stamp }
+        let data = try await geminiRequest(workspace:workspace,values:values)
+        let result = try JSONDecoder().decode([IndexEntry].self,from:data)
+        guard result.count == 1, let item = result.first, item.workspace_id == workspace, item.id == row.id,
+              item.actor_id == row.actor_id, item.revision == row.revision+1, item.pinned == pin,
+              item.archived == archive else { throw APIError.invalidResponse }
+    }
+
     func alternatives(workspace: UUID, source: GeminiRun) async throws -> [GeminiAlternative] {
         try source.validate(workspace: workspace)
         let data = try await geminiRequest(workspace: workspace, values: [
@@ -486,7 +560,18 @@ actor NativeAPI {
         return view
     }
 
-    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue") async throws -> GeminiRun {
+    func recoveryRun(workspace: UUID, objective: GeminiObjective) async throws -> LocalRun {
+        guard let job = objective.local_job, objective.workspace_id == workspace else { throw APIError.invalidResponse }
+        let data = try await localRunRequest(workspace:workspace, values:["operation":"read","id":job.uuidString.lowercased()])
+        let row = try JSONDecoder().decode(LocalRun.self, from:data)
+        try row.validate(workspace:workspace)
+        guard row.id == job, row.actor_id == objective.actor_id, row.mode == "chat", row.parent_id == nil,
+              row.prompt.utf8.elementsEqual(objective.task.utf8) else { throw APIError.invalidResponse }
+        return row
+    }
+
+    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue", recovery: Bool = false) async throws -> GeminiRun {
+        guard !recovery || (source == nil && prompt.utf8.count <= 1200) else { throw APIError.configuration }
         guard consent, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               (1...4000).contains(prompt.utf8.count) else { throw APIError.configuration }
         if let source {
@@ -502,7 +587,7 @@ actor NativeAPI {
         }
         if prompt.utf8.count <= 1200 {
             let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace,
-                values:["operation":"objective_start","id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]))
+                values:["operation":"objective_start","allow_local_recovery":recovery,"id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]))
             try view.validate(workspace:workspace, root:id)
             guard view.task == prompt, let row = view.steps.first?.run else { throw APIError.invalidResponse }
             return row
@@ -694,6 +779,28 @@ actor NativeAPI {
             line.removeAll(keepingCapacity:true)
         }
         throw APIError.unavailable
+    }
+
+    func documentPreview(workspace: UUID, kind: String, bytes: Data) async throws -> String {
+        struct TextPreview: Decodable { let operation, data: String }
+        guard ["docx","odt","pdf"].contains(kind), (1...32768).contains(bytes.count)
+        else { throw APIError.configuration }
+        let response = try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/knowledge"),method:"POST",
+            bearer:access(),body:["operation":"office_preview","kind":kind,"content":bytes.base64EncodedString(),
+                                  "workspace_id":workspace.uuidString.lowercased()])
+        let preview = try JSONDecoder().decode(TextPreview.self,from:response)
+        guard preview.operation == "office_preview", (1...32768).contains(preview.data.utf8.count),
+              !preview.data.contains("\0") else { throw APIError.invalidResponse }
+        return preview.data
+    }
+
+    func artifactRequest(workspace: UUID, actor: UUID, values: [String:Any]) async throws -> Data {
+        guard try await approvalIdentity() == actor else { throw APIError.denied }
+        var body = values
+        body["kind"] = "artifact"
+        body["workspace_id"] = workspace.uuidString.lowercased()
+        return try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/library"),
+                                 method:"POST",bearer:access(),body:body)
     }
 
     private func approvalRequest(workspace: UUID, values: [String: Any]) async throws -> Data {

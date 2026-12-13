@@ -81,7 +81,7 @@ export async function POST(request: Request) {
       const preview = geminiContextPreview.parse(raw);
       if (preview.workspace_id !== command.workspace_id.toLowerCase() || preview.actor_id !== user.id ||
           preview.id !== command.id.toLowerCase() || preview.mode !== command.mode ||
-          preview.max_output !== (command.mode === 'agent' ? Math.min(command.max_output, 256) : command.max_output) ||
+          preview.max_output !== (command.mode !== 'chat' ? Math.min(command.max_output, 256) : command.max_output) ||
           (!command.document_query && preview.documents.length) || (!command.use_memories && preview.memory_ids.length))
         return error(502);
       data = preview;
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
       data = rows;
     } else if (command.operation === 'cancel') {
       data = geminiCancel.parse(raw);
-    } else if (command.operation === 'forget') {
+    } else if (command.operation === 'forget' || command.operation === 'forget_thread') {
       data = geminiForget.parse(raw);
     } else {
       const row = geminiRun.parse(raw);
@@ -111,7 +111,7 @@ export async function POST(request: Request) {
           (row.prompt !== command.prompt || row.max_output !== command.max_output))
         return error(502);
       if (command.operation === 'context_submit' && row.max_output !==
-          (command.mode === 'agent' ? Math.min(command.max_output, 256) : command.max_output)) return error(502);
+          (command.mode !== 'chat' ? Math.min(command.max_output, 256) : command.max_output)) return error(502);
       data = row;
     }
     return Response.json({ data }, { headers: { 'Cache-Control': 'no-store' } });

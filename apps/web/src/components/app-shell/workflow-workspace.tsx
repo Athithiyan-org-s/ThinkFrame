@@ -29,6 +29,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
   const [saved,setSaved]=useState<WorkflowSchedule[]>([]);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
+  const [answerTool,setAnswerTool]=useState<''|'text_stats'|'sha256'>('');
   const [objectiveKey,setObjectiveKey]=useState('');
   const [goal,setGoal]=useState('');
   const [title,setTitle]=useState('');
@@ -95,7 +96,8 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
         if(!consent||!title.trim())throw Error();
         const target=nodes.findIndex(n=>n.key===objectiveKey);
         if(objectiveKey && (target<0 || !goal.trim() || new TextEncoder().encode(goal).length>1000)) throw Error();
-        const adaptive=objectiveKey ? {objective_consent:true as const,objective_node:parsed[target].id,objective:goal} : {};
+        if(objectiveKey && answerTool && parsed.length>7)throw Error();
+        const adaptive=objectiveKey ? {...(answerTool?{answer_tool:answerTool}:{}),objective_consent:true as const,objective_node:parsed[target].id,objective:goal} : {};
         void runCommand({...scope,...adaptive,operation:'create',id:crypto.randomUUID(),title:title.trim(),plan:parsed,trigger_kind:trigger,interval_minutes:trigger==='interval'?minutes:null,max_runs:maxRuns,consent:true},true);
       }else void runCommand({...scope,operation:'submit',id:crypto.randomUUID(),plan:parsed});
     }catch{setNotice('Enter a valid bounded workflow and required schedule fields.');}
@@ -158,6 +160,11 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       }}/>}
     {catalog&&<details>
       <summary>Built-in templates and local specialist capabilities</summary>
+      <h4>Sandbox tools</h4>
+      <dl>{catalog.tools.map(tool=><div key={tool.name}>
+        <dt>{tool.name}</dt><dd>{tool.description} Returns {tool.fields.join(', ')}. Up to {tool.input_bytes} input bytes at the sandbox.
+          {tool.agent_grant?' A selected local role can receive one invocation.':' No agent grant available.'}</dd>
+      </div>)}</dl>
       <ul>{catalog.templates.map(template=><li key={template.id}>
         <button type="button" disabled={blocked} onClick={()=>{
           setConsent(false);
@@ -181,6 +188,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
           onChange={e=>edit(node.key,{tool:e.target.value as Draft['tool'],source:'',input:'',filename:undefined})}>
           {toolNames.map(t=><option key={t}>{t}</option>)}
         </select></label>}
+        {node.tool==='line_diff' && <p>Separate the two versions with a line containing <code>--- revised ---</code>.</p>}
         {node.tool==='media_info'
           ? <>
               <label>Media sample, up to 4 KiB <input type="file" accept=".png,.wav,.mp4"
@@ -234,6 +242,14 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
             {nodes.map((n,i)=><option key={n.key} value={n.key}>Use node {i+1} · {n.tool}</option>)}
           </select>
         </label>
+        {objectiveKey && <label>Process the successful answer
+          <select value={answerTool} onChange={e=>{setAnswerTool(e.target.value as typeof answerTool);setConsent(false);}}>
+            <option value="">Finish after the objective</option>
+            <option value="text_stats">Measure text in the Rust sandbox</option>
+            <option value="sha256">Hash text in the Rust sandbox</option>
+          </select>
+          {answerTool && <span>Reserves one of eight tool nodes. Each eligible answer up to 8 KiB queues another durable workflow job.</span>}
+        </label>}
         {objectiveKey && <label>Objective (1,000 UTF-8 bytes maximum)
           <textarea value={goal} maxLength={600} onChange={e=>{setGoal(e.target.value);setConsent(false);}}/>
           Each successful event may start one saved local objective with this result. Skipped nodes and context over 2,000 bytes are excluded.
@@ -256,6 +272,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
     {schedules&&<><h2>Schedules</h2>{saved.map(s=><article key={s.id}>
       <h3>{s.title}</h3><p>{s.state} · {s.trigger_kind} · {s.runs_created}/{s.max_runs} runs</p>
       <p>Next: {s.next_at??'Not scheduled'} · Expires: {s.expires_at}</p><p>Last outcome: {s.last_outcome??'None'}</p>
+      {s.answer_tool && <p>Answer → {s.answer_tool} · {s.answer_outcome??'waiting for objective'} {s.answer_job}</p>}
       {s.objective && <p>{s.objective_node} → {s.objective} · Last handoff {s.objective_outcome ?? 'pending'} {s.objective_job}</p>}
       <details><summary>Immutable plan</summary><pre>{JSON.stringify(s.plan,null,2)}</pre></details>
       {(s.state==='active'||s.state==='paused')&&<>

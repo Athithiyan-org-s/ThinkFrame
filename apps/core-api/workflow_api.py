@@ -14,7 +14,7 @@ from knowledge_context import authorize_workspace
 from local_agent import SPECIALTIES
 from offline_api import Bearer, rpc
 from workflow_runtime import WorkflowPlan, enabled
-from tool_registry import enabled as tools_enabled
+from tool_registry import CAPABILITIES, ToolCapability, enabled as tools_enabled
 
 
 class Submit(WorkflowPlan):
@@ -74,6 +74,7 @@ class WorkflowTemplate(WorkflowPlan):
 class CapabilityCatalog(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
+    tools: list[ToolCapability]
     templates: list[WorkflowTemplate]
     local_specialties: dict[str, str]
 
@@ -127,7 +128,7 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                     await authorize_workspace(upstream, headers, body.workspace_id, actor)
                     return CapabilityCatalog(
                         workspace_id=body.workspace_id,
-                        templates=TEMPLATES,
+                        templates=TEMPLATES, tools=list(CAPABILITIES.values()),
                         local_specialties=(SPECIALTIES if os.getenv("THINKFRAME_LOCAL_INFERENCE_ENABLED") == "true" else {}),
                     )
                 if isinstance(body,ListRuns):

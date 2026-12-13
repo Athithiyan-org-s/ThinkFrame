@@ -96,6 +96,15 @@ class ThreadPage(Strict):
     source_id: UUID
     offset: int = Field(default=0, strict=True, ge=0, le=90)
 
+class ForgetThread(Strict):
+    operation: Literal["forget_thread"]
+    id: UUID
+    workspace_id: UUID
+    conversation_stamp: str = Field(pattern="^[a-f0-9]{32}$")
+    turn_count: int = Field(ge=1, le=100)
+    consent: Literal[True]
+
+
 class RunAction(Strict):
     operation: Literal["read","cancel","forget"]
     workspace_id: UUID
@@ -193,7 +202,7 @@ class AgentAdvance(Strict):
 class ContextSelection(Strict):
     workspace_id: UUID
     id: UUID
-    mode: Literal["chat", "agent"]
+    mode: Literal["chat", "agent", "objective"]
     prompt: str = Field(min_length=1, max_length=2000, repr=False)
     max_output: int = Field(ge=1, le=512)
     document_query: str | None = Field(default=None, min_length=1, max_length=256)
@@ -202,7 +211,7 @@ class ContextSelection(Strict):
     @model_validator(mode="after")
     def selection_bounds(self):
         if (not self.prompt.strip()
-                or len(self.prompt.encode("utf-8")) > (400 if self.mode == "agent" else 2000)
+                or len(self.prompt.encode("utf-8")) > (400 if self.mode != "chat" else 2000)
                 or not (self.document_query or self.use_memories)
                 or (self.document_query is not None and not self.document_query.strip())):
             raise ValueError("Invalid context selection")
@@ -235,7 +244,7 @@ class GeminiContextPreview(Strict):
     id: UUID
     workspace_id: UUID
     actor_id: UUID
-    mode: Literal["chat", "agent"]
+    mode: Literal["chat", "agent", "objective"]
     model_id: str = Field(pattern=r"^models/[a-zA-Z0-9._-]+$", max_length=200)
     max_output: int = Field(ge=1, le=512)
     prompt: str = Field(min_length=1, max_length=4000, repr=False)
@@ -280,7 +289,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 
@@ -296,7 +305,14 @@ class VerifiedUsage(Strict):
             raise ValueError("Invalid usage")
         return self
 
+class ReleasedTiming(Strict):
+    first_delta_ms: int = Field(ge=0, le=120000)
+    stream_ms: int = Field(ge=0, le=120000)
+    finish_reason: Literal["stop", "length"]
+
+
 class GeminiRun(Strict):
+    timing: ReleasedTiming | None = None
     id: UUID
     workspace_id: UUID
     actor_id: UUID
@@ -315,6 +331,10 @@ class GeminiRun(Strict):
 
     @model_validator(mode="after")
     def release(self):
+        if self.timing is not None and (
+            self.answer_state != "available" or self.timing.first_delta_ms > self.timing.stream_ms
+        ):
+            raise ValueError("Invalid released timing")
         if self.answer_state == "available":
             if self.state != "succeeded" or not self.answer or not self.answer.strip() or self.usage is None:
                 raise ValueError("Unverified release")

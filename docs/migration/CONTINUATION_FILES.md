@@ -452,3 +452,180 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## c92389d Accept bounded PDF preview commands at the browser session boundary
 
 - `packages/contracts/src/knowledge.ts`
+
+## 2b878f3 Adopt only unclaimed specialist assignments across coordinator leases without resetting budgets or deadlines
+
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/specialist_worker.py`
+- `compose.specialists.yaml`
+- `supabase/migrations/20261213140000_specialist_adoption.sql`
+
+## bd71dc4 Share adaptive intake and evidence revision between local and hosted objectives while retaining original replay rules
+
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/local_agent.py`
+
+## 592a5d3 Render bounded local WebM clips, captions and title cards with cancellation and private artifact storage
+
+- `apps/web/src/components/app-shell/media-editor.tsx`
+- `apps/web/src/components/app-shell/video-export.tsx`
+
+## ed83394 Support board-scoped suggested edits with version checks and author-controlled acceptance into the artifact library
+
+- `apps/core-api/library_api.py`
+- `apps/web/src/app/api/ai/library/route.ts`
+- `apps/web/src/components/app-shell/project-board.tsx`
+- `apps/web/src/lib/library.ts`
+- `supabase/migrations/20261213141000_project_edits.sql`
+
+## 03117d9 Apply monthly workspace and daily member admission ceilings and report local token use by role
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `apps/web/src/app/api/ai/execution-policy/route.ts`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `apps/web/src/lib/execution-policy.ts`
+- `supabase/migrations/20261213142000_capacity_policy.sql`
+
+## 27ab64c Resume scheduled workflows after adaptive objectives with consented Rust answer processing and durable event receipts
+
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/workflow_schedule_api.py`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `supabase/migrations/20261213143000_objective_results.sql`
+
+## 9380fba Gate local token streams, specialists and direct calls on a pinned workspace model inventory and digest-specific listener alias
+
+- `apps/core-api/.dockerignore`
+- `apps/core-api/Dockerfile`
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_inference.py`
+- `apps/core-api/local_registry.py`
+- `apps/core-api/local_token_stream.py`
+- `apps/web/src/components/app-shell/integrations-workspace.tsx`
+- `apps/web/src/lib/local-status.ts`
+- `compose.model-registry.yaml`
+- `services/local-inference/entrypoint.sh`
+- `services/model-training/serve.py`
+
+## f84d18b Reject mismatched compute profiles before model startup or transferring workspace prompts
+
+- `apps/core-api/local_inference.py`
+- `apps/core-api/local_token_stream.py`
+- `compose.model-registry.yaml`
+- `services/local-inference/entrypoint.sh`
+- `services/model-training/serve.py`
+
+## 9ddee9c Wire isolated PDF, digest-bound model registry and distributed specialist options into Terraform
+
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/variables.tf`
+
+## f7230c7 Record Gemini dispatch-to-first-text and stream duration with the held answer and release only alongside verified usage
+
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_chat_worker.py`
+- `apps/core-api/gemini_runtime.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `supabase/migrations/20261213144000_gemini_stream_timings.sql`
+
+## 8a55358 Expose sandbox capabilities and add one-use local line comparison for documents, code and workflow branches
+
+- `apps/core-api/local_api.py`
+- `apps/core-api/tool_registry.py`
+- `apps/core-api/workflow_api.py`
+- `apps/web/src/components/app-shell/answer-tool.tsx`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `apps/web/src/lib/workflows.ts`
+- `services/tool-sandbox/src/diff.rs`
+- `services/tool-sandbox/src/main.rs`
+- `supabase/migrations/20261213145000_line_diff_grants.sql`
+
+## b6566e6 Add explicit native hybrid consent, bound local recovery reads and stop propagation to objective activity
+
+- `native/android/app/build.gradle.kts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Config.xcconfig`
+- `native/apple/Info.plist`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## 8d1d43e Expose durable role, parallelism, support token and knowledge collection choices on SwiftUI and Compose clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## 3d7a86e Integrate retained conversation search, pinning, archive and revision-safe group edits on both native clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/ConversationIndex.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/ConversationIndex.swift`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## 48f7106 Delete settled retained conversations atomically with explicit membership confirmation and protected usage evidence
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `supabase/migrations/20261213150000_forget_conversation.sql`
+
+## ba43a97 Confirm stamped group deletion and clear stale Gemini context on Apple and Android
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/ConversationIndex.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/ConversationIndex.swift`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## a9276c1 Bind scheduled answer tools to retained job lifetime and reauthorize the schedule at use
+
+- `supabase/migrations/20261213151000_answer_lifetime.sql`
+
+## f0e0e13 Review signed delivery payloads and authorize or revoke exact versions on native clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/ApprovalPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/DeliveryPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/ApprovalView.swift`
+- `native/apple/Sources/DeliveryView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## 357952c Connect native workspace projects to versioned assignments and shared studio artifacts
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/Boards.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/apple/Sources/Boards.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## f4a7e12 Route private Gemini context through adaptive intake and use released finish reasons for new plans
+
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_context.py`
+- `apps/core-api/gemini_objective.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-context-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+
+## 07ecfe9 Preview PDF and office files in both native chats with separate extraction and Gemini consent
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`

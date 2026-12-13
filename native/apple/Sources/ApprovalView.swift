@@ -53,6 +53,9 @@ struct ApprovalView: View {
                         .disabled(busy || !consent || UUID(uuidString: document) == nil)
                 }
             }
+            if let actor, membership.role != "viewer" {
+                DeliveryView(api:api,workspace:membership.id,actor:actor).id(actor)
+            }
             ForEach(rows) { item in
                 Section(item.title) {
                     Text(item.state.capitalized)

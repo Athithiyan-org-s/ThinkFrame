@@ -13,7 +13,7 @@ from run_events import DurableRunEvents
 from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStart, Command, Compare, Continue, RunAction,
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
-from gemini_chat_contracts import ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance
+from gemini_chat_contracts import ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -137,6 +137,11 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(409, "Gemini model configuration changed")
                     return result
 
+                if isinstance(body, ForgetThread):
+                    return {"removed": await rpc(upstream, headers, "forget_conversation", {
+                        **params, "p_source": str(body.id), "p_stamp": body.conversation_stamp,
+                        "p_count": body.turn_count, "p_consent": body.consent,
+                    }, bool)}
                 if isinstance(body, (Browse, Organize)):
                     entries = await rpc(upstream, headers, "gemini_history_index", {
                         **params, "p_command":body.model_dump(mode="json", exclude={"workspace_id"}),

@@ -23,17 +23,30 @@ import javax.net.ssl.HttpsURLConnection
 data class Workspace(val id: String, val name: String, val role: String, val kind: String = "")
 data class LocalCompletion(val text:String,val outputTokens:Int)
 
+data class LocalPolicy(
+    val roles:List<String> = specialties,
+    val supportTokens:Int = 768,
+    val parallelism:Int = 2
+) {
+    companion object { val specialties = listOf("analyze","outline","compose","critique") }
+    init {
+        require(roles.distinct()==roles && roles.all { it in specialties } && supportTokens in 0..768 && parallelism in 1..2)
+    }
+    fun encode()=JSONObject().put("roles",JSONArray(roles)).put("support_tokens",supportTokens).put("parallelism",parallelism)
+}
+
 data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList(), val citations: List<String> = emptyList()) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
 data class PendingRequest(val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String)
-data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?)
+data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?,
+    val localJob:String?,val localOutcome:String?,val reason:String?)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
 data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
     val maxOutput: Int, val answerState: String, val answer: String?, val outputTokens: Int?, val error: String?,val actor: String,
-    val totalTokens:Int?=null, val queueMs:Long?=null) {
+    val totalTokens:Int?=null, val queueMs:Long?=null, val timing:String?=null) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -216,17 +229,30 @@ class NativeApi(context: Context) {
             results
         }
     }
-    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false): LocalRun = withContext(Dispatchers.IO) {
+    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false,collection:String="",policy:LocalPolicy?=null): LocalRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(mode in setOf("chat","team") && prompt.isNotBlank() &&
                 prompt.encodeToByteArray().size<=(if (mode=="team") 2000 else 4000) && (mode=="chat" || parent==null))
             val body=JSONObject().put("operation","submit").put("id",UUID.fromString(id).toString())
                 .put("mode",mode).put("prompt",prompt).put("max_output",256)
             body.put("use_documents",documents).put("use_memories",memories)
+            if(documents && collection.isNotEmpty()){
+                require(collection.length<=80)
+                body.put("collection",collection)
+            }
+            if(policy!=null){
+                require(mode=="team")
+                body.put("policy",policy.encode())
+            }
             parent?.let { body.put("parent_id",UUID.fromString(it).toString()) }
             val row=JSONObject(localRunRequest(workspace,body))
             val value=decodeLocalRun(row,workspace)
-            require((documents||memories)==value.citations.isNotEmpty())
+            val actual=row.optJSONObject("policy")?.let {
+                val roles=it.getJSONArray("roles")
+                require(roles.length()<=4)
+                LocalPolicy(List(roles.length()){ index -> roles.getString(index) },it.getInt("support_tokens"),it.getInt("parallelism"))
+            }
+            require(actual==policy && (documents||memories)==value.citations.isNotEmpty())
             require(value.id==id && value.mode==mode && value.prompt==prompt &&
                 (if (row.isNull("parent_id")) null else row.getString("parent_id"))==parent)
             value
@@ -295,9 +321,63 @@ class NativeApi(context: Context) {
             require(answer==null && usage==null && ((state=="succeeded")== (answerState=="accounting_pending")))
             null
         }
+        val timing=row.optJSONObject("timing")?.let {
+            val first=it.getLong("first_delta_ms")
+            val duration=it.getLong("stream_ms")
+            val reason=it.getString("finish_reason")
+            require(answerState=="available" && duration in 0L..120000L && first in 0L..duration &&
+                reason in setOf("stop","length"))
+            first.toString()+" ms to first text · "+duration+" ms to completion · "+reason
+        }
         return GeminiRun(id,state,prompt,model,maxOutput,answerState,answer,tokens,row.optString("error_code").takeUnless { it.isEmpty() || it=="null" },UUID.fromString(row.getString("actor_id")).toString(),
-            usage?.getInt("total_tokens"), if(row.isNull("queue_to_answer_ms")) null else row.getLong("queue_to_answer_ms").also { require(it>=0) })
+            usage?.getInt("total_tokens"), if(row.isNull("queue_to_answer_ms")) null else row.getLong("queue_to_answer_ms").also { require(it>=0) }, timing)
     }
+    private fun parseIndex(row:JSONObject,workspace:String):IndexEntry {
+        require(row.getString("workspace_id")==workspace)
+        val stamp=row.getString("conversation_stamp")
+        val count=row.getInt("turn_count")
+        val revision=row.getInt("revision")
+        require(Regex("[0-9a-f]{32}").matches(stamp) && count>0 && revision>=0)
+        return IndexEntry(UUID.fromString(row.getString("id")).toString(),
+            UUID.fromString(row.getString("actor_id")).toString(), stamp,count,revision,
+            if(row.isNull("title")) "" else row.getString("title"),row.getString("preview"),
+            row.getBoolean("pinned"),row.getBoolean("archived"),row.getBoolean("objective"))
+    }
+
+    suspend fun searchIndex(workspace:String,query:String,archived:Boolean):List<IndexEntry> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val body=JSONObject().put("operation","browse").put("query",query).put("archived",archived)
+            val rows=JSONArray(geminiRequest(workspace,body))
+            require(rows.length()<=100)
+            List(rows.length()){i->parseIndex(rows.getJSONObject(i),workspace)}.also { list ->
+                require(list.all { it.archived==archived } && list.distinctBy { it.id }.size==list.size &&
+                    list.map { it.actor }.distinct().size<=1)
+            }
+        }
+    }
+
+    suspend fun forgetConversation(workspace:String,row:IndexEntry) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(!row.objective && row.count in 2..100)
+            val body=JSONObject().put("operation","forget_thread").put("id",row.id)
+                .put("turn_count",row.count).put("conversation_stamp",row.stamp).put("consent",true)
+            require(JSONObject(geminiRequest(workspace,body)).getBoolean("removed"))
+        }
+    }
+
+    suspend fun updateIndex(workspace:String,row:IndexEntry,title:String,pin:Boolean,archive:Boolean,group:Boolean)=withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val body=JSONObject().put("operation","organize").put("id",row.id).put("revision",row.revision)
+                .put("title",title).put("archived",archive).put("pinned",pin)
+            if(group)body.put("conversation_stamp",row.stamp)
+            val result=JSONArray(geminiRequest(workspace,body))
+            require(result.length()==1)
+            val next=parseIndex(result.getJSONObject(0),workspace)
+            require(next.id==row.id && next.actor==row.actor && next.revision==row.revision+1 &&
+                next.pinned==pin && next.archived==archive)
+        }
+    }
+
     suspend fun alternatives(workspace:String,source:GeminiRun):List<GeminiAlternative> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val row=JSONObject(geminiRequest(workspace,JSONObject().put("operation","routes").put("source_id",source.id)))
@@ -378,7 +458,13 @@ class NativeApi(context: Context) {
             PendingRequest(row.getString("role"),root.model,prompt,max,digest)
         }
         require((state=="ready")==(next!=null))
-        return GeminiObjective(id,task,state,steps,next)
+        val localJob=if(data.isNull("local_job")) null else UUID.fromString(data.getString("local_job")).toString()
+        val outcome=if(data.isNull("local_outcome")) null else data.getString("local_outcome")
+        val reason=if(data.isNull("reason")) null else data.getString("reason")
+        require((localJob!=null)==(outcome=="queued"))
+        require(outcome==null || outcome in setOf("queued","pending","expired","unavailable"))
+        require(reason==null || (reason in setOf("stopped","missing_request") && state=="blocked"))
+        return GeminiObjective(id,task,state,steps,next,localJob,outcome,reason)
     }
     suspend fun objective(workspace:String,root:String,approvedDigest:String?=null,stop:Boolean=false):GeminiObjective = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -387,8 +473,19 @@ class NativeApi(context: Context) {
             decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
         }
     }
-    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue"): GeminiRun = withContext(Dispatchers.IO) {
+    suspend fun recoveryRun(workspace:String,objective:GeminiObjective):LocalRun = withContext(Dispatchers.IO) {
         mutex.withLock {
+            val job=requireNotNull(objective.localJob)
+            val raw=JSONObject(localRunRequest(workspace,JSONObject().put("operation","read").put("id",job)))
+            val run=decodeLocalRun(raw,workspace)
+            require(run.id==job && run.actor==objective.steps.first().second.actor && run.prompt==objective.task &&
+                run.mode=="chat" && raw.isNull("parent_id"))
+            run
+        }
+    }
+    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue",recovery:Boolean=false): GeminiRun = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(!recovery || (source==null && prompt.encodeToByteArray().size<=1200))
             require(consent && prompt.isNotBlank() && prompt.encodeToByteArray().size in 1..4000)
             if(source!=null) {
                 require(action in setOf("continue","edit","regenerate") && (action!="continue" || prompt.encodeToByteArray().size<=2000))
@@ -398,7 +495,7 @@ class NativeApi(context: Context) {
                     .also { require(it.id==id && (action=="continue" || it.prompt==prompt)) }
             }
             if(prompt.encodeToByteArray().size<=1200){
-                val start=JSONObject().put("operation","objective_start").put("id",id)
+                val start=JSONObject().put("operation","objective_start").put("id",id).put("allow_local_recovery",recovery)
                     .put("task",prompt).put("max_output",256).put("consent",true)
                 val view=decodeObjective(JSONObject(geminiRequest(workspace,start)),workspace,id)
                 require(view.task==prompt)
@@ -617,6 +714,30 @@ class NativeApi(context: Context) {
                 bearer=access(),key=publicKey())).getString("id")).toString()
         }
     }
+    suspend fun documentPreview(workspace:String,kind:String,bytes:ByteArray):String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(kind in setOf("pdf","docx","odt") && bytes.size in 1..32768)
+            val body=JSONObject().put("workspace_id",workspace).put("operation","office_preview")
+                .put("kind",kind).put("content",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP))
+            val result=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/knowledge"),"POST",access(),body=body))
+            require(result.getString("operation")=="office_preview")
+            result.getString("data").also { require(it.toByteArray().size in 1..32768 && '\u0000' !in it) }
+        }
+    }
+
+    suspend fun artifactRequest(workspace:String,actor:String,values:JSONObject):JSONObject = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val bearer=access()
+            val current=JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),
+                bearer=bearer,key=publicKey())).getString("id")
+            require(current==actor)
+            val body=values.put("workspace_id",workspace).put("kind","artifact")
+            val result=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/library"),"POST",bearer,body=body))
+            require(result.getString("actor_id")==actor && result.getString("workspace_id")==workspace)
+            result
+        }
+    }
+
     suspend fun approvals(workspace: String): List<ShareApproval> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val rows=JSONArray(approvalRequest(workspace,JSONObject().put("operation","list")))

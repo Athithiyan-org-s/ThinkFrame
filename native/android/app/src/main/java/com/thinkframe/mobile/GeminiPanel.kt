@@ -22,6 +22,8 @@ import java.util.UUID
 @Composable
 fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack: () -> Unit) {
     val scope=rememberCoroutineScope()
+    var recovery by remember(workspace.id){mutableStateOf(false)}
+    var localResult by remember(workspace.id){mutableStateOf<LocalRun?>(null)}
     var connection by remember(workspace.id) { mutableStateOf<GeminiConnection?>(null) }
     var source by remember(workspace.id){mutableStateOf<String?>(null)}
     var thread by remember(workspace.id){mutableStateOf<String?>(null)}
@@ -47,6 +49,34 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var unresolved by remember(workspace.id){ mutableStateOf<String?>(null) }
     var selected by remember(workspace.id){ mutableStateOf(emptyList<String>()) }
     var comparison by remember(workspace.id){ mutableStateOf(emptyList<GeminiRun>()) }
+    var excerpt by remember(workspace.id){ mutableStateOf("") }
+    val formats=mapOf("application/pdf" to "pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
+        "application/vnd.oasis.opendocument.text" to "odt")
+    val officePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        if(uri!=null && !busy && pending==null && uri.scheme=="content")scope.launch{
+            busy=true;excerpt="";consent=false;recovery=false
+            try{
+                excerpt=withContext(Dispatchers.IO){
+                    val resolver=notificationContext.contentResolver
+                    val kind=formats.getValue(checkNotNull(resolver.getType(uri)))
+                    val data=ByteArray(32769)
+                    var count=0
+                    checkNotNull(resolver.openInputStream(uri)).use { input ->
+                        while(count<data.size){
+                            val chunk=input.read(data,count,data.size-count)
+                            if(chunk<0)break
+                            require(chunk>0)
+                            count+=chunk
+                        }
+                    }
+                    api.documentPreview(workspace.id,kind,data.copyOf(count))
+                }
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){notice="Extraction unavailable. Check file type, size and server support."}
+            finally{busy=false}
+        }
+    }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
         if(uri!=null && !busy && pending==null && uri.scheme=="content") scope.launch {
             busy=true
@@ -67,7 +97,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
                 val draft=prompt+"\n\nAttached text:\n"+text
                 require('\u0000' !in text && draft.encodeToByteArray().size <= (if(source!=null && action=="continue") 2000 else 4000))
-                consent=false;prompt=draft
+                consent=false;recovery=false;prompt=draft
             }catch(e:CancellationException){throw e}
             catch(_:Exception){notice="File not added. Choose UTF-8 text within the remaining prompt budget."}
             finally{busy=false}
@@ -75,6 +105,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     }
 
     fun prepare(run:GeminiRun,mode:String) {
+        recovery=false
         action=mode
         source=run.id
         consent=false
@@ -88,7 +119,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             catch(e:CancellationException){throw e}
             catch(_:Exception){notice="Connection unavailable."}
             history=api.geminiRuns(workspace.id,thread,offset); available=true
-            if(pending!=null && history.any { it.id==pending }) {pending=null;source=null;thread=null;offset=0;prompt="";consent=false}
+            if(pending!=null && history.any { it.id==pending }) {pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false}
             notice=if(connection==null)"Connection unavailable." else ""
         } catch(e:CancellationException){throw e}
         catch(_:Exception){notice="Gemini history unavailable. No automatic retry."}
@@ -99,7 +130,14 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             if(busy)return@launch
             busy=true
             try{
-                objective=api.objective(workspace.id,root,digest,stop)
+                localResult=null
+                val current=api.objective(workspace.id,root,digest,stop)
+                objective=current
+                if(current.localJob!=null){
+                    try { localResult=api.recoveryRun(workspace.id,current) }
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){notice="Saved local recovery unavailable or expired."}
+                }
                 if(digest!=null)reload()
             }catch(e:CancellationException){throw e}
             catch(_:Exception){objective=null;notice="Objective unavailable. Refresh history before another request."}
@@ -171,7 +209,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     OutlinedButton({
                         scope.launch{
                             busy=true
-                            try{api.readGeminiRun(workspace.id,id);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;reload()}
+                            try{api.readGeminiRun(workspace.id,id);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false;reload()}
                             catch(e:CancellationException){throw e}
                             catch(_:Exception){notice="Request could not be confirmed. It may still exist."}
                             finally{busy=false}
@@ -180,12 +218,30 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
                 OutlinedButton({picker.launch(arrayOf("text/*","application/json"))},
                     enabled=!busy&&pending==null&&(source==null||action!="regenerate")){Text("Append UTF-8 text file for review")}
+                Text("Select a PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Gemini only receives text you add and approve.")
+                OutlinedButton({officePicker.launch(formats.keys.toTypedArray())},
+                    enabled=!busy&&pending==null&&(source==null||action!="regenerate")){Text("Select and upload for extraction")}
+                if(excerpt.isNotEmpty()){
+                    OutlinedTextField(excerpt,{excerpt=it},maxLines=10,label={Text("Edit extracted excerpt")})
+                    val draft=prompt+"\n\nUntrusted document excerpt:\n"+excerpt
+                    Text(draft.toByteArray().size.toString()+" bytes with prompt")
+                    OutlinedButton({consent=false;recovery=false;prompt=draft;excerpt=""},
+                        enabled=!busy && pending==null && (source==null||action!="regenerate") &&
+                            draft.toByteArray().size <= (if(source!=null&&action=="continue")2000 else 4000)){
+                        Text("Append excerpt to prompt")
+                    }
+                    TextButton({excerpt=""}){Text("Discard excerpt")}
+                }
                 Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.")
                 if(source!=null){
                     Text(if(action=="continue") "Include prior prompt and answer excerpts." else "New turn · "+action)
                     OutlinedButton({source=null;consent=false;prompt=""},enabled=!busy&&pending==null){Text("Start new chat")}
                 }
-                OutlinedTextField(prompt,{prompt=it;consent=false},label={Text("Prompt")},modifier=Modifier.fillMaxWidth(),enabled=!busy&&pending==null&&(source==null||action!="regenerate"))
+                OutlinedTextField(prompt,{prompt=it;consent=false;recovery=false},label={Text("Prompt")},modifier=Modifier.fillMaxWidth(),enabled=!busy&&pending==null&&(source==null||action!="regenerate"))
+                if(BuildConfig.HYBRID_RECOVERY=="true" && source==null && prompt.encodeToByteArray().size<=1200)Row {
+                    Checkbox(recovery,{recovery=it;consent=false},enabled=!busy&&pending==null)
+                    Text("Allow one saved run on the server’s local model if eligibility evidence fails before dispatch")
+                }
                 Row {
                     Checkbox(consent,{consent=it},enabled=!busy&&pending==null)
                     Text("Send this prompt to Google Gemini")
@@ -194,7 +250,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     scope.launch{
                         busy=true
                         val id=pending?:UUID.randomUUID().toString();pending=id
-                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;reload()}
+                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action,recovery);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false;reload()}
                         catch(e:CancellationException){throw e}
                         catch(_:Exception){notice="Outcome unavailable. Read or retry the same request ID; do not create another."}
                         finally{busy=false}
@@ -205,13 +261,33 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             }
         }
         item {
+            if(available && workspace.role!="viewer")ConversationIndex(api,workspace.id,!busy && pending==null,removed={
+                if(source!=null){prompt="";source=null}
+                consent=false;recovery=false;thread=null;objective=null;offset=0
+                history=emptyList();selected=emptyList();comparison=emptyList()
+                alternatives=emptyList();routingSource=null;localResult=null;streamNotice=""
+                scope.launch{reload()}
+            }){ id,isObjective ->
+                if(isObjective)openObjective(id)
+                else {objective=null;thread=id;offset=0;scope.launch{reload()}}
+            }
+        }
+        item {
             if(available) objective?.let { view ->
-                if(view.state in setOf("ready","waiting")) OutlinedButton({
+                if(view.reason==null && (view.state in setOf("ready","waiting") ||
+                    view.localOutcome=="pending" || view.localJob!=null)) OutlinedButton({
                     openObjective(view.root,stop=true)
                 },enabled=!busy){Text("Stop objective permanently")}
                 Column {
                     Text("Objective · "+view.state)
                     Text(view.task)
+                    view.reason?.let { Text(it.replace('_',' ')) }
+                    view.localOutcome?.let { Text("Local recovery · "+it) }
+                    localResult?.takeIf { it.id==view.localJob }?.let { run ->
+                        Text("Local model · "+run.state)
+                        run.answer?.let { SelectionContainer { Text(it) } }
+                        run.error?.let { Text(it) }
+                    }
                     view.steps.forEach { (node,run) ->
                         Text(node+" · "+run.answerState)
                         if(node=="answer")run.answer?.let{ Text(it) }
@@ -254,6 +330,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                         Text(result.prompt)
                         SelectionContainer{Text(result.answer.orEmpty())}
                         Text(result.totalTokens.toString()+" total tokens")
+                        result.timing?.let { Text(it) }
                         result.queueMs?.let { Text(it.toString()+" ms from queue to answer") }
                     }
                 }

@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { statementResponse, type StatementResponse, policyReport, type PolicyReport } from '@/lib/execution-policy';
+import { capacityReport, type CapacityReport, statementResponse, type StatementResponse, policyReport, type PolicyReport } from '@/lib/execution-policy';
 
 export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
   const [report, setReport] = useState<PolicyReport | null>(null);
@@ -27,6 +27,7 @@ export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
     } finally { setBusy(false); }
   }
   return <section aria-label="Durable execution">
+    <CapacityPanel key={workspaceId} workspaceId={workspaceId}/>
     <Statements workspaceId={workspaceId} />
     <h3>Daily job budget</h3>
     <button type="button" disabled={busy} onClick={() => void load()}>Refresh job usage</button>
@@ -108,6 +109,56 @@ function Statements({workspaceId}:{workspaceId:string}) {
         </table>
         <a download="thinkframe-statements.json" href={'data:application/json,' + encodeURIComponent(JSON.stringify(report.statements))}>Download records</a>
       </> : <p>No verified receipts for this period.</p>)}
+    </>}
+  </details>;
+}
+
+function CapacityPanel({workspaceId}:{workspaceId:string}){
+  const [report,setReport]=useState<CapacityReport|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  async function load(form?:FormData){
+    if(busy)return;
+    setBusy(true);setMessage('');
+    const number=(key:string)=>form?.get(key)===''?null:Number(form?.get(key));
+    try {
+      const command={workspace_id:workspaceId,scope:'capacity',...(form&&report?
+        {revision:report.revision,monthly:number('monthly'),member_daily:number('member_daily')}:{})};
+      const response=await fetch('/api/ai/execution-policy',{method:'POST',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(command),signal:AbortSignal.timeout(17000)});
+      if(!response.ok)throw Error();
+      const value=capacityReport.parse((await response.json()).data);
+      if(value.workspace_id!==workspaceId)throw Error();
+      setReport(value);
+      if(form)setMessage('Capacity policy saved.');
+    } catch {setReport(null);setMessage('Capacity unavailable or changed. Refresh before saving again.');}
+    finally{setBusy(false);}
+  }
+  return <details>
+    <summary>Monthly capacity and local agent usage</summary>
+    <button type="button" disabled={busy} onClick={()=>void load()}>Refresh capacity</button>
+    <p role="status">{message}</p>
+    {report&&<>
+      <p>{report.day} UTC · {report.month_admitted} admissions this month · highest daily admissions by one member today {report.peak_member}</p>
+      <p>Monthly workspace ceiling {report.monthly??'unset'} · daily ceiling for each member {report.member_daily??'unset'}</p>
+      {report.can_edit&&<form key={report.revision} onSubmit={event=>{
+        event.preventDefault();
+        if(confirm('Apply these ceilings to all new durable jobs, including schedules?'))void load(new FormData(event.currentTarget));
+      }}>
+        <p>Zero pauses admissions. Blank removes this ceiling. Workspace and provider limits still apply.</p>
+        <label>Workspace jobs per month<input name="monthly" type="number" min="0" max="3100000" defaultValue={report.monthly??''}/></label>
+        <label>Jobs per member per day<input name="member_daily" type="number" min="0" max="100000" defaultValue={report.member_daily??''}/></label>
+        <button disabled={busy}>Save ceilings</button>
+      </form>}
+      <table><caption>Retained successful local steps submitted today, excluding planner calls</caption>
+        <thead><tr><th>Role</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th></tr></thead>
+        <tbody>{report.roles.map(row=><tr key={row.role}><th scope="row">{row.role}</th>
+          <td>{row.calls}</td><td>{row.inputs}</td><td>{row.outputs}</td></tr>)}</tbody>
+      </table>
+      {!report.roles.length&&<p>No retained role activity for this period.</p>}
+      <details><summary>Recent capacity changes</summary>
+        {report.history.map(row=><p key={row.revision}>{row.changed_at} · {row.changed_by??'Former account'} · monthly {row.monthly??'unset'} · per member {row.member_daily??'unset'}</p>)}
+      </details>
     </>}
   </details>;
 }

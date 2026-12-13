@@ -35,6 +35,15 @@ export default function IntegrationsWorkspace({workspaceId,local,gemini,workflow
       {local&&<><button disabled={busy} onClick={()=>void load(true)}>{busy?'Checking…':'Refresh local health'}</button>
         <p role="status">{message|| (status?'Listener: '+status.state:'Health not yet available.')}</p>
         {status&&<p>Observed {new Date(status.observed_at_ms).toLocaleTimeString()} · {status.cached?'Short-lived display cache':'Live observation'}</p>}
+        {status?.registry && <details><summary>Approved local models for this workspace</summary>
+          {!status.registry.length&&<p>No local artifacts authorized.</p>}
+          {status.registry.map(profile=><article key={profile.digest}>
+            <h4>{profile.name} · {profile.revision}</h4>
+            <p>{profile.engine} · {profile.devices.join(' / ')} · up to {profile.max_output} output tokens</p>
+            <p>{profile.digest===status.deployment?.digest?'Configured here':'Requires an operator deployment'}</p>
+            <code style={{overflowWrap:'anywhere'}}>{profile.digest}</code>
+          </article>)}
+        </details>}
         {status?.deployment && <details><summary>Configured model · {status.deployment.engine} · {status.deployment.device}</summary>
           <p>{status.deployment.slots} inference slots · {status.deployment.context_tokens} context tokens · {status.deployment.maximum_output} maximum output tokens</p>
           <p>{status.deployment.engine==='llama.cpp'?'GGUF':'Manifest'} SHA-256</p>

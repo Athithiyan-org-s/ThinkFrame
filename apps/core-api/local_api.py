@@ -7,7 +7,7 @@ from time import time_ns
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
-from tool_registry import ToolRegistry, ToolRequest, ToolUnavailable
+from tool_registry import CAPABILITIES, ToolRegistry, ToolRequest, ToolUnavailable
 
 import httpx
 from fastapi import HTTPException, Request
@@ -19,6 +19,7 @@ from knowledge_context import authorize_workspace, live_rows, visible_context, c
 from durable_worker import JobFailure
 from local_agent import AgentPolicy, LocalPlanResult, execute_direct_objective
 from local_run_contracts import local_database
+import local_registry
 from local_inference import LocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, enabled
 from offline_api import Bearer, rpc
 from provider_contracts import Message
@@ -47,6 +48,7 @@ def configured_deployment():
 
 
 class LocalStatus(BaseModel):
+    registry: list[local_registry.Profile] | None = None
     deployment: ModelDeployment | None = None
     model_config=ConfigDict(extra="forbid")
     workspace_id: UUID
@@ -62,7 +64,7 @@ class LocalStatus(BaseModel):
 class AnswerToolGrant(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     agent: Literal["answer","analyze","compose","outline","critique"]
-    tool: Literal["text_stats", "sha256"]
+    tool: Literal["text_stats", "sha256", "line_diff"]
 
 
 class JournalEntry(BaseModel):
@@ -72,7 +74,7 @@ class JournalEntry(BaseModel):
     workspace_id: UUID
     created_at: datetime
     agent: Literal["answer","analyze","compose","outline","critique"]
-    tool: Literal["text_stats","sha256"]
+    tool: Literal["text_stats","sha256","line_diff"]
     state: Literal["requested","returned","rejected"]
 
 
@@ -241,17 +243,19 @@ def install_local_routes(app, credentials, authenticated_user, client):
                 user_id=await authenticated_user(upstream,headers)
                 await authorize_workspace(upstream,headers,workspace_id,user_id)
                 local=local_database(origin)
-                if local and enabled():
+                profiles = local_registry.inventory(workspace_id) if local and local_registry.configured() else None
+                eligible = profiles is None or any(local_registry.permitted(profile) for profile in profiles)
+                if local and enabled() and eligible:
                     from redis_coordination import display_health
                     state,observed,cached=await display_health(origin,workspace_id,runtime.health,fresh=fresh)
                 else:
                     state,observed,cached="disabled",time_ns()//1_000_000,False
                 await authorize_workspace(upstream,headers,workspace_id,user_id)
                 from local_run_contracts import enabled as durable_enabled
-                return LocalStatus(workspace_id=workspace_id,state=state,deployment=configured_deployment() if local else None,observed_at_ms=observed,cached=cached,
+                return LocalStatus(workspace_id=workspace_id,state=state,registry=profiles,deployment=configured_deployment() if local and eligible else None,observed_at_ms=observed,cached=cached,
                     durable_configured=local and durable_enabled(),
                     semantic_configured=local and semantic_enabled())
-        except (TimeoutError,httpx.HTTPError,ValueError,TypeError,AttributeError):
+        except (TimeoutError,httpx.HTTPError,ValueError,TypeError,AttributeError,OSError,RecursionError):
             raise HTTPException(503,"Local status unavailable") from None
 
     @app.post("/v1/local/chat", response_model=LocalChatResult)
@@ -336,6 +340,8 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     nonlocal claimed, activity
                     if claimed or not body.grant or role != body.grant.agent:
                         return None
+                    if not CAPABILITIES[body.grant.tool].agent_grant:
+                        raise HTTPException(403, "Tool unavailable to agents")
                     # No suspension between checking and consuming the grant.
                     claimed = True
                     # Bind the grant to the exact user input. Neither the model

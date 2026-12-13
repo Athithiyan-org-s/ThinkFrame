@@ -120,3 +120,4 @@
 !web_session_postgres.py
 
 !artifact_dispatch.py
+!local_registry.py

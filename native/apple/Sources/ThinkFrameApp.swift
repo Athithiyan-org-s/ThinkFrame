@@ -92,6 +92,7 @@ struct WorkspaceView: View {
             if membership.workspaces?.kind == "organization" {
                 Section("Organization sharing") {
                     NavigationLink("Approvals") { ApprovalView(api: api, membership: membership) }
+                    if membership.role != "viewer" { NavigationLink("Projects") { Boards(api:api, workspace:membership.id) } }
                 }
             }
             Section("Gemini") {
@@ -168,6 +169,8 @@ struct LocalRunsView: View {
     @State private var history: [LocalRun] = []
     @State private var prompt = ""
     @State private var mode = "chat"
+    @State private var policy = LocalPolicy()
+    @State private var collection = ""
     @State private var documents = false
     @State private var memories = false
     @State private var parent: UUID?
@@ -194,6 +197,18 @@ struct LocalRunsView: View {
                 if available && membership.role != "viewer" {
                     Picker("Mode", selection: $mode) { Text("Chat").tag("chat"); Text("Team").tag("team") }
                         .onChange(of: mode) { _, _ in parent = nil; pendingID = UUID() }
+                    if mode == "team" {
+                        DisclosureGroup("Allowed specialists and budget") {
+                            ForEach(LocalPolicy.specialties,id:\.self) { role in
+                                Toggle(role.capitalized,isOn:Binding(get:{ policy.roles.contains(role) },set:{ enabled in
+                                    policy.roles = LocalPolicy.specialties.filter { $0 == role ? enabled : policy.roles.contains($0) }
+                                }))
+                            }
+                            Stepper("Support tokens up to \(policy.support_tokens)",value:$policy.support_tokens,in:0...768,step:64)
+                            Stepper("Parallel slots \(policy.parallelism)",value:$policy.parallelism,in:1...2)
+                            Text("The planner may use fewer specialists. Zero support tokens or no roles requests one direct answer.").font(.caption)
+                        }.disabled(busy).onChange(of:policy) { _,_ in pendingID = UUID() }
+                    }
                     if let parent {
                         Text("Continuing: " + parent.uuidString)
                         Button("Start new conversation") { self.parent = nil; pendingID = UUID() }
@@ -203,6 +218,11 @@ struct LocalRunsView: View {
                     if parent == nil {
                         Toggle("Retrieve visible documents", isOn:$documents)
                             .onChange(of: documents) { _, _ in pendingID = UUID() }
+                        if documents {
+                            TextField("Collection name (blank for all)", text:$collection)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .onChange(of:collection) { _,_ in pendingID = UUID() }
+                        }
                         Toggle("Use visible memories", isOn:$memories)
                             .onChange(of: memories) { _, _ in pendingID = UUID() }
                         if documents || memories {
@@ -302,8 +322,10 @@ struct LocalRunsView: View {
         defer { busy = false }
         do {
             _ = try await api.submitLocalRun(workspace: membership.id,id: pendingID,prompt: prompt,mode: mode,parent: parent,
-                documents:parent == nil && documents,memories:parent == nil && memories)
-            documents = false; memories = false
+                documents:parent == nil && documents,memories:parent == nil && memories,
+                collection:collection.trimmingCharacters(in:.whitespacesAndNewlines),
+                policy:mode == "team" ? policy : nil)
+            documents = false; memories = false; collection = ""
             prompt = ""; parent = nil; pendingID = UUID()
             await reload()
         } catch { notice = "Run outcome unavailable. Refresh before changing or retrying the request." }

@@ -4,7 +4,7 @@ This is the source-of-truth checklist for the sequential implementation prompts 
 
 **Binding scope:** [TECH_STACK_FINAL.md](architecture/TECH_STACK_FINAL.md), [ADR-008](architecture/adr/ADR-008-mandatory-polyglot-stack.md), and [roadmap](ROADMAP.md) govern all phases. Gemini-only BYOK supersedes multi-provider and 200+ requirements for Phase 06. Historical evidence and statuses below are preserved.
 
-**Continuation after 967fa29** — The [source checklist](migration/INTEGRATION_IMPLEMENTATION.md#continuation-from-967fa29) records implementation by commit. The [next increments](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-03703f7) cover consented recovery, workflows, native routing, isolated previews and approved delivery. Phase acceptance is unchanged.
+**Continuation after 967fa29** — The [source checklist](migration/INTEGRATION_IMPLEMENTATION.md#continuation-from-967fa29) records implementation by commit. The [next increments](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-03703f7) cover consented recovery, workflows, native routing, isolated previews and approved delivery. See [adaptive runtime, policy and compute changes](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-d92c96a). Phase acceptance is unchanged.
 
 **Integration draft:** [PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90) delivers consolidated implementation with the owner's implementation-only process. Track current source coverage and open requirements in the [roadmap](ROADMAP.md) and [integration record](migration/INTEGRATION_IMPLEMENTATION.md). Earlier evidence below applies to its original revision. Hosted Auth, production activation, payments and paid AI require separate authorization.
 
@@ -89,3 +89,5 @@ credential provenance remain separate acceptance gates.
 See [Phase 06 crosswalk](PHASE06_CONSOLIDATED_IMPLEMENTATION.md) for the
 candidate scope and outstanding live acceptance. Phase 04/05 remaining
 acceptance is deferred until after Phase 21 implementation.
+
+[Subsequent source changes](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-94efabb) include adaptive private context, retained thread deletion, scheduled tool lifetime restrictions and native project, attachment, approval and recovery interfaces. Existing release gates are unchanged.

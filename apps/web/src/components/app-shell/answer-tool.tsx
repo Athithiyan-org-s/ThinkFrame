@@ -32,9 +32,11 @@ export function AnswerGrant({workspaceId,agent,setAgent,tool,setTool,busy}: {
       <select value={tool} onChange={event => setTool(event.target.value as AnswerTool | '')}>
         <option value="">No tool access</option>
         <option value="text_stats">Count words, lines and characters</option>
+        <option value="line_diff">Compare two versions by line</option>
         <option value="sha256">Compute SHA-256</option>
       </select>
     </label>
+    {tool==='line_diff' && <p>Paste both versions into the prompt, separated by a line containing <code>--- revised ---</code>. Up to 512 lines each. The tool counts retained, removed and added lines.</p>}
     <p>Unused permissions expire with the request. A specialist can include findings in its reply.</p>
     <details><summary>Personal tool journal</summary>
       <button type="button" onClick={()=>void load()}>Load latest requests</button>

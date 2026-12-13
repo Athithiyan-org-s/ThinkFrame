@@ -32,12 +32,15 @@ class Create(WorkflowPlan):
     interval_minutes: int|None=Field(default=None,strict=True,ge=15,le=1440)
     max_runs: int=Field(strict=True,ge=1,le=100)
     consent: Literal[True]
+    answer_tool: Literal["text_stats", "sha256"] | None = None
     objective_node: str | None = None
     objective: str | None = Field(default=None, max_length=600, repr=False)
     objective_consent: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def schedule(self):
+        if self.answer_tool and (not self.objective_consent or len(self.plan)>7):
+            raise ValueError("A result tool needs consent and one available node")
         if self.objective_consent:
             if (not self.objective or not self.objective.strip() or len(self.objective.encode()) > 1000
                     or self.objective_node not in {node.id for node in self.plan}):
@@ -72,8 +75,11 @@ class Schedule(WorkflowPlan):
     state: Literal["active","paused","finished","revoked","expired"]
     revision: int=Field(ge=1,le=2147483647)
     next_at: datetime|None
+    answer_tool: Literal["text_stats", "sha256"] | None = None
     objective_node: str | None = None
     objective: str | None = Field(default=None, max_length=600, repr=False)
+    answer_job: UUID | None = None
+    answer_outcome: Literal["queued","capacity_skipped","answer_unavailable","authorization_expired"] | None = None
     objective_job: UUID | None = None
     objective_outcome: Literal["queued","capacity_skipped","node_unavailable","context_too_large","authorization_expired"] | None = None
     last_job_id: UUID|None
@@ -131,12 +137,15 @@ def install_workflow_schedule_routes(app,credentials,authenticated_user,client):
                                 or os.getenv("THINKFRAME_SCHEDULED_OBJECTIVES") != "true"):
                             raise HTTPException(404, "Local objective scheduling disabled")
                         command = "schedule_objective"
+                        if body.answer_tool:
+                            command = "schedule_answer_tool"
+                            params["p_tool"] = body.answer_tool
                         params.update(p_node=body.objective_node, p_objective=body.objective)
                     result=bind(await rpc(upstream,headers,command,{
                         **params,"p_title":body.title,"p_plan":[node.model_dump(exclude_none=True) for node in body.plan],
                         "p_trigger":body.trigger_kind,"p_interval":body.interval_minutes,"p_max_runs":body.max_runs,
                         "p_consent":True},Schedule))
-                    if (result.objective_node, result.objective) != (body.objective_node, body.objective):
+                    if (result.objective_node, result.objective, result.answer_tool) != (body.objective_node, body.objective, body.answer_tool):
                         raise HTTPException(409, "Schedule objective conflict")
                     if (result.title,result.plan,result.trigger_kind,result.interval_minutes,result.max_runs)!=(
                         body.title,body.plan,body.trigger_kind,body.interval_minutes,body.max_runs):

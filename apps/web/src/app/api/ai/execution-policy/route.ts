@@ -1,4 +1,4 @@
-import { policyRequest, policyReport } from '@/lib/execution-policy';
+import { capacityReport, policyRequest, policyReport } from '@/lib/execution-policy';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 import { configuredSameOrigin } from '@/server/request-origin';
 import { boundedText } from '@/server/ai/python-offline';
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       await response.body?.cancel();
       return fail([400,401,403,404,409,413,422,429].includes(response.status) ? response.status : 503);
     }
-    const data = policyReport.parse(JSON.parse(await boundedText(response, 65536)));
+    const data = ("scope" in cmd ? capacityReport : policyReport).parse(JSON.parse(await boundedText(response, 65536)));
     if (data.workspace_id !== cmd.workspace_id.toLowerCase()) return fail(502);
     return Response.json({ data }, { headers });
   } catch { return fail(503); }

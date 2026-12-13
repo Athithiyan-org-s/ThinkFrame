@@ -11,7 +11,7 @@ export const agentPolicy=z.object({
   support_tokens:z.number().int().min(0).max(768),parallelism:z.number().int().min(1).max(2),
 }).strict().refine(p=>new Set(p.roles).size===p.roles.length);
 export type AgentPolicy=z.infer<typeof agentPolicy>;
-const answerGrant = z.object({ agent: z.enum(['answer','analyze','compose','outline','critique']), tool: z.enum(['sha256','text_stats']) }).strict();
+const answerGrant = z.object({ agent: z.enum(['answer','analyze','compose','outline','critique']), tool: z.enum(['sha256','text_stats','line_diff']) }).strict();
 export type ToolAgent = z.infer<typeof answerGrant>['agent'];
 export const toolHistory=z.array(answerGrant.extend({
   id, actor_id:id, workspace_id:id, created_at:z.string(),
@@ -109,6 +109,8 @@ export const dataProfile = z.object({
 export const directResult = z.object({
   tool_activity: answerGrant.extend({
     invocation_id: id, data: z.union([
+      z.object({added:z.number().int().min(0).max(512),removed:z.number().int().min(0).max(512),
+        unchanged:z.number().int().min(0).max(512)}).strict(),
       z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict(),
       z.object({bytes:z.number(),characters:z.number(),lines:z.number(),words:z.number()}).strict(),
     ]),

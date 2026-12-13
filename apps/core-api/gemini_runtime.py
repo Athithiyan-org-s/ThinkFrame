@@ -23,7 +23,7 @@ from runtime_vault import ClaimQuery, RuntimeVaultBroker, RuntimeVaultError
 
 T = TypeVar("T")
 BeforeDispatch = Callable[[], Awaitable[None]]
-HoldAnswer = Callable[[str, str, TokenUsage], Awaitable[None]]
+HoldAnswer = Callable[[str, str, TokenUsage, int, int], Awaitable[None]]
 
 
 async def _cancellable(operation: Callable[[], Awaitable[T]], cancel: asyncio.Event | None, timeout: float) -> T:
@@ -130,6 +130,7 @@ async def _execute_claimed_gemini(
     started = monotonic_ns()
     deadline = asyncio.get_running_loop().time() + request.timeout_seconds
     first_text = None
+    stream_start = None
     usage = None
     ceiling = None
     phase = "plan"
@@ -192,7 +193,7 @@ async def _execute_claimed_gemini(
             phase = "stream"
 
             async def read_stream():
-                nonlocal dispatched, first_text, usage, answer_bytes, finish_reason
+                nonlocal dispatched, first_text, usage, answer_bytes, finish_reason, stream_start
                 check_cancel()
                 if (grant.claimed_until - clock()).total_seconds() <= 0.5:
                     raise RuntimeErrorCode("CREDENTIAL_LEASE_EXPIRED")
@@ -207,6 +208,7 @@ async def _execute_claimed_gemini(
                         check_cancel()
                         if not _live_scope(request, candidate) or (grant.claimed_until - clock()).total_seconds() <= 0.5:
                             raise RuntimeErrorCode("CREDENTIAL_LEASE_EXPIRED")
+                    stream_start = elapsed()
                     dispatched = True
                     async with client.stream("POST", prepared.url, json=prepared.body, headers=prepared.headers) as response:
                         status = response.status_code
@@ -250,6 +252,7 @@ async def _execute_claimed_gemini(
             if remaining <= 0:
                 raise RuntimeErrorCode("CREDENTIAL_LEASE_EXPIRED")
             await _cancellable(read_stream, cancel, remaining)
+            stream_end = elapsed()
             check_cancel()
             phase = "settle"
             settling = True
@@ -268,7 +271,10 @@ async def _execute_claimed_gemini(
                     and usage.total_tokens >= usage.input_tokens + usage.output_tokens
                     and "".join(pieces).strip()):
                 check_cancel()
-                await hold_answer("".join(pieces), finish_reason, usage)
+                if stream_start is None or first_text is None:
+                    raise RuntimeErrorCode("ACCOUNTING_PENDING")
+                await hold_answer("".join(pieces), finish_reason, usage,
+                                  first_text - stream_start, stream_end - stream_start)
             # Gemini's token metadata does not prove a monetary zero charge.
             return result("TOKEN_CEILING_EXCEEDED" if over_bound else "ACCOUNTING_PENDING")
     except (RuntimeErrorCode, RuntimeVaultError, ProviderStreamError) as error:
