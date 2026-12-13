@@ -10,14 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SOCKET = "/run/thinkframe/tools/tool.sock"
 MAX_FRAME = 64 * 1024
-ALLOWED = ("text_stats", "sha256", "json_keys")
+ToolName = Literal["text_stats", "sha256", "json_keys", "media_info"]
 
 
 class ToolRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     invocation_id: UUID
     workspace_id: UUID
-    name: Literal["text_stats", "sha256", "json_keys"]
+    name: ToolName
     input: str = Field(max_length=16384, repr=False)
 
 
@@ -70,7 +70,7 @@ class ToolRegistry:
                     raise ValueError("Invalid invocation binding")
                 if result.error:
                     if result.error not in {"INVALID_INPUT", "INVALID_JSON", "JSON_OBJECT_REQUIRED",
-                                            "JSON_KEYS_EXCEED_BOUND", "TOOL_NOT_ALLOWED"}:
+                                            "JSON_KEYS_EXCEED_BOUND", "TOOL_NOT_ALLOWED", "INVALID_MEDIA_SAMPLE"}:
                         raise ValueError("Invalid tool error")
                 else:
                     data = result.data
@@ -79,6 +79,8 @@ class ToolRegistry:
                     elif request.name == "text_stats":
                         valid = set(data) == {"bytes", "characters", "words", "lines"} and all(
                             type(v) is int and 0 <= v <= 16384 for v in data.values())
+                    elif request.name == "media_info":
+                        valid = valid_media_result(data)
                     else:
                         valid = set(data) == {"keys"} and isinstance(data["keys"], list) and len(data["keys"]) <= 128 and all(
                             isinstance(k, str) and len(k.encode()) <= 256 for k in data["keys"])
@@ -95,3 +97,29 @@ class ToolRegistry:
                         await writer.wait_closed()
                     except OSError:
                         pass
+
+
+def valid_media_result(data: dict) -> bool:
+    if (set(data) != {"bytes", "sha256", "metadata"}
+            or type(data["bytes"]) is not int or not 8 <= data["bytes"] <= 4096
+            or not isinstance(data["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", data["sha256"])
+            or not isinstance(data["metadata"], dict)):
+        return False
+    metadata = data["metadata"]
+    match metadata.get("format"):
+        case "png":
+            ranges = {"width": (1, 1000000), "height": (1, 1000000)}
+        case "pcm-wav":
+            ranges = {
+                "channels": (1, 8), "sample_rate": (1, 384000), "bits_per_sample": (8, 32),
+                "frames": (0, 4096), "duration_ms": (0, 4096000),
+            }
+        case "mp4-container":
+            return (metadata.keys() == {"format", "major_brand"}
+                    and metadata["major_brand"] in ("isom", "iso2", "mp41", "mp42", "avc1", "M4V "))
+        case _:
+            return False
+    return metadata.keys() == {"format", *ranges} and all(
+        type(metadata[key]) is int and low <= metadata[key] <= high
+        for key, (low, high) in ranges.items()
+    )

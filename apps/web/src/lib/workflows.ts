@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const toolNames = ['text_stats', 'sha256', 'json_keys'] as const;
+export const toolNames = ['text_stats', 'sha256', 'json_keys', 'media_info'] as const;
 const id = z.string().uuid();
 const nodeName = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
 export const workflowNode = z.object({
@@ -8,7 +8,8 @@ export const workflowNode = z.object({
   tool: z.enum(toolNames),
   input: z.string().max(8192).nullable().optional(),
   from_node: nodeName.nullable().optional(),
-}).strict().refine(n => (typeof n.input === 'string') !== (typeof n.from_node === 'string'));
+}).strict().refine(n => (typeof n.input === 'string') !== (typeof n.from_node === 'string'))
+  .refine(n => n.tool !== 'media_info' || (typeof n.input === 'string' && /^(?:[0-9a-f]{2}){8,4096}$/.test(n.input)));
 export const planSchema = z.array(workflowNode).min(1).max(8).superRefine((plan, ctx) => {
   const seen = new Set<string>();
   for (const node of plan) {

@@ -1,12 +1,12 @@
 """Fixed pure-tool workflow execution; SQL owns the immutable plan and lease."""
 import json
 import os
-from typing import Literal
+import re
 from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from durable_worker import JobFailure, WorkerUnavailable
-from tool_registry import ToolRegistry, ToolRequest, ToolUnavailable
+from tool_registry import ToolName, ToolRegistry, ToolRequest, ToolUnavailable
 
 
 def enabled():
@@ -16,7 +16,7 @@ def enabled():
 class Node(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
-    tool: Literal["text_stats", "sha256", "json_keys"]
+    tool: ToolName
     input: str | None = Field(default=None, max_length=8192, repr=False)
     from_node: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,39}$")
 
@@ -26,6 +26,10 @@ class Node(BaseModel):
             raise ValueError("Exactly one input source required")
         if self.input is not None and len(self.input.encode()) > 8192:
             raise ValueError("Input exceeds byte limit")
+        if self.tool == "media_info" and (
+            self.input is None or not re.fullmatch(r"(?:[0-9a-f]{2}){8,4096}", self.input)
+        ):
+            raise ValueError("Expected a bounded media sample")
         return self
 
 

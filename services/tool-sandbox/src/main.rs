@@ -2,6 +2,8 @@
 //! No filesystem operations, child processes, dynamic code, networking or credentials.
 #![forbid(unsafe_code)]
 
+mod media;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -51,6 +53,7 @@ fn execute(req: &Request) -> Result<Value, &'static str> {
             "lines": req.input.lines().count()
         })),
         "sha256" => Ok(json!({"sha256": format!("{:x}", Sha256::digest(req.input.as_bytes()))})),
+        "media_info" => media::inspect(&req.input),
         "json_keys" => {
             let value: Value = serde_json::from_str(&req.input).map_err(|_| "INVALID_JSON")?;
             let object = value.as_object().ok_or("JSON_OBJECT_REQUIRED")?;

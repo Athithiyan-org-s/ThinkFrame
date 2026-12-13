@@ -122,6 +122,14 @@ export const navigationGroups: NavigationGroup[] = [
         description: 'Local text concepts, scripts and storyboards',
         availability: 'planned',
       },
+      {
+        label: 'Media',
+        phaseOwner: 'Phase 16',
+        href: '/app/media',
+        icon: 'file',
+        description: 'Inspect bounded image, audio and video container samples',
+        availability: 'planned',
+      },
     ],
   },
   {

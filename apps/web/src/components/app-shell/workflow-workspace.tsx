@@ -3,7 +3,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
 import {planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
 
-type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string};
+type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string;filename?:string};
 async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Promise<unknown>{
   const response=await fetch(schedule?'/api/ai/workflow-schedules':'/api/ai/workflows',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(command),cache:'no-store',signal:AbortSignal.timeout(17000)
@@ -12,8 +12,12 @@ async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Prom
   return z.object({data:z.unknown()}).parse(await response.json()).data;
 }
 const terminal=new Set(['succeeded','failed','cancelled','reconciliation_required']);
-export default function WorkflowWorkspace({workspaceId,schedules}:{workspaceId:string;schedules:boolean}){
-  const [nodes,setNodes]=useState<Draft[]>([{key:'first',tool:'text_stats',source:'',input:''}]);
+export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false}:{
+  workspaceId:string;
+  schedules:boolean;
+  mediaOnly?:boolean;
+}){
+  const [nodes,setNodes]=useState<Draft[]>([{key:'first',tool:mediaOnly?'media_info':'text_stats',source:'',input:''}]);
   const [runs,setRuns]=useState<WorkflowRun[]>([]);
   const [saved,setSaved]=useState<WorkflowSchedule[]>([]);
   const [busy,setBusy]=useState(false);
@@ -71,9 +75,31 @@ export default function WorkflowWorkspace({workspaceId,schedules}:{workspaceId:s
   };
   const blocked=busy||unconfirmed;
   const edit=(key:string,change:Partial<Draft>)=>{setConsent(false);setNodes(old=>old.map(n=>n.key===key?{...n,...change}:n));};
-  return <section aria-label="Workflow builder">
-    <h2>Workflow builder</h2>
-    <p>Chain up to eight local pure-tool steps. No external actions, arbitrary code or hosted model calls.</p>
+  async function loadMedia(key:string,file:File|undefined,input:HTMLInputElement){
+    edit(key,{input:'',filename:undefined});
+    if(!file)return;
+    if(file.size<8||file.size>4096){
+      input.value='';
+      setNotice('Choose a sample between 8 bytes and 4 KiB.');
+      return;
+    }
+    try{
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      if(input.files?.[0]!==file)return;
+      const encoded=Array.from(bytes, byte=>byte.toString(16).padStart(2,'0')).join('');
+      setNodes(old=>old.map(node=>node.key===key&&node.tool==='media_info'
+        ? {...node,input:encoded,filename:file.name}:node));
+      setNotice('');
+    }catch{
+      input.value='';
+      setNotice('The sample could not be read.');
+    }
+  }
+  return <section aria-label={mediaOnly?'Media inspection':'Workflow builder'}>
+    <h2>{mediaOnly?'Media inspection':'Workflow builder'}</h2>
+    {mediaOnly
+      ? <p>Queue a local header inspection for a small PNG, PCM WAV or MP4 sample. Results appear in workflow history.</p>
+      : <p>Chain up to eight local pure-tool steps. No external actions, arbitrary code or hosted model calls.</p>}
     <p role="status">{notice}</p>
     {unconfirmed&&<div>
       <button disabled={busy} onClick={()=>void refresh().catch(()=>setNotice('History unavailable.'))}>Refresh history</button>
@@ -82,15 +108,28 @@ export default function WorkflowWorkspace({workspaceId,schedules}:{workspaceId:s
     </div>}
     <fieldset disabled={blocked}><legend>Ordered tool steps</legend>
       {nodes.map((node,i)=><fieldset key={node.key}><legend>Step {i+1}</legend>
-        <label>Tool <select value={node.tool} onChange={e=>edit(node.key,{tool:e.target.value as Draft['tool']})}>{toolNames.map(t=><option key={t}>{t}</option>)}</select></label>
-        <label>Input source <select value={node.source} onChange={e=>edit(node.key,{source:e.target.value})}>
-          <option value="">Enter text</option>{nodes.slice(0,i).map((n,j)=><option key={n.key} value={n.key}>Step {j+1} result</option>)}
-        </select></label>
-        {!node.source&&<label>Input <textarea value={node.input} maxLength={8192} onChange={e=>edit(node.key,{input:e.target.value})}/></label>}
-        <button disabled={nodes.length===1} onClick={()=>{setConsent(false);setNodes(old=>old.filter(n=>n.key!==node.key).map(n=>n.source===node.key?{...n,source:''}:n));}}>Remove step {i+1}</button>
+        {!mediaOnly&&<label>Tool <select value={node.tool}
+          onChange={e=>edit(node.key,{tool:e.target.value as Draft['tool'],source:'',input:'',filename:undefined})}>
+          {toolNames.map(t=><option key={t}>{t}</option>)}
+        </select></label>}
+        {node.tool==='media_info'
+          ? <>
+              <label>Media sample, up to 4 KiB <input type="file" accept=".png,.wav,.mp4"
+                onChange={e=>void loadMedia(node.key,e.target.files?.[0],e.target)}/></label>
+              {node.filename&&<p>{node.filename}</p>}
+            </>
+          : <>
+              <label>Input source <select value={node.source} onChange={e=>edit(node.key,{source:e.target.value})}>
+                <option value="">Enter text</option>{nodes.slice(0,i).map((n,j)=><option key={n.key} value={n.key}>Step {j+1} result</option>)}
+              </select></label>
+              {!node.source&&<label>Input <textarea value={node.input} maxLength={8192} onChange={e=>edit(node.key,{input:e.target.value})}/></label>}
+            </>}
+        {!mediaOnly&&<button disabled={nodes.length===1} onClick={()=>{setConsent(false);setNodes(old=>old.filter(n=>n.key!==node.key).map(n=>n.source===node.key?{...n,source:''}:n));}}>Remove step {i+1}</button>}
       </fieldset>)}
-      <button disabled={nodes.length>=8} onClick={()=>{const key='draft'+counter.current++;setConsent(false);setNodes(old=>[...old,{key,tool:'sha256',source:old[old.length-1].key,input:''}]);}}>Add step</button>
-      <button onClick={()=>submit(false)}>Run workflow</button>
+      {!mediaOnly&&<button disabled={nodes.length>=8} onClick={()=>{const key='draft'+counter.current++;setConsent(false);setNodes(old=>[...old,{key,tool:'sha256',source:old[old.length-1].key,input:''}]);}}>Add step</button>}
+      <button disabled={mediaOnly&&!nodes[0]?.input} onClick={()=>submit(false)}>
+        {mediaOnly?'Inspect sample':'Run workflow'}
+      </button>
     </fieldset>
     {schedules&&<fieldset disabled={blocked}><legend>Schedule this immutable workflow</legend>
       <label>Title <input value={title} maxLength={120} onChange={e=>{setTitle(e.target.value);setConsent(false);}}/></label>
@@ -101,7 +140,7 @@ export default function WorkflowWorkspace({workspaceId,schedules}:{workspaceId:s
       <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Authorize these bounded recurring tool actions</label>
       <button disabled={!consent} onClick={()=>submit(true)}>Create schedule</button>
     </fieldset>}
-    <h2>Recent runs</h2>
+    <h2>Recent workflow runs</h2>
     {!runs.length&&<p>No runs yet.</p>}
     {runs.map(run=><article key={run.id}>
       <h3>{run.state}</h3><p>{run.id} · Attempt {run.attempt}/{run.max_attempts}</p>

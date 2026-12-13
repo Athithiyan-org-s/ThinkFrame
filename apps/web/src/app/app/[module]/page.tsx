@@ -34,7 +34,7 @@ export default async function ModulePlaceholder({
   const task = module === 'research' || module === 'coding' || module === 'documents' || module === 'data' || module === 'creative' ? module : null;
   const local = (task || ['chat', 'agents', 'agent-teams', 'local-ai'].includes(module))
     ? localMode() : null;
-  const workflow=module==='workflows'&&workflowsAvailable();
+  const workflow=(module==='workflows'||module==='media')&&workflowsAvailable();
   const approvals=module==='approvals'&&approvalsAvailable();
   const integrations=module==='integrations';
   if (
@@ -70,7 +70,7 @@ export default async function ModulePlaceholder({
       return <p role="alert">An active writable workspace is required.</p>;
     if(integrations)return <IntegrationsWorkspace key={member.workspace_id} workspaceId={member.workspace_id} local={Boolean(localMode())} gemini={process.env.PYTHON_GEMINI_BYOK_ENABLED==='true'} workflows={workflowsAvailable()} approvals={approvalsAvailable()}/>;
     if(approvals)return <ApprovalWorkspace key={member.workspace_id} workspaceId={member.workspace_id} actorId={user.id} role={member.role}/>;
-    if(workflow)return <WorkflowWorkspace key={member.workspace_id} workspaceId={member.workspace_id} schedules={schedulesAvailable()}/>;
+    if(workflow)return <WorkflowWorkspace key={member.workspace_id} workspaceId={member.workspace_id} schedules={module==='workflows'&&schedulesAvailable()} mediaOnly={module==='media'}/>;
     if (geminiContext)
       return <GeminiContextWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />;
     if (geminiAgent)
