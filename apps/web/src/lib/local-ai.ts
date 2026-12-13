@@ -16,6 +16,7 @@ export const localCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({
     ...scope, operation: z.literal('submit'), id, mode,
+    use_documents:z.boolean().optional(), use_memories:z.boolean().optional(),
     prompt: prompt.max(4000), max_output: maxOutput, parent_id: id.nullable(),
   }).strict(),
   z.object({
@@ -132,6 +133,10 @@ export const localRun = z.object({
   parent_id: id.nullable(),
   expires_at: z.string(),
   created_at: z.string(),
+  knowledge_refs: z.array(z.object({
+    kind:z.enum(['document','memory']), id, digest:z.string().regex(/^[a-f0-9]{64}$/),
+    revision:z.string().regex(/^[a-f0-9]{64}$/).nullish(), ordinal:z.number().int().min(0).max(511).nullish(),
+  }).strict()).min(1).max(6).nullish(),
   activity: z.array(z.object({
     id: taskId, role: step.shape.role,
     state: z.enum(['pending', 'running', 'completed', 'incomplete', 'skipped']),

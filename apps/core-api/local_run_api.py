@@ -11,7 +11,10 @@ from fastapi.responses import JSONResponse
 from fastapi import HTTPException, Request
 import httpx
 from pydantic import Field, TypeAdapter, ValidationError
-from local_api import DirectCommand
+from local_api import DirectCommand, ContextChatRequest, retrieve_context
+from knowledge_context import authorize_workspace, confirm_context
+from provider_contracts import Message
+from semantic_embeddings import semantic_enabled
 from local_inference import enabled as inference_enabled
 from offline_api import Bearer, rpc
 from local_run_contracts import Command, WorkflowObjective, ListRuns, LocalRun, ReadCancel, Submit, enabled, local_database
@@ -114,9 +117,26 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                     body = Submit(operation="submit", workspace_id=body.workspace_id, id=body.id,
                                   mode="team", prompt=prompt, max_output=512)
                 if isinstance(body,Submit):
-                    data=bind(await rpc(upstream,headers,"submit_local_ai_run",{
-                        **params,"p_mode":body.mode,"p_prompt":body.prompt,"p_max_output":body.max_output,
-                        "p_parent":str(body.parent_id) if body.parent_id else None},LocalRun))
+                    submission = {**params, "p_mode":body.mode, "p_prompt":body.prompt, "p_max_output":body.max_output}
+                    refs = []
+                    if body.use_documents or body.use_memories:
+                        if not semantic_enabled():
+                            raise HTTPException(404, "Semantic context unavailable")
+                        await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                        selection = ContextChatRequest(workspace_id=body.workspace_id, mode=body.mode,
+                            messages=[Message(role="user", content=body.prompt)], max_output_tokens=body.max_output,
+                            use_documents=body.use_documents, use_memories=body.use_memories)
+                        _, docs, memories = await retrieve_context(upstream, headers, selection, actor, durable_refs=refs)
+                        if not refs:
+                            raise HTTPException(409, "No matching references")
+                        await confirm_context(upstream, headers, body.workspace_id, docs, memories)
+                        data = bind(await rpc(upstream, headers, "submit_local_with_context",
+                                              {**submission, "p_refs":refs}, LocalRun))
+                    else:
+                        data = bind(await rpc(upstream, headers, "submit_local_ai_run", {
+                            **submission, "p_parent":str(body.parent_id) if body.parent_id else None}, LocalRun))
+                    if [ref.model_dump(mode="json", exclude_none=True) for ref in data.knowledge_refs or []] != refs:
+                        raise HTTPException(409, "Reference binding changed")
                     if (data.mode,data.prompt,data.max_output,data.parent_id)!=(body.mode,body.prompt,body.max_output,body.parent_id):
                         raise HTTPException(502,"Invalid local request binding")
                     return data

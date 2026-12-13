@@ -176,7 +176,8 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         setDirect(null);
         if (save && durable) {
           void send({ operation: 'submit', workspace_id: workspaceId,
-            id: crypto.randomUUID(), mode, prompt, max_output: maximum, parent_id: parent });
+            id: crypto.randomUUID(), mode, prompt, max_output: maximum, parent_id: parent,
+            use_documents: documents, use_memories: memories });
         } else if (mode === 'chat' && !documents && !memories && !tool) {
           void sendStream();
         } else {
@@ -194,11 +195,12 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         <p>Maximum {limit.toLocaleString()} UTF-8 bytes.</p>
         <label>Output token limit<input type="number" min={1} max={512} step={1} required value={maximum} onChange={(event) => setMaximum(Number(event.target.value))} disabled={busy} /></label>
         {!save && <AnswerGrant tool={tool} setTool={setTool} busy={busy} />}
-        {semantic && !save && <fieldset>
+        {semantic && !parent && <fieldset>
           <legend>Optional private local context</legend>
           <label><input type="checkbox" checked={documents} onChange={(event) => setDocuments(event.target.checked)} disabled={busy} /> Retrieve visible documents</label>
           <label><input type="checkbox" checked={memories} onChange={(event) => setMemories(event.target.checked)} disabled={busy} /> Use visible saved memories</label>
-          <p>Context-assisted requests are not saved or sent to a hosted model.</p>
+          <p>{save ? 'Source identifiers, task checkpoints and the response are saved locally. The response may contain excerpts even after a source expires.' :
+            'Context stays local and this request is not saved.'}</p>
         </fieldset>}
         <button className="button-primary" disabled={busy || !prompt.trim()}>{busy ? 'Working…' : save ? 'Queue local run' : 'Run local model'}</button>
       </form>
@@ -215,7 +217,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
       {durable && <>
         <h3>Saved runs</h3>
         <button type="button" className="button-secondary" disabled={busy} onClick={() => setReload((value) => value + 1)}>Refresh history</button>
-        {runs.filter((row) => row.mode === mode).map((row) => <article className="feedback" key={row.id}>
+        {runs.map((row) => <article className="feedback" key={row.id}>
           <p role="status">{row.state.replaceAll('_', ' ')}</p>
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.prompt}</pre>
           {active(row) && row.activity && <ul aria-label="Agent activity">
@@ -223,11 +225,18 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
           </ul>}
           {row.result && <Result result={row.result} />}
           {row.error_code && <p role="alert">{row.error_code}</p>}
+          {row.knowledge_refs?.map(ref => <p key={ref.kind+ref.id+ref.ordinal}>
+            {ref.kind} · {ref.id} {ref.revision && (' · revision ' + ref.revision + ' · excerpt ' + ref.ordinal)}
+          </p>)}
           {row.parent_id && <p>Previous turn: {row.parent_id}</p>}
+          {!active(row) && row.mode === mode && <button type="button" disabled={busy} onClick={() => {
+            setPrompt(row.prompt); setMaximum(row.max_output); setSave(true); setTool('');
+            setDocuments(false); setMemories(false); setParent(null);
+          }}>Edit or regenerate as a new run</button>}
           {active(row) ? <button type="button" disabled={busy} onClick={() => {
             if (window.confirm('Cancel this local run?')) void send({ operation: 'cancel', workspace_id: workspaceId, id: row.id });
           }}>Cancel</button> : <>
-            {mode === 'chat' && row.state === 'succeeded' && <button type="button" disabled={busy} onClick={() => {
+            {mode === 'chat' && row.mode === 'chat' && row.state === 'succeeded' && <button type="button" disabled={busy} onClick={() => {
               setSave(true); setDocuments(false); setMemories(false); setParent(row.id);
             }}>Continue conversation</button>}
             <button type="button" disabled={busy} onClick={() => {

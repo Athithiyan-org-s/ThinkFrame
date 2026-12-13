@@ -101,7 +101,7 @@ class ContextChatResult(BaseModel):
     tool_activity: ToolActivity | None = None
 
 
-async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id):
+async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id, *, durable_refs=None):
     """Only caller-visible, unexpired data enters the operator-owned local model.
 
     Use the caller's JWT for every RPC. Retrieved text is untrusted data;
@@ -153,6 +153,14 @@ async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id)
             break
         if append({"kind": "memory", "id": str(memory.id), "content": memory.content}):
             selected_memories.append(memory)
+    if durable_refs is not None:
+        from hashlib import sha256
+        for value in payload:
+            ref = {key: item for key, item in value.items() if key != "content"}
+            if "document_id" in ref:
+                ref["id"] = ref.pop("document_id")
+            ref["digest"] = sha256(value["content"].encode()).hexdigest()
+            durable_refs.append(ref)
     messages = list(body.messages)
     if payload:
         messages[-1] = Message(role="user", content=messages[-1].content + prefix

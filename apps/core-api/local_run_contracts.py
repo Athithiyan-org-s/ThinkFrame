@@ -41,11 +41,15 @@ class Submit(Strict):
     prompt: str = Field(min_length=1,max_length=4000,repr=False)
     max_output: int = Field(default=256,strict=True,ge=1,le=512)
     parent_id: UUID | None = None
+    use_documents: bool = Field(strict=True, default=False)
+    use_memories: bool = Field(strict=True, default=False)
 
     @model_validator(mode="after")
     def bounds(self):
         if not self.prompt.strip() or len(self.prompt.encode()) > (2000 if self.mode == "team" else 4000):
             raise ValueError("Invalid prompt")
+        if self.parent_id and (self.use_documents or self.use_memories):
+            raise ValueError("Select either conversation history or new references")
         if self.parent_id == self.id or (self.mode == "team" and self.parent_id is not None):
             raise ValueError("Invalid conversation reference")
         return self
@@ -87,7 +91,16 @@ class LocalActivity(Strict):
     state: Literal["pending", "running", "completed", "incomplete", "skipped"]
 
 
+class KnowledgeRef(Strict):
+    id: UUID
+    kind: Literal["document", "memory"]
+    digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    ordinal: int | None = Field(default=None, ge=0, le=511)
+
+
 class LocalRun(DurableJob):
+    knowledge_refs: list[KnowledgeRef] | None = Field(default=None, min_length=1, max_length=6)
     mode: Mode
     prompt: str = Field(min_length=1,max_length=4000,repr=False)
     max_output: int = Field(ge=1,le=512)
