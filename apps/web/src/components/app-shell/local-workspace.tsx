@@ -58,6 +58,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
   const [maximum, setMaximum] = useState(256);
   const [parent, setParent] = useState<string | null>(null);
   const [save, setSave] = useState(durable);
+  const [collection, setCollection] = useState('');
   const [documents, setDocuments] = useState(false);
   const [memories, setMemories] = useState(false);
   const [direct, setDirect] = useState<DirectResult | null>(null);
@@ -177,12 +178,14 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         if (save && durable) {
           void send({ operation: 'submit', workspace_id: workspaceId,
             id: crypto.randomUUID(), mode, prompt, max_output: maximum, parent_id: parent,
-            use_documents: documents, use_memories: memories });
+            use_documents: documents, use_memories: memories,
+            ...(documents && collection.trim() ? {collection:collection.trim()} : {}) });
         } else if (mode === 'chat' && !documents && !memories && !tool) {
           void sendStream();
         } else {
           void send({ operation: 'direct', workspace_id: workspaceId,
-            mode, prompt, ...(tool ? { grant:{agent:'answer' as const, tool} } : {}), max_output: maximum, use_documents: documents, use_memories: memories });
+            mode, prompt, ...(tool ? { grant:{agent:'answer' as const, tool} } : {}), max_output: maximum, use_documents: documents, use_memories: memories,
+            ...(documents && collection.trim() ? {collection:collection.trim()} : {}) });
           setTool('');
         }
       }}>
@@ -198,6 +201,9 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         {semantic && !parent && <fieldset>
           <legend>Optional private local context</legend>
           <label><input type="checkbox" checked={documents} onChange={(event) => setDocuments(event.target.checked)} disabled={busy} /> Retrieve visible documents</label>
+          {documents && <label>Personal collection (blank searches all visible documents)
+            <input maxLength={80} disabled={busy} value={collection} onChange={event=>setCollection(event.target.value)} />
+          </label>}
           <label><input type="checkbox" checked={memories} onChange={(event) => setMemories(event.target.checked)} disabled={busy} /> Use visible saved memories</label>
           <p>{save ? 'Source identifiers, task checkpoints and the response are saved locally. The response may contain excerpts even after a source expires.' :
             'Context stays local and this request is not saved.'}</p>

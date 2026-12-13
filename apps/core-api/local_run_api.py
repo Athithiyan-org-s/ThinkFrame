@@ -152,7 +152,7 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                         await authorize_workspace(upstream, headers, body.workspace_id, actor)
                         selection = ContextChatRequest(workspace_id=body.workspace_id, mode=body.mode,
                             messages=[Message(role="user", content=body.prompt)], max_output_tokens=body.max_output,
-                            use_documents=body.use_documents, use_memories=body.use_memories)
+                            use_documents=body.use_documents, use_memories=body.use_memories, collection=body.collection)
                         _, docs, memories = await retrieve_context(upstream, headers, selection, actor, durable_refs=refs)
                         if not refs:
                             raise HTTPException(409, "No matching references")

@@ -41,6 +41,7 @@ class Submit(Strict):
     prompt: str = Field(min_length=1,max_length=4000,repr=False)
     max_output: int = Field(default=256,strict=True,ge=1,le=512)
     parent_id: UUID | None = None
+    collection: str | None = Field(default=None, min_length=1, max_length=80)
     use_documents: bool = Field(strict=True, default=False)
     use_memories: bool = Field(strict=True, default=False)
 

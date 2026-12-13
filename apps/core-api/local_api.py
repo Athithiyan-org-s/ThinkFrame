@@ -48,6 +48,7 @@ class ToolActivity(AnswerToolGrant):
 
 class ContextChatRequest(LocalChatRequest):
     grant: AnswerToolGrant | None = None
+    collection: str | None = Field(default=None, min_length=1, max_length=80)
     use_documents: StrictBool = False
     use_memories: StrictBool = False
     mode: Literal["chat", "team"] = "chat"
@@ -64,6 +65,7 @@ class DirectCommand(BaseModel):
     mode: Literal["chat", "team"]
     prompt: str = Field(min_length=1, max_length=8000, repr=False)
     max_output: int = Field(strict=True, ge=1, le=512)
+    collection: str | None = Field(default=None, min_length=1, max_length=80)
     use_documents: StrictBool
     use_memories: StrictBool
     task: Task | None = None
@@ -125,9 +127,14 @@ async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id,
         vector = (await embed([query], query=True))[0]
         if not any(vector):
             raise ValueError("Invalid query embedding")
-        hits = await rpc(upstream, headers, "match_knowledge_chunks",
+        if body.collection:
+            params["p_collection"] = body.collection
+        hits = await rpc(upstream, headers,
+                         "match_filed_chunks" if body.collection else "match_knowledge_chunks",
                          {**params, "p_embedding": vector, "p_version": embedding_version(), "p_limit": 4},
                          list[Citation])
+        if body.collection and not hits:
+            raise HTTPException(409, "No matching documents in the selected collection")
         if len(hits) > 4 or len({(x.document_id, x.revision, x.ordinal) for x in hits}) != len(hits):
             raise ValueError("Invalid knowledge citations")
     payload, references, selected_memories = [], [], []
@@ -314,7 +321,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
             result = await local_context_chat(ContextChatRequest(
                 workspace_id=command.workspace_id, messages=messages,
                 max_output_tokens=command.max_output, mode=command.mode,
-                use_documents=command.use_documents, use_memories=command.use_memories,
+                use_documents=command.use_documents, use_memories=command.use_memories, collection=command.collection,
                 task=command.task, data_csv=command.data_csv, grant=command.grant), authorization)
         else:
             result = ContextChatResult(result=await local_chat(LocalChatRequest(

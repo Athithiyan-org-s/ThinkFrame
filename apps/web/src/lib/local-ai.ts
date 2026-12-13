@@ -18,12 +18,12 @@ export const localCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({
     ...scope, operation: z.literal('submit'), id, mode,
-    use_documents:z.boolean().optional(), use_memories:z.boolean().optional(),
+    collection:z.string().min(1).max(80).optional(), use_documents:z.boolean().optional(), use_memories:z.boolean().optional(),
     prompt: prompt.max(4000), max_output: maxOutput, parent_id: id.nullable(),
   }).strict(),
   z.object({
     ...scope, operation: z.literal('direct'), mode, prompt, grant: answerGrant.optional(),
-    max_output: maxOutput, use_documents: z.boolean(), use_memories: z.boolean(),
+    collection:z.string().min(1).max(80).optional(), max_output: maxOutput, use_documents: z.boolean(), use_memories: z.boolean(),
     task: z.enum(['research','coding','documents','data','creative']).optional(), data_csv: z.string().max(16384).optional(),
   }).strict(),
   z.object({ ...scope, operation: z.literal('read'), id }).strict(),

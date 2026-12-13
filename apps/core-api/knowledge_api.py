@@ -21,7 +21,7 @@ class KnowledgeCommand(BaseModel):
 
 
 class KnowledgeList(KnowledgeCommand):
-    operation: Literal["documents", "ingests", "memories"]
+    operation: Literal["documents", "ingests", "memories", "filing"]
 
 
 class KnowledgeIngest(KnowledgeCommand):
@@ -42,6 +42,7 @@ class KnowledgeReindex(KnowledgeCommand):
 class KnowledgeSearch(KnowledgeCommand):
     operation: Literal["search"]
     query: str = Field(min_length=1, max_length=256)
+    collection: str | None = Field(default=None, min_length=1, max_length=80)
     method: Literal["text", "vector"] = "text"
 
 
@@ -52,17 +53,28 @@ class KnowledgeRemember(KnowledgeCommand):
     retention_days: int = Field(ge=1, le=90)
 
 
+class FileDocument(KnowledgeCommand):
+    operation: Literal["file"]
+    document_id: UUID
+    collection: str | None = Field(min_length=1, max_length=80)
+
+
 class KnowledgeForget(KnowledgeCommand):
     operation: Literal["forget_document", "forget_memory"]
     id: UUID
 
 
-Command = Annotated[KnowledgeList | KnowledgeIngest | KnowledgeReindex | KnowledgeSearch | KnowledgeRemember | KnowledgeForget,
+Command = Annotated[FileDocument | KnowledgeList | KnowledgeIngest | KnowledgeReindex | KnowledgeSearch | KnowledgeRemember | KnowledgeForget,
                     Field(discriminator="operation")]
 
 
 class KnowledgeRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class Filing(KnowledgeRecord):
+    document_id: UUID
+    collection: str = Field(min_length=1, max_length=80)
 
 
 class Document(KnowledgeRecord):
@@ -99,8 +111,8 @@ class Memory(KnowledgeRecord):
 
 
 class KnowledgeResponse(KnowledgeRecord):
-    operation: Literal["documents","ingests","memories","ingest","reindex","search","remember","forget_document","forget_memory"]
-    data: list[Document] | list[IngestStatus] | list[Citation] | list[Memory] | IngestStatus | UUID | bool
+    operation: Literal["filing","file","documents","ingests","memories","ingest","reindex","search","remember","forget_document","forget_memory"]
+    data: list[Filing] | list[Document] | list[IngestStatus] | list[Citation] | list[Memory] | IngestStatus | UUID | bool
 
 
 def install_knowledge_routes(app,credentials,authenticated_user,client):
@@ -116,10 +128,14 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                 await authenticated_user(upstream,headers)
                 if isinstance(body,KnowledgeList):
                     name,shape={
+                        "filing":("list_knowledge_filing",list[Filing]),
                         "documents":("list_knowledge_documents",list[Document]),
                         "ingests":("list_knowledge_ingests",list[IngestStatus]),
                         "memories":("list_knowledge_memories",list[Memory])
                     }[op]
+                elif isinstance(body, FileDocument):
+                    name, shape = "file_knowledge_document", bool
+                    params.update(p_document=str(body.document_id), p_collection=body.collection)
                 elif isinstance(body,KnowledgeIngest):
                     raw=body.content.encode("utf-8")
                     if len(raw)>32768:
@@ -152,6 +168,9 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                             raise HTTPException(400,"Search requires a nonzero query embedding")
                         name,shape="match_knowledge_chunks",list[Citation]
                         params.update(p_embedding=vector,p_version=version,p_limit=20)
+                    if body.collection is not None:
+                        params["p_collection"] = body.collection
+                        name = "search_filed_documents" if body.method=="text" else "match_filed_chunks"
                 elif isinstance(body,KnowledgeRemember):
                     name,shape="remember_preference",UUID
                     params.update(p_content=body.content,p_visibility=body.visibility,p_retention_days=body.retention_days)

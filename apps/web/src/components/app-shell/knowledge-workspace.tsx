@@ -27,6 +27,9 @@ export default function KnowledgeWorkspace({
   canWrite: boolean;
   semantic?: boolean;
 }) {
+  const [filing,setFiling]=useState<Record<string,string>>({});
+  const [collection,setCollection]=useState('');
+  const collections=Array.from(new Set(Object.values(filing))).sort();
   const [docs, setDocs] = useState<Docs>([]);
   const [jobs, setJobs] = useState<Jobs>([]);
   const [memories, setMemories] = useState<Memories>([]);
@@ -83,6 +86,13 @@ export default function KnowledgeWorkspace({
       if (item.operation === 'memories') setMemories(item.data);
     }
   }, [command]);
+  const refreshFiling=useCallback(async()=>{
+    const response=await command({operation:'filing'});
+    if(response.operation==='filing'){
+      setFiling(Object.fromEntries(response.data.map(row=>[row.document_id,row.collection])));
+    }
+  },[command]);
+  useEffect(()=>{void refreshFiling().catch(()=>setFiling({}));},[refreshFiling]);
   useEffect(() => {
     void refresh().catch(() => setError('Knowledge is unavailable.'));
   }, [refresh]);
@@ -237,12 +247,32 @@ export default function KnowledgeWorkspace({
       )}
       <section>
         <h3>Documents</h3>
+        <label>My collection
+          <select value={collection} onChange={event=>{setCollection(event.target.value);setCitations([]);}}>
+            <option value="">All visible documents</option>
+            {collections.map(label=><option key={label}>{label}</option>)}
+          </select>
+        </label>
+        <p>Filing changes only your view. Search ranks results within the selected collection.</p>
+        <datalist id="collection-labels">{collections.map(label=><option key={label} value={label}/>)}</datalist>
         {docs.length === 0 && <p>No accessible documents.</p>}
         <ul>
-          {docs.map((d) => (
+          {docs.filter(d=>!collection || filing[d.id]===collection).map((d) => (
             <li key={d.id}>
               <strong>{d.title}</strong> — {d.visibility};{' '}
               {jobs.find((j) => j.document_id === d.id)?.state ?? 'stored'}
+              <form key={filing[d.id]??''} onSubmit={event=>{
+                event.preventDefault();
+                const label=String(new FormData(event.currentTarget).get('collection')??'').trim();
+                void perform(async()=>{
+                  await command({operation:'file', document_id:d.id, collection:label||null});
+                  await refreshFiling();setCollection('');setCitations([]);
+                });
+              }}>
+                <label>Personal collection<input name="collection" list="collection-labels" maxLength={80}
+                  placeholder="Blank removes filing" defaultValue={filing[d.id]??''}/></label>
+                <button disabled={busy}>Save collection</button>
+              </form>
               <p>Expires {new Date(d.expires_at).toLocaleString()}</p>
               {canWrite && (
                 <button
@@ -275,7 +305,7 @@ export default function KnowledgeWorkspace({
         onSubmit={(e) => {
           e.preventDefault();
           void perform(async () => {
-            const res = await command({ operation: 'search', query, method });
+            const res = await command({ operation: 'search', query, method, ...(collection?{collection}:{}) });
             if (res.operation === 'search') setCitations(res.data);
           });
         }}
