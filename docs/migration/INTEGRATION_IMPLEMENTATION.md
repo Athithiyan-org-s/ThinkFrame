@@ -30,6 +30,23 @@ All nine source PRs were open drafts during reconciliation. Their historical acc
 
 The complete file list and commit history are in [PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90/files).
 
+## Continuation from 714ee61
+
+The branch continued from the existing draft head. Current phase scope and open source work are in the [roadmap](../ROADMAP.md). Source filenames for each implementation commit appear in the [commit file list](CONTINUATION_FILES.md).
+
+| Commit | Implementation |
+| --- | --- |
+| 3322d5d | Shared intent and graph rules for Gemini objectives, explicit child prompt previews, edit-as-new, text attachments, filtering and observed queue latency |
+| 172bda5 | Bounded local delegation and answer-agent Rust tool grants with invocation details |
+| 5e99911 | Structured text ingestion and native task snapshots |
+| 0789608 | Local project asset versions, JSON exchange, workflow and preset publication and private installation |
+| 727792e | Atomic workspace job limits, performance summaries and policy change log |
+| f488bd1 | Workflow result handoff, Rust PCM measurements, local media controls and desktop destinations |
+| 428f8c4 | CUDA mutual exclusion, mounted Gemini secrets, operational profiles and systemd timer |
+| e2f8e66 | GitHub profile-only OAuth, encrypted token references and manual synchronization |
+| 179974e | Fenced specialist worker and parent recovery |
+| b689f86 | Saved local retrieval references and worker authorization |
+
 ## Prepared database migrations
 
 - PR #88 reconciles 14 timestamped foundation migrations against hosted history and imports two exact legacy Vault records. Compare the target project's migration ledger before any apply. A fresh Supabase environment needs the standard Vault extension available for replay of the legacy migrations.
@@ -40,6 +57,19 @@ The complete file list and commit history are in [PR #90](https://github.com/Ath
 - `20261213093000_tool_workflow_conditions.sql` validates field-presence conditions over prior nodes on the existing PostgreSQL boundary.
 - `20261213094000_local_objective_activity.sql` adds caller-scoped local task states to the existing run projection. Internal prompts and intermediate outputs stay inside the worker checkpoint until terminal release.
 
+### Additional forward migrations
+
+Keep the five earlier forward migrations and all historical records. The following files are prepared only. Apply in timestamp order in a separately authorized environment before enabling affected callers or workers.
+
+| Migration | Dependency and effect |
+| --- | --- |
+| 20261213100000_gemini_objective_dependencies.sql | Builds on the 20261208073700 receipt and durable queue schema. Adds child submission and queue-to-held-answer milliseconds only for released responses. |
+| 20261213101000_workspace_library.sql | Uses the workspace membership and durable actor helpers. Private revisions are scoped to author and workspace. Workspace listings require an active owner or admin publisher. Artifact publishing is unavailable. |
+| 20261213102000_workspace_execution_limits.sql | Adds an admission trigger after durable job insert, daily accounting and a revisioned owner policy. The current day starts from retained jobs. Deleting jobs does not refund subsequent admissions. |
+| 20261213103000_github_profile_connections.sql | Requires Vault and role creation authority. Adds a dedicated non-login role and a private connection broker. Never assign this role to the anonymous, authenticated or ordinary worker roles. |
+| 20261213104000_local_specialist_leases.sql | Depends on local objective checkpoints. Worker-only tasks are deleted with their local run. The claim expires after at most 70 seconds or the root deadline. |
+| 20261213105000_local_knowledge_references.sql | Depends on the activity projection, local context function and knowledge tables. Adds atomic submission with references and re-resolves evidence under the active lease. |
+
 OpenAPI and generated database type snapshots still need to be regenerated as part of separately authorized acceptance. The TypeScript clients use their explicit response schemas for the new functionality.
 
 ## Environment definitions and acceptance
@@ -47,6 +77,17 @@ OpenAPI and generated database type snapshots still need to be regenerated as pa
 - **Codex Cloud and Linux** — Use the Python 3.13, Node 22 and pnpm setup script in a Linux x86-64 or ARM64 environment. The development container adds Go, Rust, Terraform, a C++ toolchain and protobuf tooling. Run Supabase, Redis and Docker profiles on an approved isolated host. Cloud system listener ports may overlap native development defaults. Select free ports using the local launcher arguments and preserve loopback and private service boundaries.
 - **Native** — Build SwiftUI on macOS with Xcode and Android with the Android SDK and Gradle. Tauri has Linux, macOS and Windows source configurations. The synchronized roadmap filenames require a case-sensitive checkout, including for Windows and case-insensitive macOS volumes. Use a case-sensitive source location or export only the required native and brand asset paths for those builds. Existing build-only Actions workflows remain available for separate acceptance.
 - **Local inference** — Supply an authorized model artifact and matching digest, isolated token file and the explicitly configured worker identities. The default has one inference slot. Set `THINKFRAME_LOCAL_INFERENCE_SLOTS=2` in the llama.cpp Compose profile only on an environment sized for two 4,096-token contexts. The Transformers and CUDA images use their separate approved workload profiles. Neither a GPU nor Xcode is assumed in Codex Cloud.
-- **Hosted Auth and Gemini** — Requires an authorized HTTPS site, hosted Auth allowed redirects, SMTP and a transactional-email sender, controlled inboxes, an independently qualified free Gemini account/model, approved BYOK credentials and independent request cost receipts. Hosted adaptive execution is an open implementation item even after those dependencies are available.
+- **Hosted Auth and Gemini** — Requires an authorized HTTPS site, hosted Auth allowed redirects, SMTP and a transactional-email sender, controlled inboxes, an independently qualified free Gemini account/model, approved BYOK credentials and independent request cost receipts. The adaptive Gemini path additionally requires the objective dependency migration. Live activation is pending.
 - **Production** — `compose.production.yaml` defines an isolated Linux host with an optional HAProxy TCP edge on port 8443. TLS terminates in the Python web listener and preserves its actual scheme check. Supply digest-pinned images, the exact HTTPS origin and certificate, a dedicated Supabase project, restricted certificate and session key files, and a mode-0700 session directory owned by UID 65532. The account runtime uses existing encrypted sessions and recovery procedures. An external firewall or load balancer, DNS, backup storage, off-host state and secrets, and hosted worker identities require separately authorized environment choices. The production profile leaves hosted inference and account mutations disabled until separately configured with owner approval. Use the private gRPC and device HTTPS profiles for their intended approved ingress, after acceptance.
 - **Rollback** — Use the prior application images/configuration and drain or stop affected workers before returning to an earlier schema-compatible release. The local worker reads the checkpoint RPC on every objective, so deploy that migration before the corresponding worker. Retain historical and forward migrations. Dropping records or repairing hosted history requires a separate owner decision.
+
+
+## Configuration for the continuation
+
+- Local library and saved knowledge require loopback Supabase. Workflows require the existing workflow and Rust gates. The project field groups assets by name. Up to 100 revisions per item and 300 per author per workspace are retained. Publishing shares the complete saved inputs with active workspace members. Withdrawals leave previously installed copies intact. Agent presets store an objective and token cap only. They confer no context or tool rights.
+- Use the optional compose.specialists.yaml with the local AI configuration and the local-specialists profile on the same isolated Linux host. Supply the local worker key via THINKFRAME_SPECIALIST_WORKER_KEY_PATH and enable THINKFRAME_DISTRIBUTED_SPECIALISTS on coordinator and consumers together. Keep the existing local inference and durable gates enabled. Scale consumers within the model listener capacity. PostgreSQL controls claims. Redis only wakes workers. Leave distributed mode disabled when no consumers are configured.
+- The job dashboard uses PYTHON_USAGE_READS_ENABLED. Policy changes require an owner, THINKFRAME_WORKSPACE_LIMIT_WRITES set to true and the trusted database setting app.thinkframe_limit_writes set to on. Keep both disabled until separately authorized. The limit covers new durable jobs across actors. Retries under an existing job do not count again. Provider billing, eligibility, token limits and other admission controls stay independent.
+- GitHub profile integration is optional. Configure a dedicated OAuth App with the exact HTTPS callback ending in /api/ai/github/callback, matching NEXT_PUBLIC_APP_URL. Set THINKFRAME_GITHUB_PROFILE_ENABLED on core and Next, THINKFRAME_GITHUB_CALLBACK and THINKFRAME_GITHUB_CLIENT_ID on core and mount THINKFRAME_GITHUB_CLIENT_SECRET_FILE and THINKFRAME_GITHUB_DSN_FILE there only. Use a dedicated TLS-verified thinkframe_github_login identity inheriting only thinkframe_github_broker. Disable SQL parameter and OAuth query logging across the database, proxies and application host. The gRPC bridge requires its write gate and THINKFRAME_GRPC_GITHUB_PROFILE_ENABLED. No private repository or write scopes are requested. Grants with broader scopes are rejected. Only the profile login, numeric identity and public repository count are synchronized on demand. Disconnecting removes the Vault secret. The account holder revokes the application separately on GitHub.
+- For a single NVIDIA device shared by isolated workloads, use compose.gpu-lock.yaml with CUDA inference and compose.training-lock.yaml with training. Point THINKFRAME_GPU_LOCK_HOST_FILE at the same existing regular file on a local Linux filesystem. UID 65532 must be able to read it. All participants must opt in. This advisory lock supplements the existing memory limits. A dedicated device remains necessary for isolation against other processes.
+- compose.gemini-secrets.yaml overlays compose.gemini.yaml and mounts separate restricted files for the writer DSN, runtime DSN and worker credential. compose.production-ops.yaml overlays compose.production.yaml for CPU limits, rotated local logs and authenticated loopback core metrics. Supply secret files outside the checkout, readable only by the intended service. These profiles do not activate inference.
+- infra/systemd/thinkframe-backup.service and its timer are optional Linux definitions. Supply a dedicated thinkframe-backup user, the repository scripts under /opt/thinkframe, systemd credential files under /etc/thinkframe/backup and recipient.env with PGSERVICE and the AGE_RECIPIENT public key. Use certificate-verified read-only PostgreSQL access and a separate decryption host. The timer is uninstalled. Off-site replication, retention and restore authorization remain operator responsibilities. Use the existing disposable restore path only for an approved isolated target.

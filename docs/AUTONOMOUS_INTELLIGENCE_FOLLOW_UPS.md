@@ -6,7 +6,7 @@ Source of truth: [ADR-009](architecture/adr/ADR-009-autonomous-adaptive-intellig
 and [core intelligence design](architecture/AUTONOMOUS_INTELLIGENCE.md).
 All work must preserve [ADR-008](architecture/adr/ADR-008-mandatory-polyglot-stack.md),
 existing roadmap phases, provider policy and release gates. No new testing
-phase is introduced; each implementation item has acceptance evidence.
+phase is introduced; acceptance remains separate from source delivery.
 
 ## Baseline and reuse
 
@@ -45,14 +45,14 @@ completion of historical roadmap phases.
 | ID | Phase | Implementation | Dependency | Status |
 | --- | --- | --- | --- | --- |
 | AAI-01 | 00–01 | Reconcile agent and polyglot candidates; map exact current contracts and conflicts | ADR-009 review | Implemented. Exact-head reconciliation and rollback are recorded in the integration record. |
-| AAI-02 | 08, 10 | Add objective intake, root run contract and one-agent fast path | AAI-01, governed chat/agent baseline | In Progress. Local chat and studio fast paths; hosted objective parity remains open. |
-| AAI-03 | 10 | Add autonomous intent assessment, capability registry, structured plan proposals and validator | AAI-02 | In Progress. Bounded local plan proposals and capability selection; broader intent and hosted policy remain open. |
-| AAI-04 | 10, 13 | Persist adaptive plan revisions, agent identities, dependency graph and shared root budget | AAI-03 | In Progress. Fenced local checkpoints, increasing revisions and task identities; shared distributed ledger detail remains open. |
-| AAI-05 | 13 | Implement dynamic team allocation, parallel/sequential execution, bounded delegation and fan-in | AAI-04 | In Progress. Local parallel or dependent waves and synthesis; deeper delegation and distributed teams remain open. |
-| AAI-06 | 11–12 | Integrate approved tools, isolated Rust execution, scoped knowledge and memory | AAI-03, phase prerequisites | In Progress. Scoped local knowledge and isolated pure tools exist; adaptive agent tool permission and approval binding remains open. |
-| AAI-07 | 13–14 | Implement observe/evaluate/replan, cancellation, recovery, fencing and Redis/Go dispatch coordination | AAI-04, AAI-05 | In Progress. Local lease recovery and bounded specialist reassignment; distributed and hosted adaptive recovery remain open. |
-| AAI-08 | 08, 13–15 | Connect default chat/objective entry, user activity, approvals, artifacts and synthesis | AAI-05, AAI-06, AAI-07 | In Progress. Local chat, team and productivity surfaces, terminal activity and export; hosted and native parity remain open. |
-| AAI-09 | 19–21 | Complete usage metrics, native API parity, performance evaluation, security and approved rollout | AAI-08, existing phase gates | In Progress. Usage exports, native activity and deployment definitions; release acceptance remains open. |
+| AAI-02 | 08, 10 | Add objective intake, root run contract and one-agent fast path | AAI-01, governed chat/agent baseline | In Progress. Local and Gemini fast paths, hosted objective intake, explicit per-call consent and root replay in 3322d5d. Remaining work includes long prompts and cross-client intake. |
+| AAI-03 | 10 | Add autonomous intent assessment, capability registry, structured plan proposals and validator | AAI-02 | In Progress. 3322d5d shares multipart intent detection and strict DAG proposals across local and hosted execution. Deeper resource estimation remains open. |
+| AAI-04 | 10, 13 | Persist adaptive plan revisions, agent identities, dependency graph and shared root budget | AAI-03 | In Progress. 3322d5d reconstructs hosted nodes, 179974e persists local claims and b689f86 preserves exact knowledge references. Hosted plans still depend on retained requests. |
+| AAI-05 | 13 | Implement dynamic team allocation, parallel/sequential execution, bounded delegation and fan-in | AAI-04 | In Progress. 172bda5 adds a single dependent delegation within available capacity. 179974e distributes local text specialists. Hosted work remains serialized by the existing queue. |
+| AAI-06 | 11–12 | Integrate approved tools, isolated Rust execution, scoped knowledge and memory | AAI-03, phase prerequisites | In Progress. 172bda5 adds single-use Rust grants. 5e99911 and b689f86 extend ingestion and scoped references. External effects and durable approval bindings remain open. |
+| AAI-07 | 13–14 | Implement observe/evaluate/replan, cancellation, recovery, fencing and Redis/Go dispatch coordination | AAI-04, AAI-05 | In Progress. 179974e recovers completed specialist work, rejects stale replies and treats uncertain calls as unavailable. Hosted recovery beyond explicit resume remains open. |
+| AAI-08 | 08, 13–15 | Connect default chat/objective entry, user activity, approvals, artifacts and synthesis | AAI-05, AAI-06, AAI-07 | In Progress. 3322d5d, 0789608 and f488bd1 connect hosted objectives, private versions, studio assets and workflow handoff. Full native and scheduled objective parity remain open. |
+| AAI-09 | 19–21 | Complete usage metrics, native API parity, performance evaluation, security and approved rollout | AAI-08, existing phase gates | In Progress. 727792e adds admission controls and metrics. 428f8c4 adds device locking and operations profiles. 5e99911 exposes native activity. Operational acceptance remains pending. |
 
 This is dependency order, not a replacement phase numbering scheme. Foundation
 work may proceed in compatible isolated branches; multi-agent live activation

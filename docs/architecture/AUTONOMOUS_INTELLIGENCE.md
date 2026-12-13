@@ -1,6 +1,6 @@
 # ThinkFrame AI — Core autonomous intelligence architecture
 
-Status: Binding target with a partial local implementation in [draft PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90).
+Status: Binding target with a partial local and hosted implementation in [draft PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90).
 Date: 2026-12-13.
 Decision: [ADR-009](adr/ADR-009-autonomous-adaptive-intelligence.md).
 Implementation: [follow-up register](../AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md).
@@ -11,7 +11,15 @@ Saved local chat, local Agent Studio and the local studios use the shared Python
 
 Durable runs use the existing PostgreSQL job lease. The local worker persists the plan, revision, dispatch markers, results and incomplete assignments through a fenced RPC. A recovered worker keeps completed evidence and treats interrupted specialist work as unavailable. An interrupted synthesis fails explicitly. Redis remains a wakeup optimization. The caller can reconnect to the existing authenticated run projection for redacted task states, terminal specialist activity and any incomplete assignments.
 
-Hosted Gemini execution retains separate consent, quota gates and independent verified-cost receipts. Adaptive hosted planning and execution, deeper delegation, arbitrary-duration tasks, per-agent tool/approval binding and complete staged acceptance remain open. The [integration record](../migration/INTEGRATION_IMPLEMENTATION.md) identifies which behavior is available in source.
+A specialist may request a dependent text assignment using an unused slot. The controller validates the role, supplies the child identity, fixes its dependency on the parent and persists the revision before scheduling. No tool names or credentials come from a proposal. The local answer agent may receive a single caller-selected measurement or digest of the original prompt. The planner and other specialists do not receive this tool response.
+
+The optional specialist worker claims one PostgreSQL task at a time. Each assignment is bound to a root fence, active checkpoint revision, random claim and deadline. Claim and completion reauthorize the parent. A new coordinator may collect a committed response. An ambiguous attempt cannot be retried as a fresh effect. Saved knowledge-backed requests persist revision, ordinal and content digest. Worker context reads check workspace, visibility and expiry before resolving each reference. A saved answer can retain excerpts after a source expires.
+
+## Hosted objective execution
+
+The Gemini chat endpoint accepts objective_start, objective_read and objective_advance. The first request holds a canonical objective and identifies either a direct answer or a planning request. The same bounded Python proposal model validates both local and Gemini graphs. An invalid proposal offers a direct response. Each dependent prompt includes only the objective, its own assignment and bounded prerequisite excerpts. Deterministic IDs bind one request to each node. The browser displays the next request and submits consent with its digest. The database locks the released dependencies, checks the account, credential and model and reuses existing enqueue, quota and receipt boundaries.
+
+Only one hosted job can be active per workspace and actor. Each specialist waits for independent zero-cost release. Activity snapshots can be streamed while the answer is held. A saved objective requires the retained root and every earlier job to resume. Failed or ambiguous effects block progression. There is no silent retry or alternate paid route. Historical staged runs remain available. See the [integration record](../migration/INTEGRATION_IMPLEMENTATION.md) for deployment dependencies.
 
 ## 1. Product vision and scope
 
