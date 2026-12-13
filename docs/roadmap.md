@@ -6,7 +6,7 @@ The [mandatory technology stack](architecture/TECH_STACK_FINAL.md) and [ADR-008]
 
 ## Phase 00–21 implementation requirements
 
-Cross-phase requirement: [ADR-009](architecture/adr/ADR-009-autonomous-adaptive-intelligence.md) and the [autonomous intelligence design](architecture/AUTONOMOUS_INTELLIGENCE.md) govern objective execution. Track AAI-01 through AAI-09 in the [implementation follow-up register](AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). Phase 10 establishes autonomous planning and single-agent execution; Phase 13 delivers dynamic specialist teams and bounded replanning; Phase 14 provides durable coordination. Integrate chat, tools, memory, productivity, clients and production in their assigned phases. Existing provider, approval, acceptance and rollout gates remain unchanged. Documentation does not advance implementation status.
+Cross-phase requirement: [ADR-009](architecture/adr/ADR-009-autonomous-adaptive-intelligence.md) and the [autonomous intelligence design](architecture/AUTONOMOUS_INTELLIGENCE.md) govern objective execution. Track AAI-01 through AAI-09 in the [implementation follow-up register](AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). Phase 10 establishes autonomous planning and single-agent execution; Phase 13 delivers dynamic specialist teams and bounded replanning; Phase 14 provides durable coordination. Integrate chat, tools, memory, productivity, clients and production in their assigned phases. Existing provider, approval, acceptance and rollout gates remain unchanged. The integration record identifies runtime source delivered to date.
 
 - Phase 00 — Audit: Inventory actual Git branches, implementation, dependencies, security and test evidence; retain history.
 - Phase 01 — Architecture: Adopt the mandatory stack and ADR-008, document interfaces and trust boundaries; no substitute technologies.
@@ -33,17 +33,39 @@ Cross-phase requirement: [ADR-009](architecture/adr/ADR-009-autonomous-adaptive-
 
 ## MVP and final target
 
-Phases 01–10 establish the web and Python/Gemini core. Every named final-stack component is required in its assigned phase, not necessarily in the MVP. Preserve Phase 04/05 release gates and existing implementation evidence. No phase completion is implied by documentation.
+Phases 01–10 establish the web and Python/Gemini core. Every named final-stack component is required in its assigned phase, not necessarily in the MVP. Preserve Phase 04/05 release gates and existing implementation evidence. Current source coverage and remaining work are recorded below.
 
-## Historical status and evidence
+## Integration status for Phases 04–21
 
-Earlier multi-provider and optional-stack proposals are superseded; the following evidence remains historical and phase statuses are unchanged.
+Implementation status describes source and integration coverage in [draft PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90). Historical acceptance evidence follows this table. The [integration record](migration/INTEGRATION_IMPLEMENTATION.md) lists commits, migrations, dependencies and rollback.
 
-## Definition of Done
+| Phase | Implementation status | Source delivered and open requirements |
+| --- | --- | --- |
+| 04 | Implemented | Supabase identity, secure browser sessions, registration, confirmation and recovery, profiles and avatars, workspaces, membership and invitation lifecycle, audits and transactional email transport. Hosted SMTP, Resend sender and browser acceptance are pending. |
+| 05 | Implemented | ThinkFrame responsive shell, navigation, dashboard reads and real workspace metrics, account appearance and workspace switching. Integrated accessibility and browser acceptance are pending. |
+| 06 | In Progress | Python Gemini BYOK, encrypted credential lifecycle, strict-free policy, health, quota, usage and streaming with Go/gRPC transport. Live activation and independent free-eligibility and billing receipt evidence remain gated. |
+| 07 | Implemented | Python model discovery, detailed catalog/capability and eligibility views, and account-scoped preferences and recent models. Live model availability depends on the approved connection and fresh evidence. |
+| 08 | In Progress | Durable local and Gemini history, streams or snapshots as applicable, regeneration for governed Gemini, cancellation and local adaptive objectives. Full attachment, editing, conversation organization, and hosted adaptive chat coverage remain open. |
+| 09 | In Progress | Governed comparison, capability selection, usage accounting, provider health and bounded Go ingress. Multi-model live evidence, full comparative latency reporting and authorized fallback parity remain open. |
+| 10 | In Progress | Shared Python engine and SDK adapters, Agent Studio, validated local plans, capability selection, fast path, budgets, cancellation and fenced checkpoints. Hosted adaptive objective execution and persisted user-configurable specialist policies remain open. |
+| 11 | In Progress | Typed Rust sandbox tools, bounded input/IPC, workspace reauthorization, approval and audit for exact document sharing. General external action approvals, agent-specific tool grants and shared tool activity history remain open. |
+| 12 | In Progress | Durable ingestion, embeddings, pgvector semantic search, retention, memories, visible context and citation references. Broader file parsers, collection and retrieval parity across clients and durable adaptive knowledge references remain open. |
+| 13 | In Progress | Local LangGraph waves, dependency gating, context isolation, synthesis, checkpoints and one bounded reassignment. Deeper agent-initiated delegation, distributed task leases and hosted adaptive teams remain open. |
+| 14 | In Progress | Durable pure workflows, immutable scheduled plans, authenticated triggers, conditional nodes, cancellation, Redis wakeups and Go dispatch relay. Rich graph editing, editable version histories and adaptive objective nodes remain open. |
+| 15 | In Progress | Research, Coding, Documents, Data and Creative use local objective execution with visible context and text export. Project management, an artifact library and broader studio tool integrations remain open. |
+| 16 | In Progress | Private async PNG header, PCM WAV metadata and MP4 container sampling through Rust and the workflow queue. Full-size media storage, audio/speech/video processing, media generation and generated artifact lifecycle remain open. |
+| 17 | In Progress | Isolated llama.cpp/C++ and Transformers/PyTorch runtime paths, local registry/configuration and GPU admission, Opt-in CUDA and training/promotion artifacts. Approved models, hardware evidence and governed hybrid routing remain open. |
+| 18 | In Progress | Gemini connection lifecycle with encrypted references, scoped integration status and first-party workflow/specialist catalog. OAuth connections, external synchronization and marketplace publishing and installation remain open. |
+| 19 | In Progress | Organization roles and audit, scoped usage and reconciliation views, lifecycle counts and CSV download. Business subscriptions, billing records and enterprise quota controls remain open. Real payments and paid inference require approval. |
+| 20 | In Progress | Tauri, SwiftUI and Compose implementations, HTTPS API, secure native sessions, local and Gemini chat, approval actions, native local notifications and completed specialist activity. Platform build, signing and feature parity remain pending. |
+| 21 | In Progress | Docker profiles, Terraform development/staging topology, separate production HTTPS configuration, GitHub workflows, metrics and encrypted backup/restore tooling. Hosting, remote state, secret management, monitoring, staging rehearsal and release acceptance remain open. |
 
-Real implementation, tests, relevant build/lint checks, verified functionality, docs updated, and limitations recorded.
+Record implementation when integrated source exists. Record verification or production acceptance only with evidence for the applicable revision and environment. This branch used the owner's implementation-only process.
 
-# Roadmap
+
+## Historical phase notes
+
+These entries record the scope and evidence of earlier revisions.
 
 00 Repository audit — Complete.
 01 Architecture — Complete; approved 2026-11-28.

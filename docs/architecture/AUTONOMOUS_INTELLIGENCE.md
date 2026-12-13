@@ -1,9 +1,17 @@
 # ThinkFrame AI — Core autonomous intelligence architecture
 
-Status: Owner-directed target design; runtime implementation pending.
+Status: Binding target with a partial local implementation in [draft PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90).
 Date: 2026-12-13.
 Decision: [ADR-009](adr/ADR-009-autonomous-adaptive-intelligence.md).
 Implementation: [follow-up register](../AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md).
+
+## Implemented local execution
+
+Saved local chat, local Agent Studio and the local studios use the shared Python graph driver. For ordinary prompts the engine dispatches one execution agent. An explicit team objective or a qualifying multipart objective may use one bounded local planning call. The proposal schema accepts zero to two specialist assignments. Each assignment has a supported text capability, scoped objective and explicit dependency. The graph schedules ready assignments together when resources permit and synthesizes the result from available evidence. One unused specialist slot can be reassigned when the initial output exceeds the evidence bounds. Local streaming continues to offer immediate single-model tokens.
+
+Durable runs use the existing PostgreSQL job lease. The local worker persists the plan, revision, dispatch markers, results and incomplete assignments through a fenced RPC. A recovered worker keeps completed evidence and treats interrupted specialist work as unavailable. An interrupted synthesis fails explicitly. Redis remains a wakeup optimization. The caller sees terminal specialist activity and any incomplete assignments through existing authenticated run projections.
+
+Hosted Gemini execution retains separate consent, quota gates and independent verified-cost receipts. Adaptive hosted planning and execution, deeper delegation, arbitrary-duration tasks, per-agent tool/approval binding and complete staged acceptance remain open. The [integration record](../migration/INTEGRATION_IMPLEMENTATION.md) identifies which behavior is available in source.
 
 ## 1. Product vision and scope
 

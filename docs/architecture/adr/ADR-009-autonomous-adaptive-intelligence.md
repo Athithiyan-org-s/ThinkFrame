@@ -1,6 +1,6 @@
 # ADR-009: Autonomous adaptive intelligence as the core execution architecture
 
-Status: Owner-directed product requirement; proposed architecture integration.
+Status: Owner-directed architecture integrated in [draft PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90). Runtime coverage is tracked separately.
 Date: 2026-12-13.
 
 ## Context

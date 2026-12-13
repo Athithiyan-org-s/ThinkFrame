@@ -9,13 +9,13 @@ Unified Python-first polyglot workspace for AI, agents, workflows, knowledge and
 
 ## Vision
 
-ThinkFrame's defining intelligence is **autonomous adaptive multi-agent execution**: one execution agent for simple objectives and dynamically selected specialist teams for complex work, with bounded self-planning, adaptation and verification. See the [core intelligence architecture](docs/architecture/AUTONOMOUS_INTELLIGENCE.md), [ADR-009](docs/architecture/adr/ADR-009-autonomous-adaptive-intelligence.md) and [implementation follow-ups](docs/AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). This is a target requirement, not a claim of implemented autonomy.
+ThinkFrame's defining intelligence is **autonomous adaptive multi-agent execution**: one execution agent for simple objectives and dynamically selected specialist teams for complex work, with bounded self-planning, adaptation and verification. See the [core intelligence architecture](docs/architecture/AUTONOMOUS_INTELLIGENCE.md), [ADR-009](docs/architecture/adr/ADR-009-autonomous-adaptive-intelligence.md) and [implementation follow-ups](docs/AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). The integration draft implements adaptive local objectives. [Current phase coverage and open work](docs/ROADMAP.md) distinguish source delivery from release acceptance.
 
 A modular AI workspace starting with Gemini BYOK and supporting chat, model comparison, autonomous agents, agent teams, workflows, research, coding, creative tools, knowledge and memory, integrations, and local AI.
 
 ## Status
 
-Web foundation and incremental Python migration exist in development branches. Production acceptance remains pending.
+The Python-first polyglot candidate and adaptive local runtime are integrated in [draft PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90). See the [integration record](docs/migration/INTEGRATION_IMPLEMENTATION.md) for commits, dependencies and migration history. Production acceptance remains pending.
 
 ## Principles
 

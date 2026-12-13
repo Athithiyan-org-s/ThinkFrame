@@ -1,6 +1,6 @@
 # Autonomous intelligence — implementation follow-up register
 
-Status: Planning. Owner-directed target, documented 2026-12-13.
+Status: Implemented in part in [draft PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90). Runtime acceptance is pending.
 
 Source of truth: [ADR-009](architecture/adr/ADR-009-autonomous-adaptive-intelligence.md)
 and [core intelligence design](architecture/AUTONOMOUS_INTELLIGENCE.md).
@@ -31,8 +31,7 @@ Read-only source inspection of `feat/full-typescript-to-python` found
 The inspected engine driver selected one ready task at a time; the inspected
 LangGraph wrapper iterated a step counter. The Gemini agent candidate used a
 fixed draft/review/finalize pipeline, while the synthetic runtime also had
-fixed role restrictions. These are useful foundations, not evidence of
-autonomous adaptive allocation or parallel agent teams. Redis wake hints
+fixed role restrictions. This describes the inspected candidate before integration. Redis wake hints
 already preserve PostgreSQL authority. Inspect, integrate and extend these
 boundaries instead of replacing them. This inspection did not execute code,
 run CI or establish live acceptance.
@@ -45,15 +44,15 @@ completion of historical roadmap phases.
 
 | ID | Phase | Implementation | Dependency | Status |
 | --- | --- | --- | --- | --- |
-| AAI-01 | 00–01 | Reconcile agent and polyglot candidates; map exact current contracts and conflicts | ADR-009 review | Planning |
-| AAI-02 | 08, 10 | Add objective intake, root run contract and one-agent fast path | AAI-01, governed chat/agent baseline | Not Started |
-| AAI-03 | 10 | Add autonomous intent assessment, capability registry, structured plan proposals and validator | AAI-02 | Not Started |
-| AAI-04 | 10, 13 | Persist adaptive plan revisions, agent identities, dependency graph and shared root budget | AAI-03 | Not Started |
-| AAI-05 | 13 | Implement dynamic team allocation, parallel/sequential execution, bounded delegation and fan-in | AAI-04 | Not Started |
-| AAI-06 | 11–12 | Integrate approved tools, isolated Rust execution, scoped knowledge and memory | AAI-03, phase prerequisites | Not Started |
-| AAI-07 | 13–14 | Implement observe/evaluate/replan, cancellation, recovery, fencing and Redis/Go dispatch coordination | AAI-04, AAI-05 | Not Started |
-| AAI-08 | 08, 13–15 | Connect default chat/objective entry, user activity, approvals, artifacts and synthesis | AAI-05, AAI-06, AAI-07 | Not Started |
-| AAI-09 | 19–21 | Complete usage metrics, native API parity, performance evaluation, security and approved rollout | AAI-08, existing phase gates | Not Started |
+| AAI-01 | 00–01 | Reconcile agent and polyglot candidates; map exact current contracts and conflicts | ADR-009 review | Implemented. Exact-head reconciliation and rollback are recorded in the integration record. |
+| AAI-02 | 08, 10 | Add objective intake, root run contract and one-agent fast path | AAI-01, governed chat/agent baseline | In Progress. Local chat and studio fast paths; hosted objective parity remains open. |
+| AAI-03 | 10 | Add autonomous intent assessment, capability registry, structured plan proposals and validator | AAI-02 | In Progress. Bounded local plan proposals and capability selection; broader intent and hosted policy remain open. |
+| AAI-04 | 10, 13 | Persist adaptive plan revisions, agent identities, dependency graph and shared root budget | AAI-03 | In Progress. Fenced local checkpoints, increasing revisions and task identities; shared distributed ledger detail remains open. |
+| AAI-05 | 13 | Implement dynamic team allocation, parallel/sequential execution, bounded delegation and fan-in | AAI-04 | In Progress. Local parallel or dependent waves and synthesis; deeper delegation and distributed teams remain open. |
+| AAI-06 | 11–12 | Integrate approved tools, isolated Rust execution, scoped knowledge and memory | AAI-03, phase prerequisites | In Progress. Scoped local knowledge and isolated pure tools exist; adaptive agent tool permission and approval binding remains open. |
+| AAI-07 | 13–14 | Implement observe/evaluate/replan, cancellation, recovery, fencing and Redis/Go dispatch coordination | AAI-04, AAI-05 | In Progress. Local lease recovery and bounded specialist reassignment; distributed and hosted adaptive recovery remain open. |
+| AAI-08 | 08, 13–15 | Connect default chat/objective entry, user activity, approvals, artifacts and synthesis | AAI-05, AAI-06, AAI-07 | In Progress. Local chat, team and productivity surfaces, terminal activity and export; hosted and native parity remain open. |
+| AAI-09 | 19–21 | Complete usage metrics, native API parity, performance evaluation, security and approved rollout | AAI-08, existing phase gates | In Progress. Usage exports, native activity and deployment definitions; release acceptance remains open. |
 
 This is dependency order, not a replacement phase numbering scheme. Foundation
 work may proceed in compatible isolated branches; multi-agent live activation
@@ -108,6 +107,4 @@ Provider keys, free-tier eligibility, quotas, user approvals and deployment
 remain subject to existing authorization. Do not modify hosted Supabase or
 enable production inference as part of documentation work.
 
-First implementation follow-up: **AAI-01**, consolidate the existing agent
-candidates and define the objective entry and compatibility contract before
-introducing a new orchestration path.
+See the [source integration record](migration/INTEGRATION_IMPLEMENTATION.md) for exact commits and migration dependencies. The acceptance checklist above is reserved for separate acceptance evidence.
