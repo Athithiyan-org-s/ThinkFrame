@@ -63,6 +63,13 @@ fun ApprovalPanel(api:NativeApi,workspace:Workspace,onBack:()->Unit) {
                 }
             }
         }
+        item {
+            actor?.let { identity ->
+                if(workspace.role!="viewer") key(workspace.id,identity) {
+                    DeliveryPanel(api,workspace.id,identity)
+                }
+            }
+        }
         items(rows,key={it.id}){item->
             Card(Modifier.fillMaxWidth()){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){

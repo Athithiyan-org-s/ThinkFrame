@@ -781,6 +781,15 @@ actor NativeAPI {
         throw APIError.unavailable
     }
 
+    func artifactRequest(workspace: UUID, actor: UUID, values: [String:Any]) async throws -> Data {
+        guard try await approvalIdentity() == actor else { throw APIError.denied }
+        var body = values
+        body["kind"] = "artifact"
+        body["workspace_id"] = workspace.uuidString.lowercased()
+        return try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/library"),
+                                 method:"POST",bearer:access(),body:body)
+    }
+
     private func approvalRequest(workspace: UUID, values: [String: Any]) async throws -> Data {
         var body = values
         body["workspace_id"] = workspace.uuidString.lowercased()

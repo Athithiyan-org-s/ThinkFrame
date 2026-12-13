@@ -714,6 +714,19 @@ class NativeApi(context: Context) {
                 bearer=access(),key=publicKey())).getString("id")).toString()
         }
     }
+    suspend fun artifactRequest(workspace:String,actor:String,values:JSONObject):JSONObject = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val bearer=access()
+            val current=JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),
+                bearer=bearer,key=publicKey())).getString("id")
+            require(current==actor)
+            val body=values.put("workspace_id",workspace).put("kind","artifact")
+            val result=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/library"),"POST",bearer,body=body))
+            require(result.getString("actor_id")==actor && result.getString("workspace_id")==workspace)
+            result
+        }
+    }
+
     suspend fun approvals(workspace: String): List<ShareApproval> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val rows=JSONArray(approvalRequest(workspace,JSONObject().put("operation","list")))
