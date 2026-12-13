@@ -1,4 +1,5 @@
 'use client';
+import ExecutionBudget from './execution-budget';
 
 import {
   usageSummarySchema,
@@ -135,6 +136,7 @@ export function WorkspaceUsage({
 
   return (
     <article className="dashboard-card" aria-labelledby="workspace-usage-title">
+      <ExecutionBudget key={workspaceId} workspaceId={workspaceId} />
       <h3 id="workspace-usage-title">Workspace usage</h3>
       <p>
         Reservation cohort by creation date; only settled executions contribute

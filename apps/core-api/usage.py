@@ -180,3 +180,73 @@ async def read_workspace_usage(upstream: httpx.AsyncClient, headers: dict[str, s
     validate_summary(summary, workspace_id, organization_id, start, end, limit, cursor)
     await require_workspace_admin(upstream, headers, workspace_id, user_id)
     return summary
+
+
+class ExecutionPolicyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    revision: int | None = Field(strict=True, default=None, ge=0, le=2147483646)
+    daily_jobs: int | None = Field(strict=True, default=None, ge=0, le=100000)
+
+
+class JobMetrics(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str = Field(pattern="^[a-z_]{1,64}$")
+    retained: int = Field(ge=0)
+    succeeded: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    active: int = Field(ge=0)
+    mean_completion_ms: int | None = Field(ge=0)
+
+
+class PolicyChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    changed_at: str
+    changed_by: UUID | None
+    daily_jobs: int | None
+
+
+class ExecutionPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    day: str
+    can_edit: bool
+    revision: int
+    daily_jobs: int | None
+    admissions: int
+    activity: list[JobMetrics] = Field(max_length=32)
+    changes: list[PolicyChange] = Field(max_length=10)
+
+
+def install_execution_policy(app, credentials, authenticated_user, client):
+    import asyncio
+    import os
+    from offline_api import Bearer, rpc
+
+    @app.post("/v1/execution-policy", response_model=ExecutionPolicy)
+    async def policy(body: ExecutionPolicyRequest, authorization: Bearer):
+        if os.getenv("PYTHON_USAGE_READS_ENABLED") != "true":
+            raise HTTPException(404, "Unavailable")
+        editing = body.revision is not None
+        if editing and os.getenv("THINKFRAME_WORKSPACE_LIMIT_WRITES") != "true":
+            raise HTTPException(403, "Policy changes disabled")
+        if editing != ("daily_jobs" in body.model_fields_set):
+            raise HTTPException(400, "Specify both revision and limit when editing")
+        origin, headers = credentials(authorization)
+        try:
+            async with asyncio.timeout(10), client(origin) as upstream:
+                actor = await authenticated_user(upstream, headers)
+                await require_workspace_admin(upstream, headers, body.workspace_id, actor)
+                result = await rpc(upstream, headers, "workspace_execution_policy", {
+                    "p_workspace": str(body.workspace_id), "p_revision": body.revision,
+                    "p_limit": body.daily_jobs,
+                }, ExecutionPolicy)
+                if result.workspace_id != body.workspace_id or editing and (
+                        result.revision != body.revision + 1 or result.daily_jobs != body.daily_jobs):
+                    raise HTTPException(502, "Policy scope changed")
+                return result.model_copy(update={
+                    "can_edit": result.can_edit and os.getenv("THINKFRAME_WORKSPACE_LIMIT_WRITES") == "true",
+                })
+        except (TimeoutError, httpx.HTTPError, ValueError):
+            raise HTTPException(503, "Policy unavailable") from None
