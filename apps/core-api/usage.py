@@ -220,6 +220,7 @@ class ExecutionPolicy(BaseModel):
 
 
 class StatementRequest(BaseModel):
+    issue_month: str | None = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
     revision: int | None = Field(default=None, strict=True, ge=0, le=2147483646)
@@ -236,7 +237,18 @@ class MonthlyRecord(BaseModel):
     cost_status: Literal["zero_verified"]
 
 
+class ReportingDocument(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    month: str
+    issued_at: str
+    subscription_revision: int
+    summary: MonthlyRecord
+
+
 class StatementResponse(BaseModel):
+    current_month: str
+    documents: list[ReportingDocument] = Field(max_length=120)
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
     revision: int
@@ -282,7 +294,7 @@ def install_execution_policy(app, credentials, authenticated_user, client):
         if os.getenv("PYTHON_USAGE_READS_ENABLED") != "true":
             raise HTTPException(404, "Unavailable")
         writes = os.getenv("THINKFRAME_STATEMENT_WRITES") == "true"
-        if (body.revision is None) != (body.enabled is None):
+        if sum(value is not None for value in (body.enabled,body.issue_month)) != int(body.revision is not None):
             raise HTTPException(400, "Missing subscription revision")
         if body.revision is not None and not writes:
             raise HTTPException(403, "Statements read only")
@@ -291,14 +303,20 @@ def install_execution_policy(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await require_workspace_admin(upstream, headers, body.workspace_id, actor)
-                report = await rpc(upstream, headers, "workspace_statement", {
+                report = await rpc(upstream, headers, "reporting_documents", {
+                    "p_month":body.issue_month,
                     "p_workspace":str(body.workspace_id), "p_revision":body.revision, "p_enabled":body.enabled,
                 }, StatementResponse)
                 if (report.workspace_id != body.workspace_id or (report.statements and not report.enabled)
-                        or body.revision is not None and (
+                        or body.issue_month is not None and (body.revision != report.revision or
+                            body.issue_month not in {entry.month for entry in report.documents})
+                        or body.enabled is not None and (
                             report.enabled != body.enabled or report.revision != body.revision + 1)):
                     raise HTTPException(502, "Invalid subscription")
-                for record in report.statements:
+                for entry in report.documents:
+                    if entry.month != entry.summary.month or entry.month>=report.current_month:
+                        raise HTTPException(502, "Invalid statement period")
+                for record in [*report.statements, *(entry.summary for entry in report.documents)]:
                     validate_tokens(record.input_tokens, record.output_tokens, record.total_tokens)
                 return report.model_copy(update={"can_edit": report.can_edit and writes})
         except (TimeoutError, httpx.HTTPError, ValueError):

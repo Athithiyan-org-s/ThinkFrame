@@ -64,14 +64,14 @@ function Statements({workspaceId}:{workspaceId:string}) {
   const [report,setReport]=useState<StatementResponse|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
-  async function load(change=false) {
+  async function load(change=false,month?:string) {
     setBusy(true);
     setMessage('');
     try {
       const response=await fetch('/api/ai/workspace-statement',{method:'POST',cache:'no-store',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({workspace_id:workspaceId,...(change&&report?{
-          revision:report.revision,enabled:!report.enabled,
+          revision:report.revision,...(month?{issue_month:month}:{enabled:!report.enabled}),
         }:{})}),signal:AbortSignal.timeout(17000)});
       if(!response.ok)throw Error();
       setReport(statementResponse.parse((await response.json()).data));
@@ -87,12 +87,23 @@ function Statements({workspaceId}:{workspaceId:string}) {
       {report.can_edit && <button type="button" disabled={busy}
         onClick={()=>{if(confirm('Change workspace reporting for all administrators?'))void load(true);}}>
         {report.enabled?'Cancel reporting subscription':'Subscribe to free reports'}</button>}
+      {report.documents.map(doc=><article key={doc.id}>
+        <p>{doc.month} · Issued {new Date(doc.issued_at).toLocaleString()} · {doc.summary.receipts} verified receipts · No amount due</p>
+        <a download={'thinkframe-'+doc.month+'.json'} href={'data:application/json,'+
+          encodeURIComponent(JSON.stringify({workspace_id:workspaceId,...doc},null,2))}>Download issued statement</a>
+      </article>)}
       {report.enabled && (report.statements.length ? <>
         <table><caption>Last twelve months with independent evidence</caption>
           <thead><tr>{['Month','Receipts','Input','Output','Total tokens','Verified cost'].map(h=><th scope="col" key={h}>{h}</th>)}</tr></thead>
           <tbody>{report.statements.map(row=><tr key={row.month}>
             <th scope="row">{row.month}</th><td>{row.receipts}</td><td>{row.input_tokens}</td>
-            <td>{row.output_tokens}</td><td>{row.total_tokens}</td><td>Zero</td>
+            <td>{row.output_tokens}</td><td>{row.total_tokens}</td><td>Zero
+              {report.can_edit && row.month<report.current_month && !report.documents.some(d=>d.month===row.month) &&
+                <button type="button" disabled={busy} onClick={()=>{
+                  if(confirm('Save an immutable internal statement of verified receipts for '+row.month+'? No payment will be initiated.'))
+                    void load(true,row.month);
+                }}>Issue statement</button>}
+            </td>
           </tr>)}</tbody>
         </table>
         <a download="thinkframe-statements.json" href={'data:application/json,' + encodeURIComponent(JSON.stringify(report.statements))}>Download records</a>
