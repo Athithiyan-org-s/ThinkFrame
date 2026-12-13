@@ -475,6 +475,16 @@ actor NativeAPI {
         return rows
     }
 
+    func forgetConversation(workspace: UUID, row: IndexEntry) async throws {
+        guard row.workspace_id == workspace, !row.objective, (2...100).contains(row.turn_count)
+        else { throw APIError.invalidResponse }
+        let data = try await geminiRequest(workspace: workspace, values: [
+            "operation":"forget_thread", "id":row.id.uuidString.lowercased(),
+            "turn_count":row.turn_count, "conversation_stamp":row.conversation_stamp, "consent":true
+        ])
+        guard try JSONDecoder().decode(ForgetReply.self, from:data).removed else { throw APIError.invalidResponse }
+    }
+
     func updateIndex(workspace:UUID,row:IndexEntry,title:String,pin:Bool,archive:Bool,group:Bool) async throws {
         guard row.workspace_id == workspace, (0..<2147483647).contains(row.revision) else { throw APIError.invalidResponse }
         var values:[String:Any] = ["operation":"organize","id":row.id.uuidString.lowercased(),

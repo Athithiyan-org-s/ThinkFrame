@@ -17,6 +17,8 @@ struct IndexEntry: Decodable, Identifiable {
 struct ConversationIndex: View {
     let api: NativeAPI
     let workspace: UUID
+    let removed: () -> Void
+    @State private var deleting: IndexEntry?
     let open: (UUID, Bool) -> Void
     @State private var query = ""
     @State private var archived = false
@@ -53,6 +55,9 @@ struct ConversationIndex: View {
                         Text(row.preview).font(.caption)
                         Button("Open conversation") { reset(); open(row.id,false) }
                         if row.objective { Button("Open objective") { reset(); open(row.id,true) } }
+                        if !row.objective && (2...100).contains(row.turn_count) {
+                            Button("Forget conversation", role:.destructive) { deleting = row }
+                        }
                         Button("Edit labels") {
                             title = row.title ?? ""; pin = row.pinned; archive = row.archived
                             group = false; selected = row
@@ -61,6 +66,26 @@ struct ConversationIndex: View {
                 }
             }
         }.disabled(busy)
+        .alert("Forget this conversation?", isPresented:Binding(
+            get:{ deleting != nil }, set:{ if !$0 { deleting = nil } }
+        ), presenting:deleting) { row in
+            Button("Forget all turns", role:.destructive) { Task { await forget(row) } }
+            Button("Cancel",role:.cancel) {}
+        } message: { row in
+            Text("Permanently remove all \(row.turn_count) retained turns including hidden matches. Usage records and separate copies remain.")
+        }
+    }
+
+    @MainActor private func forget(_ row: IndexEntry) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        reset()
+        do {
+            try await api.forgetConversation(workspace:workspace,row:row)
+            notice = "Conversation forgotten."
+            removed()
+        } catch { notice = "Deletion unconfirmed. Search again. Active or linked turns cannot be removed." }
     }
 
     private func reset() { rows = []; selected = nil; notice = "" }

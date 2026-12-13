@@ -356,6 +356,15 @@ class NativeApi(context: Context) {
         }
     }
 
+    suspend fun forgetConversation(workspace:String,row:IndexEntry) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(!row.objective && row.count in 2..100)
+            val body=JSONObject().put("operation","forget_thread").put("id",row.id)
+                .put("turn_count",row.count).put("conversation_stamp",row.stamp).put("consent",true)
+            require(JSONObject(geminiRequest(workspace,body)).getBoolean("removed"))
+        }
+    }
+
     suspend fun updateIndex(workspace:String,row:IndexEntry,title:String,pin:Boolean,archive:Boolean,group:Boolean)=withContext(Dispatchers.IO) {
         mutex.withLock {
             val body=JSONObject().put("operation","organize").put("id",row.id).put("revision",row.revision)

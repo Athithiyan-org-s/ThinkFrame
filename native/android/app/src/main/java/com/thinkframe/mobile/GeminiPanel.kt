@@ -219,7 +219,13 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             }
         }
         item {
-            if(available && workspace.role!="viewer")ConversationIndex(api,workspace.id,!busy && pending==null){ id,isObjective ->
+            if(available && workspace.role!="viewer")ConversationIndex(api,workspace.id,!busy && pending==null,removed={
+                if(source!=null){prompt="";source=null}
+                consent=false;recovery=false;thread=null;objective=null;offset=0
+                history=emptyList();selected=emptyList();comparison=emptyList()
+                alternatives=emptyList();routingSource=null;localResult=null;streamNotice=""
+                scope.launch{reload()}
+            }){ id,isObjective ->
                 if(isObjective)openObjective(id)
                 else {objective=null;thread=id;offset=0;scope.launch{reload()}}
             }
