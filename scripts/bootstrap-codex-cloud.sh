@@ -36,7 +36,11 @@ chmod 0755 "$HOME/.local/bin/supabase"
 printf '\nThinkFrame development toolchain:\n'
 "$thinkframe_python" --version
 node --version
-corepack pnpm --version 2>/dev/null || pnpm --version
+if command -v corepack >/dev/null 2>&1; then
+    corepack pnpm --version
+else
+    npm exec --yes --package pnpm@10.22.0 -- pnpm --version
+fi
 go version
 rustc --version
 cargo --version
