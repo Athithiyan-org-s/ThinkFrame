@@ -189,3 +189,29 @@ def office_text(kind: str, encoded: str) -> str:
     if not rendered:
         raise ValueError("No readable document text")
     return rendered
+
+
+async def pdf_text(encoded: str) -> str:
+    """Pass one bounded document to the networkless converter."""
+    import asyncio
+    from base64 import b64decode
+
+    data = b64decode(encoded, validate=True)
+    if len(data) > 32768 or not data.startswith(b"%PDF-"):
+        raise ValueError("Invalid PDF")
+    async with asyncio.timeout(6):
+        reader, writer = await asyncio.open_unix_connection("/run/thinkframe/pdf/preview.sock", limit=32772)
+        try:
+            writer.write(len(data).to_bytes(4, "big") + data)
+            await writer.drain()
+            size = int.from_bytes(await reader.readexactly(4), "big")
+            if not 1 <= size <= 32768:
+                raise ValueError("Invalid result")
+            text = (await reader.readexactly(size)).decode()
+            if not text.strip() or "\0" in text:
+                raise ValueError("No text layer")
+            return text
+        except asyncio.IncompleteReadError:
+            raise ValueError("PDF preview refused") from None
+        finally:
+            writer.close()

@@ -113,8 +113,8 @@ export default function KnowledgeWorkspace({
       throw new Error(
         'Select a document no larger than 32 KiB.',
       );
-    if (/\.(docx|odt)$/i.test(file.name)) {
-      const kind = /\.docx$/i.test(file.name) ? 'docx' : 'odt';
+    if (/\.(docx|odt|pdf)$/i.test(file.name)) {
+      const kind = /\.pdf$/i.test(file.name) ? 'pdf' : /\.docx$/i.test(file.name) ? 'docx' : 'odt';
       const bytes = new Uint8Array(await file.arrayBuffer());
       const result = await command({operation:'office_preview', kind, content:btoa(String.fromCharCode(...bytes))});
       if (result.operation !== 'office_preview') throw new Error('Document conversion failed.');
@@ -126,7 +126,7 @@ export default function KnowledgeWorkspace({
       return;
     }
     if (!/\.(txt|md|csv|json)$/i.test(file.name))
-      throw new Error('Only .txt, .md, .csv, .json, .docx and .odt files are supported.');
+      throw new Error('Only .txt, .md, .csv, .json, .pdf, .docx and .odt files are supported.');
     const text = new TextDecoder('utf-8', {
       fatal: true,
       ignoreBOM: true,
@@ -189,10 +189,10 @@ export default function KnowledgeWorkspace({
             32 KiB UTF-8 document limit. Documents expire after 30 days.
           </p>
           <label>
-            Text, Markdown, CSV, JSON, DOCX or ODT file
+            Text, Markdown, CSV, JSON, DOCX, ODT or text PDF file
             <input
               type="file"
-              accept=".txt,.md,.csv,.json,.docx,.odt"
+              accept=".txt,.md,.csv,.json,.docx,.odt,.pdf"
               disabled={busy || !!pending}
               onChange={(e) => {
                 const f = e.target.files?.[0];
