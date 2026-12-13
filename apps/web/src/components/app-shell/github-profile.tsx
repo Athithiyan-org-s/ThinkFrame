@@ -2,10 +2,10 @@
 import { useState } from 'react';
 
 export default function GitHubProfile({workspaceId}:{workspaceId:string}) {
-  const [profile,setProfile]=useState<{login:string|null;revision:number;public_repos:number|null;synced_at:string|null}|null>(null);
+  const [profile,setProfile]=useState<{auto_sync:boolean;failures:number;login:string|null;revision:number;public_repos:number|null;synced_at:string|null}|null>(null);
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
-  async function command(operation:'status'|'start'|'sync'|'disconnect') {
+  async function command(operation:'status'|'start'|'sync'|'disconnect'|'enable_sync'|'disable_sync') {
     setBusy(true);
     setNotice('');
     try {
@@ -26,6 +26,12 @@ export default function GitHubProfile({workspaceId}:{workspaceId:string}) {
     <button disabled={busy} onClick={()=>void command('status')}>Refresh connection</button>
     {profile && (profile.login ? <>
       <p>{profile.login} · {profile.public_repos} public repositories · {profile.synced_at}</p>
+      <p>Hourly sync {profile.auto_sync?'enabled':'off'} · {profile.failures} consecutive failures</p>
+      <button disabled={busy} onClick={()=>{
+        if(profile.auto_sync)void command('disable_sync');
+        else if(confirm('Allow hourly public profile reads and refreshes after signed pushes from your own public repositories?'))
+          void command('enable_sync');
+      }}>{profile.auto_sync?'Stop automatic sync':'Enable automatic sync'}</button>
       <button disabled={busy} onClick={()=>void command('sync')}>Sync profile from GitHub</button>
       <button disabled={busy} onClick={()=>{
         if (confirm('Delete this workspace connection and its stored token?')) void command('disconnect');

@@ -93,6 +93,7 @@
 !approval_api.py
 
 !github_profile.py
+!github_sync.py
 !library_api.py
 !workflow_api.py
 !workflow_runtime.py

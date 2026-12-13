@@ -5,6 +5,7 @@ import { privateCoreOrigin } from '@/server/python-core';
 import { boundedText } from '@/server/ai/python-offline';
 
 const status = z.object({
+  auto_sync:z.boolean(), failures:z.number().int().min(0).max(3),
   workspace_id:z.string().uuid(), revision:z.number().int().nonnegative(),
   login:z.string().regex(/^[a-zA-Z0-9-]{1,39}$/).nullable(),
   public_repos:z.number().int().nonnegative().nullable(),

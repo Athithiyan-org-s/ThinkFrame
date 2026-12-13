@@ -24,7 +24,7 @@ from worker_secret import worker_secret
 class Action(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     workspace_id: UUID
-    operation: Literal["status", "start", "callback", "sync", "disconnect"]
+    operation: Literal["status", "start", "callback", "sync", "disconnect", "enable_sync", "disable_sync"]
     revision: int | None = Field(default=None, ge=0, le=2147483646)
     state: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{43}$", repr=False)
     code: SecretStr | None = Field(default=None, max_length=256)
@@ -38,6 +38,8 @@ class Status(BaseModel):
     public_repos: int | None = Field(default=None, ge=0)
     synced_at: str | None = None
     authorize_url: str | None = None
+    auto_sync: bool = False
+    failures: int = Field(default=0, ge=0, le=3)
 
 
 class Profile(BaseModel):
@@ -46,12 +48,13 @@ class Profile(BaseModel):
     public_repos: int = Field(strict=True, ge=0)
 
 
-def options():
-    url = urlsplit(worker_secret("THINKFRAME_GITHUB_DSN"))
+def options(*, consumer=False):
+    url = urlsplit(worker_secret("THINKFRAME_SYNC_DSN" if consumer else "THINKFRAME_GITHUB_DSN"))
+    prefix = "thinkframe_sync_login" if consumer else "thinkframe_github_login"
     user = unquote(url.username or "")
     if (url.scheme not in {"postgres", "postgresql"} or not url.password
             or not re.fullmatch("[a-zA-Z0-9.-]+", url.hostname or "")
-            or not re.fullmatch(r"thinkframe_github_login(?:_[a-z0-9_]+)?(?:\.[a-z0-9]+)?", user)
+            or not re.fullmatch(prefix + r"(?:_[a-z0-9_]+)?(?:\.[a-z0-9]+)?", user)
             or not re.fullmatch("/[a-zA-Z0-9_-]+", url.path) or url.query or url.fragment):
         raise ValueError()
     return dict(host=url.hostname, user=user, password=unquote(url.password), port=url.port or 5432,
@@ -73,6 +76,13 @@ async def exchange(http, method, url, **kwargs):
 
 def b64(value):
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
+
+
+async def read_profile(http, token):
+    if not re.fullmatch(r"gho_[a-zA-Z0-9]{20,240}", token):
+        raise ValueError()
+    return Profile.model_validate(await exchange(http, "GET", "https://api.github.com/user",
+        headers={"Authorization": "Bearer " + token}))
 
 
 async def manage(body, actor, db):
@@ -126,10 +136,7 @@ async def manage(body, actor, db):
             action = "sync"
         else:
             raise ValueError()
-        if not re.fullmatch(r"gho_[a-zA-Z0-9]{20,240}", token):
-            raise ValueError()
-        profile = Profile.model_validate(await exchange(http, "GET", "https://api.github.com/user",
-            headers={"Authorization": "Bearer " + token}))
+        profile = await read_profile(http, token)
         return status(await call(action, version, token=token if action == "connect" else None,
                                  profile=profile.model_dump()))
 
@@ -158,7 +165,17 @@ def install_github(app, credentials, authenticated_user, client):
                           and coalesce(current_setting('pgaudit.log_parameter',true),'off')='off'
                     """):
                         raise ValueError()
+                    enabled = {"enable_sync": True, "disable_sync": False}.get(body.operation)
+                    if enabled and os.getenv("THINKFRAME_GITHUB_SYNC_ENABLED") != "true":
+                        raise HTTPException(403, "Automatic sync unavailable")
+                    if enabled is not None:
+                        await db.fetchval("select private.github_schedule($1,$2,$3,$4)",
+                                          body.workspace_id, actor, body.revision, enabled)
+                        body = Action(workspace_id=body.workspace_id, operation="status")
                     result = await manage(body, actor, db)
+                    schedule = json.loads(await db.fetchval("select private.github_schedule($1,$2,null,null)",
+                                                           body.workspace_id, actor))
+                    result = Status.model_validate({**result.model_dump(), **schedule})
                 finally:
                     await db.close(timeout=1)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
@@ -167,3 +184,41 @@ def install_github(app, credentials, authenticated_user, client):
             raise
         except Exception:
             raise HTTPException(503, "GitHub connection not confirmed") from None
+
+    @app.post("/internal/github/push", include_in_schema=False)
+    async def push(request: Request):
+        if (os.getenv("THINKFRAME_GITHUB_SYNC_ENABLED") != "true"
+                or os.getenv("THINKFRAME_GITHUB_PROFILE_ENABLED") != "true"):
+            raise HTTPException(404, "Unavailable")
+        try:
+            async with asyncio.timeout(8):
+                raw = bytearray()
+                async for part in request.stream():
+                    if len(raw)+len(part)>131072:
+                        raise HTTPException(413, "Payload too large")
+                    raw.extend(part)
+                secret = worker_secret("THINKFRAME_GITHUB_HOOK_SECRET")
+                expected = "sha256=" + hmac.new(secret.encode(), raw, sha256).hexdigest()
+                if (len(secret)<32 or request.headers.get("x-github-event")!="push" or
+                        not hmac.compare_digest(expected, request.headers.get("x-hub-signature-256",""))):
+                    raise HTTPException(403, "Invalid signature")
+                payload = json.loads(raw)
+                sender = payload["sender"]["id"]
+                if (type(sender) is not int or sender<=0 or payload["repository"]["private"] is not False
+                        or payload["repository"]["owner"]["id"]!=sender
+                        or not re.fullmatch("[a-f0-9]{40}",payload["after"])):
+                    raise HTTPException(400, "Unsupported event")
+                from datetime import UTC, datetime
+                stamp = payload["repository"]["pushed_at"]
+                if type(stamp) is not int or abs(datetime.now(UTC).timestamp()-stamp)>300:
+                    raise HTTPException(400, "Expired event")
+                db = await asyncpg.connect(**options())
+                try:
+                    await db.execute("select private.github_wake($1,$2)",sender,sha256(raw).hexdigest())
+                finally:
+                    await db.close(timeout=1)
+                return {"received":True}
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(503,"Hook unavailable") from None

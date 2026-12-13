@@ -11,7 +11,7 @@ export async function POST(request:Request) {
     if (!origin?.startsWith('https://') || !configuredSameOrigin(request,origin) ||
         request.headers.get('content-type') !== 'application/json') throw Error();
     const command = z.object({
-      operation:z.enum(['status','start','sync','disconnect']),
+      operation:z.enum(['status','start','sync','disconnect','enable_sync','disable_sync']),
       workspace_id:z.string().uuid(), revision:z.number().int().nonnegative().optional(),
     }).strict().parse(JSON.parse(await boundedText(request,2048)));
     const data = await githubProfile(command);
