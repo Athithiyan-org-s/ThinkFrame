@@ -14,16 +14,16 @@ fi
 "$thinkframe_python" -m venv .venv
 .venv/bin/python -m pip install --disable-pip-version-check -r apps/core-api/requirements-web.txt
 
+# Use the repository-pinned pnpm version without trying to write Corepack
+# shims into a system-owned Node installation in the Codespaces container.
 if command -v corepack >/dev/null 2>&1; then
-    corepack enable
-    corepack prepare pnpm@10.22.0 --activate
+    corepack pnpm install --frozen-lockfile
 else
-    npm install --global pnpm@10.22.0
+    npm exec --yes --package pnpm@10.22.0 -- pnpm install --frozen-lockfile
 fi
-pnpm install --frozen-lockfile
 
-# The Supabase CLI is project-scoped when installed through npm. Keep the
-# wrapper outside the repository and invoke the stable v2 CLI through npx.
+# Keep the Supabase CLI wrapper outside the repository. It uses the supported
+# npm-distributed v2 CLI and does not commit generated credentials or binaries.
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/supabase" <<'SUPABASE_WRAPPER'
 #!/usr/bin/env bash
@@ -34,9 +34,9 @@ chmod 0755 "$HOME/.local/bin/supabase"
 "$HOME/.local/bin/supabase" --version
 
 printf '\nThinkFrame development toolchain:\n'
-python3.13 --version
+"$thinkframe_python" --version
 node --version
-pnpm --version
+corepack pnpm --version 2>/dev/null || pnpm --version
 go version
 rustc --version
 cargo --version
