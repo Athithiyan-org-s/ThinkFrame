@@ -55,6 +55,18 @@ export function privateCoreOrigin(origin: string) {
   return url;
 }
 
+// Only the workspace read routes explicitly allowlisted by the Go gateway
+// use this transport. Internal BFF commands stay on the private core.
+export function privateReadOrigin(origin: string) {
+  const selected = process.env.THINKFRAME_WORKSPACE_READ_GATEWAY;
+  if (selected === undefined) return privateCoreOrigin(origin);
+  const url = privateCoreOrigin(selected);
+  if (url.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(url.hostname) || !url.port) {
+    throw new Error('Invalid loopback gateway address');
+  }
+  return url;
+}
+
 async function requestPython<T>(
   origin: string,
   token: string,
@@ -70,7 +82,7 @@ async function requestPython<T>(
       { status, headers: { 'Cache-Control': 'no-store' } },
     );
   try {
-    const url = privateCoreOrigin(origin);
+    const url = privateReadOrigin(origin);
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,

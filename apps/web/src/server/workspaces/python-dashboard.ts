@@ -1,6 +1,6 @@
 // Server-only dashboard compatibility. Cookies/session selection stay in Next.js.
 import { z } from 'zod';
-import { privateCoreOrigin } from '../python-core';
+import { privateReadOrigin } from '../python-core';
 import type { createSupabaseServerClient } from '../supabase/server';
 import { activityPageSchema } from './python-activity';
 import { pythonActiveWorkspace } from './python-active-workspace';
@@ -81,7 +81,7 @@ export async function readPythonDashboard(
   try {
     if (workspaceId !== null && !uuid.safeParse(workspaceId).success)
       return unavailable();
-    const url = new URL('/v1/dashboard/summary', privateCoreOrigin(origin));
+    const url = new URL('/v1/dashboard/summary', privateReadOrigin(origin));
     if (workspaceId) url.searchParams.set('workspace_id', workspaceId);
     const response = await fetch(url, {
       headers: { Authorization: 'Bearer ' + token },

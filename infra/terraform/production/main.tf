@@ -143,7 +143,8 @@ locals {
       env = merge(local.reads,{
         HOSTNAME = "127.0.0.1"
         PORT = "3010"
-        PYTHON_CORE_URL = "http://127.0.0.1:8080"
+        PYTHON_CORE_URL = "http://127.0.0.1:8000"
+        THINKFRAME_WORKSPACE_READ_GATEWAY = "http://127.0.0.1:8080"
         NEXT_PUBLIC_APP_URL = "https://${var.browser_authority}"
         NEXT_PUBLIC_SUPABASE_URL = var.supabase_origin
         NEXT_PUBLIC_SUPABASE_ANON_KEY = var.publishable_key

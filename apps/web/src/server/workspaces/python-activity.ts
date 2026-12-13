@@ -1,7 +1,7 @@
 // Private core remains responsible for caller-scoped activity authorization.
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { privateCoreOrigin } from '../python-core';
+import { privateReadOrigin } from '../python-core';
 
 const timestamp = z.string().datetime({ offset: true });
 const cursorSchema = z
@@ -71,7 +71,7 @@ export async function readPythonWorkspaceActivity(
   try {
     const url = new URL(
       '/v1/workspaces/' + workspaceId + '/activity',
-      privateCoreOrigin(origin),
+      privateReadOrigin(origin),
     );
     url.searchParams.set('limit', String(limit));
     if (beforeTime !== null && beforeId !== null) {

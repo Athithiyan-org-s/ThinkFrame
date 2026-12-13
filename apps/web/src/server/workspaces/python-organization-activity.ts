@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { privateCoreOrigin } from '../python-core';
+import { privateReadOrigin } from '../python-core';
 import { activityError, activityPageSchema } from './python-activity';
 
 const uuid = z.string().uuid();
@@ -74,7 +74,7 @@ export async function readPythonOrganizationActivity(
   try {
     const url = new URL(
       '/v1/organizations/' + organizationId + '/activity',
-      privateCoreOrigin(origin),
+      privateReadOrigin(origin),
     );
     for (const [key, value] of Object.entries(q))
       if (value !== undefined) url.searchParams.set(key, value);

@@ -1,6 +1,6 @@
 import { usageSummarySchema, usageTimestamp } from '@ai-platform/contracts';
 import { z } from 'zod';
-import { privateCoreOrigin } from '../python-core';
+import { privateReadOrigin } from '../python-core';
 
 const uuid = z.string().uuid();
 const filters = z
@@ -79,7 +79,7 @@ export async function readPythonUsage(
   try {
     const url = new URL(
       '/v1/workspaces/' + q.workspaceId + '/usage',
-      privateCoreOrigin(origin),
+      privateReadOrigin(origin),
     );
     url.searchParams.set('from_reserved_at', q.from);
     url.searchParams.set('to_reserved_at', q.to);
