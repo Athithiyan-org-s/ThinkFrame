@@ -57,12 +57,12 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
         catch(_:Exception){notice="Gemini history unavailable. No automatic retry."}
         finally{busy=false}
     }
-    fun openObjective(root:String,digest:String?=null) {
+    fun openObjective(root:String,digest:String?=null,stop:Boolean=false) {
         scope.launch {
             if(busy)return@launch
             busy=true
             try{
-                objective=api.objective(workspace.id,root,digest)
+                objective=api.objective(workspace.id,root,digest,stop)
                 if(digest!=null)reload()
             }catch(e:CancellationException){throw e}
             catch(_:Exception){objective=null;notice="Objective unavailable. Refresh history before another request."}
@@ -167,6 +167,9 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
         }
         item {
             if(available) objective?.let { view ->
+                if(view.state in setOf("ready","waiting")) OutlinedButton({
+                    openObjective(view.root,stop=true)
+                },enabled=!busy){Text("Stop objective permanently")}
                 Column {
                     Text("Objective · "+view.state)
                     Text(view.task)

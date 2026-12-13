@@ -11,7 +11,7 @@ from run_events import DurableRunEvents
 from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStart, Command, Compare, Continue, RunAction,
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
-from gemini_chat_contracts import ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance
+from gemini_chat_contracts import ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -66,16 +66,29 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(502, "Invalid Gemini request binding")
                     return data
 
-                if isinstance(body, (ObjectiveStart, ObjectiveRead, ObjectiveAdvance)):
-                    if isinstance(body, ObjectiveRead):
-                        return await objective_view(await read(body.root_id), read)
+                async def current_objective(root):
+                    view = await objective_view(root, read)
+                    last = view["steps"][-1]["run"]
+                    stop = isinstance(body, ObjectiveStop)
+                    control = await rpc(upstream, headers, "objective_control", {
+                        **params, "p_root": str(root.id), "p_stop": stop,
+                        "p_active": str(last.id) if stop else None,
+                    }, ObjectiveControl)
+                    if control.stopped or control.missing:
+                        view.update(status="blocked", next=None,
+                                    reason="stopped" if control.stopped else "missing_request")
+                    return view
+
+                if isinstance(body, (ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveStop)):
+                    if isinstance(body, (ObjectiveRead, ObjectiveStop)):
+                        return await current_objective(await read(body.root_id))
                     if not caller_allowed(actor, body.workspace_id):
                         raise HTTPException(403, "Gemini execution not authorized")
                     if isinstance(body, ObjectiveStart):
                         prompt, limit = root_request(body.id, body.task, body.max_output)
-                        return await objective_view(await submit(body.id, prompt, limit), read)
+                        return await current_objective(await submit(body.id, prompt, limit))
                     root = await read(body.root_id)
-                    view = await objective_view(root, read)
+                    view = await current_objective(root)
                     pending = view["next"]
                     if (not pending or not hmac.compare_digest(pending["digest"], body.digest)
                             or root.model_id != os.getenv("AI_GEMINI_MODEL_ID")
@@ -89,7 +102,7 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     if (child.prompt, child.max_output, child.model_id) != (
                             pending["prompt"], pending["max_output"], root.model_id):
                         raise HTTPException(502, "Invalid objective dispatch")
-                    return await objective_view(root, read)
+                    return await current_objective(root)
 
                 if isinstance(body, (ContextPreview, ContextSubmit)):
                     if not caller_allowed(actor, body.workspace_id):

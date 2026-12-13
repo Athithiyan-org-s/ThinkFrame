@@ -145,7 +145,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
       } else if (input.operation === 'read') {
         const row = geminiRun.parse(raw);
         setThread(null); setFocused(row); setQuery(''); setObjective(null);
-      } else if (input.operation === 'objective_start' || input.operation === 'objective_read' || input.operation === 'objective_advance') {
+      } else if (input.operation === 'objective_start' || input.operation === 'objective_stop' || input.operation === 'objective_read' || input.operation === 'objective_advance') {
         setObjective(objectiveView.parse(raw));
         if (input.operation === 'objective_start') { setThread(null); setConsent(false); setPrompt(''); }
       } else if (input.operation === 'compare') {
@@ -223,6 +223,11 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
       {objective && <section aria-label="Objective activity" className="feedback">
         <h3>Objective · {objective.status}</h3>
         <p>{objective.task}</p>
+        {objective.reason && <p>{objective.reason==='stopped' ? 'Stopped. Previously dispatched requests may still settle.' : 'A required request was removed or expired.'}</p>}
+        {['ready','waiting'].includes(objective.status) && <button type="button" disabled={busy} onClick={()=>{
+          if(window.confirm('Stop this objective permanently and request cancellation of any active turn?'))
+            void send({operation:'objective_stop',root_id:objective.root_id,workspace_id:workspaceId});
+        }}>Stop objective</button>}
         {objective.steps.map(({ node, role, run }) => <div key={node}>
           <strong>{node} · {role} · {run.answer_state === 'available' ? 'released' : run.state}</strong>
           {node === 'answer' && run.answer && <p style={{whiteSpace:'pre-wrap'}}>{run.answer}</p>}

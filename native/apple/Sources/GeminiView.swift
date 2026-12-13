@@ -90,6 +90,11 @@ struct GeminiView: View {
                             Task { await openObjective(view.root_id, digest:next.digest) }
                         }.disabled(busy)
                     }
+                    if ["ready", "waiting"].contains(view.status) {
+                        Button("Stop objective permanently", role:.destructive) {
+                            Task { await openObjective(view.root_id, stop:true) }
+                        }.disabled(busy)
+                    }
                     Button("Refresh objective") { Task { await openObjective(view.root_id) } }.disabled(busy)
                     Button("Close activity") { objective = nil }.disabled(busy)
                 }
@@ -205,12 +210,12 @@ struct GeminiView: View {
         catch { self.connection = nil; notice = "Disconnect outcome unavailable. Refresh status." }
     }
 
-    @MainActor private func openObjective(_ root: UUID, digest: String? = nil) async {
+    @MainActor private func openObjective(_ root: UUID, digest: String? = nil, stop: Bool = false) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
-            objective = try await api.objective(workspace: membership.id, root:root, approvedDigest:digest)
+            objective = try await api.objective(workspace: membership.id, root:root, approvedDigest:digest, stop:stop)
             if digest != nil { await reload() }
         } catch {
             objective = nil

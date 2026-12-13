@@ -65,7 +65,7 @@ export async function POST(request: Request) {
           row.id !== command.id.toLowerCase() || row.revision !== command.revision+1 :
           row.archived !== command.archived))) return error(502);
       data = rows;
-    } else if (command.operation === 'objective_start' || command.operation === 'objective_read' || command.operation === 'objective_advance') {
+    } else if (command.operation === 'objective_start' || command.operation === 'objective_stop' || command.operation === 'objective_read' || command.operation === 'objective_advance') {
       const view = objectiveView.parse(raw);
       const expected = command.operation === 'objective_start' ? command.id : command.root_id;
       if (view.root_id !== expected.toLowerCase() || view.workspace_id !== command.workspace_id.toLowerCase() ||

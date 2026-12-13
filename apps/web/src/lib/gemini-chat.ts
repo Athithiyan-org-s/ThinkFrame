@@ -13,6 +13,7 @@ const contextFields = {
 export const geminiCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('objective_start'), id, task: z.string().min(1).max(1200),
     max_output: z.number().int().min(1).max(512), consent: z.literal(true) }).strict(),
+  z.object({ ...scope, operation: z.literal('objective_stop'), root_id: id }).strict(),
   z.object({ ...scope, operation: z.literal('objective_read'), root_id: id }).strict(),
   z.object({ ...scope, operation: z.literal('objective_advance'), root_id: id,
     digest: z.string().regex(/^[a-f0-9]{64}$/), consent: z.literal(true) }).strict(),
@@ -159,6 +160,7 @@ export type GeminiContextPreview = z.infer<typeof geminiContextPreview>;
 
 export const objectiveView = z.object({
   ...scope, root_id: id, actor_id: id, task: z.string().min(1).max(1200),
+  reason:z.enum(['stopped','missing_request']).optional(),
   status: z.enum(['waiting', 'ready', 'blocked', 'completed']),
   steps: z.array(z.object({
     node: z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/),

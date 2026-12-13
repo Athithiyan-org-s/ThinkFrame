@@ -336,9 +336,9 @@ class NativeApi(context: Context) {
         require((state=="ready")==(next!=null))
         return GeminiObjective(id,task,state,steps,next)
     }
-    suspend fun objective(workspace:String,root:String,approvedDigest:String?=null):GeminiObjective = withContext(Dispatchers.IO) {
+    suspend fun objective(workspace:String,root:String,approvedDigest:String?=null,stop:Boolean=false):GeminiObjective = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val body=JSONObject().put("operation","objective_read").put("root_id",root)
+            val body=JSONObject().put("operation",if(stop)"objective_stop" else "objective_read").put("root_id",root)
             if(approvedDigest!=null) body.put("operation","objective_advance").put("digest",approvedDigest).put("consent",true)
             decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
         }

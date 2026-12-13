@@ -229,6 +229,15 @@ class ObjectiveRead(Strict):
     root_id: UUID
 
 
+class ObjectiveStop(Strict):
+    operation: Literal["objective_stop"]
+    workspace_id: UUID
+    root_id: UUID
+
+class ObjectiveControl(Strict):
+    stopped: bool
+    missing: bool
+
 class ObjectiveAdvance(Strict):
     operation: Literal["objective_advance"]
     workspace_id: UUID
@@ -243,7 +252,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 

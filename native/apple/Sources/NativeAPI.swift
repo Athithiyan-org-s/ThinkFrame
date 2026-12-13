@@ -421,8 +421,8 @@ actor NativeAPI {
         guard row.id == id else { throw APIError.invalidResponse }
         return row
     }
-    func objective(workspace: UUID, root: UUID, approvedDigest: String? = nil) async throws -> GeminiObjective {
-        var values: [String: Any] = ["operation":"objective_read", "root_id":root.uuidString.lowercased()]
+    func objective(workspace: UUID, root: UUID, approvedDigest: String? = nil, stop: Bool = false) async throws -> GeminiObjective {
+        var values: [String: Any] = ["operation":stop ? "objective_stop" : "objective_read", "root_id":root.uuidString.lowercased()]
         if let approvedDigest {
             values["operation"] = "objective_advance"
             values["digest"] = approvedDigest
