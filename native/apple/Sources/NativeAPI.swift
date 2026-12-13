@@ -27,7 +27,18 @@ struct Membership: Codable, Identifiable, Hashable {
     var id: UUID { workspace_id }
 }
 private struct WorkspaceReply: Decodable { let workspaces: [Membership] }
-struct ChatReply: Decodable { let text: String; let cost_status: String }
+struct LocalAgentStep: Decodable {
+    let role: String
+    let task_id: String?
+    let after: [String]?
+}
+
+struct ChatReply: Decodable {
+    let text: String
+    let cost_status: String
+    let steps: [LocalAgentStep]?
+    let incomplete_tasks: [String]?
+}
 struct LocalCompletion: Decodable {
     let model: String
     let text: String
@@ -56,7 +67,10 @@ struct LocalRun: Decodable, Identifiable {
               ["queued","running","succeeded","failed","cancelled","reconciliation_required"].contains(state),
               prompt.utf8.count <= 4000,
               (state == "succeeded") == (result != nil),
-              result.map({ $0.cost_status == "local_no_provider_charge" && $0.text.utf8.count <= 12000 }) ?? true
+              result.map({
+                  $0.cost_status == "local_no_provider_charge" && $0.text.utf8.count <= 12000
+                  && ($0.steps?.count ?? 0) <= 3 && ($0.incomplete_tasks?.count ?? 0) <= 2
+              }) ?? true
         else { throw APIError.invalidResponse }
     }
 }

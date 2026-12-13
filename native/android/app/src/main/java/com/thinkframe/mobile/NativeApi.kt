@@ -23,7 +23,7 @@ import javax.net.ssl.HttpsURLConnection
 data class Workspace(val id: String, val name: String, val role: String, val kind: String = "")
 data class LocalCompletion(val text:String,val outputTokens:Int)
 
-data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String) {
+data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -159,7 +159,17 @@ class NativeApi(context: Context) {
             require(it.getString("cost_status")=="local_no_provider_charge")
             it.getString("text").also { text -> require(text.encodeToByteArray().size<=12000) }
         }
-        return LocalRun(id,mode,state,prompt,answer,row.optString("error_code").takeUnless { it=="null" || it.isEmpty() },UUID.fromString(row.getString("actor_id")).toString())
+        val roles = result?.optJSONArray("steps")?.let { steps ->
+            require(steps.length() in 1..3)
+            List(steps.length()) { index -> steps.getJSONObject(index).getString("role") }
+        } ?: emptyList()
+        val incomplete = result?.optJSONArray("incomplete_tasks")?.length() ?: 0
+        require(incomplete in 0..2)
+        return LocalRun(
+            id, mode, state, prompt, answer,
+            row.optString("error_code").takeUnless { it == "null" || it.isEmpty() },
+            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete
+        )
     }
     suspend fun localRuns(workspace: String): List<LocalRun> = withContext(Dispatchers.IO) {
         mutex.withLock {

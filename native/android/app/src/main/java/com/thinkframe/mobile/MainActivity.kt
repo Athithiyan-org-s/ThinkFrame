@@ -239,6 +239,13 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                     Text(run.mode+" · "+run.state,style=MaterialTheme.typography.titleMedium)
                     Text(run.prompt)
                     run.answer?.let { SelectionContainer { Text(it) } }
+                    if (run.agentRoles.size > 1) {
+                        Text("Agent activity", style=MaterialTheme.typography.titleSmall)
+                        run.agentRoles.forEach { role -> Text(role) }
+                    }
+                    if (run.incompleteTasks > 0) {
+                        Text("Some specialist assignments could not be completed.")
+                    }
                     run.error?.let { Text(it) }
                     if (run.active) {
                         OutlinedButton({

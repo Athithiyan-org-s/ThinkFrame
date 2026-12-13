@@ -205,7 +205,18 @@ struct LocalRunsView: View {
             ForEach(history) { run in
                 Section(run.mode.capitalized + " · " + run.state) {
                     Text(run.prompt)
-                    if let result = run.result { Text(result.text).textSelection(.enabled) }
+                    if let result = run.result {
+                        Text(result.text).textSelection(.enabled)
+                        if let steps = result.steps, steps.count > 1 {
+                            Text("Agent activity").font(.headline)
+                            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                                Text(step.role.capitalized)
+                            }
+                        }
+                        if let missed = result.incomplete_tasks, !missed.isEmpty {
+                            Text("Some specialist assignments could not be completed.").font(.caption)
+                        }
+                    }
                     if let error = run.error_code { Text(error).font(.caption) }
                     if run.active {
                         Button("Cancel run", role: .destructive) {
