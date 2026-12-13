@@ -95,3 +95,5 @@ acceptance is deferred until after Phase 21 implementation.
 [Scheduled dependencies, role-scoped public metadata, and private speech job sources](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-5bafc69) are recorded separately from external activation.
 
 [Additional source](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-8950ab5) covers pre-start recovery, scoped planning, pro forma estimates, native Knowledge and studios, and Terraform deployment inputs. Payments and rollout remain inactive.
+
+[PR 90 source through 7869c1e](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-299e136) includes scheduled joins, role admission, routing and context updates, project administration and proposal controls. Acceptance remains separate.

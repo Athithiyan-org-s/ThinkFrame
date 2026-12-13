@@ -264,3 +264,17 @@ Activation, platform acceptance and operation remain separate. No new CI workflo
 A specialist reservation lasts at most eight seconds, within the existing assignment expiry. A consumer that obtained a start may have invoked inference and cannot be reassigned. Legacy claims remain atomic. Roll back the consumer first. Retain the migration and terminal task records. A commercial quote is an estimate entered by the workspace owner. It never grants entitlements or requests payment. Voiding preserves the original terms. Roll back application code before removing new commands from service.
 
 No automated validation or acceptance was performed. The [changed files](CONTINUATION_FILES.md) are grouped by commit. The [phase ledger](../ROADMAP.md) tracks remaining work.
+
+## Continuation after 299e136
+
+| Commit | Delivered source | Forward dependency |
+| --- | --- | --- |
+| 92c6a5c | Same-credential released stream observations and alternate model authorization bound to the selected grant, credential revision, prompt, requester and token profile. The browser, SwiftUI and Compose render availability and timing. | 20261213161000_route_observations.sql after route grants 125000 and timing 144000 |
+| 15143af, e9ceffe | Browser and mobile users review exact released excerpts before copying to a new local team objective. The confirmation digest changes if the rendered payload changes. Deleting an original leaves previously authorized copies. | Existing Gemini release and local admission APIs |
+| de0278d | Revisioned owner controls restrict job kinds by role. New durable admissions recheck role in the inserting transaction. The policy cannot authorize an otherwise prohibited job. Existing jobs and direct unsaved calls are outside this rule. | 20261213162000_role_admission.sql after workspace capacity 142000 and speech 154000. Writes require THINKFRAME_WORKSPACE_LIMIT_WRITES and app.thinkframe_limit_writes. |
+| b7c3adb | Native project creation, rename, member access, due dates, discard, sharing and withdrawal, private suggestions, approval and deletion | Project boards 124000 and proposals 141000 |
+| ac0068f | Scheduled objectives can join distinct earlier results in the same occurrence. Independent branches can queue concurrently. A missing, expired or failed input prevents joint dispatch. Tools keep one answer source. | 20261213163000_schedule_joins.sql extends the 153000 graph functions |
+| bbda58c | Mobile review of private context for chat and adaptive objectives, digest confirmation, request lookup and same-ID retries | THINKFRAME_GEMINI_CONTEXT_ENABLED and authorized private knowledge |
+| 7869c1e | Local team prompts budget the goal and evidence separately within 8,192 bytes. Oversized serialized payloads progressively shorten the largest pieces. | Existing local runtime |
+
+Apply forward migrations only under separately authorized rollout. Preserve role enforcement and existing receipts on rollback. Pause schedules with joined inputs before reverting consumers and keep their PostgreSQL dispatch function in place. Older code must never reinterpret joins as single-input work. No new credentials, models, payments or endpoints are activated. [Changed source paths](CONTINUATION_FILES.md) and [open work](../ROADMAP.md) remain distinct from acceptance.

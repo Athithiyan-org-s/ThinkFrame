@@ -730,3 +730,69 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/apple/Sources/NativeAPI.swift`
 - `native/apple/Sources/Studios.swift`
 - `native/apple/Sources/ThinkFrameApp.swift`
+
+## 92c6a5c Bind alternate Gemini consent to current grants and rank eligible ties by released stream latency
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `supabase/migrations/20261213161000_route_observations.sql`
+
+## 15143af Preview exact Gemini evidence before local transfer and isolate its objective for planning
+
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+
+## e9ceffe Preview, confirm and submit released comparison evidence to local teams on mobile
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/LocalSynthesis.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/LocalSynthesis.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## de0278d Enforce owner-managed role restrictions on new durable admissions with a revisioned administrator view
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `apps/web/src/app/api/ai/execution-policy/route.ts`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `apps/web/src/lib/execution-policy.ts`
+- `supabase/migrations/20261213162000_role_admission.sql`
+
+## b7c3adb Bring project administration, exact version sharing and proposal review to SwiftUI and Compose
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/Boards.kt`
+- `native/apple/Sources/Boards.swift`
+- `native/apple/Sources/Studios.swift`
+
+## ac0068f Join independently scheduled outputs by occurrence with bounded, all-success local fan-in
+
+- `apps/core-api/workflow_schedule_api.py`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `supabase/migrations/20261213163000_schedule_joins.sql`
+
+## bbda58c Review and confirm private document and memory context for native Gemini chat and objectives
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/PrivateContext.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/PrivateContext.swift`
+
+## 7869c1e Reserve attached evidence for specialists and synthesis within the existing context ceiling
+
+- `apps/core-api/local_agent.py`

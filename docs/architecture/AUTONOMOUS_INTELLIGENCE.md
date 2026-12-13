@@ -243,3 +243,9 @@ A branch is an explicitly authorized dependency edge within a saved schedule. Ea
 ### Reservation and start semantics
 
 A distributed consumer receives a short-lived opaque claim before the ledger releases the assignment. A second consumer may reserve abandoned work once while no start has succeeded. The start transition rechecks parent lease, checkpoint, membership, input authorization, worker and fence. After start the system will only collect committed evidence or record missing work. It never assumes that a timed-out call did nothing. For dependent local assignments, a predecessor's known completion count can free unused support tokens. Uncertain attempts retain their full charge. Per-call ceilings and the separate final response reserve remain unchanged.
+
+### Joint inputs and private evidence
+
+A scheduled objective can require multiple earlier steps from its own trigger receipt. PostgreSQL records an admission only once, locks retained predecessors, checks authority and expiry, and copies labeled untrusted excerpts only when every source succeeded. Joint inputs share 720 characters across sources and the whole prompt must fit 2,000 bytes. A single input keeps its existing 1,000 character allowance. A Rust tool still receives a single authorized answer by reference. Role admission can restrict fresh durable jobs independently of the original schedule consent.
+
+On local team paths the planner sees the subject. Specialist prompts and synthesis retain separate reference space and represent evidence as untrusted data. Gemini transfers in either direction support exact previews and consent. Ranking observations use at most 24 released streams within one day for the same caller, workspace, model and credential. Three observations are needed for a latency tie breaker. A route preview confers no authority.

@@ -129,3 +129,7 @@ AAI-02, AAI-03 and AAI-06 integrate private knowledge with hosted adaptive intak
 ### Intake and pre-start recovery
 
 AAI-02 and AAI-03 now separate the local planning subject from attached reference content, honor direct execution instructions and collapse identical parallel assignments. AAI-04, AAI-05 and AAI-07 distinguish a reservation from an inference start. Only unused capacity from measured dependencies can transfer within the local specialist budget. AAI-06 and AAI-08 extend native knowledge management and all five studios. AAI-09 adds opt-in Terraform definitions and speech worker metrics. [Commit evidence](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-8950ab5) is separate from acceptance.
+
+### Joint inputs and native consent
+
+[Source after 299e136](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-299e136) extends AAI-02 and AAI-03 with context budgeting, AAI-04 and AAI-05 with same-occurrence joins, AAI-06 and AAI-08 with private source review and project approvals, and AAI-07 and AAI-09 with observed routing and role admission limits. Hosted calls remain serial and separately consented. Neither a measured latency nor a branch result can authorize a provider or tool.
