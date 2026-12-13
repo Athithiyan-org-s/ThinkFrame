@@ -108,6 +108,26 @@ export function WorkspaceUsage({
     }
   }
 
+  function downloadPage(page: UsageSummary) {
+    const headings = [
+      'request_id', 'reserved_at', 'lifecycle_updated_at', 'execution_state',
+      'input_tokens', 'output_tokens', 'total_tokens', 'cost_status',
+    ];
+    const rows = page.history.map((record) => [
+      record.request_id, record.reserved_at, record.lifecycle_updated_at, record.execution_state,
+      record.input_tokens, record.output_tokens, record.total_tokens, record.cost_status,
+    ]);
+    const csv = [headings, ...rows].map((row) => row.map((value) =>
+      '"' + String(value ?? '').replaceAll('"', '""') + '"'
+    ).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'thinkframe-workspace-usage.csv';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void load();
@@ -193,6 +213,11 @@ export function WorkspaceUsage({
           </dl>
           <p>Workspace quota limit: unavailable.</p>
           <h4>Reservation history</h4>
+          {report.history.length > 0 && (
+            <button type="button" className="button-secondary" onClick={() => downloadPage(report)}>
+              Download this page as CSV
+            </button>
+          )}
           {report.history.length === 0 ? (
             <p>No reservations in this range.</p>
           ) : (
