@@ -8,6 +8,11 @@ case "$layers" in ''|*[!0-9]*) exit 2 ;; esac
 test "${#layers}" -le 3
 if [ "$layers" -gt 0 ]; then
   : "${THINKFRAME_LOCAL_GPU_MEMORY_MIB:?Specify the approved GPU memory admission budget}"
+  if [ -n "${THINKFRAME_GPU_LOCK_FILE:-}" ]; then
+    test -f "$THINKFRAME_GPU_LOCK_FILE"
+    exec 9<"$THINKFRAME_GPU_LOCK_FILE"
+    flock --exclusive --nonblock 9 || { echo "GPU slot unavailable" >&2; exit 75; }
+  fi
   /opt/thinkframe/gpu-tools/gpu-guard "$THINKFRAME_LOCAL_GPU_MEMORY_MIB"
 fi
 slots="${THINKFRAME_LOCAL_INFERENCE_SLOTS:-1}"

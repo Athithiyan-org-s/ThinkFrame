@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+from worker_secret import worker_secret
 import re
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -20,8 +21,8 @@ _NAMES = frozenset({"reserve_ai_scoped_execution", "transition_ai_free_execution
 
 def _configuration():
     origin = os.getenv("THINKFRAME_GEMINI_WORKER_SUPABASE_URL", "").rstrip("/")
-    key = os.getenv("THINKFRAME_GEMINI_WORKER_SERVICE_ROLE_KEY", "")
     try:
+        key = worker_secret("THINKFRAME_GEMINI_WORKER_SERVICE_ROLE_KEY")
         parsed = urlsplit(origin)
         _ = parsed.port
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password

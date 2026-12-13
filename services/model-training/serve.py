@@ -75,6 +75,8 @@ class Engine:
         torch.set_num_interop_threads(1)
         self.device = device
         if device == "cuda":
+            from admission import reserve_gpu
+            reserve_gpu()
             if not torch.cuda.is_available() or torch.cuda.device_count()!=1:
                 raise RuntimeError("Exactly one approved CUDA device is required")
             memory = int(os.environ["THINKFRAME_TORCH_GPU_MEMORY_MIB"])

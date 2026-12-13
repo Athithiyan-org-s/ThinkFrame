@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+from worker_secret import worker_secret
 import re
 from datetime import datetime
 from typing import Annotated, Literal
@@ -96,7 +97,7 @@ def connection_options(dsn: str) -> dict:
 async def _query(user, workspace, action, revision, model, key):
     import asyncpg
 
-    connection = await asyncpg.connect(**connection_options(os.environ["AI_GEMINI_BYOK_DSN"]))
+    connection = await asyncpg.connect(**connection_options(worker_secret("AI_GEMINI_BYOK_DSN")))
     try:
         if key is not None:
             # Fail before the key reaches SQL if parameter logging is unsafe.

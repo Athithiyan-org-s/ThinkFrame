@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+from worker_secret import worker_secret
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -53,7 +54,7 @@ async def _claim_sql(request_id, account_id, credential_id, model_id, workspace_
 
     if os.getenv("PYTHON_VAULT_RUNTIME_ENABLED") != "true":
         raise RuntimeVaultError("LIVE_EXECUTION_DISABLED")
-    connection = await asyncpg.connect(**_connection_options(os.environ["AI_RUNTIME_BROKER_DSN"]))
+    connection = await asyncpg.connect(**_connection_options(worker_secret("AI_RUNTIME_BROKER_DSN")))
     try:
         return await connection.fetchval(_SQL, request_id, account_id, credential_id,
                                          model_id, workspace_id, user_id, ceiling)
