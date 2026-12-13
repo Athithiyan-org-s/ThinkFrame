@@ -629,3 +629,56 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
 - `native/apple/Sources/GeminiView.swift`
 - `native/apple/Sources/NativeAPI.swift`
+
+## 8dab3eb Bind one local research role to a reviewed GitHub public metadata snapshot and journal its read
+
+- `apps/core-api/github_profile.py`
+- `apps/core-api/local_api.py`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/github-profile.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `apps/web/src/server/ai/github-profile.ts`
+- `supabase/migrations/20261213152000_repository_read_activity.sql`
+
+## cf4e4a8 Compose scheduled local objectives and pure tool branches through atomic PostgreSQL admissions
+
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/workflow_schedule_api.py`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `supabase/migrations/20261213153000_adaptive_branches.sql`
+
+## 164ae94 Set up GitHub Codespaces and Actions environments
+
+- `.devcontainer/Dockerfile`
+- `.devcontainer/devcontainer.json`
+- `.github/workflows/environment-bootstrap.yml`
+- `docs/DEVELOPMENT_SETUP.md`
+- `docs/ENVIRONMENT_VARIABLES.md`
+- `docs/GITHUB_ENVIRONMENTS.md`
+- `scripts/bootstrap-codex-cloud.sh`
+
+## 5da4a5a Transcribe private WAV recordings through fenced jobs and an offline Wav2Vec2 CPU service
+
+- `apps/core-api/Dockerfile`
+- `apps/core-api/durable_worker.py`
+- `apps/core-api/speech_worker.py`
+- `apps/core-api/worker_observability.py`
+- `compose.speech.yaml`
+- `services/model-training/Dockerfile.inference`
+- `services/model-training/speech.py`
+- `supabase/migrations/20261213154000_local_speech.sql`
+
+## 7a9a489 Expose scoped transcription submission, cancellation, erasure, history and export in Media Studio
+
+- `apps/core-api/workflow_api.py`
+- `apps/web/src/app/app/[module]/page.tsx`
+- `apps/web/src/components/app-shell/media-editor.tsx`
+- `apps/web/src/components/app-shell/speech-jobs.tsx`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `apps/web/src/server/ai/python-workflows.ts`
+
+## 234e42f Register the caller-scoped adaptive schedule and private speech RPCs
+
+- `apps/core-api/offline_api.py`

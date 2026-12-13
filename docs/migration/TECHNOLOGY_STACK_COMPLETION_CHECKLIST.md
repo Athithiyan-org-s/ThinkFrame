@@ -441,3 +441,5 @@ S2, S4, S5, S6, S7 and S8 source work includes Python SDK binding and local reco
 [Subsequent source increments](INTEGRATION_IMPLEMENTATION.md#continuation-after-d92c96a) extend S3 through S8 with receipt-scoped Gemini stream measurements, multi-worker handover, governed sandbox continuation, CPU and GPU model inventory binding, native timing views and private Terraform service profiles. Historical verified counts remain unchanged.
 
 [Source after 94efabb](INTEGRATION_IMPLEMENTATION.md#continuation-after-94efabb) connects the SwiftUI and Compose clients to project tasks, isolated document parsing, delivery authorization and retained Gemini history. Python and PostgreSQL changes add adaptive private-context intake and job lifetime restrictions. Platform builds and acceptance remain outstanding.
+
+[Source after 5bafc69](INTEGRATION_IMPLEMENTATION.md#continuation-after-5bafc69) extends Python, Next, PostgreSQL and Redis workflows and adds a dedicated PyTorch and Transformers CPU speech service behind a private Unix socket. The separately contributed Codespaces and Actions changes at 164ae94 remain intact. No build or acceptance is implied.

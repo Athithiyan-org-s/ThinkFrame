@@ -91,3 +91,5 @@ candidate scope and outstanding live acceptance. Phase 04/05 remaining
 acceptance is deferred until after Phase 21 implementation.
 
 [Subsequent source changes](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-94efabb) include adaptive private context, retained thread deletion, scheduled tool lifetime restrictions and native project, attachment, approval and recovery interfaces. Existing release gates are unchanged.
+
+[Scheduled dependencies, role-scoped public metadata, and private speech job sources](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-5bafc69) are recorded separately from external activation.

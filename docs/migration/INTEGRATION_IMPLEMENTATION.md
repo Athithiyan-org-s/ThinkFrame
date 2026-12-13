@@ -226,3 +226,26 @@ The current [roadmap](../ROADMAP.md) remains authoritative. Higher priority open
 | 07ecfe9 | Native PDF, ODT and DOCX server text extraction with editable preview and separate explicit send | Existing Knowledge adapter, PDF isolation profile for PDF only |
 
 See [file register](CONTINUATION_FILES.md) for per-commit paths. Keep the new database restrictions on client rollback. Remove intake of new contextual objectives before downgrading the API and retain a reader capable of resuming their manifests. These are source changes only. No hosted migration, provider activation, production rollout, payment, CI change or development verification was performed.
+
+### Continuation after 5bafc69
+
+| Source | Change | Forward migration |
+| --- | --- | --- |
+| 8dab3eb | GitHub Research Studio grants one answer or analysis role a public metadata lookup. The caller, workspace, account revision and exact reviewed fields must still match. No private access, writes or background grant. | 20261213152000_repository_read_activity.sql follows the local tool journal and line comparison constraint |
+| cf4e4a8, 234e42f | Schedule editor, typed Python commands, worker dispatch, dependency references, per-node outcomes and lease checks for additional local objectives, measurement and hashing | 20261213153000_adaptive_branches.sql after answer lifetime, workflow receipts, capacity and local admission |
+| 164ae94 | Concurrent upstream Codespaces and Actions environment work retained unchanged | None |
+| 5da4a5a, 7a9a489, 234e42f | Private WAV job management, redis wakeups, local-only worker, network-isolated speech model, transcript history, export and erasure | 20261213154000_local_speech.sql after durable Gemini and worker admission, media storage and workspace capacity. Requires Supabase Storage object IDs, version, MIME and size metadata. |
+
+The [file register](CONTINUATION_FILES.md) separates changes by commit. The additional SQL is prepared only. Release the migrations in order before enabling the updated clients. Preserve the admission and activity tables through rollback. Stop new submissions before rolling back a worker. Let queued work drain or cancel it, and keep expiration processing available for retained records.
+
+#### Scheduled branch execution
+
+Under the existing scheduled objective opt-in, the first successful local answer becomes step zero. Every additional step selects one preceding result. A dependent objective can use an earlier Rust result or an answer. It saves at most the first 1,000 characters of evidence, marks abbreviation and skips contexts over 2,000 UTF-8 bytes. Tools read the original authorized answer by reference. Keep the whole branched graph within eight nodes including initial tools and the first objective. All further admissions require a live schedule, an eligible subject and capacity within 20 minutes of the event. Each occurrence and ordinal has a unique admission. Stop queued jobs separately. No automatic external delivery or Gemini call is allowed.
+
+#### Private speech activation
+
+Use a disposable local Supabase instance with an approved private storage bucket. Overlay compose.speech.yaml on the workflow and coordination configuration. Enable THINKFRAME_MEDIA_STORAGE_ENABLED and THINKFRAME_LOCAL_SPEECH only for an approved deployment. Configure one canonical THINKFRAME_SPEECH_WORKSPACE UUID and a lowercase THINKFRAME_SPEECH_DIGEST containing the SHA-256 of the approved model manifest. Mount the local worker service key file using THINKFRAME_SPEECH_SECRET_PATH. Point THINKFRAME_LOCAL_WORKER_SUPABASE_URL at the local loopback API. Use a dedicated private directory owned by UID 65532 for THINKFRAME_SPEECH_SOCKET_DIR. The speech profile uses a separate worker and a CPU recognizer with no network or service credentials. Never share the socket with other deployments.
+
+Provide THINKFRAME_SPEECH_MODEL and THINKFRAME_SPEECH_MANIFEST using the existing approved model provenance schema. A reviewed Wav2Vec2 CTC safetensors checkpoint, matching vocabulary, tokenizer and 16 kHz feature extractor are required. Language support depends on that checkpoint. No weights are included or downloaded. The recognizer accepts uncompressed 16-bit PCM WAV, 8–48 kHz, mono or stereo, 0.25–20 seconds and at most 4 MiB. It rejects silence and unusable output. Results are model estimates. Jobs have a three-minute deadline, two attempts, one active admission per actor and workspace, and a 20-job rolling daily cap. Only the current private source version permits reads. Transcript erasure preserves accounting. Results expire after 24 hours and a running worker removes expired terminal records in batches. Worker metrics use optional loopback port 8065. Keep the worker running until expiration has drained on shutdown.
+
+Activation, platform acceptance and operation remain separate. No new CI workflow was authored in this continuation. No verification commands, migration application, hosted data changes, model execution, payments or rollout were performed.

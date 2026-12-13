@@ -123,3 +123,5 @@ AAI-01 reconciliation is retained. AAI-02 through AAI-05 reuse the model-bound S
 ### Source continuation after 94efabb
 
 AAI-02, AAI-03 and AAI-06 integrate private knowledge with hosted adaptive intake. AAI-04 and AAI-07 bind answer tools to job lifetime and consume released termination signals. AAI-08 adds native project work, document previews, delivery review, history management, agent controls and local recovery consent. [Source and migration evidence](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-94efabb) records limits. AAI-01 is preserved. AAI-05 deeper delegation and AAI-09 external operational acceptance remain open.
+
+[Subsequent implementation](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-5bafc69) adds PostgreSQL branch admissions to AAI-04 and AAI-05, reviewed role-scoped GitHub reads to AAI-06 and a Media Studio job surface with network-isolated CPU speech inference to AAI-08 and AAI-09. AAI-07 preserves per-branch admission receipts on restart. These changes do not authorize undisclosed tools, automatic hosted retries or commercial activity.

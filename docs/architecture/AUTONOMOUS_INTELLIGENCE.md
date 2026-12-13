@@ -235,3 +235,7 @@ A schedule can take an eligible local answer into a separately admitted pure too
 The context preview for an adaptive objective binds the caller, workspace, exact outgoing prompt, model, output limit and request UUID. Recompute it on confirmation using private sources only. The saved copy remains in the retained request independently of the original. The context-v1 manifest evaluates the message for planning and treats excerpts as evidence only. Every additional request has its own preview and consent. New bounded-v4 and context-v1 roots prefer independently released finish reasons when assessing whether an assignment was cut short. Retain historical replay policies.
 
 Scheduled Rust follow-ups use a separate expiring authorization reference bound to the original job. A job created later with the same UUID cannot reinstate it. The reference is separate from the historical identifier used in the receipt.
+
+### Scheduled branches and scoped reads
+
+A branch is an explicitly authorized dependency edge within a saved schedule. Each objective still uses adaptive intake. A receipt and child admission commit together. A missing predecessor cannot be replaced with a later job using the same ID. Tool steps consume the original retained answer through the worker lease. The metadata research grant is confined to one matching role in one request. A new repository lookup must reproduce the reviewed snapshot before any data enters local model context. Agent-generated arguments cannot change the account, network target or fields.
