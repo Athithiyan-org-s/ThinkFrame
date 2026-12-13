@@ -19,7 +19,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
+    _names = WorkerRPC._names | {"dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
 
 
 class StoredCheckpoint(Strict):
@@ -161,6 +161,7 @@ async def main():
             if os.getenv("THINKFRAME_SCHEDULED_OBJECTIVES") == "true":
                 group.create_task(dispatch_objectives(rpc, stop,"dispatch_objective"))
                 group.create_task(dispatch_objectives(rpc, stop,"dispatch_answer_tool"))
+                group.create_task(dispatch_objectives(rpc, stop,"dispatch_branch"))
             if os.getenv("THINKFRAME_HYBRID_RECOVERY") == "true":
                 group.create_task(dispatch_objectives(rpc, stop,"dispatch_local_recovery"))
             group.create_task(worker.serve(stop))

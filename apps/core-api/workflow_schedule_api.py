@@ -23,7 +23,30 @@ class ListSchedules(Strict):
     operation: Literal["list"]
     workspace_id: UUID
 
+class Branch(Strict):
+    parent: int = Field(strict=True,ge=0,le=5)
+    action: Literal["objective","text_stats","sha256"]
+    goal: str | None = Field(default=None,max_length=400,repr=False)
+
+    @model_validator(mode="after")
+    def goal_bounds(self):
+        if self.action == "objective":
+            if not self.goal or not self.goal.strip() or len(self.goal.encode())>600:
+                raise ValueError("Invalid branch objective")
+        elif self.goal is not None:
+            raise ValueError("Only objectives accept instructions")
+        return self
+
+
+class BranchRun(Strict):
+    ordinal: int = Field(ge=1,le=6)
+    outcome: Literal["queued","capacity_skipped","authorization_expired","source_unavailable","context_too_large"]
+    job: UUID | None
+    state: Literal["queued","running","failed","succeeded","cancelled","reconciliation_required","removed"] | None
+
+
 class Create(WorkflowPlan):
+    branches: list[Branch] | None = Field(default=None,min_length=1,max_length=6)
     operation: Literal["create"]
     workspace_id: UUID
     id: UUID
@@ -39,6 +62,14 @@ class Create(WorkflowPlan):
 
     @model_validator(mode="after")
     def schedule(self):
+        if self.branches:
+            if self.answer_tool or not self.objective_consent or len(self.branches)+len(self.plan)+1>8:
+                raise ValueError("Invalid branch budget")
+            actions = ["objective"]
+            for branch in self.branches:
+                if branch.parent >= len(actions) or (branch.action != "objective" and actions[branch.parent] != "objective"):
+                    raise ValueError("Invalid branch dependency")
+                actions.append(branch.action)
         if self.answer_tool and (not self.objective_consent or len(self.plan)>7):
             raise ValueError("A result tool needs consent and one available node")
         if self.objective_consent:
@@ -64,6 +95,8 @@ class Trigger(Strict):
     event_id: UUID
 
 class Schedule(WorkflowPlan):
+    branches: list[Branch] | None = Field(default=None,min_length=1,max_length=6)
+    branch_runs: list[BranchRun] | None = Field(default=None,max_length=6)
     id: UUID
     workspace_id: UUID
     actor_id: UUID
@@ -137,7 +170,10 @@ def install_workflow_schedule_routes(app,credentials,authenticated_user,client):
                                 or os.getenv("THINKFRAME_SCHEDULED_OBJECTIVES") != "true"):
                             raise HTTPException(404, "Local objective scheduling disabled")
                         command = "schedule_objective"
-                        if body.answer_tool:
+                        if body.branches:
+                            command = "schedule_branches"
+                            params["p_branches"] = [n.model_dump(exclude_none=True) for n in body.branches]
+                        elif body.answer_tool:
                             command = "schedule_answer_tool"
                             params["p_tool"] = body.answer_tool
                         params.update(p_node=body.objective_node, p_objective=body.objective)
@@ -145,6 +181,8 @@ def install_workflow_schedule_routes(app,credentials,authenticated_user,client):
                         **params,"p_title":body.title,"p_plan":[node.model_dump(exclude_none=True) for node in body.plan],
                         "p_trigger":body.trigger_kind,"p_interval":body.interval_minutes,"p_max_runs":body.max_runs,
                         "p_consent":True},Schedule))
+                    if result.branches != body.branches:
+                        raise HTTPException(409, "Schedule graph conflict")
                     if (result.objective_node, result.objective, result.answer_tool) != (body.objective_node, body.objective, body.answer_tool):
                         raise HTTPException(409, "Schedule objective conflict")
                     if (result.title,result.plan,result.trigger_kind,result.interval_minutes,result.max_runs)!=(
