@@ -10,14 +10,20 @@ from uuid import uuid4
 
 import httpx
 from worker_secret import worker_secret
-from local_agent import execute_local_plan
-from durable_worker import DurableWorker, JobFailure, WorkerRPC, WorkerStore
+from local_agent import Checkpoint, Strict, execute_local_plan
+from durable_worker import DurableWorker, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore, WorkerUnavailable
 from local_inference import LocalChatRequest, LocalInference
 from local_run_contracts import Context, enabled, local_database
+from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_local_ai_context","purge_expired_local_ai_runs"}
+    _names = WorkerRPC._names | {"read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint"}
+
+
+class StoredCheckpoint(Strict):
+    version: int = Field(ge=0, le=16)
+    snapshot: Checkpoint | None
 
 
 def connection():
@@ -48,16 +54,38 @@ def make_handler(rpc,store,worker_id):
                 raise JobFailure("INVALID_LOCAL_CONTEXT")
             return value
 
-        context=await read()
-        async def authorize():
-            if await read()!=context:
-                raise JobFailure("LOCAL_CONTEXT_CHANGED")
+        try:
+            context = await read()
 
-        result = await execute_local_plan(runtime, LocalChatRequest(
-            workspace_id=job.workspace_id, messages=context.messages,
-            max_output_tokens=context.max_output), mode=context.mode, reauthorize=authorize)
-        # Existing SQL terminal fencing remains authoritative.
-        return result.model_dump(mode="json")
+            async def authorize():
+                if await read() != context:
+                    raise JobFailure("LOCAL_CONTEXT_CHANGED")
+
+            stored = StoredCheckpoint.model_validate_json(await rpc("local_objective_checkpoint", binding))
+            if (stored.version == 0) != (stored.snapshot is None):
+                raise JobFailure("INVALID_OBJECTIVE_CHECKPOINT")
+            version = stored.version
+
+            async def save(snapshot: Checkpoint):
+                nonlocal version
+                written = StoredCheckpoint.model_validate_json(await rpc(
+                    "local_objective_checkpoint", {
+                        **binding, "p_expected": version, "p_snapshot": snapshot.model_dump(mode="json"),
+                    },
+                ))
+                if written.version != version + 1 or written.snapshot != snapshot:
+                    raise JobOutcomeUnknown
+                version = written.version
+
+            result = await execute_local_plan(runtime, LocalChatRequest(
+                workspace_id=job.workspace_id, messages=context.messages,
+                max_output_tokens=context.max_output,
+            ), mode=context.mode, reauthorize=authorize, initial=stored.snapshot, save=save)
+        except WorkerUnavailable:
+            # The fenced checkpoint may have committed before transport failed.
+            # Leave the existing lease eligible for bounded recovery.
+            raise JobOutcomeUnknown from None
+        return result.model_dump(mode="json", exclude_none=True)
     return handle
 
 

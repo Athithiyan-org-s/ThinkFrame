@@ -56,7 +56,8 @@ def model_token():
 
 class LocalInference:
     def __init__(self):
-        self.capacity = asyncio.Semaphore(1)
+        slots = os.getenv("THINKFRAME_LOCAL_INFERENCE_SLOTS", "1")
+        self.capacity = asyncio.Semaphore(2 if slots == "2" else 1)
 
     async def health(self) -> Literal["disabled","ready","unavailable"]:
         if not enabled():

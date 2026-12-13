@@ -955,7 +955,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if entry.get('kind')!='local_chat' or entry.get('state') not in STATES or entry.get('mode') not in {'chat','team'}:
                 bad_core()
             items.append(link(path+'/'+entry['id'],entry['mode']+' · '+entry['state']))
-        content='<p>Stored on your configured local database for up to seven days of access. A team run uses the local model in draft, review and finalization roles. No hosted model is called.</p>'
+        content='<p>Stored on your configured local database for up to seven days of access. A team run lets ThinkFrame decide whether the local model should delegate specialist tasks. No hosted model is called.</p>'
         if row['role']!='viewer':
             content+=local_run_form(request,path)
         return ui(request,'Local AI runs',content+'<h2>Recent runs</h2>'+listing(items)+link(workspace_path(workspace,'local-ai'),'Single request (not saved)'),row=row)
@@ -996,8 +996,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if not isinstance(data.get('text'),str) or len(data['text'].encode())>12000:
                 bad_core()
             content+='<h2>Response</h2><pre>'+e(data['text'])+'</pre>'
-            if result['mode']=='team':
-                content+='<h2>Team stages</h2>'+listing([e(item.get('role'))+'<pre>'+e(item.get('text'))+'</pre>' for item in rows(data.get('steps'),3)])
+            if result['mode']=='team' or len(data.get('steps', [])) > 1 or data.get('incomplete_tasks'):
+                content+='<h2>Agent activity</h2>'+listing([e(item.get('role'))+'<pre>'+e(item.get('text'))+'</pre>' for item in rows(data.get('steps'),3)])
+            if data.get('incomplete_tasks'):
+                content += '<p role="status">Some specialist assignments could not be completed.</p>'
             content+='<p>Total generated tokens: '+e(data.get('total_completion_tokens'))+' · No hosted provider charge</p>'
         if result.get('error_code'):
             content+='<p role="alert">'+e(result['error_code'])+'</p>'
@@ -1135,7 +1137,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         fields = hidden('mode','team') if team_only else select('Execution mode','mode',('chat','team'),'chat')
         fields += area('Agent task' if team_only else 'Prompt or agent task','prompt',2000 if team_only else 8000)
         fields += input_box('Maximum output tokens','max_tokens',256,kind='number',min_value=1,max_value=512)
-        fields += '<p>Team mode accepts up to 2,000 UTF-8 bytes and uses the local draft, review and finalization plan. Context-assisted runs are not saved.</p>'
+        fields += '<p>Team mode accepts up to 2,000 UTF-8 bytes and lets ThinkFrame decide whether to delegate specialist tasks. Context-assisted runs are not saved.</p>'
         if enabled('PYTHON_SEMANTIC_KNOWLEDGE_ENABLED') and not offline_available():
             fields += '<fieldset><legend>Optional local context</legend><label><input type="checkbox" name="documents" value="yes">Retrieve visible document excerpts</label><label><input type="checkbox" name="memories" value="yes">Use visible saved preferences</label><p>Selected context stays with the configured local model. It is not sent to Gemini.</p></fieldset>'
         return action(request,workspace_path(workspace_id,'local-ai'),fields,'Run local team' if team_only else 'Run local model')
@@ -1239,17 +1241,22 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             or not 1<=result['completion_tokens']<=maximum):
             bad_core()
         stages=''
-        if mode=='team':
-            steps=rows(result.get('steps'),3)
-            if [step.get('role') for step in steps]!=['draft','review','finalize']:
+        if mode == 'team' or 'steps' in result:
+            steps = rows(result.get('steps'), 3)
+            if not steps or any(
+                step.get('role') not in {'chat', 'draft', 'review', 'finalize', 'analyze', 'outline', 'critique', 'compose'}
+                or not isinstance(step.get('text'), str) or len(step['text'].encode()) > 1800
+                for step in steps
+            ):
                 bad_core()
-            for step in steps:
-                if not isinstance(step.get('text'),str) or len(step['text'].encode())>1800:
-                    bad_core()
-            if type(result.get('total_completion_tokens')) is not int or not 3<=result['total_completion_tokens']<=1024:
+            if type(result.get('total_completion_tokens')) is not int or not 1 <= result['total_completion_tokens'] <= 1280:
                 bad_core()
-            stages='<h2>Agent team stages</h2>'+listing([e(step['role'])+'<pre>'+e(step['text'])+'</pre>' for step in steps])
-            stages+='<p>Total generated tokens: '+e(result['total_completion_tokens'])+'</p>'
+            stages = '<h2>Agent activity</h2>' + listing(
+                [e(step['role']) + '<pre>' + e(step['text']) + '</pre>' for step in steps]
+            )
+            if result.get('incomplete_tasks'):
+                stages += '<p role="status">Some specialist assignments could not be completed.</p>'
+            stages += '<p>Total generated tokens: ' + e(result['total_completion_tokens']) + '</p>'
         return ui(request,'Local AI response','<pre>'+e(result['text'])+'</pre><p>Output tokens: '+e(result['completion_tokens'])+' · No hosted provider charge</p>'+stages+sources+link(workspace_path(workspace_id,'local-ai'),'New local request'),row=row)
 
     @app.get('/app/workspaces/{workspace_id}/approvals')

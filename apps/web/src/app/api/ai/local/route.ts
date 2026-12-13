@@ -60,8 +60,7 @@ export async function POST(request: Request) {
           result.result.completion_tokens > command.max_output ||
           (!command.use_documents && result.documents.length) ||
           (!command.use_memories && result.memory_ids.length) ||
-          (command.mode === 'team' && (!('steps' in result.result) ||
-            result.result.steps.map((step) => step.role).join(',') !== 'draft,review,finalize')))
+          (command.mode === 'team' && !('steps' in result.result)))
         return error(502);
       data = result;
     } else if (command.operation === 'list') {

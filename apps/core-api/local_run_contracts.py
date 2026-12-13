@@ -79,14 +79,10 @@ class LocalRun(DurableJob):
             raise ValueError("Invalid terminal local result")
         if self.result is not None:
             result = LocalPlanResult.model_validate(self.result)
-            roles = ["draft", "review", "finalize"] if self.mode == "team" else ["chat"]
-            if ([step.role for step in result.steps] != roles
-                    or len(result.text.encode()) > 12000
+            if (len(result.text.encode()) > 12000
                     or result.completion_tokens > self.max_output
-                    or result.total_completion_tokens != sum(step.completion_tokens for step in result.steps)
-                    or result.total_prompt_tokens != sum(step.prompt_tokens for step in result.steps)
-                    or result.completion_tokens != result.steps[-1].completion_tokens
-                    or any(len(step.text.encode()) > 1800 for step in result.steps)):
+                    or (self.mode == "chat" and result.steps[-1].task_id is None
+                        and result.steps[-1].role != "chat")):
                 raise ValueError("Invalid local result binding")
         return self
 

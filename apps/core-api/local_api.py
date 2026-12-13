@@ -184,10 +184,14 @@ def install_local_routes(app, credentials, authenticated_user, client):
             async with asyncio.timeout(70), client(origin) as upstream:
                 user_id = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, user_id)
-                result = await runtime.execute(body)
-                await authorize_workspace(upstream, headers, body.workspace_id, user_id)
-                return result
-        except (LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError):
+                async def authorize():
+                    if await authenticated_user(upstream, headers) != user_id:
+                        raise HTTPException(403, "Caller identity changed")
+                    await authorize_workspace(upstream, headers, body.workspace_id, user_id)
+
+                result = await execute_local_plan(runtime, body, mode="chat", reauthorize=authorize)
+                return LocalChatResult.model_validate(result.model_dump(include=set(LocalChatResult.model_fields)))
+        except (JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError):
             raise HTTPException(503, "Local model unavailable") from None
 
     @app.post("/v1/local/context-chat", response_model=ContextChatResult, response_model_exclude_none=True)
@@ -244,14 +248,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     await authorize_workspace(upstream, headers, body.workspace_id, user_id)
                     await confirm_context(upstream, headers, body.workspace_id, refs, mems)
 
-                await authorize()
-                if body.mode == "team":
-                    # This caller-bound plan never persists retrieved excerpts
-                    # or invokes a hosted model. Reauthorize before and after
-                    # every local step and once more before returning.
-                    result = await execute_local_plan(runtime, request, mode="team", reauthorize=authorize)
-                else:
-                    result = await runtime.execute(request)
+                result = await execute_local_plan(runtime, request, mode=body.mode, reauthorize=authorize)
                 await authorize()
                 return ContextChatResult(result=result, documents=refs, memory_ids=[row.id for row in mems],data_profile=profile)
         except (JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
@@ -279,9 +276,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
                 or result.result.completion_tokens > command.max_output
                 or (result.documents and not command.use_documents)
                 or (result.memory_ids and not command.use_memories)
-                or (command.mode == "team" and (
-                    not isinstance(result.result, LocalPlanResult)
-                    or [step.role for step in result.result.steps] != ["draft", "review", "finalize"]))):
+                or (command.mode == "team" and not isinstance(result.result, LocalPlanResult))):
             raise HTTPException(502, "Invalid local command result")
         return result
 

@@ -36,33 +36,44 @@ class EngineResult:
     last_output: str
 
 
-async def drive_plan(plan: Plan, *, step_limit: int, allowed_actions: frozenset[str],
-                     execute: Callable[[Task], Awaitable[None]]) -> None:
+async def drive_plan(
+    plan: Plan, *, step_limit: int, allowed_actions: frozenset[str],
+    execute: Callable[[Task], Awaitable[None]] | None = None,
+    execute_batch: Callable[[tuple[Task, ...]], Awaitable[None]] | None = None,
+    concurrency: int = 1, completed: frozenset[str] = frozenset(),
+) -> None:
     """Shared graph driver for synthetic, local and separately governed execution.
 
     A node becomes complete only after the supplied callback returns from its
     authorization, bounded execution and recording boundary. The graph has no
     authority to select providers, credentials, tools or permissions.
     """
-    from agent_graph import drive_steps
+    from agent_graph import drive_batches
 
     plan = Plan.from_proposal({"version": 1, "tasks": [
         {"id": task.task_id, "action": task.action, "after": sorted(task.dependencies)}
         for task in plan.tasks]}, step_limit=step_limit)
     if not allowed_actions or any(task.action not in allowed_actions for task in plan.tasks):
         raise JobFailure("INVALID_AGENT_PLAN")
-    completed: set[str] = set()
+    if (execute is None) == (execute_batch is None) or (execute is not None and concurrency != 1):
+        raise JobFailure("INVALID_AGENT_EXECUTOR")
+    remaining = len(plan.tasks) - len(completed)
+    finished = set(completed)
+    plan.ready(completed=completed, running=frozenset(), concurrency=concurrency)
 
-    async def next_step():
-        ready = plan.ready(completed=frozenset(completed), running=frozenset(), concurrency=1)
+    async def next_batch():
+        ready = plan.ready(completed=frozenset(finished), running=frozenset(), concurrency=concurrency)
         if not ready:
             raise JobFailure("INVALID_AGENT_PLAN")
-        task = ready[0]
-        await execute(task)
-        completed.add(task.task_id)
+        if execute_batch is not None:
+            await execute_batch(ready)
+        elif execute is not None:
+            await execute(ready[0])
+        finished.update(task.task_id for task in ready)
+        return len(ready)
 
-    await drive_steps(len(plan.tasks), next_step)
-    if len(completed) != len(plan.tasks):
+    await drive_batches(remaining, next_batch)
+    if len(finished) != len(plan.tasks):
         raise JobFailure("INVALID_AGENT_PLAN")
 
 

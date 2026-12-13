@@ -29,9 +29,12 @@ function Result({ result }: { result: DirectResult['result'] }) {
       <p>{result.completion_tokens} output tokens · No hosted provider charge</p>
       {'steps' in result && (
         <>
-          <h4>Execution stages</h4>
+          <h4>Agent activity</h4>
+          {result.incomplete_tasks && (
+            <p role="status">{result.incomplete_tasks.length} assignments could not be completed.</p>
+          )}
           {result.steps.map((step) => (
-            <section key={step.role}>
+            <section key={step.task_id ?? step.role}>
               <h5>{step.role}</h5>
               <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{step.text}</pre>
             </section>
@@ -151,7 +154,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
   return (
     <section aria-label={mode === 'team' ? 'Local Agent Studio' : 'Local AI chat'}>
       <h2>{mode === 'team' ? 'Local Agent Studio' : 'Local AI chat'}</h2>
-      <p>{mode === 'team' ? 'Execute a bounded draft, review and finalization plan on the configured local model.' : 'Chat with the configured local model.'} No hosted inference is used.</p>
+      <p>{mode === 'team' ? 'Let ThinkFrame select and coordinate local specialists when the objective benefits from delegation.' : 'Chat with the configured local model.'} No hosted inference is used.</p>
       {notice && <p role="alert">{notice}</p>}
       <form onSubmit={(event) => {
         event.preventDefault();

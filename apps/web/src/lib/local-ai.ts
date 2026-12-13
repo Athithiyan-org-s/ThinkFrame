@@ -23,11 +23,14 @@ export const localCommand = z.discriminatedUnion('operation', [
 ]);
 export type LocalCommand = z.infer<typeof localCommand>;
 
+const taskId = z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/);
 const step = z.object({
-  role: z.enum(['chat', 'draft', 'review', 'finalize']),
+  role: z.enum(['chat', 'draft', 'review', 'finalize', 'analyze', 'outline', 'critique', 'compose']),
   text: z.string().max(1800),
   prompt_tokens: z.number().int().min(0).max(4096),
   completion_tokens: maxOutput,
+  task_id: taskId.optional(),
+  after: z.array(taskId).max(2).optional(),
 }).strict();
 const result = z.object({
   model: z.literal('thinkframe-local'),
@@ -40,9 +43,39 @@ const result = z.object({
 
 const planned = result.extend({
   steps: z.array(step).min(1).max(3),
-  total_prompt_tokens: z.number().int().min(0).max(12288),
-  total_completion_tokens: z.number().int().min(1).max(1024),
-}).strict();
+  total_prompt_tokens: z.number().int().min(0).max(16384),
+  total_completion_tokens: z.number().int().min(1).max(1280),
+  planning: z.object({
+    prompt_tokens: z.number().int().min(0).max(4096),
+    completion_tokens: z.number().int().min(1).max(256),
+  }).strict().optional(),
+  incomplete_tasks: z.array(taskId).min(1).max(2).optional(),
+}).strict().superRefine((value, ctx) => {
+  const final = value.steps[value.steps.length - 1];
+  const incomplete = new Set(value.incomplete_tasks);
+  const done = new Set<string>();
+  const validGraph = value.steps.every((item) => {
+    if (!item.task_id || !item.after || incomplete.has(item.task_id) || done.has(item.task_id) ||
+        item.after.some((id) => !done.has(id) && !(item === final && incomplete.has(id)))) return false;
+    done.add(item.task_id);
+    return true;
+  });
+  const historical = value.steps.every((item) => item.task_id === undefined && item.after === undefined) &&
+    ['chat', 'draft,review,finalize'].includes(value.steps.map((item) => item.role).join(',')) &&
+    !value.planning && !value.incomplete_tasks;
+  const totalOutput = value.steps.reduce(
+    (total, item) => total + item.completion_tokens, value.planning?.completion_tokens ?? 0,
+  );
+  const totalInput = value.steps.reduce(
+    (total, item) => total + item.prompt_tokens, value.planning?.prompt_tokens ?? 0,
+  );
+  if ((!historical && (!validGraph || final.task_id !== 'answer' ||
+        final.after?.length !== done.size + incomplete.size - 1)) ||
+      totalOutput !== value.total_completion_tokens || totalInput !== value.total_prompt_tokens ||
+      final.completion_tokens !== value.completion_tokens || final.prompt_tokens !== value.prompt_tokens) {
+    ctx.addIssue({ code: 'custom', message: 'Invalid objective result' });
+  }
+});
 
 export const localResult = z.union([planned, result]);
 export const dataProfile = z.object({
@@ -91,8 +124,7 @@ export const localRun = z.object({
   const r = row.result;
   if (row.id !== row.resource_id ||
       ((row.state === 'succeeded') !== (r !== null)) ||
-      (r && (new TextEncoder().encode(r.text).length > 12000 ||
-        r.steps.map((s) => s.role).join(',') !== (row.mode === 'team' ? 'draft,review,finalize' : 'chat'))))
+      (r && (new TextEncoder().encode(r.text).length > 12000 || r.completion_tokens > row.max_output)))
     ctx.addIssue({ code: 'custom', message: 'Invalid local run' });
 });
 export const localHistory = z.array(localRun).max(10);

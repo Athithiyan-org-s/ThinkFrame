@@ -213,7 +213,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
             if (streamNotice.isNotEmpty()) Text(streamNotice)
             RunNotificationControl(runAlerts){runAlerts=it}
             if (available && workspace.role!="viewer") {
-                Row { Checkbox(team,{team=it;parent=null;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy); Text("Draft / review / finalize team") }
+                Row { Checkbox(team,{team=it;parent=null;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy); Text("Adaptive local team") }
                 if (parent!=null) {
                     Text("Continuing previous turn")
                     OutlinedButton({parent=null;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy) { Text("Start new chat") }

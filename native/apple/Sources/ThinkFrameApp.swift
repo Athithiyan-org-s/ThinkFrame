@@ -183,7 +183,7 @@ struct LocalRunsView: View {
     var body: some View {
         Form {
             Section("Local storage only") {
-                Text("Requires the approved local database and model. Chat continuation uses the previous turn; team runs draft, review and finalize.").font(.footnote)
+                Text("Requires the approved local database and model. Chat continuation uses the previous turn; team runs delegate when the objective benefits from specialist work.").font(.footnote)
                 Button("Refresh runs") { Task { await reload() } }.disabled(busy)
                 if !notice.isEmpty { Text(notice).font(.footnote) }
                 if !streamNotice.isEmpty { Text(streamNotice).font(.caption) }
