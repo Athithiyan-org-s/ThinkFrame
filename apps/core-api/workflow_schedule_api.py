@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from durable_worker import DurableJob
 from offline_api import Bearer, rpc
+from local_run_contracts import enabled as local_enabled, local_database
 from workflow_runtime import WorkflowPlan, enabled
 from tool_registry import enabled as tools_enabled
 
@@ -31,9 +32,18 @@ class Create(WorkflowPlan):
     interval_minutes: int|None=Field(default=None,strict=True,ge=15,le=1440)
     max_runs: int=Field(strict=True,ge=1,le=100)
     consent: Literal[True]
+    objective_node: str | None = None
+    objective: str | None = Field(default=None, max_length=600, repr=False)
+    objective_consent: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def schedule(self):
+        if self.objective_consent:
+            if (not self.objective or not self.objective.strip() or len(self.objective.encode()) > 1000
+                    or self.objective_node not in {node.id for node in self.plan}):
+                raise ValueError("Invalid objective")
+        elif self.objective_node is not None or self.objective is not None:
+            raise ValueError("Missing objective consent")
         if not self.title.strip() or (self.trigger_kind=="interval")!=(self.interval_minutes is not None) or self.consent is not True:
             raise ValueError("Invalid schedule")
         return self
@@ -62,6 +72,10 @@ class Schedule(WorkflowPlan):
     state: Literal["active","paused","finished","revoked","expired"]
     revision: int=Field(ge=1,le=2147483647)
     next_at: datetime|None
+    objective_node: str | None = None
+    objective: str | None = Field(default=None, max_length=600, repr=False)
+    objective_job: UUID | None = None
+    objective_outcome: Literal["queued","capacity_skipped","node_unavailable","context_too_large","authorization_expired"] | None = None
     last_job_id: UUID|None
     last_outcome: Literal["queued","capacity_skipped","revoked","expired"]|None
     created_at: datetime
@@ -111,10 +125,19 @@ def install_workflow_schedule_routes(app,credentials,authenticated_user,client):
                     return [bind(row) for row in values]
                 params["p_id"]=str(body.id)
                 if isinstance(body,Create):
-                    result=bind(await rpc(upstream,headers,"create_workflow_schedule",{
+                    command = "create_workflow_schedule"
+                    if body.objective_consent:
+                        if (not local_enabled() or not local_database(origin)
+                                or os.getenv("THINKFRAME_SCHEDULED_OBJECTIVES") != "true"):
+                            raise HTTPException(404, "Local objective scheduling disabled")
+                        command = "schedule_objective"
+                        params.update(p_node=body.objective_node, p_objective=body.objective)
+                    result=bind(await rpc(upstream,headers,command,{
                         **params,"p_title":body.title,"p_plan":[node.model_dump(exclude_none=True) for node in body.plan],
                         "p_trigger":body.trigger_kind,"p_interval":body.interval_minutes,"p_max_runs":body.max_runs,
                         "p_consent":True},Schedule))
+                    if (result.objective_node, result.objective) != (body.objective_node, body.objective):
+                        raise HTTPException(409, "Schedule objective conflict")
                     if (result.title,result.plan,result.trigger_kind,result.interval_minutes,result.max_runs)!=(
                         body.title,body.plan,body.trigger_kind,body.interval_minutes,body.max_runs):
                         raise HTTPException(502,"Invalid schedule binding")

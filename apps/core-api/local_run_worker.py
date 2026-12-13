@@ -19,7 +19,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
+    _names = WorkerRPC._names | {"dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
 
 
 class StoredCheckpoint(Strict):
@@ -111,6 +111,24 @@ def make_handler(rpc,store,worker_id):
     return handle
 
 
+async def dispatch_objectives(rpc, stop):
+    from redis_coordination import signal_job
+    while not stop.is_set():
+        try:
+            for _ in range(5):
+                outcome = json.loads(await rpc("dispatch_objective", {}))
+                if outcome == "idle":
+                    break
+                if outcome == "queued":
+                    await signal_job()
+        except (WorkerUnavailable, ValueError, TypeError):
+            logging.getLogger("thinkframe.worker").warning("Objective dispatch unavailable")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=5)
+        except TimeoutError:
+            pass
+
+
 async def main():
     if not enabled():
         raise RuntimeError("Local durable execution disabled")
@@ -131,7 +149,10 @@ async def main():
         # Retention is enforced by read/context RPCs. Physical cleanup is an
         # explicit maintenance operation, not a hidden destructive startup step.
         logging.getLogger("thinkframe.worker").info("Local durable worker started")
-        await worker.serve(stop)
+        async with asyncio.TaskGroup() as group:
+            if os.getenv("THINKFRAME_SCHEDULED_OBJECTIVES") == "true":
+                group.create_task(dispatch_objectives(rpc, stop))
+            group.create_task(worker.serve(stop))
 
 
 if __name__=="__main__":

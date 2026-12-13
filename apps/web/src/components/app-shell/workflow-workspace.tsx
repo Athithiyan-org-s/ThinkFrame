@@ -15,9 +15,10 @@ async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Prom
   return z.object({data:z.unknown()}).parse(await response.json()).data;
 }
 const terminal=new Set(['succeeded','failed','cancelled','reconciliation_required']);
-export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false,objectives=false,storage=false}:{
+export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false,adaptiveSchedules=false,objectives=false,storage=false}:{
   storage?:boolean;
   objectives?:boolean;
+  adaptiveSchedules?:boolean;
   workspaceId:string;
   schedules:boolean;
   mediaOnly?:boolean;
@@ -28,6 +29,8 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
   const [saved,setSaved]=useState<WorkflowSchedule[]>([]);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
+  const [objectiveKey,setObjectiveKey]=useState('');
+  const [goal,setGoal]=useState('');
   const [title,setTitle]=useState('');
   const [trigger,setTrigger]=useState<'interval'|'webhook'>('interval');
   const [minutes,setMinutes]=useState(60);
@@ -90,7 +93,10 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       const parsed=plan();
       if(scheduled){
         if(!consent||!title.trim())throw Error();
-        void runCommand({...scope,operation:'create',id:crypto.randomUUID(),title:title.trim(),plan:parsed,trigger_kind:trigger,interval_minutes:trigger==='interval'?minutes:null,max_runs:maxRuns,consent:true},true);
+        const target=nodes.findIndex(n=>n.key===objectiveKey);
+        if(objectiveKey && (target<0 || !goal.trim() || new TextEncoder().encode(goal).length>1000)) throw Error();
+        const adaptive=objectiveKey ? {objective_consent:true as const,objective_node:parsed[target].id,objective:goal} : {};
+        void runCommand({...scope,...adaptive,operation:'create',id:crypto.randomUUID(),title:title.trim(),plan:parsed,trigger_kind:trigger,interval_minutes:trigger==='interval'?minutes:null,max_runs:maxRuns,consent:true},true);
       }else void runCommand({...scope,operation:'submit',id:crypto.randomUUID(),plan:parsed});
     }catch{setNotice('Enter a valid bounded workflow and required schedule fields.');}
   };
@@ -196,8 +202,20 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       <label>Trigger <select value={trigger} onChange={e=>{setTrigger(e.target.value as typeof trigger);setConsent(false);}}><option value="interval">Interval</option><option value="webhook">Authenticated event</option></select></label>
       {trigger==='interval'&&<label>Interval minutes <input type="number" min={15} max={1440} value={minutes} onChange={e=>{setMinutes(Number(e.target.value));setConsent(false);}}/></label>}
       <label>Maximum runs <input type="number" min={1} max={100} value={maxRuns} onChange={e=>{setMaxRuns(Number(e.target.value));setConsent(false);}}/></label>
+      {objectives && adaptiveSchedules && <>
+        <label>Local objective after success
+          <select value={objectiveKey} onChange={e=>{setObjectiveKey(e.target.value);setConsent(false);}}>
+            <option value="">No model execution</option>
+            {nodes.map((n,i)=><option key={n.key} value={n.key}>Use node {i+1} · {n.tool}</option>)}
+          </select>
+        </label>
+        {objectiveKey && <label>Objective (1,000 UTF-8 bytes maximum)
+          <textarea value={goal} maxLength={600} onChange={e=>{setGoal(e.target.value);setConsent(false);}}/>
+          Each successful event may start one saved local objective with this result. Skipped nodes and context over 2,000 bytes are excluded.
+        </label>}
+      </>}
       <p>Expires after seven days. Pausing prevents future dispatch, not previously queued jobs.</p>
-      <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Authorize these bounded recurring tool actions</label>
+      <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> Authorize these bounded recurring tool actions{objectiveKey && " and local model runs"}</label>
       <button disabled={!consent} onClick={()=>submit(true)}>Create schedule</button>
     </fieldset>}
     <h2>Recent workflow runs</h2>
@@ -213,6 +231,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
     {schedules&&<><h2>Schedules</h2>{saved.map(s=><article key={s.id}>
       <h3>{s.title}</h3><p>{s.state} · {s.trigger_kind} · {s.runs_created}/{s.max_runs} runs</p>
       <p>Next: {s.next_at??'Not scheduled'} · Expires: {s.expires_at}</p><p>Last outcome: {s.last_outcome??'None'}</p>
+      {s.objective && <p>{s.objective_node} → {s.objective} · Last handoff {s.objective_outcome ?? 'pending'} {s.objective_job}</p>}
       <details><summary>Immutable plan</summary><pre>{JSON.stringify(s.plan,null,2)}</pre></details>
       {(s.state==='active'||s.state==='paused')&&<>
         <button disabled={blocked} onClick={()=>void runCommand({...scope,operation:s.state==='active'?'pause':'resume',id:s.id,revision:s.revision},true)}>{s.state==='active'?'Pause':'Resume'}</button>

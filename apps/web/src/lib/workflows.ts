@@ -42,6 +42,8 @@ export const workflowCommand = z.discriminatedUnion('operation', [
 export const scheduleCommand = z.discriminatedUnion('operation', [
   z.object({...scope, operation:z.literal('list')}).strict(),
   z.object({...target,operation:z.literal('create'),title:z.string().min(1).max(120),
+    objective_node:z.string().max(40).optional(), objective:z.string().max(600).optional(),
+    objective_consent:z.literal(true).optional(),
     plan:planSchema,trigger_kind:z.enum(['interval','webhook']),
     interval_minutes:z.number().int().min(15).max(1440).nullable(),max_runs:z.number().int().min(1).max(100),consent:z.literal(true)}).strict(),
   z.object({...target,operation:z.literal('pause'),revision:z.number().int().min(1).max(2147483647)}).strict(),
@@ -75,6 +77,8 @@ export const workflowRun = z.object({
 }).strict().refine(row=>row.resource_id===row.id);
 export const workflowSchedule = z.object({
   ...target, actor_id:id, title:z.string().max(120),plan:planSchema,
+  objective_node:z.string().max(40).nullish(), objective:z.string().max(600).nullish(),
+  objective_job:id.nullish(),objective_outcome:z.string().max(40).nullish(),
   trigger_kind:z.enum(['interval','webhook']),interval_minutes:z.number().int().min(15).max(1440).nullable(),
   max_runs:z.number().int().min(1).max(100),runs_created:z.number().int().min(0).max(100),
   state:z.enum(['active','paused','finished','revoked','expired']),revision:z.number().int().min(1).max(2147483647),
