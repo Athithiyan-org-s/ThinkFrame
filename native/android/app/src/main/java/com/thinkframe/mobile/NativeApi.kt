@@ -734,6 +734,38 @@ class NativeApi(context: Context) {
         }
     }
 
+    suspend fun studio(workspace:String,task:String,prompt:String,docs:Boolean,csv:String)=withContext(Dispatchers.IO){
+        mutex.withLock{
+            val body=JSONObject().put("workspace_id",workspace).put("mode","chat").put("task",task)
+                .put("max_output_tokens",512).put("use_documents",docs)
+                .put("messages",JSONArray().put(JSONObject().put("role","user").put("content",prompt)))
+            if(task=="data")body.put("data_csv",csv)
+            val row=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/local/context-chat"),"POST",access(),body=body))
+            val result=row.getJSONObject("result")
+            require(result.getString("cost_status")=="local_no_provider_charge" &&
+                result.getString("text").toByteArray().size<=12000 && row.getJSONArray("memory_ids").length()==0 &&
+                row.getJSONArray("documents").length()<=(if(docs)4 else 0) && (task=="data")==!row.isNull("data_profile"))
+            row
+        }
+    }
+
+    suspend fun studioAssets(workspace:String,fields:JSONObject)=withContext(Dispatchers.IO){
+        mutex.withLock{
+            val bearer=access()
+            val actor=JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),
+                bearer=bearer,key=publicKey())).getString("id")
+            val body=fields.put("workspace_id",workspace).put("kind","artifact")
+            val rows=JSONArray(request(endpoint(BuildConfig.API_ORIGIN,"/v1/library"),"POST",bearer,body=body))
+            require(rows.length()<=30)
+            List(rows.length()){index->
+                val row=rows.getJSONObject(index)
+                require(row.getString("workspace_id")==workspace && row.getString("actor_id")==actor &&
+                    row.getString("kind")=="artifact" && (!fields.has("id")||fields.getString("id")==row.getString("id")))
+                row
+            }
+        }
+    }
+
     suspend fun artifactRequest(workspace:String,actor:String,values:JSONObject):JSONObject = withContext(Dispatchers.IO) {
         mutex.withLock {
             val bearer=access()

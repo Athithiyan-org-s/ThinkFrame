@@ -806,6 +806,20 @@ actor NativeAPI {
         return preview.data
     }
 
+    func studio(workspace: UUID, task:String, prompt:String, documents:Bool, csv:String) async throws -> StudioReply {
+        var body:[String:Any] = ["workspace_id":workspace.uuidString.lowercased(),"task":task,"mode":"chat",
+            "messages":[["role":"user","content":prompt]],"max_output_tokens":512,"use_documents":documents]
+        if task == "data" { body["data_csv"] = csv }
+        let data = try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/local/context-chat"),method:"POST",
+                                     bearer:access(),body:body)
+        let response = try JSONDecoder().decode(StudioReply.self,from:data)
+        guard response.result.cost_status == "local_no_provider_charge", response.result.text.utf8.count<=12000,
+              response.documents.count<=4, documents || response.documents.isEmpty,
+              (task=="data") == (response.data_profile != nil), response.memory_ids.isEmpty
+        else { throw APIError.invalidResponse }
+        return response
+    }
+
     func artifactRequest(workspace: UUID, actor: UUID, values: [String:Any]) async throws -> Data {
         guard try await approvalIdentity() == actor else { throw APIError.denied }
         var body = values

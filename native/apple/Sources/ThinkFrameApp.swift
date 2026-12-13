@@ -96,6 +96,7 @@ struct WorkspaceView: View {
                 }
             }
             if membership.role != "viewer" {
+                NavigationLink("Productivity studios") { Studios(api:api,workspace:membership.id) }
                 NavigationLink("Knowledge and memory") { KnowledgeView(api:api,workspace:membership.id) }
             }
             Section("Gemini") {

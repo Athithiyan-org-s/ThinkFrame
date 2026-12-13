@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -45,6 +47,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
     var savedRuns by remember { mutableStateOf(false) }
     var gemini by remember { mutableStateOf(false) }
     var approvals by remember { mutableStateOf(false) }
+    var studios by remember { mutableStateOf(false) }
     var knowledge by remember { mutableStateOf(false) }
     var boards by remember { mutableStateOf(false) }
     var draftOpen by remember { mutableStateOf(false) }
@@ -101,6 +104,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             }
         } else if (draftOpen) {
             DraftPanel(api,checkNotNull(selected),{value->prompt=value;answer="";draftOpen=false}) { draftOpen=false }
+        } else if (studios) {
+            StudioPanel(api,checkNotNull(selected).id) { studios=false }
         } else if (knowledge) {
             KnowledgePanel(api,checkNotNull(selected).id) { knowledge=false }
         } else if (boards) {
@@ -113,9 +118,11 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             LocalRunsPanel(api,checkNotNull(selected),foreground) { savedRuns = false }
         } else {
             val workspace = checkNotNull(selected)
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text(workspace.name, style = MaterialTheme.typography.titleLarge)
             Text("Role: ${workspace.role}")
             OutlinedButton({ selected = null; prompt = ""; answer = "" }, enabled = !busy) { Text("Back to workspaces") }
+            if(workspace.role!="viewer") OutlinedButton({studios=true},enabled=!busy){Text("Productivity studios")}
             if(workspace.role!="viewer") OutlinedButton({knowledge=true},enabled=!busy){Text("Knowledge and memory")}
             if (workspace.kind=="organization") OutlinedButton({ approvals=true },enabled=!busy){Text("Organization approvals")}
             if(workspace.kind=="organization" && workspace.role!="viewer") OutlinedButton({boards=true},enabled=!busy){Text("Projects")}
@@ -156,7 +163,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
                 }
             },enabled=foreground&&!busy&&workspace.role!="viewer"&&prompt.isNotBlank()&&prompt.encodeToByteArray().size<=4096){Text("Start live local response")}
             if(liveID!=null)OutlinedButton({cancelLive()}){Text("Cancel streaming")}
-            if (answer.isNotEmpty()) LazyColumn { item { SelectionContainer { Text(answer) } } }
+            if (answer.isNotEmpty()) SelectionContainer { Text(answer) }
+            }
         }
     }
 }
