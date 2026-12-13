@@ -160,6 +160,11 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       }}/>}
     {catalog&&<details>
       <summary>Built-in templates and local specialist capabilities</summary>
+      <h4>Sandbox tools</h4>
+      <dl>{catalog.tools.map(tool=><div key={tool.name}>
+        <dt>{tool.name}</dt><dd>{tool.description} Returns {tool.fields.join(', ')}. Up to {tool.input_bytes} input bytes at the sandbox.
+          {tool.agent_grant?' A selected local role can receive one invocation.':' No agent grant available.'}</dd>
+      </div>)}</dl>
       <ul>{catalog.templates.map(template=><li key={template.id}>
         <button type="button" disabled={blocked} onClick={()=>{
           setConsent(false);
@@ -183,6 +188,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
           onChange={e=>edit(node.key,{tool:e.target.value as Draft['tool'],source:'',input:'',filename:undefined})}>
           {toolNames.map(t=><option key={t}>{t}</option>)}
         </select></label>}
+        {node.tool==='line_diff' && <p>Separate the two versions with a line containing <code>--- revised ---</code>.</p>}
         {node.tool==='media_info'
           ? <>
               <label>Media sample, up to 4 KiB <input type="file" accept=".png,.wav,.mp4"

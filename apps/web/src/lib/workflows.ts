@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const toolNames = ['text_stats', 'sha256', 'json_keys', 'media_info'] as const;
+export const toolNames = ['text_stats', 'sha256', 'json_keys', 'media_info', 'line_diff'] as const;
 const id = z.string().uuid();
 const nodeName = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
 export const workflowNode = z.object({
@@ -55,6 +55,9 @@ export const scheduleCommand = z.discriminatedUnion('operation', [
 ]);
 export const workflowCatalog = z.object({
   ...scope,
+  tools:z.array(z.object({name:z.enum(toolNames),description:z.string().max(200),
+    fields:z.array(z.string().max(40)).max(8),agent_grant:z.boolean(),external_effect:z.literal(false),
+    input_bytes:z.number().int().positive().max(16384)}).strict()).max(16),
   templates: z.array(z.object({
     id: z.enum(['text-summary','json-inventory']),
     title: z.string().min(1).max(80),

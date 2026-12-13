@@ -7,7 +7,7 @@ from time import time_ns
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
-from tool_registry import ToolRegistry, ToolRequest, ToolUnavailable
+from tool_registry import CAPABILITIES, ToolRegistry, ToolRequest, ToolUnavailable
 
 import httpx
 from fastapi import HTTPException, Request
@@ -64,7 +64,7 @@ class LocalStatus(BaseModel):
 class AnswerToolGrant(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     agent: Literal["answer","analyze","compose","outline","critique"]
-    tool: Literal["text_stats", "sha256"]
+    tool: Literal["text_stats", "sha256", "line_diff"]
 
 
 class JournalEntry(BaseModel):
@@ -74,7 +74,7 @@ class JournalEntry(BaseModel):
     workspace_id: UUID
     created_at: datetime
     agent: Literal["answer","analyze","compose","outline","critique"]
-    tool: Literal["text_stats","sha256"]
+    tool: Literal["text_stats","sha256","line_diff"]
     state: Literal["requested","returned","rejected"]
 
 
@@ -340,6 +340,8 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     nonlocal claimed, activity
                     if claimed or not body.grant or role != body.grant.agent:
                         return None
+                    if not CAPABILITIES[body.grant.tool].agent_grant:
+                        raise HTTPException(403, "Tool unavailable to agents")
                     # No suspension between checking and consuming the grant.
                     claimed = True
                     # Bind the grant to the exact user input. Neither the model

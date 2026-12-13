@@ -10,7 +10,31 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SOCKET = "/run/thinkframe/tools/tool.sock"
 MAX_FRAME = 64 * 1024
-ToolName = Literal["text_stats", "sha256", "json_keys", "media_info"]
+ToolName = Literal["text_stats", "sha256", "json_keys", "media_info", "line_diff"]
+
+
+class ToolCapability(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    name: ToolName
+    description: str
+    fields: tuple[str, ...]
+    agent_grant: bool
+    input_bytes: int = 16384
+    external_effect: Literal[False] = False
+
+
+CAPABILITIES = {tool.name: tool for tool in (
+    ToolCapability(name="text_stats", description="Count UTF-8 bytes, characters, lines and whitespace-delimited words.",
+                   fields=("bytes","characters","lines","words"), agent_grant=True),
+    ToolCapability(name="sha256", description="SHA-256 of the exact UTF-8 input.",
+                   fields=("sha256",), agent_grant=True),
+    ToolCapability(name="line_diff", description="Compare up to 512 lines per version separated by a line containing --- revised ---.",
+                   fields=("added","removed","unchanged"), agent_grant=True),
+    ToolCapability(name="json_keys", description="List the top-level names of a JSON object.",
+                   fields=("keys",), agent_grant=False),
+    ToolCapability(name="media_info", description="Inspect a hexadecimal media header sample, up to 4096 raw bytes.",
+                   fields=("metadata","bytes","sha256"), agent_grant=False, input_bytes=8192),
+)}
 
 
 class ToolRequest(BaseModel):
@@ -48,7 +72,7 @@ class ToolRegistry:
         if not enabled():
             raise ToolUnavailable("TOOL_DISABLED")
         request = ToolRequest.model_validate(request.model_dump())
-        if len(request.input.encode("utf-8")) > 16384:
+        if len(request.input.encode("utf-8")) > CAPABILITIES[request.name].input_bytes:
             raise ToolUnavailable("INVALID_INPUT")
         async with asyncio.timeout(4), self.capacity:
             await authorize(request.workspace_id)
@@ -79,6 +103,10 @@ class ToolRegistry:
                     elif request.name == "text_stats":
                         valid = set(data) == {"bytes", "characters", "words", "lines"} and all(
                             type(v) is int and 0 <= v <= 16384 for v in data.values())
+                    elif request.name == "line_diff":
+                        valid = (set(data) == {"added","removed","unchanged"}
+                                 and all(type(n) is int and 0 <= n <= 512 for n in data.values())
+                                 and max(data["added"],data["removed"]) + data["unchanged"] <= 512)
                     elif request.name == "media_info":
                         valid = valid_media_result(data)
                     else:
