@@ -59,7 +59,7 @@ const step = z.object({
   prompt_tokens: z.number().int().min(0).max(4096),
   completion_tokens: maxOutput,
   task_id: taskId.optional(),
-  after: z.array(taskId).max(2).optional(),
+  after: z.array(taskId).max(3).optional(),
 }).strict();
 const result = z.object({
   model: z.literal('thinkframe-local'),
@@ -71,14 +71,15 @@ const result = z.object({
 }).strict();
 
 const planned = result.extend({
-  steps: z.array(step).min(1).max(3),
+  structured: z.boolean().nullish(),
+  steps: z.array(step).min(1).max(4),
   total_prompt_tokens: z.number().int().min(0).max(16384),
   total_completion_tokens: z.number().int().min(1).max(1280),
   planning: z.object({
     prompt_tokens: z.number().int().min(0).max(4096),
     completion_tokens: z.number().int().min(1).max(256),
   }).strict().optional(),
-  incomplete_tasks: z.array(taskId).min(1).max(2).optional(),
+  incomplete_tasks: z.array(taskId).min(1).max(3).optional(),
 }).strict().superRefine((value, ctx) => {
   const final = value.steps[value.steps.length - 1];
   const incomplete = new Set(value.incomplete_tasks);
@@ -98,7 +99,8 @@ const planned = result.extend({
   const totalInput = value.steps.reduce(
     (total, item) => total + item.prompt_tokens, value.planning?.prompt_tokens ?? 0,
   );
-  if ((!historical && (!validGraph || final.task_id !== 'answer' ||
+  if ((value.structured && (value.planning || historical)) || done.size+incomplete.size>(value.structured?4:3) ||
+      (!historical && (!validGraph || final.task_id !== 'answer' ||
         final.after?.length !== done.size + incomplete.size - 1)) ||
       totalOutput !== value.total_completion_tokens || totalInput !== value.total_prompt_tokens ||
       final.completion_tokens !== value.completion_tokens || final.prompt_tokens !== value.prompt_tokens) {
@@ -166,7 +168,7 @@ export const localRun = z.object({
   activity: z.array(z.object({
     id: taskId, role: step.shape.role,
     state: z.enum(['pending', 'running', 'completed', 'incomplete', 'skipped']),
-  }).strict()).min(1).max(3).nullish(),
+  }).strict()).min(1).max(4).nullish(),
 }).strict().superRefine((row, ctx) => {
   const r = row.result;
   if (row.id !== row.resource_id ||

@@ -131,7 +131,7 @@ class LocalRun(DurableJob):
     parent_id: UUID | None
     expires_at: datetime
     created_at: datetime
-    activity: list[LocalActivity] | None = Field(default=None, min_length=1, max_length=3)
+    activity: list[LocalActivity] | None = Field(default=None, min_length=1, max_length=4)
 
     @model_validator(mode="after")
     def result_scope(self):

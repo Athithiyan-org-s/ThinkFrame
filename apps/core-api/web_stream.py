@@ -57,7 +57,7 @@ def snapshot(run, *, agent=False, kind=None):
             if result.get("model") != "thinkframe-local" or result.get("cost_status") != "local_no_provider_charge":
                 raise HTTPException(502, "Invalid local result")
             if run["mode"] == "team":
-                for step in records(result.get("steps"), 3):
+                for step in records(result.get("steps"), 4 if result.get("structured") is True else 3):
                     lines.append(bounded_text(step.get("role"), 64) + ": " + bounded_text(step.get("text"), 1800))
             lines.append("Result: " + bounded_text(result.get("text"), 12000))
     elif kind == "workflow":

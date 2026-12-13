@@ -990,7 +990,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         path=workspace_path(workspace,'local-runs/'+identifier)
         content='<p role="status">State: '+e(result['state'])+'</p><p>Mode: '+e(result['mode'])+'</p><h2>Message</h2><pre>'+e(result['prompt'])+'</pre>'
         if result['state'] not in TERMINAL and result.get('activity'):
-            activity = rows(result['activity'], 3)
+            activity = rows(result['activity'], 4)
             content += '<h2>Current agent activity</h2>' + listing([
                 e(item.get('role')) + ' · ' + e(item.get('state')) for item in activity
             ])
@@ -1003,7 +1003,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+='<h2>Response</h2><pre>'+e(data['text'])+'</pre>'
             content+=link(path+'/download', 'Download response')
             if result['mode']=='team' or len(data.get('steps', [])) > 1 or data.get('incomplete_tasks'):
-                content+='<h2>Agent activity</h2>'+listing([e(item.get('role'))+'<pre>'+e(item.get('text'))+'</pre>' for item in rows(data.get('steps'),3)])
+                content+='<h2>Agent activity</h2>'+listing([e(item.get('role'))+'<pre>'+e(item.get('text'))+'</pre>' for item in rows(data.get('steps'),4)])
             if data.get('incomplete_tasks'):
                 content += '<p role="status">Some specialist assignments could not be completed.</p>'
             content+='<p>Recorded output tokens: '+e(data.get('total_completion_tokens'))+' · No hosted provider charge</p>'
@@ -1270,7 +1270,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             bad_core()
         stages=''
         if mode == 'team' or 'steps' in result:
-            steps = rows(result.get('steps'), 3)
+            steps = rows(result.get('steps'), 4 if result.get('structured') is True else 3)
             if not steps or any(
                 step.get('role') not in {'chat', 'draft', 'review', 'finalize', 'analyze', 'outline', 'critique', 'compose'}
                 or not isinstance(step.get('text'), str) or len(step['text'].encode()) > 1800

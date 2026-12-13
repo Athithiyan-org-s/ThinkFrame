@@ -208,13 +208,13 @@ class NativeApi(context: Context) {
             it.getString("text").also { text -> require(text.encodeToByteArray().size<=12000) }
         }
         val roles = result?.optJSONArray("steps")?.let { steps ->
-            require(steps.length() in 1..3)
+            require(steps.length() in 1..4)
             List(steps.length()) { index -> steps.getJSONObject(index).getString("role") }
         } ?: emptyList()
         val incomplete = result?.optJSONArray("incomplete_tasks")?.length() ?: 0
-        require(incomplete in 0..2)
+        require(incomplete in 0..3)
         val activity = row.optJSONArray("activity")?.let { tasks ->
-            require(tasks.length() in 1..3)
+            require(tasks.length() in 1..4)
             val seen = mutableSetOf<String>()
             List(tasks.length()) { index ->
                 val item = tasks.getJSONObject(index)

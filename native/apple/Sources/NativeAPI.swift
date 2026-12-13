@@ -103,7 +103,7 @@ struct LocalRun: Decodable, Identifiable {
                   && ref.revision?.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil)
               }) ?? true,
               activity.map({ rows in
-                  (1...3).contains(rows.count) && rows.last?.id == "answer" &&
+                  (1...4).contains(rows.count) && rows.last?.id == "answer" &&
                   Set(rows.map(\.id)).count == rows.count && rows.allSatisfy(\.valid)
               }) ?? true,
               ["chat","team"].contains(mode),
@@ -112,7 +112,7 @@ struct LocalRun: Decodable, Identifiable {
               (state == "succeeded") == (result != nil),
               result.map({
                   $0.cost_status == "local_no_provider_charge" && $0.text.utf8.count <= 12000
-                  && ($0.steps?.count ?? 0) <= 3 && ($0.incomplete_tasks?.count ?? 0) <= 2
+                  && ($0.steps?.count ?? 0) <= 4 && ($0.incomplete_tasks?.count ?? 0) <= 3
               }) ?? true
         else { throw APIError.invalidResponse }
     }

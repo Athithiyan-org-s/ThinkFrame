@@ -71,7 +71,7 @@ def make_handler(rpc,store,worker_id):
                 nonlocal version
                 written = StoredCheckpoint.model_validate_json(await rpc(
                     "local_objective_checkpoint", {
-                        **binding, "p_expected": version, "p_snapshot": snapshot.model_dump(mode="json"),
+                        **binding, "p_expected": version, "p_snapshot": snapshot.model_dump(mode="json", exclude_none=True),
                     },
                 ))
                 if written.version != version + 1 or written.snapshot != snapshot:
