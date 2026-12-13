@@ -22,6 +22,8 @@ import java.util.UUID
 @Composable
 fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack: () -> Unit) {
     val scope=rememberCoroutineScope()
+    var recovery by remember(workspace.id){mutableStateOf(false)}
+    var localResult by remember(workspace.id){mutableStateOf<LocalRun?>(null)}
     var connection by remember(workspace.id) { mutableStateOf<GeminiConnection?>(null) }
     var source by remember(workspace.id){mutableStateOf<String?>(null)}
     var thread by remember(workspace.id){mutableStateOf<String?>(null)}
@@ -67,7 +69,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
                 val draft=prompt+"\n\nAttached text:\n"+text
                 require('\u0000' !in text && draft.encodeToByteArray().size <= (if(source!=null && action=="continue") 2000 else 4000))
-                consent=false;prompt=draft
+                consent=false;recovery=false;prompt=draft
             }catch(e:CancellationException){throw e}
             catch(_:Exception){notice="File not added. Choose UTF-8 text within the remaining prompt budget."}
             finally{busy=false}
@@ -75,6 +77,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     }
 
     fun prepare(run:GeminiRun,mode:String) {
+        recovery=false
         action=mode
         source=run.id
         consent=false
@@ -88,7 +91,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             catch(e:CancellationException){throw e}
             catch(_:Exception){notice="Connection unavailable."}
             history=api.geminiRuns(workspace.id,thread,offset); available=true
-            if(pending!=null && history.any { it.id==pending }) {pending=null;source=null;thread=null;offset=0;prompt="";consent=false}
+            if(pending!=null && history.any { it.id==pending }) {pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false}
             notice=if(connection==null)"Connection unavailable." else ""
         } catch(e:CancellationException){throw e}
         catch(_:Exception){notice="Gemini history unavailable. No automatic retry."}
@@ -99,7 +102,14 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             if(busy)return@launch
             busy=true
             try{
-                objective=api.objective(workspace.id,root,digest,stop)
+                localResult=null
+                val current=api.objective(workspace.id,root,digest,stop)
+                objective=current
+                if(current.localJob!=null){
+                    try { localResult=api.recoveryRun(workspace.id,current) }
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){notice="Saved local recovery unavailable or expired."}
+                }
                 if(digest!=null)reload()
             }catch(e:CancellationException){throw e}
             catch(_:Exception){objective=null;notice="Objective unavailable. Refresh history before another request."}
@@ -171,7 +181,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     OutlinedButton({
                         scope.launch{
                             busy=true
-                            try{api.readGeminiRun(workspace.id,id);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;reload()}
+                            try{api.readGeminiRun(workspace.id,id);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false;reload()}
                             catch(e:CancellationException){throw e}
                             catch(_:Exception){notice="Request could not be confirmed. It may still exist."}
                             finally{busy=false}
@@ -185,7 +195,11 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     Text(if(action=="continue") "Include prior prompt and answer excerpts." else "New turn · "+action)
                     OutlinedButton({source=null;consent=false;prompt=""},enabled=!busy&&pending==null){Text("Start new chat")}
                 }
-                OutlinedTextField(prompt,{prompt=it;consent=false},label={Text("Prompt")},modifier=Modifier.fillMaxWidth(),enabled=!busy&&pending==null&&(source==null||action!="regenerate"))
+                OutlinedTextField(prompt,{prompt=it;consent=false;recovery=false},label={Text("Prompt")},modifier=Modifier.fillMaxWidth(),enabled=!busy&&pending==null&&(source==null||action!="regenerate"))
+                if(BuildConfig.HYBRID_RECOVERY=="true" && source==null && prompt.encodeToByteArray().size<=1200)Row {
+                    Checkbox(recovery,{recovery=it;consent=false},enabled=!busy&&pending==null)
+                    Text("Allow one saved run on the server’s local model if eligibility evidence fails before dispatch")
+                }
                 Row {
                     Checkbox(consent,{consent=it},enabled=!busy&&pending==null)
                     Text("Send this prompt to Google Gemini")
@@ -194,7 +208,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     scope.launch{
                         busy=true
                         val id=pending?:UUID.randomUUID().toString();pending=id
-                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;reload()}
+                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action,recovery);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false;reload()}
                         catch(e:CancellationException){throw e}
                         catch(_:Exception){notice="Outcome unavailable. Read or retry the same request ID; do not create another."}
                         finally{busy=false}
@@ -206,12 +220,20 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
         }
         item {
             if(available) objective?.let { view ->
-                if(view.state in setOf("ready","waiting")) OutlinedButton({
+                if(view.reason==null && (view.state in setOf("ready","waiting") ||
+                    view.localOutcome=="pending" || view.localJob!=null)) OutlinedButton({
                     openObjective(view.root,stop=true)
                 },enabled=!busy){Text("Stop objective permanently")}
                 Column {
                     Text("Objective · "+view.state)
                     Text(view.task)
+                    view.reason?.let { Text(it.replace('_',' ')) }
+                    view.localOutcome?.let { Text("Local recovery · "+it) }
+                    localResult?.takeIf { it.id==view.localJob }?.let { run ->
+                        Text("Local model · "+run.state)
+                        run.answer?.let { SelectionContainer { Text(it) } }
+                        run.error?.let { Text(it) }
+                    }
                     view.steps.forEach { (node,run) ->
                         Text(node+" · "+run.answerState)
                         if(node=="answer")run.answer?.let{ Text(it) }

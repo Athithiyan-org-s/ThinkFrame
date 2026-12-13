@@ -122,6 +122,9 @@ struct GeminiUsage: Decodable {
     let cost_status: String
 }
 struct GeminiObjective: Decodable {
+    let local_job: UUID?
+    let local_outcome: String?
+    let reason: String?
     struct Step: Decodable {
         let node: String
         let role: String
@@ -143,7 +146,10 @@ struct GeminiObjective: Decodable {
     let next: Proposal?
 
     func validate(workspace: UUID, root: UUID) throws {
-        guard workspace_id == workspace, root == root_id, steps.first?.run.id == root,
+        guard (local_job != nil) == (local_outcome == "queued"),
+              local_outcome.map({ ["pending","queued","expired","unavailable"].contains($0) }) ?? true,
+              reason.map({ ["stopped","missing_request"].contains($0) && status == "blocked" }) ?? true,
+              workspace_id == workspace, root == root_id, steps.first?.run.id == root,
               (1...4).contains(steps.count), (1...1200).contains(task.utf8.count),
               ["waiting","ready","completed","blocked"].contains(status),
               (status == "ready") == (next != nil) else { throw APIError.invalidResponse }
@@ -497,7 +503,18 @@ actor NativeAPI {
         return view
     }
 
-    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue") async throws -> GeminiRun {
+    func recoveryRun(workspace: UUID, objective: GeminiObjective) async throws -> LocalRun {
+        guard let job = objective.local_job, objective.workspace_id == workspace else { throw APIError.invalidResponse }
+        let data = try await localRunRequest(workspace:workspace, values:["operation":"read","id":job.uuidString.lowercased()])
+        let row = try JSONDecoder().decode(LocalRun.self, from:data)
+        try row.validate(workspace:workspace)
+        guard row.id == job, row.actor_id == objective.actor_id, row.mode == "chat", row.parent_id == nil,
+              row.prompt.utf8.elementsEqual(objective.task.utf8) else { throw APIError.invalidResponse }
+        return row
+    }
+
+    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue", recovery: Bool = false) async throws -> GeminiRun {
+        guard !recovery || (source == nil && prompt.utf8.count <= 1200) else { throw APIError.configuration }
         guard consent, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               (1...4000).contains(prompt.utf8.count) else { throw APIError.configuration }
         if let source {
@@ -513,7 +530,7 @@ actor NativeAPI {
         }
         if prompt.utf8.count <= 1200 {
             let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace,
-                values:["operation":"objective_start","id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]))
+                values:["operation":"objective_start","allow_local_recovery":recovery,"id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]))
             try view.validate(workspace:workspace, root:id)
             guard view.task == prompt, let row = view.steps.first?.run else { throw APIError.invalidResponse }
             return row

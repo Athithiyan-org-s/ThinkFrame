@@ -28,7 +28,8 @@ data class LocalRun(val id: String,val mode: String,val state: String,val prompt
 }
 
 data class PendingRequest(val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String)
-data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?)
+data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?,
+    val localJob:String?,val localOutcome:String?,val reason:String?)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
 data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
@@ -386,7 +387,13 @@ class NativeApi(context: Context) {
             PendingRequest(row.getString("role"),root.model,prompt,max,digest)
         }
         require((state=="ready")==(next!=null))
-        return GeminiObjective(id,task,state,steps,next)
+        val localJob=if(data.isNull("local_job")) null else UUID.fromString(data.getString("local_job")).toString()
+        val outcome=if(data.isNull("local_outcome")) null else data.getString("local_outcome")
+        val reason=if(data.isNull("reason")) null else data.getString("reason")
+        require((localJob!=null)==(outcome=="queued"))
+        require(outcome==null || outcome in setOf("queued","pending","expired","unavailable"))
+        require(reason==null || (reason in setOf("stopped","missing_request") && state=="blocked"))
+        return GeminiObjective(id,task,state,steps,next,localJob,outcome,reason)
     }
     suspend fun objective(workspace:String,root:String,approvedDigest:String?=null,stop:Boolean=false):GeminiObjective = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -395,8 +402,19 @@ class NativeApi(context: Context) {
             decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
         }
     }
-    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue"): GeminiRun = withContext(Dispatchers.IO) {
+    suspend fun recoveryRun(workspace:String,objective:GeminiObjective):LocalRun = withContext(Dispatchers.IO) {
         mutex.withLock {
+            val job=requireNotNull(objective.localJob)
+            val raw=JSONObject(localRunRequest(workspace,JSONObject().put("operation","read").put("id",job)))
+            val run=decodeLocalRun(raw,workspace)
+            require(run.id==job && run.actor==objective.steps.first().second.actor && run.prompt==objective.task &&
+                run.mode=="chat" && raw.isNull("parent_id"))
+            run
+        }
+    }
+    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue",recovery:Boolean=false): GeminiRun = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(!recovery || (source==null && prompt.encodeToByteArray().size<=1200))
             require(consent && prompt.isNotBlank() && prompt.encodeToByteArray().size in 1..4000)
             if(source!=null) {
                 require(action in setOf("continue","edit","regenerate") && (action!="continue" || prompt.encodeToByteArray().size<=2000))
@@ -406,7 +424,7 @@ class NativeApi(context: Context) {
                     .also { require(it.id==id && (action=="continue" || it.prompt==prompt)) }
             }
             if(prompt.encodeToByteArray().size<=1200){
-                val start=JSONObject().put("operation","objective_start").put("id",id)
+                val start=JSONObject().put("operation","objective_start").put("id",id).put("allow_local_recovery",recovery)
                     .put("task",prompt).put("max_output",256).put("consent",true)
                 val view=decodeObjective(JSONObject(geminiRequest(workspace,start)),workspace,id)
                 require(view.task==prompt)
