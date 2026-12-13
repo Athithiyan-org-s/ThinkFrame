@@ -2,6 +2,8 @@
 
 Status: Accepted direction; implementation pending migration gates.
 
+[ADR-009](ADR-009-autonomous-adaptive-intelligence.md) refines this runtime into the autonomous adaptive core: a single-agent fast path and dynamic, policy-validated collaboration, not mandatory fixed agent sequences. Preserve the constraints below.
+
 Decision: replace the 2026-11-28 TypeScript-first runtime target with a
 bounded Python runtime and durable workers. Preserve all existing TypeScript
 drafts as migration references until behavioral parity is demonstrated.
