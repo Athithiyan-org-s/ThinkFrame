@@ -67,6 +67,13 @@ struct GeminiView: View {
                 RunNotificationControl(enabled:$runAlerts)
             }
             if available && membership.role != "viewer" {
+                PrivateContext(api:api,workspace:membership.id) { id,adaptive in
+                    thread=nil;offset=0;objective=nil
+                    Task {
+                        await reload()
+                        if adaptive { await openObjective(id) }
+                    }
+                }.disabled(busy || pending != nil)
                 ConversationIndex(api:api,workspace:membership.id,removed:{
                     if source != nil { prompt = ""; source = nil }
                     consent = false; recovery = false

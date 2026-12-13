@@ -522,6 +522,31 @@ class NativeApi(context: Context) {
             run
         }
     }
+    suspend fun privateContext(workspace:String,body:JSONObject,reviewed:JSONObject?):JSONObject=withContext(Dispatchers.IO){
+        mutex.withLock{
+            val actor=JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),
+                bearer=access(),key=publicKey())).getString("id")
+            if(reviewed!=null)require(reviewed.getString("actor_id")==actor && reviewed.getString("workspace_id")==workspace &&
+                reviewed.getString("id")==body.getString("id"))
+            val row=JSONObject(geminiRequest(workspace,body))
+            require(row.getString("actor_id")==actor && row.getString("workspace_id")==workspace &&
+                row.getString("id")==body.getString("id"))
+            if(reviewed==null){
+                val docs=row.getJSONArray("documents").length()
+                val memories=row.getJSONArray("memory_ids").length()
+                require(row.getString("mode")==body.getString("mode") && docs<=4 && memories<=2 && docs+memories>0 &&
+                    row.getString("prompt").toByteArray().size in 1..4000 && row.getInt("max_output") in 1..512 &&
+                    Regex("^models/[a-zA-Z0-9._-]{1,193}$").matches(row.getString("model_id")) &&
+                    Regex("^[0-9a-f]{64}$").matches(row.getString("digest")))
+            }else{
+                val run=decodeGeminiRun(row,workspace)
+                require(run.prompt==reviewed.getString("prompt") && run.maxOutput==reviewed.getInt("max_output") &&
+                    run.model==reviewed.getString("model_id"))
+            }
+            row
+        }
+    }
+
     suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue",recovery:Boolean=false): GeminiRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(!recovery || (source==null && prompt.encodeToByteArray().size<=1200))

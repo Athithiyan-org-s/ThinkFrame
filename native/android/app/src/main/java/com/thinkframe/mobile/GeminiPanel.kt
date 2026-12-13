@@ -261,6 +261,10 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             }
         }
         item {
+            if(available && workspace.role!="viewer")PrivateContext(api,workspace.id,!busy&&pending==null){ id,adaptive ->
+                thread=null;objective=null;offset=0
+                scope.launch{reload();if(adaptive)openObjective(id)}
+            }
             if(available && workspace.role!="viewer")ConversationIndex(api,workspace.id,!busy && pending==null,removed={
                 if(source!=null){prompt="";source=null}
                 consent=false;recovery=false;thread=null;objective=null;offset=0

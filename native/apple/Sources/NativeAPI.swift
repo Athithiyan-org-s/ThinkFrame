@@ -582,6 +582,31 @@ actor NativeAPI {
         return row
     }
 
+    func privatePreview(workspace:UUID,id:UUID,values:[String:Any]) async throws -> PrivatePreview {
+        let actor=try await approvalIdentity()
+        let data=try await geminiRequest(workspace:workspace,values:values)
+        let row=try JSONDecoder().decode(PrivatePreview.self,from:data)
+        guard row.workspace_id==workspace, row.actor_id==actor, row.id==id,
+              row.mode==(values["mode"] as? String), (1...4000).contains(row.prompt.utf8.count),
+              (1...512).contains(row.max_output), row.documents.count<=4,row.memory_ids.count<=2,
+              row.documents.count+row.memory_ids.count>0,
+              row.model_id.range(of:"^models/[a-zA-Z0-9._-]{1,193}$",options:.regularExpression) != nil,
+              row.digest.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil
+        else { throw APIError.invalidResponse }
+        return row
+    }
+
+    func confirmContext(workspace:UUID,values:[String:Any],preview:PrivatePreview) async throws {
+        guard try await approvalIdentity()==preview.actor_id, workspace==preview.workspace_id
+            else { throw APIError.denied }
+        let data=try await geminiRequest(workspace:workspace,values:values)
+        let row=try JSONDecoder().decode(GeminiRun.self,from:data)
+        try row.validate(workspace:workspace)
+        guard row.actor_id==preview.actor_id,row.id==preview.id,row.model_id==preview.model_id,
+              row.max_output==preview.max_output,row.prompt.utf8.elementsEqual(preview.prompt.utf8)
+            else { throw APIError.invalidResponse }
+    }
+
     func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue", recovery: Bool = false) async throws -> GeminiRun {
         guard !recovery || (source == nil && prompt.utf8.count <= 1200) else { throw APIError.configuration }
         guard consent, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
