@@ -114,3 +114,7 @@ remains separate.
 ### Additional integration surfaces
 
 The launcher offers approved module routes and explicit browser data clearing. Sign out of the server first. The clearing control requires the open workspace window. Keyring preferences are managed separately. The iOS project targets phones and tablets and enables Mac Catalyst. Both mobile clients accept bounded UTF-8 text attachments for review, request comparison of two or three released answers and can send a separately consented prompt to an eligible alternate Gemini model. Keep unknown request IDs for reconciliation. No platform build or signing is recorded here.
+
+Both mobile clients use the configured HTTPS gateway for project tasks, shared artifact reads, delivery reviews and optional document extraction. Office and PDF previews upload at most 32 KiB to the workspace API. Edit the extracted text before adding it to the prompt. Approval of a payload never queues delivery on its own. Only the author may confirm sending after a separate reviewer approves the digest.
+
+Set THINKFRAME_HYBRID_RECOVERY to true in the Apple local configuration or thinkframeHybridRecovery=true in Android Gradle properties to show the optional server-local recovery choice. Server authorization and explicit consent for each eligible new objective are still required. A retained conversation can be removed as a group from the search view when settled and unlinked. Usage and separately saved copies remain.

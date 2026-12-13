@@ -119,3 +119,7 @@ AAI-01 reconciliation is retained. AAI-02 through AAI-05 reuse the model-bound S
 - AAI-04, AAI-05 and AAI-07 recover unclaimed distributed assignments under a newer coordinator fence. Truncation and explicit unresolved questions can select another permitted role. Original limits and uncertain-effect stops remain in force.
 - AAI-06 integrates capability metadata, line comparison and caller-selected post-objective tools. AAI-08 connects these to workflow schedules and studios, with retained answer authorization.
 - AAI-09 adds capacity policies, release-bound stream timings, workspace-bound compute inventory and Terraform definitions. See [source and outstanding prerequisites](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-d92c96a).
+
+### Source continuation after 94efabb
+
+AAI-02, AAI-03 and AAI-06 integrate private knowledge with hosted adaptive intake. AAI-04 and AAI-07 bind answer tools to job lifetime and consume released termination signals. AAI-08 adds native project work, document previews, delivery review, history management, agent controls and local recovery consent. [Source and migration evidence](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-94efabb) records limits. AAI-01 is preserved. AAI-05 deeper delegation and AAI-09 external operational acceptance remain open.

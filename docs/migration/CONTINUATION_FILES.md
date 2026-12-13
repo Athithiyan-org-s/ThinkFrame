@@ -548,3 +548,84 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `services/tool-sandbox/src/diff.rs`
 - `services/tool-sandbox/src/main.rs`
 - `supabase/migrations/20261213145000_line_diff_grants.sql`
+
+## b6566e6 Add explicit native hybrid consent, bound local recovery reads and stop propagation to objective activity
+
+- `native/android/app/build.gradle.kts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Config.xcconfig`
+- `native/apple/Info.plist`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## 8d1d43e Expose durable role, parallelism, support token and knowledge collection choices on SwiftUI and Compose clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## 3d7a86e Integrate retained conversation search, pinning, archive and revision-safe group edits on both native clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/ConversationIndex.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/ConversationIndex.swift`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## 48f7106 Delete settled retained conversations atomically with explicit membership confirmation and protected usage evidence
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `supabase/migrations/20261213150000_forget_conversation.sql`
+
+## ba43a97 Confirm stamped group deletion and clear stale Gemini context on Apple and Android
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/ConversationIndex.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/ConversationIndex.swift`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## a9276c1 Bind scheduled answer tools to retained job lifetime and reauthorize the schedule at use
+
+- `supabase/migrations/20261213151000_answer_lifetime.sql`
+
+## f0e0e13 Review signed delivery payloads and authorize or revoke exact versions on native clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/ApprovalPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/DeliveryPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/ApprovalView.swift`
+- `native/apple/Sources/DeliveryView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## 357952c Connect native workspace projects to versioned assignments and shared studio artifacts
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/Boards.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/apple/Sources/Boards.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## f4a7e12 Route private Gemini context through adaptive intake and use released finish reasons for new plans
+
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_context.py`
+- `apps/core-api/gemini_objective.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-context-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+
+## 07ecfe9 Preview PDF and office files in both native chats with separate extraction and Gemini consent
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`

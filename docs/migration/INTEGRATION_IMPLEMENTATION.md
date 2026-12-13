@@ -212,3 +212,17 @@ For the registry merge compose.model-registry.yaml after one inference overlay, 
 ### Remaining implementation
 
 The current [roadmap](../ROADMAP.md) remains authoritative. Higher priority open work includes richer hosted recovery without replay, additional native controls and workflow graph composition. Separate external dependencies include eligibility, billing and receipt evidence, authentication and mail infrastructure, private model and data approvals, device builds, deployment hosts and operator authorization. No validation commands, live execution, CI changes, data modification, deployment or merge are part of this work.
+
+### Continuation after 94efabb
+
+| Commit | Integrated source | Forward SQL and dependencies |
+| --- | --- | --- |
+| b6566e6, 8d1d43e | Native pre-dispatch recovery consent, local run readback, local role, resource and collection controls | Existing recovery and local policy migrations |
+| 3d7a86e, 48f7106, ba43a97 | Native retained search and labels. Browser and native group deletion requires the current stamp and count plus explicit consent. Active, linked and unsettled turns are protected. Separate copies and usage remain. | 20261213150000_forget_conversation.sql after conversation labels, objective control, local recovery and receipt projections |
+| a9276c1 | Forgetting a scheduled objective permanently breaks the authorization reference. Recheck the active or completed schedule, subject and tool at execution. | 20261213151000_answer_lifetime.sql after 20261213143000_objective_results.sql. Drain outstanding answer continuations before applying. Older receipts have no retroactive grant. |
+| f0e0e13 | SwiftUI and Compose inspect and hash exact delivery JSON, distinguish author and reviewer, confirm actions and show uncertain results | Existing delivery migration, operator-owned target and worker. Disabled by default |
+| 357952c | Both native apps browse shared boards, assign and move tasks by revision and read linked studio versions | Project and proposal migrations |
+| f4a7e12 | Private-context preview routes to governed adaptive objectives. New roots use released finish reasons for truncation and only the user message for intake. | Stream timing projection and existing private-context gate. Keep previous intake versions for replay |
+| 07ecfe9 | Native PDF, ODT and DOCX server text extraction with editable preview and separate explicit send | Existing Knowledge adapter, PDF isolation profile for PDF only |
+
+See [file register](CONTINUATION_FILES.md) for per-commit paths. Keep the new database restrictions on client rollback. Remove intake of new contextual objectives before downgrading the API and retain a reader capable of resuming their manifests. These are source changes only. No hosted migration, provider activation, production rollout, payment, CI change or development verification was performed.
