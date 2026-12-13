@@ -68,7 +68,8 @@ async def rehearse_claimed_gemini(
 
 
 def _live_scope(request: ExecutionRequest, candidate: RouteCandidate) -> bool:
-    """Single explicitly approved user/model binding, not a public entitlement."""
+    """Require the operator's exact account, credential, workspace, user and model scope."""
+    from gemini_chat_contracts import authorized_model
     if (os.getenv("PYTHON_GEMINI_LIVE_EXECUTION_ENABLED") != "true"
             or os.getenv("PYTHON_VAULT_RUNTIME_ENABLED") != "true"
             or os.getenv("PYTHON_GEMINI_BYOK_ENABLED") != "true"
@@ -84,7 +85,7 @@ def _live_scope(request: ExecutionRequest, candidate: RouteCandidate) -> bool:
     except (ValueError, KeyError):
         return False
     return (scope == (ref.account_id, ref.credential_id, request.workspace_id, request.user_id)
-            and request.model.model_id == os.getenv("AI_GEMINI_MODEL_ID")
+            and authorized_model(request.model.model_id)
             and candidate.target.model == request.model)
 
 

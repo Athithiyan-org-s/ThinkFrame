@@ -17,6 +17,10 @@ export const geminiCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('objective_read'), root_id: id }).strict(),
   z.object({ ...scope, operation: z.literal('objective_advance'), root_id: id,
     digest: z.string().regex(/^[a-f0-9]{64}$/), consent: z.literal(true) }).strict(),
+  z.object({...scope,operation:z.literal('routes'),source_id:id}).strict(),
+  z.object({...scope,operation:z.literal('reroute'),source_id:id,id,
+    model_id:z.string().max(200).regex(/^models\/[a-zA-Z0-9._-]+$/),digest:z.string().regex(/^[a-f0-9]{64}$/),
+    consent:z.literal(true)}).strict(),
   z.object({ ...scope, operation:z.literal('thread'), source_id:id, offset:z.number().int().min(0).max(90) }).strict(),
   z.object({ ...scope, operation:z.literal('edit'), source_id:id, id, prompt:z.string().min(1).max(4000),
     max_output:z.number().int().min(1).max(512), consent:z.literal(true) }).strict(),
@@ -188,3 +192,11 @@ export const historyIndex = z.array(z.object({
   title:z.string().max(200).nullable(), preview:z.string().max(200), objective:z.boolean(),
 }).strict()).max(100);
 export type HistoryEntry = z.infer<typeof historyIndex>[number];
+
+export const routeChoices=z.object({
+  ...scope,actor_id:id,source_id:id,prompt:z.string().min(1).max(4000),max_output:z.number().int().min(1).max(512),
+  options:z.array(z.object({
+    model_id:z.string().max(200).regex(/^models\/[a-zA-Z0-9._-]+$/),
+    digest:z.string().regex(/^[a-f0-9]{64}$/),input_bound:z.number().int().min(1).max(999999),
+  }).strict()).max(16),
+}).strict();

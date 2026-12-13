@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { localRun } from '@/lib/local-ai';
 import { watchRun } from '@/lib/run-events';
 import {
-  historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
+  routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
   type GeminiCommand, type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -50,6 +50,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
   workspaceId: string;
   compare: boolean;
 }) {
+  const [choices,setChoices]=useState<ReturnType<typeof routeChoices.parse>|null>(null);
   const [objective, setObjective] = useState<ObjectiveView | null>(null);
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState<HistoryEntry[]>([]);
@@ -113,7 +114,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
         }
       } catch {
         if (!abort.signal.aborted) {
-          setRuns([]); setIndex([]); setFocused(null); setObjective(null);
+          setRuns([]); setChoices(null); setIndex([]); setFocused(null); setObjective(null);
           setComparison([]);
           setNotice('History unavailable. Refresh before another submission.');
         }
@@ -126,6 +127,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
   async function send(input: GeminiCommand) {
     if (mutation.current) return;
     mutation.current = true;
+    setChoices(null);
     setBusy(true);
     setNotice('');
     const abort = new AbortController();
@@ -133,7 +135,9 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
     try {
       const raw = await command(input, abort.signal);
       if (abort.signal.aborted) return;
-      if (input.operation === 'browse') {
+      if (input.operation==='routes'){
+        setChoices(routeChoices.parse(raw));
+      } else if (input.operation === 'browse') {
         const rows = historyIndex.parse(raw);
         setIndex(rows);
         if (!rows.length) setNotice('No saved requests match this search.');
@@ -302,6 +306,21 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
       {runs.filter((row) => (!compare || row.answer_state === 'available') &&
         [row.prompt,row.answer,row.model_id].some(value => value?.toLowerCase().includes(query.toLowerCase()))).map((row) => (
         <div key={row.id}>
+          {(row.answer_state==='available'||(row.state==='failed'&&row.error_code==='GEMINI_EVIDENCE_UNAVAILABLE'))&&
+            <button type="button" disabled={busy} onClick={()=>void send({operation:'routes',workspace_id:workspaceId,source_id:row.id})}>
+              {row.state==='failed'?'Find authorized alternatives':'Compare with another Gemini model'}
+            </button>}
+          {choices?.source_id===row.id&&choices.workspace_id===workspaceId&&<section aria-label="Eligible alternatives">
+            {!choices.options.length?<p>No other models currently meet the connection, evidence and token limits.</p>:<>
+              <pre style={{whiteSpace:'pre-wrap'}}>{choices.prompt}</pre>
+              <p>Each selection sends this exact prompt again with its own quota reservation and receipt. Lowest input bound first.</p>
+              {choices.options.map(option=><button type="button" key={option.model_id} disabled={busy} onClick={()=>{
+                if(confirm('Send the displayed prompt to '+option.model_id+' for up to '+choices.max_output+' output tokens?'))
+                  void send({operation:'reroute',id:crypto.randomUUID(),workspace_id:workspaceId,source_id:row.id,
+                    model_id:option.model_id,digest:option.digest,consent:true});
+              }}>Authorize {option.model_id} · ≤ {option.input_bound} input tokens</button>)}
+            </>}
+          </section>}
           {compare ? (
             <label>
               <input type="checkbox" checked={selected.includes(row.id)}

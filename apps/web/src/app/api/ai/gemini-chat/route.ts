@@ -5,7 +5,7 @@ import { boundedText } from '@/server/ai/python-offline';
 import { geminiChatAvailable, geminiContextAvailable } from '@/server/ai/python-gemini-chat';
 import { relayRunEvents } from '@/server/ai/run-events';
 import {
-  historyIndex, objectiveView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
+  routeChoices, historyIndex, objectiveView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
   type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -58,7 +58,12 @@ export async function POST(request: Request) {
     const bound = (row: GeminiRun) =>
       row.workspace_id === command.workspace_id.toLowerCase() && row.actor_id === user.id;
     let data: unknown;
-    if (command.operation === 'browse' || command.operation === 'organize') {
+    if (command.operation==='routes'){
+      const choices=routeChoices.parse(raw);
+      if(choices.workspace_id!==command.workspace_id.toLowerCase()||choices.actor_id!==user.id||
+          choices.source_id!==command.source_id.toLowerCase())return error(502);
+      data=choices;
+    } else if (command.operation === 'browse' || command.operation === 'organize') {
       const rows = historyIndex.parse(raw);
       if (rows.some(row => row.workspace_id !== command.workspace_id.toLowerCase() ||
           row.actor_id !== user.id || (command.operation === 'organize' ?

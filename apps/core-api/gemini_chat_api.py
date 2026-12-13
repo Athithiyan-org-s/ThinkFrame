@@ -2,6 +2,8 @@
 import asyncio
 import os
 import hmac
+from hashlib import sha256
+from gemini_chat_contracts import Routes, Reroute, RouteOption, profile_for
 from uuid import UUID
 import httpx
 from fastapi import HTTPException, Request
@@ -164,6 +166,38 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     prompt = agent_prompt(root.id, view.task, view.max_output, body.stage, dependencies)
                     await submit(target.id, prompt, output_limit(view.max_output, body.stage))
                     return await read_agent(root, read)
+                if isinstance(body, (Routes, Reroute)):
+                    if not caller_allowed(actor, body.workspace_id):
+                        raise HTTPException(403, "Gemini execution not authorized")
+                    source = await read(body.source_id)
+                    route = {**params, "p_source":str(source.id)}
+                    options = await rpc(upstream, headers, "gemini_routes", route, list[RouteOption])
+                    candidates = []
+                    for option in options:
+                        try:
+                            profile = profile_for(option.model_id)
+                            profile.check_bounds(option.model_id, source.prompt, source.max_output,
+                                                 option.input_limit, option.output_limit)
+                        except (OSError, ValueError, KeyError):
+                            continue
+                        digest = sha256((str(source.id)+"\n"+option.model_id+"\n"+
+                                         str(source.max_output)+"\n"+source.prompt).encode()).hexdigest()
+                        candidates.append({"model_id":option.model_id,"digest":digest,
+                                           "input_bound":profile.input_tokens_upper_bound})
+                    candidates.sort(key=lambda entry:(entry["input_bound"],entry["model_id"]))
+                    if isinstance(body, Routes):
+                        return {"workspace_id":body.workspace_id,"actor_id":actor,"source_id":source.id,
+                                "prompt":source.prompt,"max_output":source.max_output,"options":candidates}
+                    if not any(c["model_id"] == body.model_id and hmac.compare_digest(c["digest"],body.digest)
+                               for c in candidates):
+                        raise HTTPException(409, "Routing evidence changed")
+                    result = bind(await rpc(upstream,headers,"gemini_reroute", {
+                        **route,"p_id":str(body.id),"p_model":body.model_id,"p_consent":True,
+                        "p_prompt":source.prompt,"p_maximum":source.max_output,
+                    },GeminiRun),body.id)
+                    if (result.model_id,result.prompt,result.max_output)!=(body.model_id,source.prompt,source.max_output):
+                        raise HTTPException(502,"Route mismatch")
+                    return result
                 if isinstance(body, Compare):
                     # Comparison is a read-only operation on independently
                     # settled responses, never a second provider invocation.

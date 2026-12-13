@@ -12,6 +12,28 @@ from provider_health import AccountHealth
 class Strict(BaseModel):
     model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
 
+class Routes(Strict):
+    operation: Literal["routes"]
+    workspace_id: UUID
+    source_id: UUID
+
+
+class Reroute(Strict):
+    operation: Literal["reroute"]
+    workspace_id: UUID
+    source_id: UUID
+    id: UUID
+    model_id: str = Field(pattern=r"^models/[a-zA-Z0-9._-]+$",max_length=200)
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    consent: Literal[True]
+
+
+class RouteOption(Strict):
+    model_id: str = Field(pattern=r"^models/[a-zA-Z0-9._-]+$",max_length=200)
+    input_limit: int = Field(ge=1, le=2**53-1)
+    output_limit: int = Field(ge=1, le=2**53-1)
+
+
 class Browse(Strict):
     operation: Literal["browse"]
     workspace_id: UUID
@@ -252,7 +274,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 
@@ -340,15 +362,19 @@ class TokenProfile(Strict):
     evidence_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
     def authorize(self, context: Context):
+        self.check_bounds(context.model_id, context.prompt, context.max_output,
+                          context.catalog_input_limit, context.catalog_output_limit)
+
+    def check_bounds(self, model, prompt, maximum, input_limit, output_limit):
         now = datetime.now(UTC)
         if (self.verified_at.utcoffset() is None or self.expires_at.utcoffset() is None
                 or not now-timedelta(hours=24)<=self.verified_at<=now<self.expires_at
                 or self.expires_at-self.verified_at>timedelta(hours=24)
-                or self.model_id!=context.model_id
-                or len(context.prompt.encode("utf-8"))>self.max_prompt_bytes
-                or context.max_output>min(self.max_output_tokens,context.catalog_output_limit)
-                or self.input_tokens_upper_bound>context.catalog_input_limit
-                or self.input_tokens_upper_bound+context.max_output>self.context_window):
+                or self.model_id!=model
+                or len(prompt.encode("utf-8"))>self.max_prompt_bytes
+                or maximum>min(self.max_output_tokens,output_limit)
+                or self.input_tokens_upper_bound>input_limit
+                or self.input_tokens_upper_bound+maximum>self.context_window):
             raise ValueError("Invalid token evidence")
 
 def enabled():
@@ -363,12 +389,34 @@ def caller_allowed(user_id, workspace_id):
     except (KeyError,ValueError):
         return False
 
-def read_profile(context):
+def authorized_model(model):
+    primary = os.environ.get("AI_GEMINI_MODEL_ID")
+    if not primary or not model:
+        return False
+    if model == primary:
+        return True
+    extra = os.getenv("THINKFRAME_GEMINI_EXTRA_MODELS", "").split(",")
+    return 1 <= len(extra) <= 8 and model in extra
+
+
+def profile_for(model):
+    from pydantic import TypeAdapter
+    if not authorized_model(model):
+        raise ValueError("Unapproved model")
     path = Path(os.environ["THINKFRAME_GEMINI_TOKEN_PROFILE_FILE"])
     with path.open("rb") as source:
-        raw = source.read(4097)
-    if len(raw)>4096:
-        raise ValueError("Token profile too large")
-    profile=TokenProfile.model_validate_json(raw)
+        raw = source.read(32769)
+    if len(raw)>32768:
+        raise ValueError("Token profiles too large")
+    profiles = (TypeAdapter(list[TokenProfile]).validate_json(raw)
+                if raw.lstrip().startswith(b"[") else [TokenProfile.model_validate_json(raw)])
+    if not 1 <= len(profiles) <= 9 or len({p.model_id for p in profiles}) != len(profiles):
+        raise ValueError("Invalid token profiles")
+    profile, = [p for p in profiles if p.model_id == model]
+    return profile
+
+
+def read_profile(context):
+    profile = profile_for(context.model_id)
     profile.authorize(context)
     return profile
