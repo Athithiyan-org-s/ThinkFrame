@@ -15,7 +15,23 @@ locals {
   local_model_enabled = var.local_model != null
   durable_enabled = try(var.local_model.durable, false)
   semantic_enabled = var.semantic_model != null
+  local_engine = try(var.local_model.backend == "gguf" ? "llama.cpp" : "transformers", "")
+  registry_env = var.local_registry == null ? {} : {
+    THINKFRAME_LOCAL_REGISTRY_FILE = "/run/secrets/model-registry"
+    THINKFRAME_LOCAL_REGISTRY_SHA256 = var.local_registry.sha256
+  }
+  listener_env = var.local_registry == null ? {} : {
+    THINKFRAME_BIND_ARTIFACT = "true"
+    THINKFRAME_REGISTRY_ENGINE = local.local_engine
+    THINKFRAME_REGISTRY_DEVICE = "cpu"
+    THINKFRAME_REGISTRY_ARTIFACT = try(var.local_model.sha256, "")
+  }
+  registry_mount = var.local_registry == null ? [] : [
+    {source=var.local_registry.path,target="/run/secrets/model-registry",ro=true}
+  ]
   local_flags = {
+    THINKFRAME_DISTRIBUTED_SPECIALISTS = tostring(var.distributed_specialists)
+    THINKFRAME_PDF_PREVIEW = tostring(var.pdf_socket_dir != "")
     THINKFRAME_SCHEDULED_OBJECTIVES = tostring(var.enable_scheduled_objectives)
     THINKFRAME_LOCAL_INFERENCE_ENABLED = tostring(local.local_model_enabled)
     THINKFRAME_LOCAL_DURABLE_ENABLED   = tostring(local.durable_enabled)
@@ -46,7 +62,12 @@ locals {
   }
   redis_mount = var.enable_coordination ? [{source=var.redis_socket_dir,target="/run/thinkframe/redis",ro=true}] : []
   token_mount = local.local_model_enabled ? [{source=var.local_model.token_file,target="/run/secrets/local-model-token",ro=true}] : []
-  local_token_env = local.local_model_enabled ? {THINKFRAME_LOCAL_MODEL_TOKEN_FILE="/run/secrets/local-model-token"} : {}
+  local_token_env = local.local_model_enabled ? merge(local.registry_env, {
+    THINKFRAME_LOCAL_MODEL_TOKEN_FILE = "/run/secrets/local-model-token"
+    THINKFRAME_LOCAL_ENGINE = local.local_engine
+    THINKFRAME_LOCAL_DEVICE = "cpu"
+    THINKFRAME_LOCAL_ARTIFACT_SHA256 = var.local_model.sha256
+  }) : {}
   worker_base = {
     PYTHON_OFFLINE_EXECUTION_ENABLED = "false"
     THINKFRAME_REDIS_ENABLED = tostring(var.enable_coordination)
@@ -63,7 +84,8 @@ locals {
     THINKFRAME_GRPC_CLIENT_CERT = "/run/tls/client.pem"
     THINKFRAME_GRPC_CLIENT_KEY = "/run/tls/client.key"
   }
-  core_mounts = concat(local.metrics_mount, local.token_mount,
+  core_mounts = concat(local.metrics_mount, local.token_mount, local.registry_mount,
+    var.pdf_socket_dir != "" ? [{source=var.pdf_socket_dir,target="/run/thinkframe/pdf",ro=true}] : [],
     var.enable_coordination ? [{ source = var.redis_socket_dir, target = "/run/thinkframe/redis", ro = true }] : [],
     var.enable_tools ? [{ source = var.tool_socket_dir, target = "/run/thinkframe/tools", ro = true }] : []
   )
@@ -122,6 +144,13 @@ locals {
         mounts  = [{ source = var.redis_socket_dir, target = "/run/thinkframe/redis", ro = false }]
         memory  = 64
       }
+      pdf = {
+        network = "none"
+        command = []
+        env = {}
+        mounts = [{source=var.pdf_socket_dir,target="/run/thinkframe/pdf",ro=false}]
+        memory = 192
+      }
       tools = {
         network = "none"
         command = []
@@ -129,20 +158,20 @@ locals {
         mounts  = [{ source = var.tool_socket_dir, target = "/run/thinkframe/tools", ro = false }]
         memory  = 64
       }
-    } : name => service if (name == "redis" && var.enable_coordination) || (name == "tools" && var.enable_tools)
+    } : name => service if (name == "redis" && var.enable_coordination) || (name == "tools" && var.enable_tools) || (name == "pdf" && var.pdf_socket_dir != "")
   }
   ai_services = merge(
     local.local_model_enabled ? {
       "local-model" = {
         network = "host"
         command = []
-        env = var.local_model.backend == "gguf" ? {
+        env = merge(local.listener_env, var.local_model.backend == "gguf" ? {
           THINKFRAME_LOCAL_MODEL_SHA256 = var.local_model.sha256
           THINKFRAME_LOCAL_GPU_LAYERS = "0"
         } : {
           THINKFRAME_TORCH_MODEL_MANIFEST_SHA256 = var.local_model.sha256
           THINKFRAME_TORCH_DEVICE = "cpu"
-        }
+        })
         mounts = concat(local.token_mount, var.local_model.backend == "gguf" ? [
           {source=var.local_model.artifact,target="/models/model.gguf",ro=true}
         ] : [
@@ -160,10 +189,24 @@ locals {
           THINKFRAME_LOCAL_WORKER_SUPABASE_URL = var.supabase_origin
           THINKFRAME_LOCAL_WORKER_SERVICE_ROLE_KEY_FILE = "/run/secrets/worker-role"
         })
-        mounts = concat(local.redis_mount,local.token_mount,[
+        mounts = concat(local.redis_mount,local.token_mount,local.registry_mount,[
           {source=lookup(var.worker_secret_files,"local-worker",""),target="/run/secrets/worker-role",ro=true}
         ])
         memory = 512
+      }
+    } : {},
+    var.distributed_specialists ? {
+      "local-specialist" = {
+        network = "host"
+        command = ["python","-m","specialist_worker"]
+        env = merge(local.worker_base,local.local_flags,local.local_token_env,{
+          THINKFRAME_LOCAL_WORKER_SUPABASE_URL = var.supabase_origin
+          THINKFRAME_LOCAL_WORKER_SERVICE_ROLE_KEY_FILE = "/run/secrets/worker-role"
+        })
+        mounts = concat(local.token_mount,local.registry_mount,[
+          {source=lookup(var.worker_secret_files,"local-specialist",""),target="/run/secrets/worker-role",ro=true}
+        ])
+        memory = 384
       }
     } : {},
     var.enable_workflows ? {

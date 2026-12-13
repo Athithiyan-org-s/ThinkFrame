@@ -131,7 +131,7 @@ variable "worker_secret_files" {
   default     = {}
   validation {
     condition = alltrue([for key, path in var.worker_secret_files :
-      contains(["workflow-worker", "local-worker", "knowledge-worker", "dispatch-worker"], key) && startswith(path, "/")
+      contains(["workflow-worker", "local-worker", "local-specialist", "knowledge-worker", "dispatch-worker"], key) && startswith(path, "/")
     ])
     error_message = "Only designated worker secret file paths are accepted."
   }
@@ -177,5 +177,41 @@ variable "enable_scheduled_objectives" {
       var.enable_workflows && var.enable_workflow_schedules && var.enable_tools && try(var.local_model.durable,false)
     )
     error_message = "Scheduled objectives require durable local inference, schedules and isolated tools."
+  }
+}
+
+variable "pdf_socket_dir" {
+  type = string
+  default = ""
+  description = "An absolute private directory owned by UID 65532 enables isolated PDF conversion."
+  validation {
+    condition = var.pdf_socket_dir == "" || (
+      startswith(var.pdf_socket_dir, "/") && var.pdf_socket_dir != "/" &&
+      !contains([var.redis_socket_dir, var.tool_socket_dir], var.pdf_socket_dir) && var.semantic_model != null
+    )
+    error_message = "PDF extraction requires semantic Knowledge and a dedicated socket directory."
+  }
+}
+
+variable "local_registry" {
+  type = object({ path = string, sha256 = string })
+  default = null
+  validation {
+    condition = var.local_registry == null ? true : (
+      var.local_model != null && startswith(var.local_registry.path, "/") &&
+      can(regex("^[0-9a-f]{64}$", var.local_registry.sha256))
+    )
+    error_message = "Supply an absolute registry file, SHA-256 and a configured local model."
+  }
+}
+
+variable "distributed_specialists" {
+  type = bool
+  default = false
+  validation {
+    condition = !var.distributed_specialists || (
+      try(var.local_model.durable, false) && contains(keys(var.worker_secret_files), "local-specialist")
+    )
+    error_message = "The specialist consumer needs durable local inference and its own worker secret reference."
   }
 }
