@@ -1,0 +1,113 @@
+# Autonomous intelligence — implementation follow-up register
+
+Status: Planning. Owner-directed target, documented 2026-12-13.
+
+Source of truth: [ADR-009](architecture/adr/ADR-009-autonomous-adaptive-intelligence.md)
+and [core intelligence design](architecture/AUTONOMOUS_INTELLIGENCE.md).
+All work must preserve [ADR-008](architecture/adr/ADR-008-mandatory-polyglot-stack.md),
+existing roadmap phases, provider policy and release gates. No new testing
+phase is introduced; each implementation item has acceptance evidence.
+
+## Baseline and reuse
+
+The documentation baseline is `develop-python-first-polyglot` at
+`41ba34ad168af25ce5cd72266b3824c2eca6bd34`. Its integration into
+`Develop` is tracked by [PR #49](https://github.com/Athithiyan-org-s/ThinkFrame/pull/49).
+Do not fork another incompatible runtime. Review and reconcile these open
+candidates against their exact current heads before editing:
+
+| Candidate | Existing evidence / integration follow-up |
+| --- | --- |
+| [PR #74](https://github.com/Athithiyan-org-s/ThinkFrame/pull/74) | Bounded plan validation, agent API/runtime candidate |
+| [PR #86](https://github.com/Athithiyan-org-s/ThinkFrame/pull/86) | Consolidated polyglot delivery candidate |
+| [PR #87](https://github.com/Athithiyan-org-s/ThinkFrame/pull/87) | Python migration candidate with custom engine, SDK, LangGraph, Gemini agent and worker paths |
+| [PR #72](https://github.com/Athithiyan-org-s/ThinkFrame/pull/72) | Governed Gemini gateway candidate; preserve eligibility and quota boundary |
+| [PR #88](https://github.com/Athithiyan-org-s/ThinkFrame/pull/88) | Supabase migration history reconciliation; preserve exact SQL and history |
+
+Read-only source inspection of `feat/full-typescript-to-python` found
+`apps/core-api/agent_plan.py`, `agent_engine.py`, `agent_graph.py`,
+`agent_sdk.py`, `agent_runtime.py`, `gemini_agent.py`,
+`durable_worker.py` and `redis_coordination.py`.
+The inspected engine driver selected one ready task at a time; the inspected
+LangGraph wrapper iterated a step counter. The Gemini agent candidate used a
+fixed draft/review/finalize pipeline, while the synthetic runtime also had
+fixed role restrictions. These are useful foundations, not evidence of
+autonomous adaptive allocation or parallel agent teams. Redis wake hints
+already preserve PostgreSQL authority. Inspect, integrate and extend these
+boundaries instead of replacing them. This inspection did not execute code,
+run CI or establish live acceptance.
+
+## Ordered implementation backlog
+
+Each ID is stable and should appear in its implementation PR, commit notes
+and acceptance evidence. Statuses reflect the new requirement only, not
+completion of historical roadmap phases.
+
+| ID | Phase | Implementation | Dependency | Status |
+| --- | --- | --- | --- | --- |
+| AAI-01 | 00–01 | Reconcile agent and polyglot candidates; map exact current contracts and conflicts | ADR-009 review | Planning |
+| AAI-02 | 08, 10 | Add objective intake, root run contract and one-agent fast path | AAI-01, governed chat/agent baseline | Not Started |
+| AAI-03 | 10 | Add autonomous intent assessment, capability registry, structured plan proposals and validator | AAI-02 | Not Started |
+| AAI-04 | 10, 13 | Persist adaptive plan revisions, agent identities, dependency graph and shared root budget | AAI-03 | Not Started |
+| AAI-05 | 13 | Implement dynamic team allocation, parallel/sequential execution, bounded delegation and fan-in | AAI-04 | Not Started |
+| AAI-06 | 11–12 | Integrate approved tools, isolated Rust execution, scoped knowledge and memory | AAI-03, phase prerequisites | Not Started |
+| AAI-07 | 13–14 | Implement observe/evaluate/replan, cancellation, recovery, fencing and Redis/Go dispatch coordination | AAI-04, AAI-05 | Not Started |
+| AAI-08 | 08, 13–15 | Connect default chat/objective entry, user activity, approvals, artifacts and synthesis | AAI-05, AAI-06, AAI-07 | Not Started |
+| AAI-09 | 19–21 | Complete usage metrics, native API parity, performance evaluation, security and approved rollout | AAI-08, existing phase gates | Not Started |
+
+This is dependency order, not a replacement phase numbering scheme. Foundation
+work may proceed in compatible isolated branches; multi-agent live activation
+must not bypass prerequisites. Phase 10 establishes the bounded engine and
+single-agent path; Phase 13 delivers adaptive collaboration; Phase 14 delivers
+durable distributed coordination. The final feature is not complete until
+all applicable items are accepted. No fixed schedule or server sizing is
+assumed.
+
+## Acceptance criteria per follow-up
+
+- [ ] **AAI-01:** Inventory exact branch SHAs, existing APIs, migrations, feature
+  switches, tests, provider and worker boundaries. Record reusable components,
+  integration conflicts, rollback and evidence without merging/deploying.
+- [ ] **AAI-02:** An authenticated simple objective uses one execution agent
+  and no forced multi-agent workflow or extra model planning call; preserves
+  existing conversation/streaming contracts and persists truthful terminal state.
+- [ ] **AAI-03:** Different objectives generate context-dependent validated
+  plans and capability selection. Reject invalid graphs, scope expansion,
+  missing capabilities and unavailable budgets. No hard-coded complexity
+  count or mandatory draft/review/finalize pipeline for all requests.
+- [ ] **AAI-04:** Persist plan versions, tasks, dependencies, role instances,
+  attempts and atomic shared limits in PostgreSQL; tenant isolation and
+  backward-compatible migrations; no double job authority.
+- [ ] **AAI-05:** Demonstrate distinct agent contexts, independent tasks
+  overlapping in execution, dependent tasks waiting, fan-in, and bounded
+  expansion/reduction of the team. Nested delegation inherits parent limits.
+- [ ] **AAI-06:** All tool actions and knowledge reads reauthorize identity,
+  scope and permissions; approvals, isolated execution and artifact/source
+  references enforced. Untrusted output cannot grant new authority.
+- [ ] **AAI-07:** Recover after a worker restart from durable checkpoints;
+  enforce total budget and cancellation across agents; bounded replanning
+  after recoverable failure; no duplicate external effects after ambiguous
+  writes; Redis loss cannot lose authoritative work.
+- [ ] **AAI-08:** User submits one objective and receives one coherent answer
+  with accurate agent/task events, real artifact links, explicit partial or
+  blocked outcome, reconnect, cancel and approval actions. Chat is not a
+  separate fixed execution path for eligible objectives.
+- [ ] **AAI-09:** Record real single-agent baseline versus adaptive quality,
+  latency and usage, cross-platform contract compatibility and applicable
+  security, failure and recovery evidence. Document rollout and rollback.
+  Do not release without owner approval.
+
+## Global definition of done
+
+An implementation PR must reference its AAI IDs, actual changes, exact-head
+evidence, unresolved dependencies, known limitations and rollback. Use
+Not Started / Planning / In Progress / Implemented / Verified / Blocked
+consistent with roadmap definitions; do not mark an item Verified from a
+file's existence or mock alone. Preserve historical acceptance evidence.
+Provider keys, free-tier eligibility, quotas, user approvals and deployment
+remain subject to existing authorization. Do not modify hosted Supabase or
+enable production inference as part of documentation work.
+
+First implementation follow-up: **AAI-01**, consolidate the existing agent
+candidates and define the objective entry and compatibility contract before
+introducing a new orchestration path.

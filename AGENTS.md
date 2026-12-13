@@ -4,6 +4,8 @@ You are the implementation agent for ThinkFrame in this repository. Your job is 
 
 ## Product goal
 
+Implement autonomous adaptive intelligence as the core execution path, not a fixed automatic agent pipeline. Read [ADR-009](docs/architecture/adr/ADR-009-autonomous-adaptive-intelligence.md), [core design](docs/architecture/AUTONOMOUS_INTELLIGENCE.md) and [AAI follow-ups](docs/AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md) for agent-related work. Reuse existing runtime, gateway and ledger candidates; reference applicable AAI IDs in implementation PRs. Choose the smallest effective team, validate dynamic plan proposals, preserve strict-free Gemini, authorization, approvals and existing phase gates. Do not mark autonomy complete from fixed role sequences or documentation.
+
 Build a modular AI workspace supporting multiple AI providers and models, chat, autonomous agents, agent teams, tools, approvals, workflows, knowledge/memory, productivity modules, local AI, integrations, and personal/business workspaces.
 
 Supabase is the primary data/auth platform. Python owns domain logic. Phase 06 is Gemini-only with user-provided keys; no 200+ target or other hosted providers. Preserve disabled legacy adapters.
