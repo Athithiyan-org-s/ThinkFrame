@@ -112,3 +112,49 @@ OpenAPI and generated database type snapshots still need to be regenerated as pa
 - Apply both GitHub migrations before enabling the connector. compose.github-profile.yaml configures core and the optional github-sync profile. For automatic synchronization use a dedicated thinkframe_sync_login with membership only in thinkframe_profile_sync. Mount its TLS DSN at THINKFRAME_SYNC_DSN_FILE in the consumer. Enable THINKFRAME_GITHUB_SYNC_ENABLED on core, consumer and Next. Each connection holder must opt in separately. Job leases last 45 seconds. The next hourly read is reserved atomically at claim. Three recorded failures disable automatic refresh. Disconnecting or changing credentials invalidates the lease. The consumer has no OAuth client secret.
 - The optional GitHub push hook uses /api/ai/github/push with JSON, a dedicated random signing secret of at least 32 characters mounted as THINKFRAME_GITHUB_HOOK_SECRET_FILE and HMAC-SHA256. Only recent push events by the owner of a public repository are accepted. The endpoint limits raw payloads to 128 KiB and keeps a replay digest for one day. A push can bring forward an opted-in read if the previous synchronization was more than 15 minutes ago. It cannot run tools, change a repository or create a new connection. Do not expose the internal core route publicly.
 - Knowledge collections are personal labels on visible documents, with one label per document per actor. Removing the label leaves the document unchanged. Collection search filters before ranking. A saved local run captures selected source references and does not expand to later additions to a collection.
+
+## Continuation from 967fa29
+
+Use the existing PR and extend each implementation through its authorized callers. Source acceptance requires the new command, persistence boundary where needed, worker and applicable client. Operational acceptance is separate. [Files by commit](CONTINUATION_FILES.md#implementation-after-967fa29) records actual paths.
+
+| Commit | Source implementation |
+| --- | --- |
+| 47ac639 | Grouped Gemini turn pages, exact-source edits and regeneration, continuation and mobile controls. Existing requests without links stay separate. |
+| f80e3ac | Scheduled terminal adaptive objective, worker polling, reauthorization, event receipt and workflow controls. |
+| b7aa3c4 | Stoppable hosted roots, retained dispatch slots and bounded reassignment on released incomplete evidence. |
+| 2cd99e1, e07d4d8 | DOCX and ODT main body text intake for Knowledge and Chat. The 32 KiB limits apply to input and extracted text. |
+| 40016b7 | Agent-specific tool consumption and private journal of up to 500 requests. Unconfirmed invocations remain requested. |
+| 8050a05 | Shared project boards, owner-selected members, assignment tracking and revocable links to immutable local studio versions. Removing a link cannot retract a member's copy. |
+| 1db1d8f | Private media reopening and cancellable 16-bit mono or stereo PCM processing. The browser worker ends with the tab. |
+| ef3ff27 | Production browser container, HTTPS proxy, scheduled objective Terraform flag and encrypted archive copy timer. |
+| 0e960d6 | Eligible alternate-model discovery, input-bound ordering and exact-prompt resubmission with fresh consent on the same credential. |
+| c875fbf | Issued closed-month records and subscription audit, with no collection or payment credentials. |
+| a0dc6ed | Five owned public repositories via the public GitHub API, explicit handoff to local research and no connector credential sent to the model. |
+| d933320, df9c139 | Local preset policy, per-wave token allocation, planner reservation, simple studio fast path and streaming adaptive synthesis. |
+
+### Incremental SQL after 20261213114000
+
+Keep the sixteen earlier forward migrations. These eight additional scripts are prepared in dependency order. None has been applied.
+
+| Script | Dependency |
+| --- | --- |
+| 20261213120000_gemini_threads.sql | Durable Gemini projections, receipts and authenticated admission |
+| 20261213121000_scheduled_objectives.sql | Workflow schedules, event receipts and local checkpoints. Reuses one local admission implementation |
+| 20261213122000_objective_control.sql | Existing Gemini child RPC and durable cancellation |
+| 20261213123000_local_tool_activity.sql | Workspace actor guard and Auth users |
+| 20261213124000_project_boards.sql | Workspace library primary key and author-scoped version retention |
+| 20261213125000_gemini_route_grants.sql | Gemini BYOK bindings, catalog, health and thread columns |
+| 20261213130000_reporting_documents.sql | Statement subscriptions and verified receipts |
+| 20261213131000_agent_policy.sql | Local knowledge reference projection, claims and objective admission |
+
+### Activation and rollback
+
+- Set THINKFRAME_SCHEDULED_OBJECTIVES on the core, web and local worker only for the same loopback database. Both the workflow and durable local profiles must be enabled. Expired, skipped, oversized, unauthorized or capacity-limited handoffs do not start an objective. The dispatch window is fifteen minutes. Pause schedules before retiring a consumer. Cancel already queued jobs separately.
+- Extra Gemini models are disabled by default. An independent operator must supply a private.gemini_model_grants record for each model, actor, workspace, account, credential and connection revision, expiring within 24 hours. The compose.gemini-routing.yaml overlay takes a comma-separated THINKFRAME_GEMINI_EXTRA_MODELS allowlist and a single JSON array of distinct approved token profiles including the primary. Refresh evidence through settlement. Each selection still requires recent successful health, catalog and billing evidence and the worker reservation and receipt path. Revoke grants to stop new use. Do not retry an uncertain dispatch.
+- The browser Dockerfile uses repository-root context, with NEXT_PUBLIC_APP_URL, NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY set at build time. Only a publishable key belongs there. Use an approved image digest, matching runtime origin, exact browser authority, restricted HAProxy bundle and the optional browser profile in compose.production-browser.yaml alongside compose.production.yaml. The separate listener uses 9443 and the BFF binds loopback 3010. Keep the compatibility origin distinct. No provider secrets enter the browser image.
+- The optional archive service requires rclone and a restricted archive remote configured in /etc/thinkframe/backup/archive.conf plus THINKFRAME_ARCHIVE_PREFIX in archive.env. Use trusted encrypted transport and separate retention controls. Only completed encrypted dumps are eligible. Replication neither removes remote objects nor manages retention. The timer has not been installed.
+- Disable affected profiles and stop new submissions before rolling back clients and workers. Preserve new tables and immutable accounting history. Coordinate reader upgrades with projection changes. Existing clients that reject additional response fields require a compatible API version.
+
+### Remaining source work
+
+The [roadmap](../ROADMAP.md) records remaining work by phase. External authorization is required for live evidence, hosted migrations, storage and archive destinations, signed clients, hardware, payments and production deployment. Those dependencies are separate from incomplete source features. No automated development validation, hosted mutation or deployment is recorded for this continuation.

@@ -225,3 +225,147 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `apps/web/src/server/ai/github-profile.ts`
 - `compose.github-profile.yaml`
 - `supabase/migrations/20261213113000_github_profile_sync.sql`
+
+
+# Implementation after 967fa29
+
+## 47ac639 Group retained Gemini turns and bind edits, continuations and regeneration to the authorized connection across clients
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `supabase/migrations/20261213120000_gemini_threads.sql`
+
+## f80e3ac Dispatch approved adaptive local objectives from completed interval and event workflow nodes
+
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/workflow_schedule_api.py`
+- `apps/web/src/app/app/[module]/page.tsx`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `compose.local-ai.yaml`
+- `supabase/migrations/20261213121000_scheduled_objectives.sql`
+
+## b7aa3c4 Fence hosted objective cancellation, retain dispatch slots and reassign incomplete released work with fresh consent
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `supabase/migrations/20261213122000_objective_control.sql`
+
+## 2cd99e1 Extract bounded DOCX and ODT body text for review in Knowledge and Chat before ingestion or consent
+
+- `apps/core-api/knowledge_api.py`
+- `apps/core-api/knowledge_ingestion.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/components/app-shell/knowledge-workspace.tsx`
+- `packages/contracts/src/knowledge.ts`
+
+## 40016b7 Consume caller-selected Rust tool grants only at the first matching specialist and journal prompt-free activity
+
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/answer-tool.tsx`
+- `apps/web/src/components/app-shell/local-workspace.tsx`
+- `apps/web/src/components/app-shell/productivity-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `supabase/migrations/20261213123000_local_tool_activity.sql`
+
+## e07d4d8 Defer workspace helper import until knowledge response models are loaded
+
+- `apps/core-api/knowledge_api.py`
+
+## 8050a05 Add workspace project boards, assignments and revocable exact-version sharing to productivity studios
+
+- `apps/core-api/library_api.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/library/route.ts`
+- `apps/web/src/components/app-shell/project-board.tsx`
+- `apps/web/src/components/app-shell/project-library.tsx`
+- `apps/web/src/lib/library.ts`
+- `supabase/migrations/20261213124000_project_boards.sql`
+
+## 1db1d8f Edit private media and render bounded PCM clips in a cancellable background worker
+
+- `apps/web/public/pcm-worker.js`
+- `apps/web/src/components/app-shell/media-editor.tsx`
+
+## ef3ff27 Package Next browser BFF behind HTTPS, wire Terraform schedule gates and add immutable archive replication
+
+- `apps/web/Dockerfile`
+- `apps/web/Dockerfile.dockerignore`
+- `apps/web/next.config.ts`
+- `compose.production-browser.yaml`
+- `infra/backup/replicate-encrypted.sh`
+- `infra/edge/browser.cfg`
+- `infra/systemd/thinkframe-archive.service`
+- `infra/systemd/thinkframe-archive.timer`
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/variables.tf`
+
+## 0e960d6 Offer consent-bound Gemini alternatives within separately granted models and fresh free evidence
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_runtime.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `compose.gemini-routing.yaml`
+- `supabase/migrations/20261213125000_gemini_route_grants.sql`
+
+## c875fbf Issue immutable owner-authorized closed-period reporting documents from verified zero-cost receipts
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `apps/web/src/lib/execution-policy.ts`
+- `supabase/migrations/20261213130000_reporting_documents.sql`
+
+## a0dc6ed Connect bounded public GitHub repository metadata to consented local research without forwarding tokens
+
+- `apps/core-api/github_profile.py`
+- `apps/web/src/app/api/ai/github/route.ts`
+- `apps/web/src/components/app-shell/github-profile.tsx`
+- `apps/web/src/server/ai/github-profile.ts`
+
+## d933320 Persist restricted role sets and shared token and concurrency ceilings across local agents and installed presets
+
+- `apps/core-api/library_api.py`
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/components/app-shell/local-workspace.tsx`
+- `apps/web/src/lib/library.ts`
+- `apps/web/src/lib/local-ai.ts`
+- `supabase/migrations/20261213131000_agent_policy.sql`
+
+## df9c139 Stream autonomous local synthesis through Chat and fence interrupted planning before generation
+
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_token_stream.py`
+- `apps/web/src/app/api/ai/local-stream/route.ts`
+- `apps/web/src/lib/local-token-stream.ts`
