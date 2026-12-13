@@ -883,3 +883,66 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/apple/Sources/NativeAPI.swift`
 - `native/apple/Sources/Studios.swift`
 - `supabase/migrations/20261213164000_public_citation.sql`
+
+## e05e439 Expose scoped zero-cost receipt references and reconciliation delay on released Gemini turns
+
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `supabase/migrations/20261213165000_released_receipt.sql`
+
+## bdd5abb Share PyTorch GPU admission across training, inference and an isolated CUDA speech profile
+
+- `compose.speech-cuda.yaml`
+- `services/model-training/README.md`
+- `services/model-training/admission.py`
+- `services/model-training/serve.py`
+- `services/model-training/speech.py`
+- `services/model-training/train.py`
+
+## 7175461 Isolate operator reconciliation credentials and reject overlapping runtime authority and ambiguous receipt inputs
+
+- `compose.reconciliation.yaml`
+- `scripts/Dockerfile.reconciliation`
+- `scripts/reconcile_gemini_chat.py`
+
+## fd4a1ea Surface job performance, workspace limits, free reporting and governance history on native clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/Administration.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/Administration.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## dd57a59 Connect private Supabase media storage and bounded speech jobs to both native apps
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/PrivateMedia.kt`
+- `native/apple/Sources/MediaLibrary.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## fae6801 Fence Apple refresh rotation across sign-out and connect native account help to approved browser routes
+
+- `native/android/app/build.gradle.kts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Config.xcconfig`
+- `native/apple/Info.plist`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## da97b9b Read and save authenticated conversation files on Apple and Android with scoped text-only draft reuse
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/ConversationFiles.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ConversationIndex.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/apple/Sources/ConversationFile.swift`
+- `native/apple/Sources/ConversationIndex.swift`
+- `native/apple/Sources/GeminiView.swift`

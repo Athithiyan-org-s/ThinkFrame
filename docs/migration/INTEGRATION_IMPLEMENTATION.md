@@ -300,3 +300,31 @@ These increments require no additional migration beyond 20261213163000. Mobile p
 | d9ee066 | Fixed-origin public DOI lookup for the first selected Research Studio role on web, or the answer role on mobile. Output includes the exact DOI and returned metadata. | 20261213164000_public_citation.sql extends the tool journal constraint after 152000. Use compose.research.yaml with THINKFRAME_CROSSREF_ENABLED and THINKFRAME_CROSSREF_WORKSPACE for one approved local workspace. No credential, prompt, document or memory travels to Crossref. No automatic retries or redirected requests. |
 
 Disable the Crossref flag before reverting the app. Keep the forward activity constraint and journal rows. Private chat files have no server recovery key. No automated development validation was run.
+
+## Resume checkpoint · 2026-12-13
+
+**Safe stop.** The last source commit is `da97b9bc9b9e439a25ee28c84c3496d5069bb0fb` on `feat/thinkframe-autonomous-integration` in Athithiyan-org-s/ThinkFrame-Agent. Keep [PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90) open against `Develop`. Start from the current remote PR head. Preserve newer commits and local edits. Use [the file register](CONTINUATION_FILES.md) and [roadmap](../ROADMAP.md) to skip completed work.
+
+### Completed source since f92b22e
+
+| Commit | Changes and dependencies |
+| --- | --- |
+| e05e439 | Released Gemini turns expose scoped receipt references and release delay across Python, web and native clients. Prepare readers before applying `20261213165000_released_receipt.sql` after the existing timing and receipt definitions. No migration was applied. |
+| bdd5abb | Shared PyTorch GPU admission for training, local inference and optional CUDA speech. The speech overlay requires a compatible NVIDIA host. |
+| 7175461 | Operator-only reconciliation container with separate credentials, bounded evidence files and explicit independent zero-cost confirmation. External evidence is still necessary. |
+| fd4a1ea | Apple and Android governance controls, spending limits, performance, free reporting and statement details. |
+| dd57a59 | Native private media transfers, deletion, transcription and cancellation. Requires private bucket policies, storage activation and configured offline speech assets. |
+| fae6801 | Apple refresh rotation coordinated across sign-out. Both mobile clients link signup and recovery to a configured HTTPS web origin. |
+| da97b9b | SwiftUI and Compose read and write the browser's encrypted conversation format. Text-only draft reuse requires account and workspace matching and new consent. |
+
+### Pending work and blockers
+
+1. The next unfinished item is Phase 12 scanned PDF ingestion. No rasterization changes were started. Extend `services/pdf-preview/main.rs` for bounded, opt-in offline OCR when an unencrypted PDF has no text layer. Preserve ordinary PDF extraction, input and output caps, the isolated process boundary and deadlines. Then expose the option via `apps/core-api/knowledge_ingestion.py`, `knowledge_api.py`, the existing Compose and Terraform parser settings, and web and native preview guidance.
+2. Continue the remaining [phase rows](../ROADMAP.md) and [AAI register](../AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). Hosted recovery and scheduling must retain independent consent and avoid duplicate dispatch. Other open work includes authorized comparison routing, integration adapters, media formats, enterprise administration and native parity.
+3. External activation depends on approved Gemini evidence, isolated service credentials, infrastructure, platform SDKs, signed native builds and GPU resources. No merge, deployment, hosted write, paid service or production activation is authorized.
+
+**Test results.** No development validation commands were run under the implementation-only instruction. No passing result or production acceptance is claimed. Record independent evidence for the applicable revision before marking objectives verified.
+
+### Requested recurrence · inactive
+
+No scheduler is attached. This record cannot wake a thread. The requested policy for a scheduler with access to the original conversation is a six-hour start interval with a 60-minute target and at least five hours idle. Skip a slot if an earlier run is active, five hours have not elapsed since it ended, or usage is exhausted. Do not queue catch-up runs. Enforce single execution for this thread and branch at the scheduler. Reserve the last few minutes for a safe stop and replace this checkpoint with the latest source head, completed work, pending tasks, test evidence and blockers. Disable recurrence once all objectives have implementation and verification evidence. Never merge without explicit approval.
