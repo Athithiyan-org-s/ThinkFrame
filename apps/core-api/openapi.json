@@ -199,7 +199,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Version"
+                  "$ref": "#/components/schemas/main__Version"
                 }
               }
             }
@@ -349,7 +349,11 @@
                   }
                 },
                 "type": "object",
-                "required": ["name", "slug", "workspaceName"],
+                "required": [
+                  "name",
+                  "slug",
+                  "workspaceName"
+                ],
                 "title": "OrganizationBody"
               }
             }
@@ -456,7 +460,9 @@
                   }
                 },
                 "type": "object",
-                "required": ["workspaceName"],
+                "required": [
+                  "workspaceName"
+                ],
                 "title": "WorkspaceSettingsBody"
               }
             }
@@ -560,12 +566,20 @@
                   },
                   "role": {
                     "type": "string",
-                    "enum": ["admin", "manager", "member", "viewer"],
+                    "enum": [
+                      "admin",
+                      "manager",
+                      "member",
+                      "viewer"
+                    ],
                     "title": "Role"
                   }
                 },
                 "type": "object",
-                "required": ["userId", "role"],
+                "required": [
+                  "userId",
+                  "role"
+                ],
                 "title": "MemberRoleBody"
               }
             }
@@ -625,7 +639,9 @@
                   }
                 },
                 "type": "object",
-                "required": ["userId"],
+                "required": [
+                  "userId"
+                ],
                 "title": "MemberRemovalBody"
               }
             }
@@ -1084,7 +1100,12 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": ["openrouter", "gemini", "groq", "deepseek"],
+              "enum": [
+                "openrouter",
+                "gemini",
+                "groq",
+                "deepseek"
+              ],
               "type": "string",
               "default": "openrouter",
               "title": "Provider"
@@ -1231,7 +1252,12 @@
             "in": "query",
             "required": true,
             "schema": {
-              "enum": ["openrouter", "gemini", "groq", "deepseek"],
+              "enum": [
+                "openrouter",
+                "gemini",
+                "groq",
+                "deepseek"
+              ],
               "type": "string",
               "title": "Provider"
             }
@@ -1664,10 +1690,16 @@
               "schema": {
                 "oneOf": [
                   {
+                    "$ref": "#/components/schemas/FileDocument"
+                  },
+                  {
                     "$ref": "#/components/schemas/KnowledgeList"
                   },
                   {
                     "$ref": "#/components/schemas/KnowledgeIngest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/KnowledgeReindex"
                   },
                   {
                     "$ref": "#/components/schemas/KnowledgeSearch"
@@ -1690,7 +1722,10 @@
                     "search": "#/components/schemas/KnowledgeSearch",
                     "remember": "#/components/schemas/KnowledgeRemember",
                     "forget_document": "#/components/schemas/KnowledgeForget",
-                    "forget_memory": "#/components/schemas/KnowledgeForget"
+                    "forget_memory": "#/components/schemas/KnowledgeForget",
+                    "file": "#/components/schemas/FileDocument",
+                    "filing": "#/components/schemas/KnowledgeList",
+                    "reindex": "#/components/schemas/KnowledgeReindex"
                   }
                 }
               }
@@ -1903,7 +1938,10 @@
                     "format": "password"
                   }
                 },
-                "required": ["revision", "api_key"]
+                "required": [
+                  "revision",
+                  "api_key"
+                ]
               }
             }
           }
@@ -1964,7 +2002,9 @@
                     "maximum": 2147483647
                   }
                 },
-                "required": ["revision"]
+                "required": [
+                  "revision"
+                ]
               }
             }
           }
@@ -2003,7 +2043,12 @@
                 "properties": {
                   "providerId": {
                     "type": "string",
-                    "enum": ["openrouter", "gemini", "groq", "deepseek"],
+                    "enum": [
+                      "openrouter",
+                      "gemini",
+                      "groq",
+                      "deepseek"
+                    ],
                     "title": "Providerid"
                   },
                   "modelId": {
@@ -2012,7 +2057,10 @@
                   },
                   "action": {
                     "type": "string",
-                    "enum": ["favorite", "view"],
+                    "enum": [
+                      "favorite",
+                      "view"
+                    ],
                     "title": "Action"
                   },
                   "favorite": {
@@ -2021,7 +2069,11 @@
                   }
                 },
                 "type": "object",
-                "required": ["providerId", "modelId", "action"],
+                "required": [
+                  "providerId",
+                  "modelId",
+                  "action"
+                ],
                 "title": "PreferenceBody"
               }
             }
@@ -2035,6 +2087,671 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HubPreferences"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/tools/execute": {
+      "post": {
+        "summary": "Execute Tool",
+        "operationId": "execute_tool_v1_tools_execute_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/approvals": {
+      "post": {
+        "summary": "Approvals",
+        "operationId": "approvals_v1_approvals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ListApprovals"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RequestApproval"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChangeApproval"
+                  }
+                ],
+                "title": "Body",
+                "discriminator": {
+                  "propertyName": "operation",
+                  "mapping": {
+                    "list": "#/components/schemas/ListApprovals",
+                    "request": "#/components/schemas/RequestApproval",
+                    "approve": "#/components/schemas/ChangeApproval",
+                    "reject": "#/components/schemas/ChangeApproval",
+                    "revoke": "#/components/schemas/ChangeApproval",
+                    "execute": "#/components/schemas/ChangeApproval"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Approval"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/Approval"
+                      },
+                      "type": "array"
+                    }
+                  ],
+                  "title": "Response Approvals V1 Approvals Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/execution-policy": {
+      "post": {
+        "summary": "Policy",
+        "operationId": "policy_v1_execution_policy_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecutionPolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionPolicy"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/workspace-statement": {
+      "post": {
+        "summary": "Statement",
+        "operationId": "statement_v1_workspace_statement_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/github-profile": {
+      "post": {
+        "summary": "Github",
+        "operationId": "github_v1_github_profile_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/library": {
+      "post": {
+        "summary": "Library",
+        "operationId": "library_v1_library_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Page"
+                  },
+                  {
+                    "$ref": "#/components/schemas/History"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Change"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Save"
+                  }
+                ],
+                "title": "Body",
+                "discriminator": {
+                  "propertyName": "operation",
+                  "mapping": {
+                    "browse": "#/components/schemas/Page",
+                    "market": "#/components/schemas/Page",
+                    "history": "#/components/schemas/History",
+                    "publish": "#/components/schemas/Change",
+                    "withdraw": "#/components/schemas/Change",
+                    "delete": "#/components/schemas/Change",
+                    "save": "#/components/schemas/Save"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/library_api__Version"
+                  },
+                  "type": "array",
+                  "title": "Response Library V1 Library Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/workflows": {
+      "post": {
+        "summary": "Workflow",
+        "operationId": "workflow_v1_workflows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Submit"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReadCancel"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ListRuns"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CatalogRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MediaList"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MediaReserve"
+                  }
+                ],
+                "title": "Body",
+                "discriminator": {
+                  "propertyName": "operation",
+                  "mapping": {
+                    "submit": "#/components/schemas/Submit",
+                    "read": "#/components/schemas/ReadCancel",
+                    "cancel": "#/components/schemas/ReadCancel",
+                    "list": "#/components/schemas/ListRuns",
+                    "catalog": "#/components/schemas/CatalogRequest",
+                    "media_list": "#/components/schemas/MediaList",
+                    "media_reserve": "#/components/schemas/MediaReserve"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DurableJob"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/DurableJob"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CancelStatus"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CapabilityCatalog"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/MediaItem"
+                      },
+                      "type": "array"
+                    }
+                  ],
+                  "title": "Response Workflow V1 Workflows Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/workflow-schedules": {
+      "post": {
+        "summary": "Workflow Schedules",
+        "operationId": "workflow_schedules_v1_workflow_schedules_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Schedule"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/Schedule"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DurableJob"
+                    }
+                  ],
+                  "title": "Response Workflow Schedules V1 Workflow Schedules Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/local/status": {
+      "get": {
+        "summary": "Local Status",
+        "operationId": "local_status_v1_local_status_get",
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "fresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Fresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/local/chat": {
+      "post": {
+        "summary": "Local Chat",
+        "operationId": "local_chat_v1_local_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocalChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalChatResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/local/context-chat": {
+      "post": {
+        "summary": "Local Context Chat",
+        "operationId": "local_context_chat_v1_local_context_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContextChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextChatResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/local/runs": {
+      "post": {
+        "summary": "Local Runs",
+        "operationId": "local_runs_v1_local_runs_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LocalRun"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/LocalRun"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    }
+                  ],
+                  "title": "Response Local Runs V1 Local Runs Post"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
+    "/v1/gemini/chats": {
+      "post": {
+        "summary": "Gemini Chats",
+        "operationId": "gemini_chats_v1_gemini_chats_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/GeminiRun"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/GeminiRun"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/HistoryEntry"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GeminiAgentView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GeminiContextPreview"
+                    },
+                    {
+                      "additionalProperties": true,
+                      "type": "object"
+                    }
+                  ],
+                  "title": "Response Gemini Chats V1 Gemini Chats Post"
                 }
               }
             }
@@ -2063,7 +2780,10 @@
           }
         },
         "type": "object",
-        "required": ["created_at", "id"],
+        "required": [
+          "created_at",
+          "id"
+        ],
         "title": "ActivityCursor"
       },
       "ActivityEvent": {
@@ -2132,7 +2852,10 @@
           }
         },
         "type": "object",
-        "required": ["events", "next_cursor"],
+        "required": [
+          "events",
+          "next_cursor"
+        ],
         "title": "ActivityPage"
       },
       "CancelRequest": {
@@ -2146,7 +2869,11 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"]
+                "enum": [
+                  "fixture/alpha",
+                  "fixture/beta",
+                  "fixture/slow"
+                ]
               },
               {
                 "type": "null"
@@ -2157,7 +2884,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id"],
+        "required": [
+          "workspace_id"
+        ],
         "title": "CancelRequest"
       },
       "CancelResult": {
@@ -2176,7 +2905,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["status"],
+        "required": [
+          "status"
+        ],
         "title": "CancelResult"
       },
       "Catalog": {
@@ -2216,7 +2947,11 @@
           }
         },
         "type": "object",
-        "required": ["discoveredAt", "totalDiscovered", "models"],
+        "required": [
+          "discoveredAt",
+          "totalDiscovered",
+          "models"
+        ],
         "title": "Catalog"
       },
       "CatalogModel": {
@@ -2465,17 +3200,31 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["personal", "organization"],
+            "enum": [
+              "personal",
+              "organization"
+            ],
             "title": "Kind"
           },
           "role": {
             "type": "string",
-            "enum": ["owner", "admin", "manager", "member", "viewer"],
+            "enum": [
+              "owner",
+              "admin",
+              "manager",
+              "member",
+              "viewer"
+            ],
             "title": "Role"
           }
         },
         "type": "object",
-        "required": ["id", "name", "kind", "role"],
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "role"
+        ],
         "title": "DashboardWorkspace"
       },
       "DeepSeekCatalog": {
@@ -2516,7 +3265,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["discoveredAt", "totalDiscovered", "models"],
+        "required": [
+          "discoveredAt",
+          "totalDiscovered",
+          "models"
+        ],
         "title": "DeepSeekCatalog"
       },
       "DeepSeekModel": {
@@ -2666,7 +3419,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["sequence", "text"],
+        "required": [
+          "sequence",
+          "text"
+        ],
         "title": "Delta"
       },
       "Document": {
@@ -2683,7 +3439,10 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["private", "workspace"],
+            "enum": [
+              "private",
+              "workspace"
+            ],
             "title": "Visibility"
           },
           "revision": {
@@ -2788,7 +3547,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["discoveredAt", "totalDiscovered", "models"],
+        "required": [
+          "discoveredAt",
+          "totalDiscovered",
+          "models"
+        ],
         "title": "GeminiCatalog"
       },
       "GeminiModel": {
@@ -2968,14 +3731,21 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["metadata"],
+        "required": [
+          "metadata"
+        ],
         "title": "HubDetail"
       },
       "HubPage": {
         "properties": {
           "provider": {
             "type": "string",
-            "enum": ["openrouter", "gemini", "groq", "deepseek"],
+            "enum": [
+              "openrouter",
+              "gemini",
+              "groq",
+              "deepseek"
+            ],
             "title": "Provider"
           },
           "discoveredAt": {
@@ -3106,7 +3876,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "document_id", "state"],
+        "required": [
+          "id",
+          "document_id",
+          "state"
+        ],
         "title": "IngestStatus"
       },
       "JsonValue": {},
@@ -3119,7 +3893,10 @@
           },
           "operation": {
             "type": "string",
-            "enum": ["forget_document", "forget_memory"],
+            "enum": [
+              "forget_document",
+              "forget_memory"
+            ],
             "title": "Operation"
           },
           "id": {
@@ -3130,7 +3907,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "id"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "id"
+        ],
         "title": "KnowledgeForget"
       },
       "KnowledgeIngest": {
@@ -3158,12 +3939,20 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["private", "workspace"],
+            "enum": [
+              "private",
+              "workspace"
+            ],
             "title": "Visibility"
           },
           "media_type": {
             "type": "string",
-            "enum": ["text/plain", "text/markdown"],
+            "enum": [
+              "text/plain",
+              "text/markdown",
+              "text/csv",
+              "application/json"
+            ],
             "title": "Media Type"
           },
           "content": {
@@ -3195,13 +3984,21 @@
           },
           "operation": {
             "type": "string",
-            "enum": ["documents", "ingests", "memories"],
+            "enum": [
+              "documents",
+              "ingests",
+              "memories",
+              "filing"
+            ],
             "title": "Operation"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation"],
+        "required": [
+          "workspace_id",
+          "operation"
+        ],
         "title": "KnowledgeList"
       },
       "KnowledgeRemember": {
@@ -3224,7 +4021,10 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["private", "workspace"],
+            "enum": [
+              "private",
+              "workspace"
+            ],
             "title": "Visibility"
           },
           "retention_days": {
@@ -3250,10 +4050,13 @@
           "operation": {
             "type": "string",
             "enum": [
+              "filing",
+              "file",
               "documents",
               "ingests",
               "memories",
               "ingest",
+              "reindex",
               "search",
               "remember",
               "forget_document",
@@ -3263,6 +4066,12 @@
           },
           "data": {
             "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Filing"
+                },
+                "type": "array"
+              },
               {
                 "items": {
                   "$ref": "#/components/schemas/Document"
@@ -3303,7 +4112,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "data"],
+        "required": [
+          "operation",
+          "data"
+        ],
         "title": "KnowledgeResponse"
       },
       "KnowledgeSearch": {
@@ -3326,21 +4138,45 @@
           },
           "method": {
             "type": "string",
-            "enum": ["text", "vector"],
+            "enum": [
+              "text",
+              "vector"
+            ],
             "title": "Method",
             "default": "text"
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "query"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "query"
+        ],
         "title": "KnowledgeSearch"
       },
       "Lane": {
         "properties": {
           "model_id": {
             "type": "string",
-            "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"],
+            "enum": [
+              "fixture/alpha",
+              "fixture/beta",
+              "fixture/slow"
+            ],
             "title": "Model Id"
           },
           "text": {
@@ -3380,7 +4216,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["model_id", "text", "error_code", "usage"],
+        "required": [
+          "model_id",
+          "text",
+          "error_code",
+          "usage"
+        ],
         "title": "Lane"
       },
       "MemberRemovedResponse": {
@@ -3392,7 +4233,9 @@
           }
         },
         "type": "object",
-        "required": ["ok"],
+        "required": [
+          "ok"
+        ],
         "title": "MemberRemovedResponse"
       },
       "MemberSummary": {
@@ -3409,12 +4252,23 @@
           },
           "role": {
             "type": "string",
-            "enum": ["owner", "admin", "manager", "member", "viewer"],
+            "enum": [
+              "owner",
+              "admin",
+              "manager",
+              "member",
+              "viewer"
+            ],
             "title": "Role"
           },
           "status": {
             "type": "string",
-            "enum": ["active", "pending", "suspended", "revoked"],
+            "enum": [
+              "active",
+              "pending",
+              "suspended",
+              "revoked"
+            ],
             "title": "Status"
           },
           "joined_at": {
@@ -3430,7 +4284,13 @@
           }
         },
         "type": "object",
-        "required": ["id", "user_id", "role", "status", "joined_at"],
+        "required": [
+          "id",
+          "user_id",
+          "role",
+          "status",
+          "joined_at"
+        ],
         "title": "MemberSummary"
       },
       "MemberUpdatedResponse": {
@@ -3440,7 +4300,9 @@
           }
         },
         "type": "object",
-        "required": ["member"],
+        "required": [
+          "member"
+        ],
         "title": "MemberUpdatedResponse"
       },
       "MembersResponse": {
@@ -3454,7 +4316,9 @@
           }
         },
         "type": "object",
-        "required": ["members"],
+        "required": [
+          "members"
+        ],
         "title": "MembersResponse"
       },
       "Membership": {
@@ -3466,7 +4330,13 @@
           },
           "role": {
             "type": "string",
-            "enum": ["owner", "admin", "manager", "member", "viewer"],
+            "enum": [
+              "owner",
+              "admin",
+              "manager",
+              "member",
+              "viewer"
+            ],
             "title": "Role"
           },
           "status": {
@@ -3486,7 +4356,12 @@
           }
         },
         "type": "object",
-        "required": ["workspace_id", "role", "status", "workspaces"],
+        "required": [
+          "workspace_id",
+          "role",
+          "status",
+          "workspaces"
+        ],
         "title": "Membership"
       },
       "Memory": {
@@ -3508,7 +4383,10 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["private", "workspace"],
+            "enum": [
+              "private",
+              "workspace"
+            ],
             "title": "Visibility"
           },
           "created_at": {
@@ -3643,7 +4521,10 @@
           },
           "accessClass": {
             "type": "string",
-            "enum": ["paid", "unknown"],
+            "enum": [
+              "paid",
+              "unknown"
+            ],
             "title": "Accessclass"
           },
           "catalogZeroPriceCandidate": {
@@ -3716,7 +4597,11 @@
           }
         },
         "type": "object",
-        "required": ["id", "name", "slug"],
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ],
         "title": "OrganizationSummary"
       },
       "Profile": {
@@ -3780,7 +4665,9 @@
           }
         },
         "type": "object",
-        "required": ["profile"],
+        "required": [
+          "profile"
+        ],
         "title": "ProfileResponse"
       },
       "Result": {
@@ -3797,7 +4684,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["lanes"],
+        "required": [
+          "lanes"
+        ],
         "title": "Result"
       },
       "Run": {
@@ -3826,7 +4715,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["chat_response", "comparison"],
+            "enum": [
+              "chat_response",
+              "comparison"
+            ],
             "title": "Kind"
           },
           "prompt": {
@@ -3837,7 +4729,11 @@
           "models": {
             "items": {
               "type": "string",
-              "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"]
+              "enum": [
+                "fixture/alpha",
+                "fixture/beta",
+                "fixture/slow"
+              ]
             },
             "type": "array",
             "maxItems": 3,
@@ -3916,7 +4812,11 @@
           "cancelled_models": {
             "items": {
               "type": "string",
-              "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"]
+              "enum": [
+                "fixture/alpha",
+                "fixture/beta",
+                "fixture/slow"
+              ]
             },
             "type": "array",
             "maxItems": 3,
@@ -3977,7 +4877,11 @@
           "models": {
             "items": {
               "type": "string",
-              "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"]
+              "enum": [
+                "fixture/alpha",
+                "fixture/beta",
+                "fixture/slow"
+              ]
             },
             "type": "array",
             "maxItems": 3,
@@ -3999,7 +4903,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "id", "prompt", "models"],
+        "required": [
+          "workspace_id",
+          "id",
+          "prompt",
+          "models"
+        ],
         "title": "RunCreate"
       },
       "SettledUsage": {
@@ -4021,8 +4930,12 @@
           },
           "cost_status": {
             "type": "string",
-            "const": "zero_reported",
-            "title": "Cost Status"
+            "title": "Cost Status",
+            "enum": [
+              "zero_reported",
+              "zero_verified",
+              "zero_mixed"
+            ]
           }
         },
         "additionalProperties": false,
@@ -4059,7 +4972,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "workspace_id", "title", "created_at"],
+        "required": [
+          "id",
+          "workspace_id",
+          "title",
+          "created_at"
+        ],
         "title": "Thread"
       },
       "ThreadCreate": {
@@ -4083,7 +5001,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "id", "title"],
+        "required": [
+          "workspace_id",
+          "id",
+          "title"
+        ],
         "title": "ThreadCreate"
       },
       "UpdatedProfile": {
@@ -4145,7 +5067,9 @@
           }
         },
         "type": "object",
-        "required": ["profile"],
+        "required": [
+          "profile"
+        ],
         "title": "UpdatedProfileResponse"
       },
       "UpdatedWorkspaceMember": {
@@ -4162,12 +5086,23 @@
           },
           "role": {
             "type": "string",
-            "enum": ["owner", "admin", "manager", "member", "viewer"],
+            "enum": [
+              "owner",
+              "admin",
+              "manager",
+              "member",
+              "viewer"
+            ],
             "title": "Role"
           },
           "status": {
             "type": "string",
-            "enum": ["active", "pending", "suspended", "revoked"],
+            "enum": [
+              "active",
+              "pending",
+              "suspended",
+              "revoked"
+            ],
             "title": "Status"
           },
           "joined_at": {
@@ -4287,7 +5222,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["reserved_at", "id"],
+        "required": [
+          "reserved_at",
+          "id"
+        ],
         "title": "UsageCursor"
       },
       "UsageHistoryRecord": {
@@ -4363,7 +5301,11 @@
           },
           "cost_status": {
             "type": "string",
-            "enum": ["unknown", "zero_reported"],
+            "enum": [
+              "unknown",
+              "zero_reported",
+              "zero_verified"
+            ],
             "title": "Cost Status"
           }
         },
@@ -4492,19 +5434,12 @@
           }
         },
         "type": "object",
-        "required": ["loc", "msg", "type"],
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
         "title": "ValidationError"
-      },
-      "Version": {
-        "properties": {
-          "version": {
-            "type": "string",
-            "title": "Version"
-          }
-        },
-        "type": "object",
-        "required": ["version"],
-        "title": "Version"
       },
       "Workspace": {
         "properties": {
@@ -4519,7 +5454,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["personal", "organization"],
+            "enum": [
+              "personal",
+              "organization"
+            ],
             "title": "Kind"
           },
           "organization_id": {
@@ -4540,7 +5478,13 @@
           }
         },
         "type": "object",
-        "required": ["id", "name", "kind", "organization_id", "created_at"],
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "organization_id",
+          "created_at"
+        ],
         "title": "Workspace"
       },
       "WorkspaceCreated": {
@@ -4552,7 +5496,9 @@
           }
         },
         "type": "object",
-        "required": ["workspaceId"],
+        "required": [
+          "workspaceId"
+        ],
         "title": "WorkspaceCreated"
       },
       "WorkspaceDetail": {
@@ -4568,7 +5514,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["personal", "organization"],
+            "enum": [
+              "personal",
+              "organization"
+            ],
             "title": "Kind"
           },
           "organization_id": {
@@ -4621,7 +5570,10 @@
           }
         },
         "type": "object",
-        "required": ["workspace", "organization"],
+        "required": [
+          "workspace",
+          "organization"
+        ],
         "title": "WorkspaceDetailResponse"
       },
       "WorkspaceResponse": {
@@ -4635,7 +5587,9 @@
           }
         },
         "type": "object",
-        "required": ["workspaces"],
+        "required": [
+          "workspaces"
+        ],
         "title": "WorkspaceResponse"
       },
       "AgentDefinition": {
@@ -4670,7 +5624,11 @@
           },
           "model": {
             "type": "string",
-            "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"],
+            "enum": [
+              "fixture/alpha",
+              "fixture/beta",
+              "fixture/slow"
+            ],
             "title": "Model"
           },
           "step_limit": {
@@ -4728,14 +5686,24 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation"],
+        "required": [
+          "workspace_id",
+          "operation"
+        ],
         "title": "AgentList"
       },
       "AgentResponse": {
         "properties": {
           "operation": {
             "type": "string",
-            "enum": ["agents", "save", "submit", "runs", "read", "cancel"],
+            "enum": [
+              "agents",
+              "save",
+              "submit",
+              "runs",
+              "read",
+              "cancel"
+            ],
             "title": "Operation"
           },
           "data": {
@@ -4767,7 +5735,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "data"],
+        "required": [
+          "operation",
+          "data"
+        ],
         "title": "AgentResponse"
       },
       "AgentResult": {
@@ -4798,7 +5769,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["text", "completed_steps", "total_units", "cost_status"],
+        "required": [
+          "text",
+          "completed_steps",
+          "total_units",
+          "cost_status"
+        ],
         "title": "AgentResult"
       },
       "AgentRun": {
@@ -4915,7 +5891,10 @@
           },
           "operation": {
             "type": "string",
-            "enum": ["read", "cancel"],
+            "enum": [
+              "read",
+              "cancel"
+            ],
             "title": "Operation"
           },
           "id": {
@@ -4926,7 +5905,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "id"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "id"
+        ],
         "title": "AgentRunCommand"
       },
       "AgentRuns": {
@@ -4949,7 +5932,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "agent_id"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "agent_id"
+        ],
         "title": "AgentRuns"
       },
       "AgentSave": {
@@ -4989,7 +5976,11 @@
           },
           "model": {
             "type": "string",
-            "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"],
+            "enum": [
+              "fixture/alpha",
+              "fixture/beta",
+              "fixture/slow"
+            ],
             "title": "Model"
           },
           "step_limit": {
@@ -5037,7 +6028,11 @@
           },
           "action": {
             "type": "string",
-            "enum": ["draft", "review", "finalize"],
+            "enum": [
+              "draft",
+              "review",
+              "finalize"
+            ],
             "title": "Action"
           },
           "text": {
@@ -5207,14 +6202,22 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["favorites", "recent"],
+        "required": [
+          "favorites",
+          "recent"
+        ],
         "title": "HubPreferences"
       },
       "PreferenceIdentity": {
         "properties": {
           "providerId": {
             "type": "string",
-            "enum": ["openrouter", "gemini", "groq", "deepseek"],
+            "enum": [
+              "openrouter",
+              "gemini",
+              "groq",
+              "deepseek"
+            ],
             "title": "Providerid"
           },
           "modelId": {
@@ -5227,14 +6230,22 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["providerId", "modelId"],
+        "required": [
+          "providerId",
+          "modelId"
+        ],
         "title": "PreferenceIdentity"
       },
       "RecentPreference": {
         "properties": {
           "providerId": {
             "type": "string",
-            "enum": ["openrouter", "gemini", "groq", "deepseek"],
+            "enum": [
+              "openrouter",
+              "gemini",
+              "groq",
+              "deepseek"
+            ],
             "title": "Providerid"
           },
           "modelId": {
@@ -5252,8 +6263,3358 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["providerId", "modelId", "viewedAt"],
+        "required": [
+          "providerId",
+          "modelId",
+          "viewedAt"
+        ],
         "title": "RecentPreference"
+      },
+      "AgentPreset": {
+        "properties": {
+          "objective": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Objective"
+          },
+          "max_output": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Max Output"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "objective",
+          "max_output"
+        ],
+        "title": "AgentPreset"
+      },
+      "AgentStage": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "review",
+              "finalize"
+            ],
+            "title": "Role"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeminiRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "id",
+          "run"
+        ],
+        "title": "AgentStage"
+      },
+      "AnswerToolGrant": {
+        "properties": {
+          "agent": {
+            "type": "string",
+            "const": "answer",
+            "title": "Agent"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "text_stats",
+              "sha256"
+            ],
+            "title": "Tool"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "agent",
+          "tool"
+        ],
+        "title": "AnswerToolGrant"
+      },
+      "Approval": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "requester_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Requester Id"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "title": "Title"
+          },
+          "action": {
+            "type": "string",
+            "const": "share_document",
+            "title": "Action"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Revision"
+          },
+          "content_digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Digest"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "revoked",
+              "executed",
+              "expired"
+            ],
+            "title": "State"
+          },
+          "reviewer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "executed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "requester_id",
+          "document_id",
+          "title",
+          "action",
+          "revision",
+          "content_digest",
+          "state",
+          "reviewer_id",
+          "created_at",
+          "expires_at",
+          "decided_at",
+          "executed_at"
+        ],
+        "title": "Approval"
+      },
+      "Artifact": {
+        "properties": {
+          "studio": {
+            "type": "string",
+            "enum": [
+              "creative",
+              "documents",
+              "coding",
+              "research",
+              "data"
+            ],
+            "title": "Studio"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "studio",
+          "text"
+        ],
+        "title": "Artifact"
+      },
+      "CancelStatus": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "CANCEL_REQUESTED",
+              "CANCELLED",
+              "SUCCEEDED",
+              "FAILED",
+              "RECONCILIATION_REQUIRED"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "CancelStatus"
+      },
+      "CapabilityCatalog": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowTemplate"
+            },
+            "type": "array",
+            "title": "Templates"
+          },
+          "local_specialties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Local Specialties"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "templates",
+          "local_specialties"
+        ],
+        "title": "CapabilityCatalog"
+      },
+      "CatalogRequest": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "catalog",
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "workspace_id"
+        ],
+        "title": "CatalogRequest"
+      },
+      "Change": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Revision"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "publish",
+              "withdraw",
+              "delete"
+            ],
+            "title": "Operation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "kind",
+          "id",
+          "revision",
+          "operation"
+        ],
+        "title": "Change"
+      },
+      "ChangeApproval": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "revoke",
+              "execute"
+            ],
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "content_digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Content Digest"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "workspace_id",
+          "id",
+          "content_digest"
+        ],
+        "title": "ChangeApproval"
+      },
+      "ColumnProfile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "missing": {
+            "type": "integer",
+            "maximum": 250,
+            "minimum": 0,
+            "title": "Missing"
+          },
+          "numeric": {
+            "type": "integer",
+            "maximum": 250,
+            "minimum": 0,
+            "title": "Numeric"
+          },
+          "other": {
+            "type": "integer",
+            "maximum": 250,
+            "minimum": 0,
+            "title": "Other"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "missing",
+          "numeric",
+          "other"
+        ],
+        "title": "ColumnProfile"
+      },
+      "ContextChatRequest": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Messages"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Max Output Tokens",
+            "default": 256
+          },
+          "grant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnswerToolGrant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          },
+          "use_documents": {
+            "type": "boolean",
+            "title": "Use Documents",
+            "default": false
+          },
+          "use_memories": {
+            "type": "boolean",
+            "title": "Use Memories",
+            "default": false
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "team"
+            ],
+            "title": "Mode",
+            "default": "chat"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "research",
+                  "coding",
+                  "documents",
+                  "data",
+                  "creative"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "data_csv": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16384
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Csv"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "messages"
+        ],
+        "title": "ContextChatRequest"
+      },
+      "ContextChatResult": {
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocalPlanResult"
+              },
+              {
+                "$ref": "#/components/schemas/LocalChatResult"
+              }
+            ],
+            "title": "Result"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentReference"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Documents"
+          },
+          "memory_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "title": "Memory Ids"
+          },
+          "data_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool_activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolActivity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "result",
+          "documents",
+          "memory_ids"
+        ],
+        "title": "ContextChatResult"
+      },
+      "ContextDocument": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Revision"
+          },
+          "ordinal": {
+            "type": "integer",
+            "maximum": 511,
+            "minimum": 0,
+            "title": "Ordinal"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_id",
+          "revision",
+          "ordinal"
+        ],
+        "title": "ContextDocument"
+      },
+      "DataProfile": {
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "maximum": 250,
+            "minimum": 1,
+            "title": "Rows"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnProfile"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Columns"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rows",
+          "columns"
+        ],
+        "title": "DataProfile"
+      },
+      "DocumentReference": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "revision": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Revision"
+          },
+          "ordinal": {
+            "type": "integer",
+            "maximum": 511,
+            "minimum": 0,
+            "title": "Ordinal"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_id",
+          "revision",
+          "ordinal"
+        ],
+        "title": "DocumentReference"
+      },
+      "DurableJob": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chat_response",
+              "comparison",
+              "agent_run",
+              "knowledge_ingest",
+              "team_run",
+              "workflow_run",
+              "local_chat",
+              "gemini_chat"
+            ],
+            "title": "Kind"
+          },
+          "resource_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Resource Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "reconciliation_required"
+            ],
+            "title": "State"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 5,
+            "minimum": 0,
+            "title": "Attempt"
+          },
+          "max_attempts": {
+            "type": "integer",
+            "maximum": 5,
+            "minimum": 1,
+            "title": "Max Attempts"
+          },
+          "fence": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Fence"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deadline"
+          },
+          "lease_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Until"
+          },
+          "effect_started": {
+            "type": "boolean",
+            "title": "Effect Started"
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "title": "Cancel Requested"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "actor_id",
+          "kind",
+          "resource_id",
+          "state",
+          "attempt",
+          "max_attempts",
+          "fence",
+          "deadline",
+          "lease_until",
+          "effect_started",
+          "cancel_requested",
+          "result",
+          "error_code"
+        ],
+        "title": "DurableJob"
+      },
+      "ExecutionPolicy": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "day": {
+            "type": "string",
+            "title": "Day"
+          },
+          "can_edit": {
+            "type": "boolean",
+            "title": "Can Edit"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "daily_jobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Jobs"
+          },
+          "admissions": {
+            "type": "integer",
+            "title": "Admissions"
+          },
+          "activity": {
+            "items": {
+              "$ref": "#/components/schemas/JobMetrics"
+            },
+            "type": "array",
+            "maxItems": 32,
+            "title": "Activity"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyChange"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Changes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "day",
+          "can_edit",
+          "revision",
+          "daily_jobs",
+          "admissions",
+          "activity",
+          "changes"
+        ],
+        "title": "ExecutionPolicy"
+      },
+      "ExecutionPolicyRequest": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483646,
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "daily_jobs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100000,
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Jobs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id"
+        ],
+        "title": "ExecutionPolicyRequest"
+      },
+      "FieldCondition": {
+        "properties": {
+          "node": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+            "title": "Node"
+          },
+          "field": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Field"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "node",
+          "field"
+        ],
+        "title": "FieldCondition"
+      },
+      "FileDocument": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "operation": {
+            "type": "string",
+            "const": "file",
+            "title": "Operation"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "collection": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "operation",
+          "document_id",
+          "collection"
+        ],
+        "title": "FileDocument"
+      },
+      "Filing": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "collection": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Collection"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "document_id",
+          "collection"
+        ],
+        "title": "Filing"
+      },
+      "GeminiAgentView": {
+        "properties": {
+          "root_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Root Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 1200,
+            "minLength": 1,
+            "title": "Task"
+          },
+          "max_output": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Max Output"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/AgentStage"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Stages"
+          },
+          "next_stage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "review",
+                  "finalize"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Stage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "root_id",
+          "workspace_id",
+          "actor_id",
+          "task",
+          "max_output",
+          "stages",
+          "next_stage"
+        ],
+        "title": "GeminiAgentView"
+      },
+      "GeminiContextPreview": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "agent"
+            ],
+            "title": "Mode"
+          },
+          "model_id": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^models/[a-zA-Z0-9._-]+$",
+            "title": "Model Id"
+          },
+          "max_output": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Max Output"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/ContextDocument"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Documents"
+          },
+          "memory_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "title": "Memory Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "actor_id",
+          "mode",
+          "model_id",
+          "max_output",
+          "prompt",
+          "digest",
+          "documents",
+          "memory_ids"
+        ],
+        "title": "GeminiContextPreview"
+      },
+      "GeminiRun": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "gemini_chat",
+            "title": "Kind"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "reconciliation_required"
+            ],
+            "title": "State"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "model_id": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^models/[a-zA-Z0-9._-]+$",
+            "title": "Model Id"
+          },
+          "max_output": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Max Output"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "answer_state": {
+            "type": "string",
+            "enum": [
+              "not_available",
+              "accounting_pending",
+              "available"
+            ],
+            "title": "Answer State"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 12000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerifiedUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queue_to_answer_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queue To Answer Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "actor_id",
+          "kind",
+          "state",
+          "prompt",
+          "model_id",
+          "max_output",
+          "created_at",
+          "expires_at",
+          "error_code",
+          "answer_state",
+          "answer",
+          "usage"
+        ],
+        "title": "GeminiRun"
+      },
+      "History": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
+            "title": "Kind"
+          },
+          "operation": {
+            "type": "string",
+            "const": "history",
+            "title": "Operation"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "offset": {
+            "type": "integer",
+            "maximum": 300,
+            "minimum": 0,
+            "title": "Offset",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "kind",
+          "operation",
+          "id"
+        ],
+        "title": "History"
+      },
+      "HistoryEntry": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "reconciliation_required"
+            ],
+            "title": "State"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Preview"
+          },
+          "objective": {
+            "type": "boolean",
+            "title": "Objective"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Revision"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "pinned": {
+            "type": "boolean",
+            "title": "Pinned"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "actor_id",
+          "id",
+          "created_at",
+          "state",
+          "title",
+          "preview",
+          "objective",
+          "revision",
+          "archived",
+          "pinned"
+        ],
+        "title": "HistoryEntry"
+      },
+      "JobMetrics": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z_]{1,64}$",
+            "title": "Kind"
+          },
+          "retained": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Retained"
+          },
+          "succeeded": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Succeeded"
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Failed"
+          },
+          "active": {
+            "type": "integer",
+            "minimum": 0,
+            "title": "Active"
+          },
+          "mean_completion_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Completion Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "retained",
+          "succeeded",
+          "failed",
+          "active",
+          "mean_completion_ms"
+        ],
+        "title": "JobMetrics"
+      },
+      "KnowledgeRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "document",
+              "memory"
+            ],
+            "title": "Kind"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "ordinal": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 511,
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ordinal"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "digest"
+        ],
+        "title": "KnowledgeRef"
+      },
+      "KnowledgeReindex": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "operation": {
+            "type": "string",
+            "const": "reindex",
+            "title": "Operation"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "operation",
+          "id",
+          "document_id"
+        ],
+        "title": "KnowledgeReindex"
+      },
+      "ListApprovals": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "list",
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "workspace_id"
+        ],
+        "title": "ListApprovals"
+      },
+      "ListRuns": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "list",
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "workspace_id"
+        ],
+        "title": "ListRuns"
+      },
+      "LocalActivity": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,23}$",
+            "title": "Id"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "draft",
+              "review",
+              "finalize",
+              "analyze",
+              "outline",
+              "critique",
+              "compose"
+            ],
+            "title": "Role"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "completed",
+              "incomplete",
+              "skipped"
+            ],
+            "title": "State"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "state"
+        ],
+        "title": "LocalActivity"
+      },
+      "LocalChatRequest": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array",
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Messages"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Max Output Tokens",
+            "default": 256
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "messages"
+        ],
+        "title": "LocalChatRequest"
+      },
+      "LocalChatResult": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "const": "thinkframe-local",
+            "title": "Model",
+            "default": "thinkframe-local"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 32768,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "finish_reason": {
+            "type": "string",
+            "enum": [
+              "stop",
+              "length"
+            ],
+            "title": "Finish Reason"
+          },
+          "prompt_tokens": {
+            "type": "integer",
+            "maximum": 4096,
+            "minimum": 0,
+            "title": "Prompt Tokens"
+          },
+          "completion_tokens": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Completion Tokens"
+          },
+          "cost_status": {
+            "type": "string",
+            "const": "local_no_provider_charge",
+            "title": "Cost Status",
+            "default": "local_no_provider_charge"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "finish_reason",
+          "prompt_tokens",
+          "completion_tokens"
+        ],
+        "title": "LocalChatResult"
+      },
+      "LocalPlanResult": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "const": "thinkframe-local",
+            "title": "Model",
+            "default": "thinkframe-local"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 32768,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "finish_reason": {
+            "type": "string",
+            "enum": [
+              "stop",
+              "length"
+            ],
+            "title": "Finish Reason"
+          },
+          "prompt_tokens": {
+            "type": "integer",
+            "maximum": 4096,
+            "minimum": 0,
+            "title": "Prompt Tokens"
+          },
+          "completion_tokens": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Completion Tokens"
+          },
+          "cost_status": {
+            "type": "string",
+            "const": "local_no_provider_charge",
+            "title": "Cost Status",
+            "default": "local_no_provider_charge"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/LocalStep"
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Steps"
+          },
+          "total_prompt_tokens": {
+            "type": "integer",
+            "maximum": 16384,
+            "minimum": 0,
+            "title": "Total Prompt Tokens"
+          },
+          "total_completion_tokens": {
+            "type": "integer",
+            "maximum": 1280,
+            "minimum": 1,
+            "title": "Total Completion Tokens"
+          },
+          "planning": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanningUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "incomplete_tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,23}$"
+                },
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incomplete Tasks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "finish_reason",
+          "prompt_tokens",
+          "completion_tokens",
+          "steps",
+          "total_prompt_tokens",
+          "total_completion_tokens"
+        ],
+        "title": "LocalPlanResult"
+      },
+      "LocalRun": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "chat_response",
+              "comparison",
+              "agent_run",
+              "knowledge_ingest",
+              "team_run",
+              "workflow_run",
+              "local_chat",
+              "gemini_chat"
+            ],
+            "title": "Kind"
+          },
+          "resource_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Resource Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled",
+              "reconciliation_required"
+            ],
+            "title": "State"
+          },
+          "attempt": {
+            "type": "integer",
+            "maximum": 5,
+            "minimum": 0,
+            "title": "Attempt"
+          },
+          "max_attempts": {
+            "type": "integer",
+            "maximum": 5,
+            "minimum": 1,
+            "title": "Max Attempts"
+          },
+          "fence": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Fence"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deadline"
+          },
+          "lease_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Until"
+          },
+          "effect_started": {
+            "type": "boolean",
+            "title": "Effect Started"
+          },
+          "cancel_requested": {
+            "type": "boolean",
+            "title": "Cancel Requested"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "knowledge_refs": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KnowledgeRef"
+                },
+                "type": "array",
+                "maxItems": 6,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Refs"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "team"
+            ],
+            "title": "Mode"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "max_output": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Max Output"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LocalActivity"
+                },
+                "type": "array",
+                "maxItems": 3,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "workspace_id",
+          "actor_id",
+          "kind",
+          "resource_id",
+          "state",
+          "attempt",
+          "max_attempts",
+          "fence",
+          "deadline",
+          "lease_until",
+          "effect_started",
+          "cancel_requested",
+          "result",
+          "error_code",
+          "mode",
+          "prompt",
+          "max_output",
+          "parent_id",
+          "expires_at",
+          "created_at"
+        ],
+        "title": "LocalRun"
+      },
+      "LocalStatus": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "model": {
+            "type": "string",
+            "const": "thinkframe-local",
+            "title": "Model",
+            "default": "thinkframe-local"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "disabled",
+              "ready",
+              "unavailable"
+            ],
+            "title": "State"
+          },
+          "durable_configured": {
+            "type": "boolean",
+            "title": "Durable Configured"
+          },
+          "semantic_configured": {
+            "type": "boolean",
+            "title": "Semantic Configured"
+          },
+          "privacy": {
+            "type": "string",
+            "const": "local_only",
+            "title": "Privacy",
+            "default": "local_only"
+          },
+          "observed_at_ms": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Observed At Ms"
+          },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "state",
+          "durable_configured",
+          "semantic_configured",
+          "observed_at_ms",
+          "cached"
+        ],
+        "title": "LocalStatus"
+      },
+      "LocalStep": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "draft",
+              "review",
+              "finalize",
+              "analyze",
+              "outline",
+              "critique",
+              "compose"
+            ],
+            "title": "Role"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1800,
+            "title": "Text"
+          },
+          "prompt_tokens": {
+            "type": "integer",
+            "maximum": 4096,
+            "minimum": 0,
+            "title": "Prompt Tokens"
+          },
+          "completion_tokens": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Completion Tokens"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,23}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,23}$"
+                },
+                "type": "array",
+                "maxItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "text",
+          "prompt_tokens",
+          "completion_tokens"
+        ],
+        "title": "LocalStep"
+      },
+      "MediaItem": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|mp4|webm|wav|mp3)$",
+            "title": "Path"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "actor_id",
+          "title",
+          "created_at",
+          "path"
+        ],
+        "title": "MediaItem"
+      },
+      "MediaList": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "media_list",
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "workspace_id"
+        ],
+        "title": "MediaList"
+      },
+      "MediaReserve": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "media_reserve",
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "mime": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp",
+              "audio/wav",
+              "audio/mpeg",
+              "video/mp4",
+              "video/webm"
+            ],
+            "title": "Mime"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "workspace_id",
+          "title",
+          "mime"
+        ],
+        "title": "MediaReserve"
+      },
+      "Message": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "system",
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 16384,
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "Message"
+      },
+      "MonthlyRecord": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "title": "Month"
+          },
+          "receipts": {
+            "type": "integer",
+            "minimum": 1,
+            "title": "Receipts"
+          },
+          "input_tokens": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "title": "Output Tokens"
+          },
+          "total_tokens": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "title": "Total Tokens"
+          },
+          "cost_status": {
+            "type": "string",
+            "const": "zero_verified",
+            "title": "Cost Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "month",
+          "receipts",
+          "input_tokens",
+          "output_tokens",
+          "total_tokens",
+          "cost_status"
+        ],
+        "title": "MonthlyRecord"
+      },
+      "Node": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]{0,39}$",
+            "title": "Id"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "text_stats",
+              "sha256",
+              "json_keys",
+              "media_info"
+            ],
+            "title": "Tool"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8192
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input"
+          },
+          "from_node": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,39}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Node"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FieldCondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "tool"
+        ],
+        "title": "Node"
+      },
+      "Page": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
+            "title": "Kind"
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "browse",
+              "market"
+            ],
+            "title": "Operation"
+          },
+          "offset": {
+            "type": "integer",
+            "maximum": 30000,
+            "minimum": 0,
+            "title": "Offset",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "kind",
+          "operation"
+        ],
+        "title": "Page"
+      },
+      "PlanningUsage": {
+        "properties": {
+          "prompt_tokens": {
+            "type": "integer",
+            "maximum": 4096,
+            "minimum": 0,
+            "title": "Prompt Tokens"
+          },
+          "completion_tokens": {
+            "type": "integer",
+            "maximum": 256,
+            "minimum": 1,
+            "title": "Completion Tokens"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "prompt_tokens",
+          "completion_tokens"
+        ],
+        "title": "PlanningUsage"
+      },
+      "PolicyChange": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "changed_at": {
+            "type": "string",
+            "title": "Changed At"
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed By"
+          },
+          "daily_jobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Jobs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "changed_at",
+          "changed_by",
+          "daily_jobs"
+        ],
+        "title": "PolicyChange"
+      },
+      "ReadCancel": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "read",
+              "cancel"
+            ],
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "workspace_id",
+          "id"
+        ],
+        "title": "ReadCancel"
+      },
+      "RequestApproval": {
+        "properties": {
+          "operation": {
+            "type": "string",
+            "const": "request",
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation",
+          "workspace_id",
+          "id",
+          "document_id"
+        ],
+        "title": "RequestApproval"
+      },
+      "Save": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Revision"
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Project"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowPlan"
+              },
+              {
+                "$ref": "#/components/schemas/AgentPreset"
+              },
+              {
+                "$ref": "#/components/schemas/Artifact"
+              }
+            ],
+            "title": "Content"
+          },
+          "operation": {
+            "type": "string",
+            "const": "save",
+            "title": "Operation"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "kind",
+          "id",
+          "revision",
+          "project",
+          "title",
+          "content",
+          "operation"
+        ],
+        "title": "Save"
+      },
+      "Schedule": {
+        "properties": {
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Plan"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Title"
+          },
+          "trigger_kind": {
+            "type": "string",
+            "enum": [
+              "interval",
+              "webhook"
+            ],
+            "title": "Trigger Kind"
+          },
+          "interval_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440,
+                "minimum": 15
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Minutes"
+          },
+          "max_runs": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Max Runs"
+          },
+          "runs_created": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Runs Created"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused",
+              "finished",
+              "revoked",
+              "expired"
+            ],
+            "title": "State"
+          },
+          "revision": {
+            "type": "integer",
+            "maximum": 2147483647,
+            "minimum": 1,
+            "title": "Revision"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next At"
+          },
+          "last_job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Job Id"
+          },
+          "last_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "capacity_skipped",
+                  "revoked",
+                  "expired"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Outcome"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan",
+          "id",
+          "workspace_id",
+          "actor_id",
+          "title",
+          "trigger_kind",
+          "interval_minutes",
+          "max_runs",
+          "runs_created",
+          "state",
+          "revision",
+          "next_at",
+          "last_job_id",
+          "last_outcome",
+          "created_at",
+          "expires_at"
+        ],
+        "title": "Schedule"
+      },
+      "StatementRequest": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483646,
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id"
+        ],
+        "title": "StatementRequest"
+      },
+      "StatementResponse": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "can_edit": {
+            "type": "boolean",
+            "title": "Can Edit"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyRecord"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Statements"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "revision",
+          "enabled",
+          "can_edit",
+          "statements"
+        ],
+        "title": "StatementResponse"
+      },
+      "Status": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9-]{1,39}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "public_repos": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Repos"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "authorize_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorize Url"
+          },
+          "auto_sync": {
+            "type": "boolean",
+            "title": "Auto Sync",
+            "default": false
+          },
+          "failures": {
+            "type": "integer",
+            "maximum": 3,
+            "minimum": 0,
+            "title": "Failures",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "revision"
+        ],
+        "title": "Status"
+      },
+      "Submit": {
+        "properties": {
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Plan"
+          },
+          "operation": {
+            "type": "string",
+            "const": "submit",
+            "title": "Operation"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan",
+          "operation",
+          "workspace_id",
+          "id"
+        ],
+        "title": "Submit"
+      },
+      "ToolActivity": {
+        "properties": {
+          "agent": {
+            "type": "string",
+            "const": "answer",
+            "title": "Agent"
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "text_stats",
+              "sha256"
+            ],
+            "title": "Tool"
+          },
+          "invocation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Invocation Id"
+          },
+          "data": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "agent",
+          "tool",
+          "invocation_id",
+          "data"
+        ],
+        "title": "ToolActivity"
+      },
+      "ToolRequest": {
+        "properties": {
+          "invocation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Invocation Id"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "name": {
+            "type": "string",
+            "enum": [
+              "text_stats",
+              "sha256",
+              "json_keys",
+              "media_info"
+            ],
+            "title": "Name"
+          },
+          "input": {
+            "type": "string",
+            "maxLength": 16384,
+            "title": "Input"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "invocation_id",
+          "workspace_id",
+          "name",
+          "input"
+        ],
+        "title": "ToolRequest"
+      },
+      "ToolResult": {
+        "properties": {
+          "invocation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Invocation Id"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "invocation_id",
+          "data",
+          "error"
+        ],
+        "title": "ToolResult"
+      },
+      "VerifiedUsage": {
+        "properties": {
+          "input_tokens": {
+            "type": "integer",
+            "maximum": 1000000,
+            "minimum": 0,
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "maximum": 512,
+            "minimum": 1,
+            "title": "Output Tokens"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "maximum": 1000000,
+            "minimum": 1,
+            "title": "Total Tokens"
+          },
+          "cost_status": {
+            "type": "string",
+            "const": "zero_verified",
+            "title": "Cost Status"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "input_tokens",
+          "output_tokens",
+          "total_tokens",
+          "cost_status"
+        ],
+        "title": "VerifiedUsage"
+      },
+      "WorkflowPlan": {
+        "properties": {
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Plan"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan"
+        ],
+        "title": "WorkflowPlan"
+      },
+      "WorkflowTemplate": {
+        "properties": {
+          "plan": {
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Plan"
+          },
+          "id": {
+            "type": "string",
+            "enum": [
+              "text-summary",
+              "json-inventory"
+            ],
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Version",
+            "default": 1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "plan",
+          "id",
+          "title"
+        ],
+        "title": "WorkflowTemplate"
+      },
+      "library_api__Version": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Revision"
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Project"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowPlan"
+              },
+              {
+                "$ref": "#/components/schemas/AgentPreset"
+              },
+              {
+                "$ref": "#/components/schemas/Artifact"
+              }
+            ],
+            "title": "Content"
+          },
+          "actor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Actor Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "published": {
+            "type": "boolean",
+            "title": "Published"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "kind",
+          "id",
+          "revision",
+          "project",
+          "title",
+          "content",
+          "actor_id",
+          "created_at",
+          "published"
+        ],
+        "title": "Version"
+      },
+      "main__Version": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "Version"
       }
     },
     "securitySchemes": {

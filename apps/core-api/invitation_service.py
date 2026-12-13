@@ -189,7 +189,8 @@ async def respond_invitation(api, caller, token, operation):
             raise InvitationFailure(409, MEMBERSHIP_EXISTS, "WORKSPACE_MEMBERSHIP_EXISTS") from None
         if exc.status_code == 401:
             raise
-        error(400, "Invitation is invalid or cannot be " + ("accepted" if operation == "accept" else "rejected") + " by this account.")
+        error(403 if exc.status_code == 403 else 400,
+              "Invitation is invalid or cannot be " + ("accepted" if operation == "accept" else "rejected") + " by this account.")
     if result is None:
         error(410, "This invitation has expired.")
     return uuid_value(result, upstream=True)

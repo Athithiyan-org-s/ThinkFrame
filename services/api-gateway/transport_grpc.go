@@ -12,9 +12,9 @@ import (
 	"os"
 	"strings"
 
-	pb "thinkframe/api-gateway/transportv1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	pb "thinkframe/api-gateway/transportv1"
 )
 
 func configureTransport(g *gateway) (func(), error) {
@@ -51,7 +51,7 @@ func configureTransport(g *gateway) (func(), error) {
 	return func() { _ = conn.Close() }, nil
 }
 
-type grpcTransport struct { client pb.CoreTransportClient }
+type grpcTransport struct{ client pb.CoreTransportClient }
 
 func (t *grpcTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	var body []byte
@@ -68,7 +68,7 @@ func (t *grpcTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery,
 		Bearer: r.Header.Get("Authorization"), JsonBody: body,
 		EventStream: r.Header.Get("Accept") == "text/event-stream",
-		RequestId: r.Header.Get("X-Request-ID"),
+		RequestId:   r.Header.Get("X-Request-ID"),
 	})
 	if err != nil {
 		cancel()
@@ -88,22 +88,26 @@ func (t *grpcTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	header.Set("Content-Type", head.ContentType)
 	return &http.Response{
 		StatusCode: int(head.Status), Header: header, ContentLength: -1,
-		Body: &grpcBody{recv: stream.Recv, cancel: cancel},
+		Body:    &grpcBody{recv: stream.Recv, cancel: cancel},
 		Request: r,
 	}, nil
 }
 
 type grpcBody struct {
-	recv func() (*pb.CoreFrame, error)
-	cancel context.CancelFunc
+	recv    func() (*pb.CoreFrame, error)
+	cancel  context.CancelFunc
 	pending []byte
 }
 
 func (b *grpcBody) Read(p []byte) (int, error) {
-	if len(p) == 0 { return 0, nil }
+	if len(p) == 0 {
+		return 0, nil
+	}
 	for len(b.pending) == 0 {
 		frame, err := b.recv()
-		if err != nil { return 0, err }
+		if err != nil {
+			return 0, err
+		}
 		chunk := frame.GetChunk()
 		if frame.GetHead() != nil || len(chunk) == 0 || len(chunk) > 32768 {
 			return 0, errors.New("invalid gRPC response chunk")

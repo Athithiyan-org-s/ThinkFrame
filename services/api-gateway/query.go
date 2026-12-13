@@ -21,7 +21,7 @@ func boundedReadQuery(path, raw string) (string, error) {
 		allowed = map[string]int{"workspace_id": 36, "limit": 3}
 	case path == "/v1/offline/runs":
 		allowed = map[string]int{"workspace_id": 36, "thread_id": 36, "limit": 3}
-	case (runRoute.MatchString(path) && !strings.HasSuffix(path,"/cancel")) || geminiEventsRoute.MatchString(path) || localEventsRoute.MatchString(path):
+	case (runRoute.MatchString(path) && !strings.HasSuffix(path, "/cancel")) || geminiEventsRoute.MatchString(path) || localEventsRoute.MatchString(path):
 		allowed = map[string]int{"workspace_id": 36}
 	case path == "/v1/local/status":
 		allowed = map[string]int{"workspace_id": 36, "fresh": 5}

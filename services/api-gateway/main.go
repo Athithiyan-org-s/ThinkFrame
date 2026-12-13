@@ -43,7 +43,7 @@ func main() {
 	server := &http.Server{
 		Handler: access.wrap(&gatewayMetrics{next: g}), ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: 135 * time.Second,
-		TLSConfig: access.tlsConfig,
+		TLSConfig:   access.tlsConfig,
 		IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 * 1024,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

@@ -1,10 +1,9 @@
 package main
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"crypto/sha256"
-	"sync"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,12 +14,14 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const maxResponse = 2 * 1024 * 1024
 
 const uuidPattern = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+
 var workspaceRoute = regexp.MustCompile("^/v1/workspaces/" + uuidPattern + "(/members|/activity|/usage|/gemini-connection)?$")
 var organizationRoute = regexp.MustCompile("^/v1/organizations/" + uuidPattern + "/activity$")
 var runRoute = regexp.MustCompile("^/v1/offline/runs/" + uuidPattern + "(/events|/cancel)?$")
@@ -31,22 +32,23 @@ func eventRoute(path string) bool {
 	return (runRoute.MatchString(path) && strings.HasSuffix(path, "/events")) ||
 		geminiEventsRoute.MatchString(path) || localEventsRoute.MatchString(path)
 }
+
 var geminiConnectionRoute = regexp.MustCompile("^/v1/workspaces/" + uuidPattern + "/gemini-connection$")
 var workspaceDetail = regexp.MustCompile("^/v1/workspaces/" + uuidPattern + "$")
 var bearerToken = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 type gateway struct {
-	origin   *url.URL
-	client   *http.Client
-	inFlight chan struct{}
-	deadline time.Duration
-	allowWrites bool
-	allowStreams bool
-	allowLocalAI bool
-	allowGeminiChat bool
+	origin                *url.URL
+	client                *http.Client
+	inFlight              chan struct{}
+	deadline              time.Duration
+	allowWrites           bool
+	allowStreams          bool
+	allowLocalAI          bool
+	allowGeminiChat       bool
 	allowGeminiConnection bool
-	mu sync.Mutex
-	callers map[[32]byte]int
+	mu                    sync.Mutex
+	callers               map[[32]byte]int
 }
 
 // This transitional ingress is deliberately local-only. It does not grant
@@ -107,12 +109,18 @@ func (g *gateway) acquireCaller(auth string) (func(), bool) {
 	key := sha256.Sum256([]byte(auth))
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.callers[key] >= 4 { return nil, false }
+	if g.callers[key] >= 4 {
+		return nil, false
+	}
 	g.callers[key]++
 	return func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if g.callers[key] == 1 { delete(g.callers,key) } else { g.callers[key]-- }
+		if g.callers[key] == 1 {
+			delete(g.callers, key)
+		} else {
+			g.callers[key]--
+		}
 	}, true
 }
 
@@ -143,32 +151,34 @@ func writeRoute(method, path string) bool {
 	return false
 }
 
-func boundedBody(r *http.Request) ([]byte,error) {
-	const max = 128*1024
+func boundedBody(r *http.Request) ([]byte, error) {
+	const max = 128 * 1024
 	if r.Body == nil || r.ContentLength < 1 || r.ContentLength > max ||
 		len(r.TransferEncoding) != 0 || r.Header.Get("Content-Encoding") != "" ||
 		len(r.Header.Values("Content-Type")) != 1 {
-		return nil,errors.New("invalid request body")
+		return nil, errors.New("invalid request body")
 	}
-	media,_,err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" { return nil,errors.New("invalid request media") }
-	raw,err := io.ReadAll(io.LimitReader(r.Body,max+1))
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" {
+		return nil, errors.New("invalid request media")
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, max+1))
 	trimmed := bytes.TrimSpace(raw)
-	if err != nil || len(raw)>max || int64(len(raw))!=r.ContentLength ||
-		len(trimmed)==0 || trimmed[0]!='{' || !json.Valid(raw) {
-		return nil,errors.New("invalid request body")
+	if err != nil || len(raw) > max || int64(len(raw)) != r.ContentLength ||
+		len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(raw) {
+		return nil, errors.New("invalid request body")
 	}
-	return raw,nil
+	return raw, nil
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	isRead := r.Method == http.MethodGet
-	if !isRead && (!g.allowWrites || !writeRoute(r.Method,r.URL.Path)) {
+	if !isRead && (!g.allowWrites || !writeRoute(r.Method, r.URL.Path)) {
 		w.Header().Set("Allow", "GET")
 		writeJSON(w, http.StatusMethodNotAllowed, `{"error":"METHOD_NOT_ALLOWED"}`)
 		return
 	}
-	if r.URL.IsAbs() || r.URL.Host != "" || r.URL.RawPath != "" || len(r.URL.RawQuery)>2048 ||
+	if r.URL.IsAbs() || r.URL.Host != "" || r.URL.RawPath != "" || len(r.URL.RawQuery) > 2048 ||
 		r.URL.ForceQuery || (isRead && r.ContentLength != 0) || (!isRead && r.URL.RawQuery != "") || len(r.TransferEncoding) != 0 {
 		writeJSON(w, http.StatusBadRequest, `{"error":"INVALID_REQUEST"}`)
 		return
@@ -177,17 +187,17 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if ((path == "/v1/local/status" || path == "/v1/local/chat" || path == "/v1/local/chat-stream" || path == "/v1/local/context-chat" || path == "/v1/local/runs" || localEventsRoute.MatchString(path)) && !g.allowLocalAI) ||
 		((path == "/v1/gemini/chats" || geminiEventsRoute.MatchString(path)) && !g.allowGeminiChat) ||
 		(geminiConnectionRoute.MatchString(path) && !isRead && !g.allowGeminiConnection) {
-		writeJSON(w,http.StatusNotFound,`{"error":"NOT_FOUND"}`)
+		writeJSON(w, http.StatusNotFound, `{"error":"NOT_FOUND"}`)
 		return
 	}
 	stream := (isRead && eventRoute(path)) || (!isRead && r.Method == http.MethodPost && path == "/v1/local/chat-stream")
 	if (isRead && !readRoute(path)) || (stream && !g.allowStreams) {
-		writeJSON(w,http.StatusNotFound,`{"error":"NOT_FOUND"}`)
+		writeJSON(w, http.StatusNotFound, `{"error":"NOT_FOUND"}`)
 		return
 	}
-	query,err := boundedReadQuery(path,r.URL.RawQuery)
+	query, err := boundedReadQuery(path, r.URL.RawQuery)
 	if err != nil {
-		writeJSON(w,http.StatusBadRequest,`{"error":"INVALID_REQUEST"}`)
+		writeJSON(w, http.StatusBadRequest, `{"error":"INVALID_REQUEST"}`)
 		return
 	}
 	if path == "/health" {
@@ -195,7 +205,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ready := path == "/ready"
-	
+
 	var auth string
 	if !ready {
 		var ok bool
@@ -213,29 +223,45 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ready {
-		release,ok := g.acquireCaller(auth)
-		if !ok { writeJSON(w,http.StatusTooManyRequests,`{"error":"CALLER_CAPACITY_EXHAUSTED"}`); return }
+		release, ok := g.acquireCaller(auth)
+		if !ok {
+			writeJSON(w, http.StatusTooManyRequests, `{"error":"CALLER_CAPACITY_EXHAUSTED"}`)
+			return
+		}
 		defer release()
 	}
 	var raw []byte
 	var body io.Reader
 	if !isRead {
-		raw,err = boundedBody(r)
-		if err != nil { writeJSON(w,http.StatusBadRequest,`{"error":"INVALID_REQUEST"}`); return }
+		raw, err = boundedBody(r)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, `{"error":"INVALID_REQUEST"}`)
+			return
+		}
 		// No GetBody or forwarded idempotency headers: do not replay uncertain writes.
-		body=io.NopCloser(bytes.NewReader(raw))
+		body = io.NopCloser(bytes.NewReader(raw))
 	}
 	deadline := g.deadline
-	if stream { deadline=35*time.Second }
-	if path == "/v1/local/chat" { deadline=70*time.Second }
-	if path == "/v1/local/chat-stream" { deadline=85*time.Second }
-	if path == "/v1/local/context-chat" { deadline=125*time.Second }
-	if geminiConnectionRoute.MatchString(path) { deadline=20*time.Second }
+	if stream {
+		deadline = 35 * time.Second
+	}
+	if path == "/v1/local/chat" {
+		deadline = 70 * time.Second
+	}
+	if path == "/v1/local/chat-stream" {
+		deadline = 85 * time.Second
+	}
+	if path == "/v1/local/context-chat" {
+		deadline = 125 * time.Second
+	}
+	if geminiConnectionRoute.MatchString(path) {
+		deadline = 20 * time.Second
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), deadline)
 	defer cancel()
 	target := *g.origin
 	target.Path = path
-	target.RawQuery=query
+	target.RawQuery = query
 	upstream, err := http.NewRequestWithContext(ctx, r.Method, target.String(), body)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, `{"error":"CORE_UNAVAILABLE"}`)
@@ -247,19 +273,29 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		upstream.Header.Set("Authorization", auth)
 	}
 	if !isRead {
-		upstream.ContentLength=int64(len(raw))
-		upstream.Header.Set("Content-Type","application/json")
+		upstream.ContentLength = int64(len(raw))
+		upstream.Header.Set("Content-Type", "application/json")
 	}
-	if stream { upstream.Header.Set("Accept","text/event-stream") } else { upstream.Header.Set("Accept","application/json") }
-	upstream.Header.Set("Accept-Encoding","identity")
-	if id, ok := r.Context().Value(requestIDKey{}).(string); ok { upstream.Header.Set("X-Request-ID",id) }
+	if stream {
+		upstream.Header.Set("Accept", "text/event-stream")
+	} else {
+		upstream.Header.Set("Accept", "application/json")
+	}
+	upstream.Header.Set("Accept-Encoding", "identity")
+	if id, ok := r.Context().Value(requestIDKey{}).(string); ok {
+		upstream.Header.Set("X-Request-ID", id)
+	}
 	response, err := g.client.Do(upstream)
 	if err != nil {
 		status := http.StatusBadGateway
 		if ready || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			status = http.StatusServiceUnavailable
 		}
-		if isRead { writeJSON(w,status,`{"error":"CORE_UNAVAILABLE"}`) } else { writeJSON(w,status,`{"error":"MUTATION_OUTCOME_UNKNOWN"}`) }
+		if isRead {
+			writeJSON(w, status, `{"error":"CORE_UNAVAILABLE"}`)
+		} else {
+			writeJSON(w, status, `{"error":"MUTATION_OUTCOME_UNKNOWN"}`)
+		}
 		return
 	}
 	defer response.Body.Close()
@@ -282,32 +318,44 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	encoding := response.Header.Get("Content-Encoding")
-	if err != nil || (encoding!="" && encoding!="identity") {
-		writeJSON(w,http.StatusBadGateway,`{"error":"INVALID_CORE_RESPONSE"}`)
+	if err != nil || (encoding != "" && encoding != "identity") {
+		writeJSON(w, http.StatusBadGateway, `{"error":"INVALID_CORE_RESPONSE"}`)
 		return
 	}
 	if stream {
-		if media!="text/event-stream" { writeJSON(w,http.StatusBadGateway,`{"error":"INVALID_CORE_RESPONSE"}`); return }
-		flusher,ok:=w.(http.Flusher)
-		if !ok { writeJSON(w,http.StatusBadGateway,`{"error":"STREAM_UNAVAILABLE"}`); return }
-		w.Header().Set("Content-Type","text/event-stream")
-		w.Header().Set("Cache-Control","no-store")
-		w.Header().Set("X-Accel-Buffering","no")
-		w.Header().Set("X-Content-Type-Options","nosniff")
+		if media != "text/event-stream" {
+			writeJSON(w, http.StatusBadGateway, `{"error":"INVALID_CORE_RESPONSE"}`)
+			return
+		}
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			writeJSON(w, http.StatusBadGateway, `{"error":"STREAM_UNAVAILABLE"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Accel-Buffering", "no")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(http.StatusOK)
 		flusher.Flush()
-		buf:=make([]byte,8192)
-		remaining:=8*1024*1024
-		for remaining>0 {
-			size:=len(buf)
-			if remaining<size { size=remaining }
-			n,readErr:=response.Body.Read(buf[:size])
-			if n>0 {
-				if _,writeErr:=w.Write(buf[:n]);writeErr!=nil { return }
-				remaining-=n
+		buf := make([]byte, 8192)
+		remaining := 8 * 1024 * 1024
+		for remaining > 0 {
+			size := len(buf)
+			if remaining < size {
+				size = remaining
+			}
+			n, readErr := response.Body.Read(buf[:size])
+			if n > 0 {
+				if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+					return
+				}
+				remaining -= n
 				flusher.Flush()
 			}
-			if readErr!=nil || ctx.Err()!=nil { return }
+			if readErr != nil || ctx.Err() != nil {
+				return
+			}
 		}
 		return
 	}
