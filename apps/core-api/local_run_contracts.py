@@ -55,6 +55,22 @@ class Submit(Strict):
         return self
 
 
+class ReleasedEvidence(Strict):
+    operation: Literal["released_evidence"]
+    workspace_id: UUID
+    id: UUID
+    sources: list[UUID] = Field(min_length=1, max_length=3)
+    objective: str = Field(min_length=1, max_length=400, repr=False)
+    consent: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def confirmed(self):
+        if (not self.consent or not self.objective.strip() or len(self.objective.encode()) > 400
+                or len(set(self.sources)) != len(self.sources) or self.id in self.sources):
+            raise ValueError("Invalid transfer")
+        return self
+
+
 class WorkflowObjective(Strict):
     operation: Literal["workflow_objective"]
     workspace_id: UUID
@@ -82,7 +98,7 @@ class ListRuns(Strict):
     workspace_id: UUID
 
 
-Command = Annotated[Submit | WorkflowObjective | ReadCancel | ListRuns,Field(discriminator="operation")]
+Command = Annotated[Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | ListRuns,Field(discriminator="operation")]
 
 
 class LocalActivity(Strict):

@@ -156,6 +156,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
 @Composable
 fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack: () -> Unit) {
     val scope=rememberCoroutineScope()
+    var documents by remember(workspace.id) { mutableStateOf(false) }
+    var memories by remember(workspace.id) { mutableStateOf(false) }
     var history by remember(workspace.id) { mutableStateOf(emptyList<LocalRun>()) }
     var prompt by remember(workspace.id) { mutableStateOf("") }
     var team by remember(workspace.id) { mutableStateOf(false) }
@@ -218,12 +220,19 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                     Text("Continuing previous turn")
                     OutlinedButton({parent=null;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy) { Text("Start new chat") }
                 }
+                if(parent==null){
+                    Row { Checkbox(documents,{documents=it;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy);Text("Retrieve visible documents") }
+                    Row { Checkbox(memories,{memories=it;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy);Text("Use visible memories") }
+                    if(documents||memories)Text("Requires local semantic retrieval. Saved responses can retain excerpts after expiry.")
+                }
                 OutlinedTextField(prompt,{prompt=it;pendingId=java.util.UUID.randomUUID().toString()},label={Text("Message")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
                 Button({
                     scope.launch {
                         busy=true
                         try {
-                            api.submitLocalRun(workspace.id,pendingId,prompt,if(team)"team" else "chat",parent)
+                            api.submitLocalRun(workspace.id,pendingId,prompt,if(team)"team" else "chat",parent,
+                                parent==null&&documents,parent==null&&memories)
+                            documents=false; memories=false
                             prompt="";parent=null;pendingId=java.util.UUID.randomUUID().toString()
                             reload()
                         } catch(e:kotlinx.coroutines.CancellationException) { throw e }
@@ -239,6 +248,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                     Text(run.mode+" · "+run.state,style=MaterialTheme.typography.titleMedium)
                     Text(run.prompt)
                     run.answer?.let { SelectionContainer { Text(it) } }
+                    run.citations.forEach { Text(it) }
                     if (run.answer == null) run.activity.forEach { step -> Text(step) }
                     if (run.agentRoles.size > 1) {
                         Text("Agent activity", style=MaterialTheme.typography.titleSmall)

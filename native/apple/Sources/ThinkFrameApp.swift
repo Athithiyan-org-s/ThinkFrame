@@ -168,6 +168,8 @@ struct LocalRunsView: View {
     @State private var history: [LocalRun] = []
     @State private var prompt = ""
     @State private var mode = "chat"
+    @State private var documents = false
+    @State private var memories = false
     @State private var parent: UUID?
     @State private var pendingID = UUID()
     @State private var busy = false
@@ -198,6 +200,15 @@ struct LocalRunsView: View {
                     }
                     TextField("Message", text: $prompt, axis: .vertical).lineLimit(3...8)
                         .onChange(of: prompt) { _, _ in pendingID = UUID() }
+                    if parent == nil {
+                        Toggle("Retrieve visible documents", isOn:$documents)
+                            .onChange(of: documents) { _, _ in pendingID = UUID() }
+                        Toggle("Use visible memories", isOn:$memories)
+                            .onChange(of: memories) { _, _ in pendingID = UUID() }
+                        if documents || memories {
+                            Text("Requires local semantic retrieval. Saved responses can retain excerpts after expiry.").font(.caption)
+                        }
+                    }
                     Button("Queue run") { Task { await submit() } }
                         .disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (mode == "team" ? 2000 : 4000))
                 }
@@ -205,6 +216,12 @@ struct LocalRunsView: View {
             ForEach(history) { run in
                 Section(run.mode.capitalized + " · " + run.state) {
                     Text(run.prompt)
+                    ForEach(Array((run.knowledge_refs ?? []).enumerated()), id: \.offset) { _, ref in
+                        Text(ref.kind + " · " + ref.id.uuidString).font(.caption)
+                        if let ordinal = ref.ordinal, let revision = ref.revision {
+                            Text("Excerpt \(ordinal) · " + revision).font(.caption)
+                        }
+                    }
                     if let activity = run.activity, run.result == nil {
                         ForEach(activity) { step in
                             Text(step.id + " · " + step.role.capitalized + " · " + step.state)
@@ -284,7 +301,9 @@ struct LocalRunsView: View {
         busy = true
         defer { busy = false }
         do {
-            _ = try await api.submitLocalRun(workspace: membership.id,id: pendingID,prompt: prompt,mode: mode,parent: parent)
+            _ = try await api.submitLocalRun(workspace: membership.id,id: pendingID,prompt: prompt,mode: mode,parent: parent,
+                documents:parent == nil && documents,memories:parent == nil && memories)
+            documents = false; memories = false
             prompt = ""; parent = nil; pendingID = UUID()
             await reload()
         } catch { notice = "Run outcome unavailable. Refresh before changing or retrying the request." }

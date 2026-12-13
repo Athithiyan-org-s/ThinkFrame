@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { localRun } from '@/lib/local-ai';
 import { watchRun } from '@/lib/run-events';
 import {
   historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
@@ -44,7 +45,8 @@ function Answer({ row }: { row: GeminiRun }) {
   );
 }
 
-export default function GeminiWorkspace({ workspaceId, compare }: {
+export default function GeminiWorkspace({ workspaceId, compare, localEvidence = false }: {
+  localEvidence?: boolean;
   workspaceId: string;
   compare: boolean;
 }) {
@@ -278,6 +280,8 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
           ) : (
             <>
               <Answer row={row} />
+              {localEvidence && row.answer_state==='available' &&
+                <LocalSynthesis workspaceId={workspaceId} sources={[row.id]} />}
               {row.prompt.includes('"schema":"thinkframe.objective.v1"') && row.prompt.includes('"root":"' + row.id + '"') &&
                 <button type="button" disabled={busy} onClick={() => void send({operation:'objective_read',
                   workspace_id:workspaceId, root_id:row.id})}>Open objective</button>}
@@ -309,8 +313,42 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
       ))}
       {compare && <>
         <button className="button-primary" disabled={busy || selected.length < 2} onClick={() => void send({ operation: 'compare', workspace_id: workspaceId, ids: selected })}>Compare saved answers</button>
+        {localEvidence && comparison.length>1 &&
+          <LocalSynthesis key={comparison.map(row=>row.id).join()} workspaceId={workspaceId} sources={comparison.map(row=>row.id)} />}
         <div className="feedback" aria-label="Comparison results">{comparison.map((row) => <Answer key={row.id} row={row} />)}</div>
       </>}
     </section>
   );
+}
+
+function LocalSynthesis({workspaceId,sources}:{workspaceId:string;sources:string[]}) {
+  const [task,setTask]=useState(sources.length>1 ? 'Compare the answers and explain material differences.' : 'Review the answer for unsupported claims.');
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  const pending=useRef<string|null>(null);
+  async function transfer(){
+    if (busy || !task.trim()) return;
+    const id=pending.current??crypto.randomUUID();
+    pending.current=id;
+    setBusy(true);
+    try{
+      const response=await fetch('/api/ai/local',{method:'POST',cache:'no-store',signal:AbortSignal.timeout(16000),
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({
+          operation:'released_evidence',id,workspace_id:workspaceId,sources,objective:task,consent:true,
+        })});
+      if(!response.ok)throw Error();
+      const row=localRun.parse((await response.json()).data);
+      setNotice('Local objective saved · '+row.id);
+    }catch{setNotice('Transfer unconfirmed. Check local history. An unchanged retry uses the same ID.');}
+    finally{setBusy(false);}
+  }
+  return <details><summary>Continue on the local model</summary>
+    <p>This saves excerpts of the released answers in a local team run. No local data is sent to Gemini.</p>
+    <label>Objective (400 UTF-8 bytes)<textarea maxLength={400} value={task} disabled={busy}
+      onChange={event=>{pending.current=null;setTask(event.target.value);setNotice('');}} /></label>
+    <button type="button" onClick={()=>void transfer()} disabled={busy || !task.trim() || new TextEncoder().encode(task).length>400}>
+      Copy excerpts and queue local analysis</button>
+    <p role="status">{notice}</p>
+    <a href="/app/local-ai">Local activity and cancellation</a>
+  </details>;
 }

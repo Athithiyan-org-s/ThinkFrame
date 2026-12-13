@@ -75,7 +75,7 @@ export default async function ModulePlaceholder({
       return <GeminiContextWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />;
     if (geminiAgent)
       return <>
-        <GeminiWorkspace key={member.workspace_id + '-objectives'} workspaceId={member.workspace_id} compare={false} />
+        <GeminiWorkspace localEvidence={Boolean(localMode()?.durable)} key={member.workspace_id + '-objectives'} workspaceId={member.workspace_id} compare={false} />
         <details><summary>Existing staged plans</summary>
           <GeminiAgentWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />
         </details>
@@ -84,7 +84,7 @@ export default async function ModulePlaceholder({
       </>;
     if (gemini)
       return <>
-        <GeminiWorkspace key={member.workspace_id + module} workspaceId={member.workspace_id} compare={module === 'compare'} />
+        <GeminiWorkspace localEvidence={Boolean(localMode()?.durable)} key={member.workspace_id + module} workspaceId={member.workspace_id} compare={module === 'compare'} />
         {module === 'chat' && geminiContextAvailable() && <Link href="/app/gemini-context">Preview private context for a new request</Link>}
         {local && <Link href="/app/local-ai">Open local AI separately</Link>}
       </>;

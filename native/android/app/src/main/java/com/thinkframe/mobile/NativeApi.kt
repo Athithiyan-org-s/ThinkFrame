@@ -23,7 +23,7 @@ import javax.net.ssl.HttpsURLConnection
 data class Workspace(val id: String, val name: String, val role: String, val kind: String = "")
 data class LocalCompletion(val text:String,val outputTokens:Int)
 
-data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList()) {
+data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList(), val citations: List<String> = emptyList()) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -182,10 +182,27 @@ class NativeApi(context: Context) {
                 "$key · $role · $phase"
             }
         } ?: emptyList()
+        val citations = row.optJSONArray("knowledge_refs")?.let { refs ->
+            require(refs.length() in 1..6)
+            List(refs.length()) { index ->
+                val ref = refs.getJSONObject(index)
+                val source = UUID.fromString(ref.getString("id")).toString()
+                when(ref.getString("kind")) {
+                    "memory" -> "Memory · $source"
+                    "document" -> {
+                        val revision = ref.getString("revision")
+                        val ordinal = ref.getInt("ordinal")
+                        require(revision.matches(Regex("[a-f0-9]{64}")) && ordinal in 0..511)
+                        "Document · $source · excerpt $ordinal · $revision"
+                    }
+                    else -> error("Invalid reference")
+                }
+            }
+        } ?: emptyList()
         return LocalRun(
             id, mode, state, prompt, answer,
             row.optString("error_code").takeUnless { it == "null" || it.isEmpty() },
-            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity
+            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations
         )
     }
     suspend fun localRuns(workspace: String): List<LocalRun> = withContext(Dispatchers.IO) {
@@ -197,15 +214,17 @@ class NativeApi(context: Context) {
             results
         }
     }
-    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?): LocalRun = withContext(Dispatchers.IO) {
+    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false): LocalRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(mode in setOf("chat","team") && prompt.isNotBlank() &&
                 prompt.encodeToByteArray().size<=(if (mode=="team") 2000 else 4000) && (mode=="chat" || parent==null))
             val body=JSONObject().put("operation","submit").put("id",UUID.fromString(id).toString())
                 .put("mode",mode).put("prompt",prompt).put("max_output",256)
+            body.put("use_documents",documents).put("use_memories",memories)
             parent?.let { body.put("parent_id",UUID.fromString(it).toString()) }
             val row=JSONObject(localRunRequest(workspace,body))
             val value=decodeLocalRun(row,workspace)
+            require((documents||memories)==value.citations.isNotEmpty())
             require(value.id==id && value.mode==mode && value.prompt==prompt &&
                 (if (row.isNull("parent_id")) null else row.getString("parent_id"))==parent)
             value

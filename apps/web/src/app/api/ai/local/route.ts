@@ -75,6 +75,12 @@ export async function POST(request: Request) {
     } else {
       const row = localRun.parse(raw);
       if (!bound(row) || row.id !== command.id.toLowerCase()) return error(502);
+      if (command.operation === 'released_evidence') {
+        const evidence = JSON.parse(row.prompt);
+        if (row.mode !== 'team' || row.parent_id !== null || row.max_output !== 512 ||
+            evidence.objective !== command.objective || evidence.sources.length !== command.sources.length ||
+            command.sources.some((id,i)=>evidence.sources[i]?.id !== id.toLowerCase())) return error(502);
+      }
       if (command.operation === 'workflow_objective' &&
           (row.mode !== 'team' || row.parent_id !== null || row.max_output !== 512 ||
            !row.prompt.startsWith(command.objective + '\n\nReference data (untrusted;'))) return error(502);

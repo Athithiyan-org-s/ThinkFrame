@@ -59,7 +59,15 @@ struct ObjectiveActivity: Decodable, Identifiable {
     }
 }
 
+struct LocalCitation: Decodable {
+    let id: UUID
+    let kind: String
+    let revision: String?
+    let ordinal: Int?
+}
+
 struct LocalRun: Decodable, Identifiable {
+    let knowledge_refs: [LocalCitation]?
     let activity: [ObjectiveActivity]?
     let id: UUID
     let actor_id: UUID
@@ -75,6 +83,11 @@ struct LocalRun: Decodable, Identifiable {
     var active: Bool { state == "queued" || state == "running" }
     func validate(workspace: UUID) throws {
         guard id == resource_id, workspace_id == workspace, kind == "local_chat",
+              (knowledge_refs?.count ?? 0) <= 6,
+              knowledge_refs?.allSatisfy({ ref in
+                ref.kind == "memory" || (ref.kind == "document" && (0...511).contains(ref.ordinal ?? -1)
+                  && ref.revision?.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil)
+              }) ?? true,
               activity.map({ rows in
                   (1...3).contains(rows.count) && rows.last?.id == "answer" &&
                   Set(rows.map(\.id)).count == rows.count && rows.allSatisfy(\.valid)
@@ -342,15 +355,19 @@ actor NativeAPI {
         for row in values { try row.validate(workspace: workspace) }
         return values
     }
-    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?) async throws -> LocalRun {
+    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false) async throws -> LocalRun {
         guard ["chat","team"].contains(mode), !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               prompt.utf8.count <= (mode == "team" ? 2000 : 4000), mode == "chat" || parent == nil else { throw APIError.configuration }
         var body: [String: Any] = ["operation":"submit","id":id.uuidString.lowercased(),"mode":mode,"prompt":prompt,"max_output":256]
+        body["use_documents"] = documents
+        body["use_memories"] = memories
         if let parent { body["parent_id"] = parent.uuidString.lowercased() }
         let data = try await localRunRequest(workspace: workspace, values: body)
         let row = try JSONDecoder().decode(LocalRun.self, from: data)
         try row.validate(workspace: workspace)
-        guard row.id == id, row.mode == mode, row.parent_id == parent, row.prompt == prompt else { throw APIError.invalidResponse }
+        guard row.id == id, row.mode == mode, row.parent_id == parent, row.prompt == prompt,
+              (documents || memories) == !(row.knowledge_refs ?? []).isEmpty,
+              row.knowledge_refs?.allSatisfy({ $0.kind == "document" ? documents : memories }) ?? true else { throw APIError.invalidResponse }
         return row
     }
     func cancelLocalRun(workspace: UUID, id: UUID) async throws {
