@@ -9,7 +9,6 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from knowledge_context import authorize_workspace
 from knowledge_ingestion import office_text, structured_text, extract_chunks, offline_embedding, OFFLINE_EMBEDDING_VERSION
 from offline_api import Bearer, rpc
 from offline_contracts import offline_enabled
@@ -134,6 +133,7 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
             async with asyncio.timeout(10),client(origin) as upstream:
                 actor = await authenticated_user(upstream,headers)
                 if isinstance(body, OfficePreview):
+                    from knowledge_context import authorize_workspace
                     await authorize_workspace(upstream, headers, body.workspace_id, actor)
                     try:
                         text = await asyncio.to_thread(office_text, body.kind, body.content)
