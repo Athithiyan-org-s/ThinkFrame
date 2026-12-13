@@ -40,6 +40,8 @@ export async function POST(request: Request) {
     if(cmd.operation==='board'){
       const data=boardView.parse(JSON.parse(await boundedText(response,2*1024*1024)));
       if(data.workspace_id!==cmd.workspace_id.toLowerCase()||data.actor_id!==user.id||
+          data.edits?.some(edit=>![edit.author,edit.proposer].includes(user.id)||
+            !data.members?.includes(edit.author)||!data.members?.includes(edit.proposer))||
           data.artifacts?.some(row=>row.workspace_id!==data.workspace_id||row.kind!=='artifact'||
             !data.members?.includes(row.actor_id))||
           (cmd.board&&data.boards.some(row=>row.id!==cmd.board?.toLowerCase())))return fail(502);

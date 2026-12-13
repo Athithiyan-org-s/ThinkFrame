@@ -87,7 +87,8 @@ class Version(Asset):
 class Board(Scope):
     operation: Literal["board"]
     kind: Literal["artifact"]
-    action: Literal["list","create","read","rename","add","remove","task","move","discard","share","withdraw","delete"]
+    action: Literal["list","create","read","rename","add","remove","task","move","discard","share","withdraw","delete","propose","accept","dismiss"]
+    replacement: str | None = Field(default=None, max_length=12000, repr=False)
     board: UUID | None = None
     revision: int | None = Field(default=None, ge=1)
     person: UUID | None = None
@@ -114,7 +115,18 @@ class BoardTask(Record):
     due: date | None = None
 
 
+class EditProposal(Record):
+    id: UUID
+    author: UUID
+    artifact: UUID
+    version: int
+    proposer: UUID
+    replacement: str = Field(max_length=12000, repr=False)
+    created_at: datetime
+
+
 class BoardView(Record):
+    edits: list[EditProposal] | None = Field(default=None, max_length=12)
     workspace_id: UUID
     actor_id: UUID
     boards: list[BoardInfo] = Field(max_length=100)
@@ -155,6 +167,9 @@ def install_library_routes(app, credentials, authenticated_user, client):
                     if (view.workspace_id != body.workspace_id or view.actor_id != actor
                             or body.action not in ("list","delete") and
                                 (len(view.boards)!=1 or view.boards[0].id!=body.board or actor not in (view.members or []))
+                            or any(actor not in (e.author, e.proposer) or
+                                   e.author not in (view.members or []) or e.proposer not in (view.members or [])
+                                   for e in view.edits or [])
                             or any(row.workspace_id!=body.workspace_id or row.kind!="artifact"
                                    or row.actor_id not in (view.members or []) for row in view.artifacts or [])):
                         raise HTTPException(502, "Invalid project scope")

@@ -33,7 +33,8 @@ export type LibraryCommand = z.infer<typeof libraryCommand>;
 
 export const boardAction=z.object({
   workspace_id:uuid,kind:z.literal('artifact'),operation:z.literal('board'),
-  action:z.enum(['list','create','read','rename','add','remove','task','move','discard','share','withdraw','delete']),
+  action:z.enum(['list','create','read','rename','add','remove','task','move','discard','share','withdraw','delete','propose','accept','dismiss']),
+  replacement:z.string().min(1).max(12000).optional(),
   board:uuid.optional(),revision:z.number().int().positive().optional(),person:uuid.optional(),
   title:z.string().trim().min(1).max(200).optional(),item:uuid.optional(),
   version:z.number().int().min(1).max(100).optional(),consent:z.literal(true).optional(),
@@ -42,6 +43,8 @@ export const boardAction=z.object({
 export const boardView=z.object({
   workspace_id:uuid,actor_id:uuid,
   boards:z.array(z.object({id:uuid,name:z.string().max(80),owner_id:uuid,revision:z.number().int().positive()}).strict()).max(100),
+  edits:z.array(z.object({id:uuid,author:uuid,artifact:uuid,version:z.number().int().positive(),
+    proposer:uuid,replacement:z.string().min(1).max(24000),created_at:z.string()}).strict()).max(12).optional(),
   members:z.array(uuid).max(25).optional(),artifacts:versions.optional(),
   tasks:z.array(z.object({id:uuid,title:z.string().max(200),assigned:uuid,due:z.string().nullish(),
     state:z.enum(['planned','active','done'])}).strict()).max(100).optional(),

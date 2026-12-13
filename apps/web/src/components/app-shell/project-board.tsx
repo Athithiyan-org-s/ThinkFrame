@@ -90,9 +90,33 @@ export default function ProjectBoard({workspaceId,saved,copy}:{
               void send('share',{item:saved.id,version:saved.revision,consent:true});
           }}>Share saved version</button>
         </details>}
-        {data.artifacts?.map(row=><details key={row.actor_id+row.id}><summary>{row.title} · v{row.revision} · {row.actor_id}</summary>
+        {data.artifacts?.map(row=><details key={row.actor_id+row.id+row.revision}><summary>{row.title} · v{row.revision} · {row.actor_id}</summary>
           <pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(row.content,null,2)}</pre>
           <button type="button" onClick={()=>copy(row.content)}>Copy into private editor</button>
+          {row.actor_id!==data.actor_id && 'text' in row.content &&
+            !data.edits?.some(edit=>edit.artifact===row.id&&edit.author===row.actor_id&&edit.proposer===data.actor_id) &&
+            <details><summary>Suggest changes</summary>
+              <label>Replacement for version {row.revision}
+                <textarea defaultValue={row.content.text} rows={8} maxLength={12000}/>
+              </label>
+              <button type="button" onClick={event=>{
+                const replacement=event.currentTarget.closest('details')?.querySelector('textarea')?.value;
+                if(replacement?.trim() && confirm('Share this proposed replacement with the author? They may publish it to this board.'))
+                  void send('propose',{item:row.id,person:row.actor_id,version:row.revision,replacement,consent:true});
+              }}>Propose replacement</button>
+            </details>}
+          {data.edits?.filter(edit=>edit.author===row.actor_id&&edit.artifact===row.id&&edit.version===row.revision).map(edit=>
+            <article key={edit.id}>
+              <h5>Proposed by {edit.proposer===data.actor_id?'you':edit.proposer}</h5>
+              <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{edit.replacement}</pre>
+              {edit.author===data.actor_id && <button type="button" onClick={()=>{
+                if(confirm('Save this as your next private version and share it with all board members? Other proposals for this version will close.'))
+                  void send('accept',{item:edit.id,consent:true});
+              }}>Accept and share new version</button>}
+              <button type="button" onClick={()=>void send('dismiss',{item:edit.id,consent:true})}>
+                {edit.author===data.actor_id?'Reject proposal':'Withdraw proposal'}
+              </button>
+            </article>)}
           {(owner||row.actor_id===data.actor_id)&&<button type="button" onClick={()=>void send('withdraw',{item:row.id,person:row.actor_id})}>Withdraw</button>}
         </details>)}
         {owner && <button type="button" onClick={()=>{
