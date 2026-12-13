@@ -6,7 +6,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
 import {planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,workflowCatalog,type WorkflowCatalog,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
 
-type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string;filename?:string;conditionNode?:string;conditionField?:string};
+type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string;filename?:string;conditionNode?:string;conditionField?:string;matches?:string|number|null};
 async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Promise<unknown>{
   const response=await fetch(schedule?'/api/ai/workflow-schedules':'/api/ai/workflows',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(command),cache:'no-store',signal:AbortSignal.timeout(17000)
@@ -84,7 +84,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
     return {
       id:'node_'+(i+1),tool:node.tool,
       ...(node.source?{from_node:'node_'+(source+1)}:{input:node.input}),
-      ...(node.conditionNode?{when:{node:'node_'+(condition+1),field:node.conditionField??''}}:{}),
+      ...(node.conditionNode?{when:{node:'node_'+(condition+1),field:node.conditionField??'',...(node.matches!=null?{matches:node.matches}:{})}}:{}),
     };
   }));
   const submit=(scheduled:boolean)=>{
@@ -101,6 +101,19 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
     }catch{setNotice('Enter a valid bounded workflow and required schedule fields.');}
   };
   const blocked=busy||unconfirmed;
+  function move(from:number,to:number){
+    if(blocked || from<0 || from>=nodes.length || to<0 || to>=nodes.length || from===to)return;
+    const next=nodes.slice();
+    next.splice(to,0,...next.splice(from,1));
+    const placed=new Set<string>();
+    for(const node of next){
+      if((node.source&&!placed.has(node.source))||(node.conditionNode&&!placed.has(node.conditionNode))){
+        setNotice('Place each input and condition before the step that uses it.');return;
+      }
+      placed.add(node.key);
+    }
+    setNodes(next);setNotice('');setConsent(false);
+  }
   const edit=(key:string,change:Partial<Draft>)=>{setConsent(false);setNodes(old=>old.map(n=>n.key===key?{...n,...change}:n));};
   async function loadMedia(key:string,file:File|undefined,input:HTMLInputElement){
     edit(key,{input:'',filename:undefined});
@@ -138,8 +151,9 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       read={()=>({plan:plan()})} open={value=>{
         if ('plan' in value) {
           setConsent(false);
+          setObjectiveKey('');setGoal('');
           setNodes(value.plan.map(node=>({key:node.id,tool:node.tool,source:node.from_node??'',
-            input:node.input??'',conditionNode:node.when?.node,conditionField:node.when?.field})));
+            input:node.input??'',conditionNode:node.when?.node,conditionField:node.when?.field,matches:node.when?.matches})));
         }
       }}/>}
     {catalog&&<details>
@@ -147,9 +161,10 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       <ul>{catalog.templates.map(template=><li key={template.id}>
         <button type="button" disabled={blocked} onClick={()=>{
           setConsent(false);
+          setObjectiveKey('');setGoal('');
           setNodes(template.plan.map(node=>({
             key:node.id,tool:node.tool,source:node.from_node??'',input:node.input??'',
-            conditionNode:node.when?.node,conditionField:node.when?.field,
+            conditionNode:node.when?.node,conditionField:node.when?.field,matches:node.when?.matches,
           })));
         }}>{template.title} · v{template.version}</button>
       </li>)}</ul>
@@ -159,8 +174,9 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
         </div>)}
       </dl>}
     </details>}
+    {!mediaOnly && <DependencyMap nodes={nodes} move={move} blocked={blocked} objectiveKey={objectiveKey}/>}
     <fieldset disabled={blocked}><legend>Ordered tool steps</legend>
-      {nodes.map((node,i)=><fieldset key={node.key}><legend>Step {i+1}</legend>
+      {nodes.map((node,i)=><fieldset key={node.key} id={'step-'+node.key} tabIndex={-1}><legend>Step {i+1}</legend>
         {!mediaOnly&&<label>Tool <select value={node.tool}
           onChange={e=>edit(node.key,{tool:e.target.value as Draft['tool'],source:'',input:'',filename:undefined})}>
           {toolNames.map(t=><option key={t}>{t}</option>)}
@@ -184,15 +200,24 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
             <option value="">Always run</option>
             {nodes.slice(0,i).map((prior,j)=><option key={prior.key} value={prior.key}>Step {j+1}</option>)}
           </select></label>
+          {node.conditionNode&&<>
+            <label>Comparison<select value={node.matches==null?'present':typeof node.matches}
+              onChange={e=>edit(node.key,{matches:e.target.value==='present'?null:e.target.value==='number'?0:''})}>
+              <option value="present">Field exists</option><option value="number">Equals count</option><option value="string">Equals text</option>
+            </select></label>
+            {node.matches!=null && <label>Expected value<input type={typeof node.matches==='number'?'number':'text'}
+              min={0} step={1} maxLength={256} value={node.matches}
+              onChange={e=>edit(node.key,{matches:typeof node.matches==='number'?Number(e.target.value):e.target.value})}/></label>}
+          </>}
           {node.conditionNode&&<label>Field name <input value={node.conditionField??''} maxLength={40}
             onChange={e=>edit(node.key,{conditionField:e.target.value})}/></label>}
         </fieldset>}
-        {!mediaOnly&&<button disabled={nodes.length===1} onClick={()=>{setConsent(false);setNodes(old=>old.filter(n=>n.key!==node.key).map(n=>({
+        {!mediaOnly&&<button disabled={nodes.length===1} onClick={()=>{setConsent(false);if(objectiveKey===node.key)setObjectiveKey('');setNodes(old=>old.filter(n=>n.key!==node.key).map(n=>({
           ...n,source:n.source===node.key?'':n.source,
           conditionNode:n.conditionNode===node.key?'':n.conditionNode,
         })));}}>Remove step {i+1}</button>}
       </fieldset>)}
-      {!mediaOnly&&<button disabled={nodes.length>=8} onClick={()=>{const key='draft'+counter.current++;setConsent(false);setNodes(old=>[...old,{key,tool:'sha256',source:old[old.length-1].key,input:''}]);}}>Add step</button>}
+      {!mediaOnly&&<button disabled={nodes.length>=8} onClick={()=>{let key='draft'+counter.current++;while(nodes.some(n=>n.key===key))key='draft'+counter.current++;setConsent(false);setNodes(old=>[...old,{key,tool:'sha256',source:old[old.length-1].key,input:''}]);}}>Add step</button>}
       <button disabled={mediaOnly&&!nodes[0]?.input} onClick={()=>submit(false)}>
         {mediaOnly?'Inspect sample':'Run workflow'}
       </button>
@@ -284,4 +309,52 @@ function ObjectiveNode({workspaceId,run}:{workspaceId:string;run:WorkflowRun}) {
       <a href="/app/local-ai">View activity and cancel in Local AI</a>
     </fieldset>
   </details>;
+}
+
+function DependencyMap({nodes,move,blocked,objectiveKey}:{
+  nodes:Draft[];move:(from:number,to:number)=>void;blocked:boolean;objectiveKey:string;
+}){
+  const dragging=useRef<number|null>(null);
+  const layers=new Map<string,number>();
+  const counts=new Map<number,number>();
+  const tiles=nodes.map((node,i)=>{
+    const layer=Math.max(layers.get(node.source)??-1,layers.get(node.conditionNode??'')??-1)+1;
+    const row=counts.get(layer)??0;
+    layers.set(node.key,layer);counts.set(layer,row+1);
+    return {node,i,x:layer*230+8,y:row*142+8};
+  });
+  const width=Math.max(...tiles.map(t=>t.x))+198;
+  const height=Math.max(...tiles.map(t=>t.y))+134;
+  return <section aria-label="Workflow dependencies">
+    <h3>Execution graph</h3>
+    <p>Solid lines carry data. Dashed lines control execution. Drag a card onto another to reorder, or use the arrow buttons.</p>
+    <div style={{overflowX:'auto'}} tabIndex={0} role="region" aria-label="Workflow steps">
+      <div style={{position:'relative',width,height}}>
+        <svg width={width} height={height} aria-hidden="true">
+          {tiles.flatMap(({node,x,y})=>[node.source,node.conditionNode].map((key,edge)=>{
+            const from=tiles.find(t=>t.node.key===key);
+            if(!from)return null;
+            const a=from.x+184,b=from.y+46+edge*20,c=y+46+edge*20;
+            return <path key={node.key+edge} fill="none" stroke="currentColor" strokeWidth={2}
+              strokeDasharray={edge?'4 4':undefined} d={'M'+a+' '+b+' C'+(a+28)+' '+b+' '+(x-28)+' '+c+' '+x+' '+c}/>;
+          }))}
+        </svg>
+        {tiles.map(({node,i,x,y})=><div key={node.key} draggable={!blocked}
+          onDragStart={()=>{dragging.current=i;}} onDragEnd={()=>{dragging.current=null;}}
+          onDragOver={e=>e.preventDefault()} onDrop={e=>{
+            e.preventDefault();if(dragging.current!==null)move(dragging.current,i);dragging.current=null;
+          }} style={{position:'absolute',boxSizing:'border-box',left:x,top:y,width:184,height:126,overflow:'auto',
+            background:'Canvas',color:'CanvasText',border:'1px solid currentColor',borderRadius:12,padding:10}}>
+          <button type="button" disabled={blocked} onClick={()=>document.getElementById('step-'+node.key)?.focus()}>
+            {i+1} · {node.tool}
+          </button>
+          <div>{node.source?'Input '+(nodes.findIndex(t=>t.key===node.source)+1):'Direct input'}
+            {node.conditionNode?' · if '+(nodes.findIndex(t=>t.key===node.conditionNode)+1):''}</div>
+          <button type="button" aria-label={'Move step '+(i+1)+' earlier'} disabled={blocked||!i} onClick={()=>move(i,i-1)}>←</button>
+          <button type="button" aria-label={'Move step '+(i+1)+' later'} disabled={blocked||i===nodes.length-1} onClick={()=>move(i,i+1)}>→</button>
+          {objectiveKey===node.key && <small> → Local agent</small>}
+        </div>)}
+      </div>
+    </div>
+  </section>;
 }

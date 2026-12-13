@@ -10,6 +10,8 @@ export const workflowNode = z.object({
   from_node: nodeName.nullable().optional(),
   when: z.object({
     node: nodeName,
+    matches:z.union([z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+      z.string().max(256).refine(value=>new TextEncoder().encode(value).length<=256)]).nullish(),
     field: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
   }).strict().nullish(),
 }).strict().refine(n => (typeof n.input === 'string') !== (typeof n.from_node === 'string'))

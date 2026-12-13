@@ -1,10 +1,11 @@
 """Fixed pure-tool workflow execution; SQL owns the immutable plan and lease."""
+import asyncio
 import json
 import os
 import re
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator, StrictInt, StrictStr
 from durable_worker import JobFailure, WorkerUnavailable
 from tool_registry import ToolName, ToolRegistry, ToolRequest, ToolUnavailable
 
@@ -17,6 +18,23 @@ class FieldCondition(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     node: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
     field: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    matches: StrictInt | StrictStr | None = None
+
+    def satisfied(self, result):
+        if result.get("skipped") is True or self.field not in result:
+            return False
+        if self.matches is None:
+            return True
+        value = result[self.field]
+        return type(value) is type(self.matches) and value == self.matches
+
+    @model_validator(mode="after")
+    def bounded_literal(self):
+        if isinstance(self.matches, str) and len(self.matches.encode())>256:
+            raise ValueError("Invalid condition text")
+        if type(self.matches) is int and not 0 <= self.matches <= 9007199254740991:
+            raise ValueError("Invalid condition count")
+        return self
 
 
 class Node(BaseModel):
@@ -85,12 +103,10 @@ def make_workflow_handler(rpc,store,worker_id):
                 raise JobFailure("WORKFLOW_CONTEXT_CHANGED")
 
         results = {}
-        for node in context.plan:
-            if (node.when and (results[node.when.node].get("skipped") is True
-                               or node.when.field not in results[node.when.node])
+        async def execute(node):
+            if (node.when and not node.when.satisfied(results[node.when.node])
                     or node.from_node and results[node.from_node].get("skipped") is True):
-                results[node.id] = {"skipped": True}
-                continue
+                return {"skipped": True}
             raw = node.input if node.input is not None else json.dumps(
                 results[node.from_node],sort_keys=True,separators=(",",":"),ensure_ascii=False
             )
@@ -105,7 +121,26 @@ def make_workflow_handler(rpc,store,worker_id):
                 raise JobFailure("WORKFLOW_TOOL_UNAVAILABLE",retryable=True) from None
             if result.error is not None:
                 raise JobFailure(result.error)
-            results[node.id] = result.data
+            return result.data
+
+        remaining = list(context.plan)
+        while remaining:
+            ready = [node for node in remaining
+                     if (not node.from_node or node.from_node in results)
+                     and (not node.when or node.when.node in results)][:2]
+            if not ready:
+                raise JobFailure("INVALID_WORKFLOW_CONTEXT")
+            wave = [asyncio.create_task(execute(node)) for node in ready]
+            try:
+                replies = await asyncio.gather(*wave)
+            finally:
+                for pending in wave:
+                    if not pending.done():
+                        pending.cancel()
+                await asyncio.gather(*wave,return_exceptions=True)
+            for node,reply in zip(ready,replies,strict=True):
+                results[node.id] = reply
+                remaining.remove(node)
             if len(json.dumps(results,ensure_ascii=True).encode())>48000:
                 raise JobFailure("WORKFLOW_RESULT_LIMIT")
         return {"nodes":results}
