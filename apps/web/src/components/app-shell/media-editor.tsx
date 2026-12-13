@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 
 export default function MediaEditor({workspaceId, storage}: {workspaceId:string; storage:boolean}) {
   const [source, setSource] = useState<{url:string; video:boolean} | null>(null);
+  const [audio,setAudio]=useState<File|null>(null);
+  const [clip,setClip]=useState('');
   const [output, setOutput] = useState('');
   const [width, setWidth] = useState(960);
   const [gray, setGray] = useState(false);
@@ -91,7 +93,11 @@ export default function MediaEditor({workspaceId, storage}: {workspaceId:string;
       <a href={output} download="thinkframe-frame.png">Download PNG</a>
     </div>}
     <p role="status">{notice}</p>
-    {storage && <MediaLibrary workspaceId={workspaceId} output={output} />}
+    <AudioEditor file={audio} select={setAudio} clip={clip} publish={setClip}/>
+    {storage && <MediaLibrary workspaceId={workspaceId} output={output} clip={clip} edit={file=>{
+      if(file.type==='audio/wav')setAudio(file);
+      else {reset();setSource({url:URL.createObjectURL(file),video:file.type.startsWith('video/')});}
+    }}/>}
     <h3>On-device speech</h3>
     {voices.length ? <>
       <label>Voice<select value={voice} onChange={event=>setVoice(event.target.value)}>
@@ -112,7 +118,7 @@ export default function MediaEditor({workspaceId, storage}: {workspaceId:string;
   </section>;
 }
 
-function MediaLibrary({workspaceId, output}:{workspaceId:string;output:string}) {
+function MediaLibrary({workspaceId, output,clip,edit}:{workspaceId:string;output:string;clip:string;edit:(file:File)=>void}) {
   const [items,setItems]=useState<ReturnType<typeof mediaItems.parse>>([]);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
@@ -124,20 +130,27 @@ function MediaLibrary({workspaceId, output}:{workspaceId:string;output:string}) 
     if (!response.ok) throw Error();
     return mediaItems.parse((await response.json()).data);
   }
-  async function act(operation:'upload'|'save'|'download'|'delete'|'list', path?:string, file?:File) {
+  async function act(operation:'upload'|'save'|'audio'|'edit'|'download'|'delete'|'list', path?:string, file?:File) {
     setBusy(true);setStatus('');
     try {
       const bucket=createSupabaseBrowserClient().storage.from('thinkframe-media');
-      if (operation==='save' || operation==='upload') {
+      if (operation==='save' || operation==='audio' || operation==='upload') {
+        if (operation==='audio') file=new File([await (await fetch(clip)).blob()],'thinkframe-clip.wav',{type:'audio/wav'});
         if (operation==='save') file=new File([await (await fetch(output)).blob()],'thinkframe-frame.png',{type:'image/png'});
         if (!file || file.size>32*1024*1024 || !file.size) throw Error();
         const [reservation]=await metadata(file);
         if (!reservation) throw Error();
         const result=await bucket.upload(reservation.path,file,{contentType:file.type,upsert:false,cacheControl:'0'});
         if (result.error || result.data.path!==reservation.path) throw Error();
-      } else if (operation==='download' && path) {
+      } else if ((operation==='download'||operation==='edit') && path) {
         const result=await bucket.download(path);
         if (result.error) throw Error();
+        if(operation==='edit'){
+          const mime=result.data.type;
+          if(!['audio/wav','image/png','image/jpeg','image/webp','video/mp4','video/webm'].includes(mime)
+              || result.data.size>33554432)throw Error();
+          edit(new File([result.data],'source',{type:mime}));setStatus('Opened a private copy for local editing.');return;
+        }
         const link=document.createElement('a');
         const url=URL.createObjectURL(result.data);
         link.href=url;link.download='thinkframe.'+path.split('.').at(-1);
@@ -159,13 +172,79 @@ function MediaLibrary({workspaceId, output}:{workspaceId:string;output:string}) 
         const file=event.target.files?.[0];event.target.value='';
         if(file && confirm('Upload this file to private workspace storage?'))void act('upload',undefined,file);
       }}/></label>
+    {clip && <button type="button" onClick={()=>void act('audio')}>Upload exported WAV</button>}
     {output && <button type="button" onClick={()=>void act('save')}>Upload exported PNG</button>}
     <button type="button" onClick={()=>void act('list')}>Refresh private files</button>
     <p role="status">{status}</p>
     {items.map(item=><article key={item.path}>
       <p>{item.title} · {new Date(item.created_at).toLocaleString()}</p>
+      {!item.path.endsWith('.mp3')&&<button type="button" onClick={()=>void act('edit',item.path)}>Open in editor</button>}
       <button type="button" onClick={()=>void act('download',item.path)}>Download</button>
       <button type="button" onClick={()=>{if(confirm('Permanently delete this stored file?'))void act('delete',item.path);}}>Delete</button>
     </article>)}
   </fieldset>;
+}
+
+function AudioEditor({file,select,clip,publish}:{
+  file:File|null;select:(file:File|null)=>void;clip:string;publish:(url:string)=>void;
+}){
+  const [start,setStart]=useState('0');
+  const [end,setEnd]=useState('');
+  const [mono,setMono]=useState(false);
+  const [normalize,setNormalize]=useState(false);
+  const [status,setStatus]=useState('');
+  const [busy,setBusy]=useState(false);
+  const current=useRef<Worker|null>(null);
+  const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  useEffect(()=>()=>{
+    if(clip)URL.revokeObjectURL(clip);
+  },[clip]);
+  useEffect(()=>{
+    setBusy(false);publish('');setStatus('');setStart('0');setEnd('');
+    return ()=>{current.current?.terminate();current.current=null;clearTimeout(timer.current);};
+  },[file,publish]);
+  function stop(message:string){
+    clearTimeout(timer.current);
+    current.current?.terminate();current.current=null;setBusy(false);setStatus(message);
+  }
+  async function convert(){
+    if(!file||current.current)return;
+    if(!file.size||file.size>33554432){setStatus('Choose a WAV file within 32 MiB.');return;}
+    setBusy(true);setStatus('Processing locally…');publish('');
+    let worker:Worker;
+    try {worker=new Worker('/pcm-worker.js');}
+    catch{stop('Background processing unavailable.');return;}
+    current.current=worker;
+    timer.current=setTimeout(()=>stop('Processing timed out.'),30000);
+    worker.onerror=()=>{if(current.current===worker)stop('Could not process audio.');};
+    worker.onmessage=({data})=>{
+      if(current.current!==worker)return;
+      if(data.error){stop('Choose 16-bit mono or stereo PCM WAV and a valid time range.');return;}
+      publish(URL.createObjectURL(new Blob([data.wav],{type:'audio/wav'})));
+      stop(data.seconds.toFixed(2)+' s · '+data.rate+' Hz · '+data.tracks+
+        ' channels · Before normalization, peak '+data.peak.toFixed(3)+' and RMS '+data.rms.toFixed(3));
+    };
+    try{
+      const buffer=await file.arrayBuffer();
+      if(current.current===worker)worker.postMessage({buffer,start:Number(start),end:end?Number(end):null,mono,normalize},[buffer]);
+    }catch{if(current.current===worker)stop('Could not read file.');}
+  }
+  return <section aria-label="Audio editor">
+    <h3>Trim and normalize audio</h3>
+    <fieldset disabled={busy}><legend>16-bit PCM WAV · up to 32 MiB</legend>
+      <label>Source<input type="file" accept=".wav,audio/wav" onChange={e=>{
+        const source=e.target.files?.[0];e.target.value='';if(source)select(source);
+      }}/></label>
+      {file && <p>{file.name}</p>}
+      <label>Start in seconds<input type="number" min="0" step="0.01" value={start} onChange={e=>setStart(e.target.value)}/></label>
+      <label>End in seconds (optional)<input type="number" min="0" step="0.01" value={end} onChange={e=>setEnd(e.target.value)}/></label>
+      <label><input type="checkbox" checked={mono} onChange={e=>setMono(e.target.checked)}/>Mix down to mono</label>
+      <label><input type="checkbox" checked={normalize} onChange={e=>setNormalize(e.target.checked)}/>Normalize peak to 95%</label>
+      <button type="button" disabled={!file} onClick={()=>void convert()}>Create clip</button>
+      <button type="button" onClick={()=>select(null)}>Clear audio</button>
+    </fieldset>
+    {busy&&<button type="button" onClick={()=>stop('Cancelled.')}>Cancel processing</button>}
+    <p role="status">{status}</p>
+    {clip&&<><audio controls src={clip}/><a download="thinkframe-clip.wav" href={clip}>Download WAV</a></>}
+  </section>;
 }
