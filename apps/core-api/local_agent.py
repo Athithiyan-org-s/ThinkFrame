@@ -218,17 +218,22 @@ async def execute_local_plan(
     reauthorize: Callable[[], Awaitable[None]],
     initial: Checkpoint | None = None, save: Save | None = None,
     answer_reference: str | None = None,
+    delegate: Callable[[str, LocalChatRequest], Awaitable[LocalChatResult]] | None = None,
 ) -> LocalPlanResult:
     if (mode not in ("chat", "team") or request.messages[-1].role != "user"
             or sum(len(msg.content.encode()) for msg in request.messages) > MAX_CONTEXT_BYTES):
         raise JobFailure("INVALID_LOCAL_CONTEXT")
 
-    async def call(messages, limit, max_bytes=MAX_RESULT_BYTES):
+    async def call(messages, limit, max_bytes=MAX_RESULT_BYTES, node=None):
         await reauthorize()
         try:
-            result = await runtime.execute(LocalChatRequest(
+            prompt = LocalChatRequest(
                 workspace_id=request.workspace_id, messages=messages, max_output_tokens=limit,
-            ))
+            )
+            if delegate and node:
+                result = await delegate(node, prompt)
+            else:
+                result = await runtime.execute(prompt)
         except LocalUnavailable:
             raise JobFailure("LOCAL_MODEL_UNAVAILABLE") from None
         if (not result.text.strip() or len(result.text.encode()) > max_bytes
@@ -338,7 +343,8 @@ async def execute_local_plan(
             return await call([
                 Message(role="system", content=directive),
                 Message(role="user", content=message),
-            ], limit, MAX_RESULT_BYTES if task.action == "finalize" else SUPPORT_OUTPUT_BYTES)
+            ], limit, MAX_RESULT_BYTES if task.action == "finalize" else SUPPORT_OUTPUT_BYTES,
+                node=None if task.action == "finalize" else task.task_id)
 
         batch_outputs = {}
         missed = list(checkpoint.missed)

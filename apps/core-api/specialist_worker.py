@@ -1,0 +1,93 @@
+"""Optional isolated PostgreSQL consumers for bounded local specialist calls."""
+import asyncio
+import json
+import os
+from typing import Literal
+from uuid import UUID, uuid4
+
+import httpx
+from pydantic import Field, ValidationError
+
+from durable_worker import WorkerRPC, WorkerUnavailable
+from local_agent import Strict, TaskId, SUPPORT_OUTPUT_BYTES
+from local_inference import LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
+from local_run_contracts import enabled
+
+
+class SpecialistRPC(WorkerRPC):
+    _names = frozenset({"local_specialist"})
+
+
+class Assignment(Strict):
+    id: UUID
+    node: TaskId
+    fence: int = Field(ge=0)
+    claim: UUID
+    request: LocalChatRequest
+
+
+class Observation(Strict):
+    state: Literal["pending", "running", "completed", "failed"]
+    result: LocalChatResult | None = None
+
+
+def distributed():
+    return enabled() and os.getenv("THINKFRAME_DISTRIBUTED_SPECIALISTS") == "true"
+
+
+async def collect(rpc, binding, node, request=None):
+    params = {**binding, "p_node":node}
+    if request is not None:
+        await rpc("local_specialist", {**params, "p_op":"publish", "p_data":request.model_dump(mode="json")})
+        from redis_coordination import signal_job
+        await signal_job()
+    for _ in range(145):
+        snapshot = Observation.model_validate_json(await rpc("local_specialist", {**params, "p_op":"observe"}))
+        if snapshot.state == "completed" and snapshot.result:
+            if snapshot.result.completion_tokens > 256 or len(snapshot.result.text.encode()) > SUPPORT_OUTPUT_BYTES:
+                raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")
+            return snapshot.result
+        if request is None or snapshot.state == "failed":
+            break
+        await asyncio.sleep(0.5)
+    raise LocalUnavailable("SPECIALIST_UNAVAILABLE")
+
+
+async def serve():
+    from local_run_worker import connection
+    if not distributed():
+        raise RuntimeError("Specialist dispatch disabled")
+    origin, key = connection()
+    worker = str(uuid4())
+    runtime = LocalInference()
+    async with httpx.AsyncClient(base_url=origin, headers={"apikey":key, "Authorization":"Bearer "+key},
+                                 trust_env=False, follow_redirects=False, timeout=10) as client:
+        rpc = SpecialistRPC(client)
+        while True:
+            try:
+                raw = await rpc("local_specialist", {"p_op":"claim", "p_worker":worker})
+                if json.loads(raw) == {}:
+                    await asyncio.sleep(0.75)
+                    continue
+                job = Assignment.model_validate_json(raw)
+                binding = {"p_worker":worker, "p_id":str(job.id), "p_node":job.node,
+                           "p_claim":str(job.claim), "p_fence":job.fence}
+                try:
+                    if job.request.max_output_tokens > 256 or len(job.request.messages) != 2:
+                        raise LocalUnavailable("INVALID_ASSIGNMENT")
+                    response = await runtime.execute(job.request)
+                    if (len(response.text.encode()) > SUPPORT_OUTPUT_BYTES or not response.text.strip()
+                            or response.completion_tokens > job.request.max_output_tokens):
+                        raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")
+                except LocalUnavailable:
+                    await rpc("local_specialist", {**binding, "p_op":"fail"})
+                    continue
+                await rpc("local_specialist", {**binding, "p_op":"complete",
+                                               "p_data":response.model_dump(mode="json")})
+            except (WorkerUnavailable, ValidationError, ValueError):
+                # The worker must never replay an ambiguous claim or completion.
+                await asyncio.sleep(2)
+
+
+if __name__ == "__main__":
+    asyncio.run(serve())

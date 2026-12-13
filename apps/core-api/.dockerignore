@@ -88,6 +88,7 @@
 !local_run_contracts.py
 !local_run_api.py
 !local_run_worker.py
+!specialist_worker.py
 
 !approval_api.py
 

@@ -10,15 +10,16 @@ from uuid import uuid4
 
 import httpx
 from worker_secret import worker_secret
+from specialist_worker import collect, distributed
 from local_agent import Checkpoint, Strict, execute_local_plan
 from durable_worker import DurableWorker, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore, WorkerUnavailable
-from local_inference import LocalChatRequest, LocalInference
+from local_inference import LocalChatRequest, LocalInference, LocalUnavailable
 from local_run_contracts import Context, enabled, local_database
 from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint"}
+    _names = WorkerRPC._names | {"read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
 
 
 class StoredCheckpoint(Strict):
@@ -77,10 +78,31 @@ def make_handler(rpc,store,worker_id):
                     raise JobOutcomeUnknown
                 version = written.version
 
+            async def delegate(node, request):
+                return await collect(rpc, binding, node, request)
+
+            initial = stored.snapshot
+            if distributed() and initial and initial.started and "answer" not in initial.started:
+                # The SQL reply may have committed before the root lost its
+                # lease. Fold only completed specialist results into the DAG.
+                recovered = {}
+                for node in initial.started:
+                    try:
+                        recovered[node] = await collect(rpc, binding, node)
+                    except LocalUnavailable:
+                        continue
+                if recovered:
+                    initial = initial.update(
+                        outputs=initial.outputs | recovered,
+                        started=[key for key in initial.started if key not in recovered],
+                    )
+                    await save(initial)
+
             result = await execute_local_plan(runtime, LocalChatRequest(
                 workspace_id=job.workspace_id, messages=context.messages,
                 max_output_tokens=context.max_output,
-            ), mode=context.mode, reauthorize=authorize, initial=stored.snapshot, save=save)
+            ), mode=context.mode, reauthorize=authorize, initial=initial, save=save,
+                delegate=delegate if distributed() else None)
         except WorkerUnavailable:
             # The fenced checkpoint may have committed before transport failed.
             # Leave the existing lease eligible for bounded recovery.
