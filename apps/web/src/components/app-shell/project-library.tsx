@@ -1,5 +1,6 @@
 'use client';
 
+import ArtifactDelivery from './artifact-delivery';
 import ProjectBoard from './project-board';
 import { useState } from 'react';
 import { contentSchema, libraryCommand, versions, type LibraryCommand, type Version } from '@/lib/library';
@@ -54,6 +55,7 @@ export default function ProjectLibrary({workspaceId, kind, read, open, disabled}
   return <details><summary>Project library · {kind} versions</summary>
     <fieldset disabled={disabled || busy}>
       <legend>Private local storage</legend>
+      {kind === "artifact" && <ArtifactDelivery key={workspaceId} workspaceId={workspaceId} saved={base}/>}
       {kind === "artifact" && <ProjectBoard workspaceId={workspaceId} saved={base} copy={content=>{setBase(null);open(content);}}/>}
       <label>Project<input value={project} maxLength={80} onChange={event => setProject(event.target.value)} /></label>
       <label>Title<input value={title} maxLength={100} onChange={event => setTitle(event.target.value)} /></label>

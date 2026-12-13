@@ -8,6 +8,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from artifact_dispatch import Delivery, Inbox, enabled as delivery_enabled
 from knowledge_context import authorize_workspace
 from local_agent import AgentPolicy
 from local_inference import enabled as inference_enabled
@@ -122,11 +123,11 @@ class BoardView(Record):
     artifacts: list[Version] | None = Field(default=None, max_length=20)
 
 
-Command = Annotated[Board | Page | History | Change | Save, Field(discriminator="operation")]
+Command = Annotated[Delivery | Board | Page | History | Change | Save, Field(discriminator="operation")]
 
 
 def install_library_routes(app, credentials, authenticated_user, client):
-    @app.post("/v1/library", response_model=list[Version] | BoardView, response_model_exclude_none=True)
+    @app.post("/v1/library", response_model=list[Version] | BoardView | Inbox, response_model_exclude_none=True)
     async def library(body: Command, authorization: Bearer):
         origin, headers = credentials(authorization)
         available = workflow_enabled() and tools_enabled() if body.kind == "workflow" else inference_enabled()
@@ -136,6 +137,16 @@ def install_library_routes(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, Delivery):
+                    if not delivery_enabled():
+                        raise HTTPException(404, "Unavailable")
+                    inbox = await rpc(upstream, headers, "artifact_delivery", {
+                        "p_workspace": str(body.workspace_id),
+                        "p_command": body.model_dump(mode="json", exclude_none=True),
+                    }, Inbox)
+                    if not inbox.matches(body, actor):
+                        raise HTTPException(502, "Invalid delivery scope")
+                    return inbox
                 if isinstance(body, Board):
                     view = await rpc(upstream, headers, "project_board", {
                         "p_workspace": str(body.workspace_id),

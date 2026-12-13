@@ -48,3 +48,25 @@ export const boardView=z.object({
 }).strict();
 export type BoardAction=z.infer<typeof boardAction>;
 export type BoardView=z.infer<typeof boardView>;
+
+const host = z.string().max(253).regex(/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,63}$/);
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const delivery = {workspace_id:uuid, operation:z.literal('delivery'),kind:z.literal('artifact')};
+export const deliveryCommand = z.union([
+  z.object({...delivery,action:z.literal('list')}).strict(),
+  z.object({...delivery,action:z.literal('review'),id:uuid}).strict(),
+  z.object({...delivery,action:z.literal('request'),id:uuid,host,artifact:uuid,
+    revision:z.number().int().positive(),content:z.object({studio:z.string(),text:z.string()}).strict(),consent:z.literal(true)}).strict(),
+  z.object({...delivery,action:z.enum(['approve','reject','queue','revoke']),id:uuid,host,digest,consent:z.literal(true)}).strict(),
+]);
+export const inboxSchema=z.object({
+  workspace_id:uuid,actor_id:uuid,admin:z.boolean(),destination:host.optional(),body:z.string().max(32000).optional(),
+  entries:z.array(z.object({
+    workspace_id:uuid,id:uuid,artifact:uuid,revision:z.number().int().positive(),host,author:uuid,
+    digest,reviewer:uuid.optional(),saved_at:z.string(),created_at:z.string(),expires_at:z.string(),
+    decided_at:z.string().optional(),queued_at:z.string().optional(),sent_at:z.string().optional(),closed_at:z.string().optional(),
+    state:z.enum(['pending','approved','rejected','revoked','queued','sending','accepted','unknown','expired']),
+  }).strict()).max(50),
+}).strict();
+export type Inbox=z.infer<typeof inboxSchema>;
+export type DeliveryCommand=z.infer<typeof deliveryCommand>;
