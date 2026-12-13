@@ -31,7 +31,15 @@ export const mediaItems = z.array(z.object({
   ...scope, actor_id:id, created_at:z.string(), title:z.string().min(1).max(240),
   path:z.string().regex(/^[0-9a-f-]{36}[/][0-9a-f-]{36}[/][0-9a-f-]{36}[.](png|jpg|webp|mp4|webm|wav|mp3)$/),
 }).strict()).max(20);
+const audioPath=z.string().regex(/^[0-9a-f-]{36}[/][0-9a-f-]{36}[/][0-9a-f-]{36}[.]wav$/);
+export const speechHistory=z.array(z.object({
+  ...target,actor_id:id,path:audioPath,model:z.string().regex(/^[0-9a-f]{64}$/),
+  state:z.enum(['queued','running','succeeded','cancelled','failed','reconciliation_required']),
+  expires_at:z.string(),text:z.string().max(4096).nullable(),
+}).strict().refine(row=>row.text===null||row.state==='succeeded')).max(20);
 export const workflowCommand = z.discriminatedUnion('operation', [
+  z.object({...scope,operation:z.literal('speech'),action:z.enum(['submit','list','erase','cancel']),
+    id:id.optional(),path:audioPath.optional(),consent:z.literal(true).optional()}).strict(),
   z.object({...scope,operation:z.literal('media_list')}).strict(),
   z.object({...scope,operation:z.literal('media_reserve'), title:z.string().min(1).max(120),
     mime:z.enum(['image/png','image/jpeg','image/webp','audio/wav','audio/mpeg','video/mp4','video/webm'])}).strict(),

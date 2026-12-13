@@ -16,8 +16,9 @@ async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Prom
   return z.object({data:z.unknown()}).parse(await response.json()).data;
 }
 const terminal=new Set(['succeeded','failed','cancelled','reconciliation_required']);
-export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false,adaptiveSchedules=false,objectives=false,storage=false}:{
+export default function WorkflowWorkspace({speech=false,workspaceId,schedules,mediaOnly=false,adaptiveSchedules=false,objectives=false,storage=false}:{
   storage?:boolean;
+  speech?:boolean;
   objectives?:boolean;
   adaptiveSchedules?:boolean;
   workspaceId:string;
@@ -147,7 +148,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
   }
   return <section aria-label={mediaOnly?'Media inspection':'Workflow builder'}>
     <h2>{mediaOnly?'Media inspection':'Workflow builder'}</h2>
-    {mediaOnly && <MediaEditor workspaceId={workspaceId} storage={storage} />}
+    {mediaOnly && <MediaEditor transcription={speech} workspaceId={workspaceId} storage={storage} />}
     {mediaOnly
       ? <p>Queue a local header inspection for a small PNG, PCM WAV or MP4 sample. Results appear in workflow history.</p>
       : <p>Chain up to eight local pure-tool steps. No external actions, arbitrary code or hosted model calls.</p>}

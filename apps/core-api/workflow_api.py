@@ -1,6 +1,9 @@
 """Caller-scoped submission, read, and cancellation of durable pure-tool workflows."""
 import asyncio
 import os
+import re
+from local_run_contracts import local_database
+from redis_coordination import signal_job
 from typing import Annotated, Literal
 from uuid import UUID
 from datetime import datetime
@@ -65,6 +68,28 @@ class MediaItem(BaseModel):
     path: str = Field(pattern=r"^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|mp4|webm|wav|mp3)$")
 
 
+class SpeechCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["speech"]
+    workspace_id: UUID
+    action: Literal["submit","list","cancel","erase"]
+    id: UUID | None = None
+    path: str | None = Field(default=None,pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.wav$")
+    consent: bool = Field(default=False,strict=True)
+
+
+class SpeechJob(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    workspace_id: UUID
+    actor_id: UUID
+    path: str = Field(pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.wav$")
+    model: str = Field(pattern=r"^[a-f0-9]{64}$")
+    state: Literal["queued","running","succeeded","failed","cancelled","reconciliation_required"]
+    expires_at: datetime
+    text: str | None = Field(max_length=4096,repr=False)
+
+
 class WorkflowTemplate(WorkflowPlan):
     id: Literal["text-summary", "json-inventory"]
     title: str = Field(min_length=1, max_length=80)
@@ -94,11 +119,11 @@ class CancelStatus(BaseModel):
     status: Literal["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"]
 
 
-Command = Annotated[Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
+Command = Annotated[SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
 
 
 def install_workflow_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflows",response_model=DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem],
+    @app.post("/v1/workflows",response_model=DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob],
               response_model_exclude_none=False)
     async def workflow(body: Command,authorization: Bearer):
         if not enabled() or not tools_enabled():
@@ -108,6 +133,33 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
         try:
             async with asyncio.timeout(10),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
+                if isinstance(body, SpeechCommand):
+                    if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")!="true":
+                        raise HTTPException(404, "Speech storage unavailable")
+                    await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                    digest = os.getenv("THINKFRAME_SPEECH_DIGEST","")
+                    prefix = f"{body.workspace_id}/{actor}/"
+                    if body.action=="submit":
+                        if (os.getenv("THINKFRAME_LOCAL_SPEECH")!="true"
+                                or os.getenv("THINKFRAME_SPEECH_WORKSPACE")!=str(body.workspace_id)
+                                or not re.fullmatch("[0-9a-f]{64}",digest)):
+                            raise HTTPException(404,"Speech unavailable")
+                        if not body.path or not body.path.startswith(prefix) or not body.consent:
+                            raise HTTPException(403,"Private audio and explicit consent required")
+                    rows=await rpc(upstream,headers,"speech_jobs",{
+                        **params,"p_id":str(body.id) if body.id else None, "p_action":body.action,
+                        "p_path":body.path,"p_model":digest if body.action=="submit" else None,
+                        "p_consent":body.consent},list[SpeechJob])
+                    if (len(rows)>20 or len({row.id for row in rows})!=len(rows)
+                            or any(row.actor_id!=actor or row.workspace_id!=body.workspace_id
+                                   or not row.path.startswith(prefix) or row.text is not None and row.state!="succeeded"
+                                   for row in rows)):
+                        raise HTTPException(502,"Invalid speech history")
+                    if body.action=="submit":
+                        if not any((row.id,row.path,row.model)==(body.id,body.path,digest) for row in rows):
+                            raise HTTPException(502,"Invalid speech submission")
+                        await signal_job()
+                    return rows
                 if isinstance(body, (MediaList, MediaReserve)):
                     if os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") != "true":
                         raise HTTPException(404, "Media storage disabled")

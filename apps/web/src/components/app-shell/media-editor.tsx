@@ -1,11 +1,12 @@
 'use client';
 
 import { createSupabaseBrowserClient } from '@/server/supabase/browser';
+import SpeechJobs from './speech-jobs';
 import VideoExport from './video-export';
 import { mediaItems } from '@/lib/workflows';
 import { useEffect, useRef, useState } from 'react';
 
-export default function MediaEditor({workspaceId, storage}: {workspaceId:string; storage:boolean}) {
+export default function MediaEditor({workspaceId, storage, transcription}: {workspaceId:string; storage:boolean;transcription:boolean}) {
   const [source, setSource] = useState<{url:string; video:boolean} | null>(null);
   const [audio,setAudio]=useState<File|null>(null);
   const [movie,setMovie]=useState('');
@@ -97,7 +98,7 @@ export default function MediaEditor({workspaceId, storage}: {workspaceId:string;
     <p role="status">{notice}</p>
     <VideoExport source={source?.video ? source.url : null} output={movie} publish={setMovie}/>
     <AudioEditor file={audio} select={setAudio} clip={clip} publish={setClip}/>
-    {storage && <MediaLibrary movie={movie} workspaceId={workspaceId} output={output} clip={clip} edit={file=>{
+    {storage && <MediaLibrary transcription={transcription} movie={movie} workspaceId={workspaceId} output={output} clip={clip} edit={file=>{
       if(file.type==='audio/wav')setAudio(file);
       else {reset();setSource({url:URL.createObjectURL(file),video:file.type.startsWith('video/')});}
     }}/>}
@@ -121,7 +122,7 @@ export default function MediaEditor({workspaceId, storage}: {workspaceId:string;
   </section>;
 }
 
-function MediaLibrary({workspaceId, output,clip,movie,edit}:{workspaceId:string;movie:string;output:string;clip:string;edit:(file:File)=>void}) {
+function MediaLibrary({workspaceId, output,clip,movie,edit,transcription}:{transcription:boolean;workspaceId:string;movie:string;output:string;clip:string;edit:(file:File)=>void}) {
   const [items,setItems]=useState<ReturnType<typeof mediaItems.parse>>([]);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
@@ -181,6 +182,7 @@ function MediaLibrary({workspaceId, output,clip,movie,edit}:{workspaceId:string;
     {output && <button type="button" onClick={()=>void act('save')}>Upload exported PNG</button>}
     <button type="button" onClick={()=>void act('list')}>Refresh private files</button>
     <p role="status">{status}</p>
+    {transcription&&<SpeechJobs key={items.map(item=>item.path).join(',')} items={items} workspaceId={workspaceId}/>}
     {items.map(item=><article key={item.path}>
       <p>{item.title} · {new Date(item.created_at).toLocaleString()}</p>
       {!item.path.endsWith('.mp3')&&<button type="button" onClick={()=>void act('edit',item.path)}>Open in editor</button>}
