@@ -19,11 +19,14 @@ class SpecialistRPC(WorkerRPC):
     _names = frozenset({"local_specialist"})
 
 
-class Assignment(Strict):
+class Reservation(Strict):
     id: UUID
     node: TaskId
     fence: int = Field(ge=0)
     claim: UUID
+
+
+class Assignment(Reservation):
     request: LocalChatRequest
 
 
@@ -73,13 +76,16 @@ async def serve():
         rpc = SpecialistRPC(client)
         while True:
             try:
-                raw = await rpc("local_specialist", {"p_op":"claim", "p_worker":worker})
+                raw = await rpc("local_specialist", {"p_op":"reserve", "p_worker":worker})
                 if json.loads(raw) == {}:
                     await asyncio.sleep(0.75)
                     continue
-                job = Assignment.model_validate_json(raw)
-                binding = {"p_worker":worker, "p_id":str(job.id), "p_node":job.node,
-                           "p_claim":str(job.claim), "p_fence":job.fence}
+                ticket = Reservation.model_validate_json(raw)
+                binding = {"p_worker":worker, "p_id":str(ticket.id), "p_node":ticket.node,
+                           "p_claim":str(ticket.claim), "p_fence":ticket.fence}
+                job = Assignment.model_validate_json(await rpc("local_specialist", {**binding,"p_op":"start"}))
+                if ticket.model_dump()!=job.model_dump(exclude={"request"}):
+                    raise WorkerUnavailable("Unexpected specialist identity")
                 try:
                     if job.request.max_output_tokens > 256 or len(job.request.messages) != 2:
                         raise LocalUnavailable("INVALID_ASSIGNMENT")
