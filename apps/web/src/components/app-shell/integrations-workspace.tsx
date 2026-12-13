@@ -1,8 +1,9 @@
 'use client';
+import GitHubProfile from './github-profile';
 import Link from 'next/link';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {localStatus,type LocalStatus} from '@/lib/local-status';
-export default function IntegrationsWorkspace({workspaceId,local,gemini,workflows,approvals}:{workspaceId:string;local:boolean;gemini:boolean;workflows:boolean;approvals:boolean}){
+export default function IntegrationsWorkspace({workspaceId,local,gemini,workflows,approvals,github}:{github?:boolean;workspaceId:string;local:boolean;gemini:boolean;workflows:boolean;approvals:boolean}){
   const [status,setStatus]=useState<LocalStatus|null>(null);
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
@@ -23,6 +24,7 @@ export default function IntegrationsWorkspace({workspaceId,local,gemini,workflow
   useEffect(()=>{void load();return()=>{request.current?.abort();request.current=null;};},[load]);
   return <section aria-label="Integration settings">
     <h2>Integrations</h2>
+    {github && <GitHubProfile workspaceId={workspaceId} />}
     <p>Only explicitly supported connections are available. There is no arbitrary connector installation or paid fallback.</p>
     <article className="feedback"><h3>Google Gemini</h3>
       <p>{gemini?'Workspace connection settings enabled. Credential verification and inference eligibility are separate.':'Connection settings disabled.'}</p>

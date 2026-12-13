@@ -40,6 +40,8 @@ def route_allowed(method: str, path: str) -> bool:
     if method in ("PUT","DELETE") and _WORKSPACE.fullmatch(path) is not None and path.endswith("/gemini-connection"):
         return os.getenv("THINKFRAME_GRPC_GEMINI_CONNECTION_ENABLED") == "true"
     if method == "POST":
+        if path == "/v1/github-profile":
+            return os.getenv("THINKFRAME_GRPC_GITHUB_PROFILE_ENABLED") == "true"
         if path == "/v1/gemini/chats":
             return os.getenv("THINKFRAME_GRPC_GEMINI_CHAT_ENABLED") == "true"
         if path in {"/v1/local/chat","/v1/local/chat-stream","/v1/local/context-chat","/v1/local/runs"}:
