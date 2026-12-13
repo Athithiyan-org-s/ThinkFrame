@@ -64,6 +64,15 @@ struct GeminiView: View {
                 if !streamNotice.isEmpty { Text(streamNotice).font(.caption) }
                 RunNotificationControl(enabled:$runAlerts)
             }
+            if available && membership.role != "viewer" {
+                ConversationIndex(api:api,workspace:membership.id) { id, isObjective in
+                    if isObjective { Task { await openObjective(id) } }
+                    else {
+                        objective = nil; thread = id; offset = 0
+                        Task { await reload() }
+                    }
+                }.disabled(busy || pending != nil)
+            }
             Section("Gemini chat") {
                 Text("One explicitly authorized model. Answers remain private until an independent zero-cost receipt permits release. No paid fallback.").font(.footnote)
                 if available && membership.role != "viewer" {

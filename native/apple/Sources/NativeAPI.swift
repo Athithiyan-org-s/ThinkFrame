@@ -463,6 +463,30 @@ actor NativeAPI {
         return try await request(endpoint("ThinkFrameAPIOrigin", path: "/v1/gemini/chats"),
                                  method: "POST", bearer: access(), body: body)
     }
+    func searchIndex(workspace:UUID,query:String,archived:Bool) async throws -> [IndexEntry] {
+        let data = try await geminiRequest(workspace:workspace,values:["operation":"browse","query":query,"archived":archived])
+        let rows = try JSONDecoder().decode([IndexEntry].self,from:data)
+        guard rows.count <= 100, Set(rows.map(\.id)).count == rows.count, Set(rows.map(\.actor_id)).count <= 1,
+              rows.allSatisfy({ row in
+                  row.workspace_id == workspace && row.archived == archived && row.turn_count > 0 &&
+                  row.revision >= 0 && (row.title?.count ?? 0) <= 100 && row.preview.count <= 100 &&
+                  row.conversation_stamp.range(of:"^[0-9a-f]{32}$",options:.regularExpression) != nil
+              }) else { throw APIError.invalidResponse }
+        return rows
+    }
+
+    func updateIndex(workspace:UUID,row:IndexEntry,title:String,pin:Bool,archive:Bool,group:Bool) async throws {
+        guard row.workspace_id == workspace, (0..<2147483647).contains(row.revision) else { throw APIError.invalidResponse }
+        var values:[String:Any] = ["operation":"organize","id":row.id.uuidString.lowercased(),
+                                   "title":title,"pinned":pin,"archived":archive,"revision":row.revision]
+        if group { values["conversation_stamp"] = row.conversation_stamp }
+        let data = try await geminiRequest(workspace:workspace,values:values)
+        let result = try JSONDecoder().decode([IndexEntry].self,from:data)
+        guard result.count == 1, let item = result.first, item.workspace_id == workspace, item.id == row.id,
+              item.actor_id == row.actor_id, item.revision == row.revision+1, item.pinned == pin,
+              item.archived == archive else { throw APIError.invalidResponse }
+    }
+
     func alternatives(workspace: UUID, source: GeminiRun) async throws -> [GeminiAlternative] {
         try source.validate(workspace: workspace)
         let data = try await geminiRequest(workspace: workspace, values: [

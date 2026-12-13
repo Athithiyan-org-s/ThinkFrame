@@ -219,6 +219,12 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             }
         }
         item {
+            if(available && workspace.role!="viewer")ConversationIndex(api,workspace.id,!busy && pending==null){ id,isObjective ->
+                if(isObjective)openObjective(id)
+                else {objective=null;thread=id;offset=0;scope.launch{reload()}}
+            }
+        }
+        item {
             if(available) objective?.let { view ->
                 if(view.reason==null && (view.state in setOf("ready","waiting") ||
                     view.localOutcome=="pending" || view.localJob!=null)) OutlinedButton({

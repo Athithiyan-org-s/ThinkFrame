@@ -332,6 +332,43 @@ class NativeApi(context: Context) {
         return GeminiRun(id,state,prompt,model,maxOutput,answerState,answer,tokens,row.optString("error_code").takeUnless { it.isEmpty() || it=="null" },UUID.fromString(row.getString("actor_id")).toString(),
             usage?.getInt("total_tokens"), if(row.isNull("queue_to_answer_ms")) null else row.getLong("queue_to_answer_ms").also { require(it>=0) }, timing)
     }
+    private fun parseIndex(row:JSONObject,workspace:String):IndexEntry {
+        require(row.getString("workspace_id")==workspace)
+        val stamp=row.getString("conversation_stamp")
+        val count=row.getInt("turn_count")
+        val revision=row.getInt("revision")
+        require(Regex("[0-9a-f]{32}").matches(stamp) && count>0 && revision>=0)
+        return IndexEntry(UUID.fromString(row.getString("id")).toString(),
+            UUID.fromString(row.getString("actor_id")).toString(), stamp,count,revision,
+            if(row.isNull("title")) "" else row.getString("title"),row.getString("preview"),
+            row.getBoolean("pinned"),row.getBoolean("archived"),row.getBoolean("objective"))
+    }
+
+    suspend fun searchIndex(workspace:String,query:String,archived:Boolean):List<IndexEntry> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val body=JSONObject().put("operation","browse").put("query",query).put("archived",archived)
+            val rows=JSONArray(geminiRequest(workspace,body))
+            require(rows.length()<=100)
+            List(rows.length()){i->parseIndex(rows.getJSONObject(i),workspace)}.also { list ->
+                require(list.all { it.archived==archived } && list.distinctBy { it.id }.size==list.size &&
+                    list.map { it.actor }.distinct().size<=1)
+            }
+        }
+    }
+
+    suspend fun updateIndex(workspace:String,row:IndexEntry,title:String,pin:Boolean,archive:Boolean,group:Boolean)=withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val body=JSONObject().put("operation","organize").put("id",row.id).put("revision",row.revision)
+                .put("title",title).put("archived",archive).put("pinned",pin)
+            if(group)body.put("conversation_stamp",row.stamp)
+            val result=JSONArray(geminiRequest(workspace,body))
+            require(result.length()==1)
+            val next=parseIndex(result.getJSONObject(0),workspace)
+            require(next.id==row.id && next.actor==row.actor && next.revision==row.revision+1 &&
+                next.pinned==pin && next.archived==archive)
+        }
+    }
+
     suspend fun alternatives(workspace:String,source:GeminiRun):List<GeminiAlternative> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val row=JSONObject(geminiRequest(workspace,JSONObject().put("operation","routes").put("source_id",source.id)))
