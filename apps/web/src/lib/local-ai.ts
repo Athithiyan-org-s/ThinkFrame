@@ -15,7 +15,7 @@ export const localCommand = z.discriminatedUnion('operation', [
   z.object({
     ...scope, operation: z.literal('direct'), mode, prompt,
     max_output: maxOutput, use_documents: z.boolean(), use_memories: z.boolean(),
-    task: z.enum(['research','coding','documents','data']).optional(), data_csv: z.string().max(16384).optional(),
+    task: z.enum(['research','coding','documents','data','creative']).optional(), data_csv: z.string().max(16384).optional(),
   }).strict(),
   z.object({ ...scope, operation: z.literal('read'), id }).strict(),
   z.object({ ...scope, operation: z.literal('cancel'), id }).strict(),

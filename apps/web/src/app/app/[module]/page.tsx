@@ -31,7 +31,7 @@ export default async function ModulePlaceholder({
   const gemini = (module === 'chat' || module === 'compare') && geminiChatAvailable();
   const geminiAgent = ['agents', 'agent-teams', 'gemini-agents'].includes(module) && geminiChatAvailable();
   const geminiContext = module === 'gemini-context' && geminiContextAvailable();
-  const task = module === 'research' || module === 'coding' || module === 'documents' || module === 'data' ? module : null;
+  const task = module === 'research' || module === 'coding' || module === 'documents' || module === 'data' || module === 'creative' ? module : null;
   const local = (task || ['chat', 'agents', 'agent-teams', 'local-ai'].includes(module))
     ? localMode() : null;
   const workflow=module==='workflows'&&workflowsAvailable();

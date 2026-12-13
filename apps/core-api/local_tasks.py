@@ -7,8 +7,9 @@ from decimal import Decimal, InvalidOperation, localcontext
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
-Task = Literal["research", "coding", "documents", "data"]
+Task = Literal["research", "coding", "documents", "data", "creative"]
 DIRECTIVES = {
+    "creative": "Develop text-based concepts, scripts, copy or storyboards for the requested audience and format. Clearly identify draft material and any requested media that was not generated.",
     "research": "Answer using supplied reference data and the user's notes. Separate evidence, inference and uncertainty. Cite document ID and excerpt ordinal when using retrieved text. Never invent sources or claim to have browsed the internet.",
     "coding": "Explain or draft code as text only. Identify assumptions, edge cases and safe usage. Do not claim to execute code, inspect a repository or run tests.",
     "documents": "Draft, revise or summarize the supplied material. Preserve factual details, mark missing information and avoid inventing references or approvals.",

@@ -2,9 +2,10 @@
 import {useEffect,useRef,useState} from 'react';
 import {directResult,type DirectResult} from '@/lib/local-ai';
 
-type Task='research'|'coding'|'documents'|'data';
-const titles:Record<Task,string>={research:'Research',coding:'Coding',documents:'Documents',data:'Data analysis'};
+type Task='research'|'coding'|'documents'|'data'|'creative';
+const titles:Record<Task,string>={research:'Research',coding:'Coding',documents:'Documents',data:'Data analysis',creative:'Creative'};
 const descriptions:Record<Task,string>={
+  creative:'Develop text concepts, scripts, copy and storyboards from a brief.',
   research:'Synthesize supplied notes and optional visible knowledge. No live web browsing.',
   coding:'Explain or draft code without running it or accessing a repository.',
   documents:'Draft, revise or summarize text. No automatic publishing or file modification.',
@@ -66,6 +67,11 @@ export default function ProductivityWorkspace({workspaceId,task,semantic}:{works
       </section>}
       <h3>Local model response</h3><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{result.result.text}</pre>
       <p>{result.result.completion_tokens} output tokens · No hosted provider charge</p>
+      {'steps' in result.result && result.result.incomplete_tasks && (
+        <p role="status">Some specialist assignments could not be completed.</p>
+      )}
+      <a download="thinkframe-output.txt"
+        href={'data:text/plain;charset=utf-8,' + encodeURIComponent(result.result.text)}>Download text</a>
       {(result.documents.length>0||result.memory_ids.length>0)&&<section><h3>Retrieved references</h3>
         {result.documents.map(d=><p key={d.document_id+d.revision+d.ordinal}>Document {d.document_id} · revision {d.revision} · excerpt {d.ordinal}</p>)}
         {result.memory_ids.map(id=><p key={id}>Memory {id}</p>)}

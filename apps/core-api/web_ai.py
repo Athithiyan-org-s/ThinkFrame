@@ -10,7 +10,7 @@ import os
 import re
 from datetime import UTC, datetime, timedelta
 from html import escape
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request
@@ -22,7 +22,7 @@ TERMINAL = {"succeeded", "failed", "cancelled", "reconciliation_required"}
 STATES = TERMINAL | {"queued", "running"}
 PROVIDERS = ("gemini", "openrouter", "groq", "deepseek")
 MODALITIES = ("text", "image", "audio", "video", "file", "embeddings", "rerank", "speech", "transcription", "decisions")
-FEATURES = {"integrations": "Integrations", "research": "Research", "coding": "Coding", "documents": "Documents", "data": "Data analysis", "chat": "Chat", "compare": "Compare", "agents": "Agent Studio", "agent-teams": "Agent teams", "workflows": "Workflows", "approvals": "Approvals", "local-ai": "Local AI", "gemini-chat": "Gemini chat", "gemini-compare": "Gemini comparison", "gemini-agents": "Gemini Agent Studio", "gemini-context": "Gemini private context", "knowledge": "Knowledge and memory", "ai-settings": "Gemini connection", "activity": "Workspace activity", "usage": "Workspace usage", "team": "Workspace team", "settings": "Workspace settings"}
+FEATURES = {"creative": "Creative", "integrations": "Integrations", "research": "Research", "coding": "Coding", "documents": "Documents", "data": "Data analysis", "chat": "Chat", "compare": "Compare", "agents": "Agent Studio", "agent-teams": "Agent teams", "workflows": "Workflows", "approvals": "Approvals", "local-ai": "Local AI", "gemini-chat": "Gemini chat", "gemini-compare": "Gemini comparison", "gemini-agents": "Gemini Agent Studio", "gemini-context": "Gemini private context", "knowledge": "Knowledge and memory", "ai-settings": "Gemini connection", "activity": "Workspace activity", "usage": "Workspace usage", "team": "Workspace team", "settings": "Workspace settings"}
 
 
 def e(value: object) -> str:
@@ -996,6 +996,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if not isinstance(data.get('text'),str) or len(data['text'].encode())>12000:
                 bad_core()
             content+='<h2>Response</h2><pre>'+e(data['text'])+'</pre>'
+            content+=link(path+'/download', 'Download response')
             if result['mode']=='team' or len(data.get('steps', [])) > 1 or data.get('incomplete_tasks'):
                 content+='<h2>Agent activity</h2>'+listing([e(item.get('role'))+'<pre>'+e(item.get('text'))+'</pre>' for item in rows(data.get('steps'),3)])
             if data.get('incomplete_tasks'):
@@ -1020,6 +1021,24 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             return await local_run_read(session, str(workspace_id), str(run_id))
         return await streams.response(request, load, kind="local")
 
+    @app.get('/app/workspaces/{workspace_id}/local-runs/{run_id}/download')
+    async def local_run_download(request: Request, workspace_id: UUID, run_id: UUID):
+        from fastapi.responses import PlainTextResponse
+
+        session, _ = await access(request, workspace_id)
+        run = await local_run_read(session, str(workspace_id), str(run_id))
+        if run['state'] != 'succeeded' or run.get('result') is None:
+            raise HTTPException(404, 'Response unavailable')
+        result = record(run['result'])
+        output = result.get('text')
+        if not isinstance(output, str) or not 1 <= len(output.encode()) <= 12000:
+            bad_core()
+        return PlainTextResponse(output, headers={
+            'Content-Disposition': 'attachment; filename="thinkframe-response.txt"',
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+        })
+
     @app.post('/app/workspaces/{workspace_id}/local-runs/{run_id}/{operation}')
     async def local_run_action(request: Request,workspace_id: UUID,run_id: UUID,operation: str):
         operation=choice(operation,('cancel','forget'))
@@ -1040,7 +1059,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         return redirect(workspace_path(workspace,'local-runs/'+identifier))
 
     # Fixed productivity tasks share the local context pipeline, never a hosted model.
-    task_titles={'research':'Research','coding':'Coding','documents':'Documents','data':'Data analysis'}
+    task_titles={'research':'Research','coding':'Coding','documents':'Documents','data':'Data analysis','creative':'Creative'}
 
     @app.get('/app/workspaces/{workspace_id}/tasks/{task}')
     async def productivity_task(request: Request,workspace_id: UUID,task: str):
@@ -1106,6 +1125,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         content+='<h2>Local model response</h2><pre>'+e(result['text'])+'</pre><p>Output tokens: '+e(result['completion_tokens'])+' · No hosted provider charge</p>'
         if refs:
             content+='<h2>Retrieved references</h2>'+listing(refs)
+        if result.get('incomplete_tasks'):
+            content += '<p role="status">Some specialist assignments could not be completed.</p>'
+        download = 'data:text/plain;charset=utf-8,' + quote(result['text'], safe='')
+        content += '<p><a download="thinkframe-output.txt" href="' + e(download) + '">Download text</a></p>'
         return ui(request,task_titles[task],content+link(workspace_path(workspace_id,'tasks/'+task),'New task'),row=row)
 
     @app.get('/app/workspaces/{workspace_id}/integrations')

@@ -109,9 +109,17 @@ export const navigationGroups: NavigationGroup[] = [
       },
       {
         label: 'Coding',
-        phaseOwner: 'Phase 09',
+        phaseOwner: 'Phase 15',
         href: '/app/coding',
         icon: 'code',
+        availability: 'planned',
+      },
+      {
+        label: 'Creative',
+        phaseOwner: 'Phase 15',
+        href: '/app/creative',
+        icon: 'file',
+        description: 'Local text concepts, scripts and storyboards',
         availability: 'planned',
       },
     ],
