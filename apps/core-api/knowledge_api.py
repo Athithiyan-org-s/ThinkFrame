@@ -27,7 +27,7 @@ class KnowledgeList(KnowledgeCommand):
 
 class OfficePreview(KnowledgeCommand):
     operation: Literal["office_preview"]
-    kind: Literal["docx", "odt", "pdf"]
+    kind: Literal["docx", "odt", "pdf", "png"]
     content: str = Field(min_length=1, max_length=43692, repr=False)
 
 
@@ -137,7 +137,11 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                     from knowledge_context import authorize_workspace
                     await authorize_workspace(upstream, headers, body.workspace_id, actor)
                     try:
-                        if body.kind == "pdf":
+                        if body.kind == "png":
+                            if os.getenv("THINKFRAME_PNG_OCR") != "true":
+                                raise HTTPException(404, "Image recognition disabled")
+                            text = await pdf_text(body.content, recognize=True)
+                        elif body.kind == "pdf":
                             if os.getenv("THINKFRAME_PDF_PREVIEW") != "true":
                                 raise HTTPException(404, "PDF preview disabled")
                             text = await pdf_text(body.content)

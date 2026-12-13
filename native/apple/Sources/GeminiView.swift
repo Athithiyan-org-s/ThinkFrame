@@ -122,11 +122,11 @@ struct GeminiView: View {
                                 prompt = draft
                             } catch { notice = "File not added. Choose a small UTF-8 file within the remaining prompt budget." }
                         }
-                    Text("Select a PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Gemini only receives text you add and approve.").font(.caption)
+                    Text("Select an English PNG scan, PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Review for recognition errors. Gemini only receives text you add and approve.").font(.caption)
                     Button("Select and upload for extraction") { choosingDocument = true }
                         .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
                         .fileImporter(isPresented:$choosingDocument,allowedContentTypes:
-                            ["pdf","docx","odt"].compactMap { UTType(filenameExtension:$0) }) { result in
+                            ["pdf","docx","odt","png"].compactMap { UTType(filenameExtension:$0) }) { result in
                             guard !busy, pending == nil, let url = try? result.get() else { return }
                             busy = true; excerpt = ""; consent = false; recovery = false
                             Task { @MainActor in

@@ -191,14 +191,15 @@ def office_text(kind: str, encoded: str) -> str:
     return rendered
 
 
-async def pdf_text(encoded: str) -> str:
+async def pdf_text(encoded: str, *, recognize: bool = False) -> str:
     """Pass one bounded document to the networkless converter."""
     import asyncio
     from base64 import b64decode
 
     data = b64decode(encoded, validate=True)
-    if len(data) > 32768 or not data.startswith(b"%PDF-"):
-        raise ValueError("Invalid PDF")
+    magic = b"\x89PNG\r\n\x1a\n" if recognize else b"%PDF-"
+    if len(data) > 32768 or not data.startswith(magic):
+        raise ValueError("Invalid document signature")
     async with asyncio.timeout(6):
         reader, writer = await asyncio.open_unix_connection("/run/thinkframe/pdf/preview.sock", limit=32772)
         try:

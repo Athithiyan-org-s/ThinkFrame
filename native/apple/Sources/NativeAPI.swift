@@ -832,7 +832,7 @@ actor NativeAPI {
 
     func documentPreview(workspace: UUID, kind: String, bytes: Data) async throws -> String {
         struct TextPreview: Decodable { let operation, data: String }
-        guard ["docx","odt","pdf"].contains(kind), (1...32768).contains(bytes.count)
+        guard ["docx","odt","pdf","png"].contains(kind), (1...32768).contains(bytes.count)
         else { throw APIError.configuration }
         let response = try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/knowledge"),method:"POST",
             bearer:access(),body:["operation":"office_preview","kind":kind,"content":bytes.base64EncodedString(),

@@ -243,3 +243,9 @@ variable "speech" {
     error_message = "Speech requires workflows, an independent worker secret, an approved workspace, a model digest and separate local mounts."
   }
 }
+
+variable "png_ocr" {
+  description = "Allow English image text extraction via the isolated preview socket"
+  type = bool
+  default = false
+}

@@ -789,7 +789,7 @@ class NativeApi(context: Context) {
 
     suspend fun documentPreview(workspace:String,kind:String,bytes:ByteArray):String = withContext(Dispatchers.IO) {
         mutex.withLock {
-            require(kind in setOf("pdf","docx","odt") && bytes.size in 1..32768)
+            require(kind in setOf("pdf","docx","odt","png") && bytes.size in 1..32768)
             val body=JSONObject().put("workspace_id",workspace).put("operation","office_preview")
                 .put("kind",kind).put("content",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP))
             val result=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/knowledge"),"POST",access(),body=body))
