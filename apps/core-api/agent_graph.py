@@ -11,6 +11,9 @@ class GraphState(TypedDict):
 
 
 async def drive_steps(count: int, execute_step: Callable[[], Awaitable[None]]):
+    if type(count) is not int or count < 1:
+        raise JobFailure("INVALID_AGENT_PLAN")
+
     async def batch():
         await execute_step()
         return 1

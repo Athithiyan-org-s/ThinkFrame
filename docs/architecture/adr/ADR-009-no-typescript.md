@@ -1,4 +1,6 @@
-# ADR-009: Eliminate repository-owned TypeScript
+# Historical decision: Eliminate repository-owned TypeScript
+
+[ADR-009 for autonomous intelligence](ADR-009-autonomous-adaptive-intelligence.md) is the active architecture decision with this number.
 
 Status: Superseded in part by [ADR-010](ADR-010-python-first-functional-migration.md), 2026-12-08. Historical implementation record.
 
