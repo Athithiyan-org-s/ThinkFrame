@@ -194,3 +194,34 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
 - `native/apple/Sources/GeminiView.swift`
 - `native/apple/Sources/NativeAPI.swift`
+
+## 83bd34c Scope full text, vector and agent retrieval to private knowledge collections under RLS
+
+- `apps/core-api/knowledge_api.py`
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/components/app-shell/knowledge-workspace.tsx`
+- `apps/web/src/components/app-shell/local-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `packages/contracts/src/knowledge.ts`
+- `supabase/migrations/20261213114000_knowledge_collections.sql`
+
+## e1edaea Share delegated plan expansion across released Gemini steps and local checkpoints
+
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/local_agent.py`
+
+## 6ad6419 Lease opted-in GitHub profile reads and admit signed replay-bounded public push hints
+
+- `apps/core-api/.dockerignore`
+- `apps/core-api/Dockerfile`
+- `apps/core-api/github_profile.py`
+- `apps/core-api/github_sync.py`
+- `apps/web/src/app/api/ai/github/push/route.ts`
+- `apps/web/src/app/api/ai/github/route.ts`
+- `apps/web/src/components/app-shell/github-profile.tsx`
+- `apps/web/src/server/ai/github-profile.ts`
+- `compose.github-profile.yaml`
+- `supabase/migrations/20261213113000_github_profile_sync.sql`

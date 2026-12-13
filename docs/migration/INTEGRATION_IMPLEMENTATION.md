@@ -51,6 +51,9 @@ The branch continued from the existing draft head. Current phase scope and open 
 | bc0b3a7 | Opt-in free reporting subscription and monthly verified receipt export |
 | f35ce8b | Explicit one-way Gemini evidence handoff to local agents and native retrieval |
 | ec63f1e | Private media reservation, authenticated uploads, frame saving, listing, download and removal |
+| 6ad6419 | Dedicated GitHub profile synchronization consumer, opt-in schedule and signed public push wakeups |
+| e1edaea | Shared bounded child delegation for local and hosted objectives |
+| 83bd34c | Personal collection membership and restricted full-text, pgvector and local agent retrieval |
 
 ## Prepared database migrations
 
@@ -77,6 +80,8 @@ Keep the five earlier forward migrations and all historical records. The followi
 | 20261213110000_gemini_history_index.sql | Adds private run labels, pinning, archive and versioned changes over retained Gemini prompts. It requires the durable Gemini schema. |
 | 20261213111000_workspace_statements.sql | Requires the quota and independent receipt tables. Adds an owner-controlled free reporting subscription and monthly aggregates. |
 | 20261213112000_private_media_storage.sql | Requires Supabase Storage and durable membership helpers. Adds the private thinkframe-media bucket, reservations and per-author storage policies. |
+| 20261213113000_github_profile_sync.sql | Requires 20261213103000. Adds per-connection opt-in scheduling, replay digests, limited SQL worker permissions and expiring leases. |
+| 20261213114000_knowledge_collections.sql | Requires the existing private document and chunk tables, pgvector and authenticated usage on private. Personal filing uses the original document RLS for visibility. |
 
 OpenAPI and generated database type snapshots still need to be regenerated as part of separately authorized acceptance. The TypeScript clients use their explicit response schemas for the new functionality.
 
@@ -103,3 +108,7 @@ OpenAPI and generated database type snapshots still need to be regenerated as pa
 - Monthly statements are opt-in and group only independently matched zero-cost receipts by recorded UTC month for the last twelve calendar months. Enable PYTHON_USAGE_READS_ENABLED for reporting. Subscription edits require a workspace owner, THINKFRAME_STATEMENT_WRITES set to true and the trusted database setting app.thinkframe_statement_writes set to on. These records grant no model access, carry no payment method and do not calculate unverified costs.
 - To enable private media, configure the existing workflow and Rust tool gates plus THINKFRAME_MEDIA_STORAGE_ENABLED on Next and core. Reserve a server-generated path before using the authenticated Supabase Storage client. The bucket accepts bounded PNG, JPEG, WebP, WAV, MP3, MP4 and WebM objects. Twenty slots of up to 32 MiB are available per user per workspace. Upload authorization lasts ten minutes. Empty slots are reclaimed on the next reservation after fifteen minutes. No public bucket, object overwrite or signature-bearing download URL is required. Operator cleanup of orphaned storage after workspace removal remains open.
 - Hybrid synthesis requires the Gemini actor and workspace allowlist and a local durable deployment with caller access to the same released history. If the two data environments are separate this transfer is unavailable. No worker exports local prompts to a hosted provider.
+
+- Apply both GitHub migrations before enabling the connector. compose.github-profile.yaml configures core and the optional github-sync profile. For automatic synchronization use a dedicated thinkframe_sync_login with membership only in thinkframe_profile_sync. Mount its TLS DSN at THINKFRAME_SYNC_DSN_FILE in the consumer. Enable THINKFRAME_GITHUB_SYNC_ENABLED on core, consumer and Next. Each connection holder must opt in separately. Job leases last 45 seconds. The next hourly read is reserved atomically at claim. Three recorded failures disable automatic refresh. Disconnecting or changing credentials invalidates the lease. The consumer has no OAuth client secret.
+- The optional GitHub push hook uses /api/ai/github/push with JSON, a dedicated random signing secret of at least 32 characters mounted as THINKFRAME_GITHUB_HOOK_SECRET_FILE and HMAC-SHA256. Only recent push events by the owner of a public repository are accepted. The endpoint limits raw payloads to 128 KiB and keeps a replay digest for one day. A push can bring forward an opted-in read if the previous synchronization was more than 15 minutes ago. It cannot run tools, change a repository or create a new connection. Do not expose the internal core route publicly.
+- Knowledge collections are personal labels on visible documents, with one label per document per actor. Removing the label leaves the document unchanged. Collection search filters before ranking. A saved local run captures selected source references and does not expand to later additions to a collection.
