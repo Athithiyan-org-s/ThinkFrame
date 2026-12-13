@@ -452,3 +452,99 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## c92389d Accept bounded PDF preview commands at the browser session boundary
 
 - `packages/contracts/src/knowledge.ts`
+
+## 2b878f3 Adopt only unclaimed specialist assignments across coordinator leases without resetting budgets or deadlines
+
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/specialist_worker.py`
+- `compose.specialists.yaml`
+- `supabase/migrations/20261213140000_specialist_adoption.sql`
+
+## bd71dc4 Share adaptive intake and evidence revision between local and hosted objectives while retaining original replay rules
+
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/local_agent.py`
+
+## 592a5d3 Render bounded local WebM clips, captions and title cards with cancellation and private artifact storage
+
+- `apps/web/src/components/app-shell/media-editor.tsx`
+- `apps/web/src/components/app-shell/video-export.tsx`
+
+## ed83394 Support board-scoped suggested edits with version checks and author-controlled acceptance into the artifact library
+
+- `apps/core-api/library_api.py`
+- `apps/web/src/app/api/ai/library/route.ts`
+- `apps/web/src/components/app-shell/project-board.tsx`
+- `apps/web/src/lib/library.ts`
+- `supabase/migrations/20261213141000_project_edits.sql`
+
+## 03117d9 Apply monthly workspace and daily member admission ceilings and report local token use by role
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `apps/web/src/app/api/ai/execution-policy/route.ts`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `apps/web/src/lib/execution-policy.ts`
+- `supabase/migrations/20261213142000_capacity_policy.sql`
+
+## 27ab64c Resume scheduled workflows after adaptive objectives with consented Rust answer processing and durable event receipts
+
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/workflow_schedule_api.py`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `supabase/migrations/20261213143000_objective_results.sql`
+
+## 9380fba Gate local token streams, specialists and direct calls on a pinned workspace model inventory and digest-specific listener alias
+
+- `apps/core-api/.dockerignore`
+- `apps/core-api/Dockerfile`
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_inference.py`
+- `apps/core-api/local_registry.py`
+- `apps/core-api/local_token_stream.py`
+- `apps/web/src/components/app-shell/integrations-workspace.tsx`
+- `apps/web/src/lib/local-status.ts`
+- `compose.model-registry.yaml`
+- `services/local-inference/entrypoint.sh`
+- `services/model-training/serve.py`
+
+## f84d18b Reject mismatched compute profiles before model startup or transferring workspace prompts
+
+- `apps/core-api/local_inference.py`
+- `apps/core-api/local_token_stream.py`
+- `compose.model-registry.yaml`
+- `services/local-inference/entrypoint.sh`
+- `services/model-training/serve.py`
+
+## 9ddee9c Wire isolated PDF, digest-bound model registry and distributed specialist options into Terraform
+
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/variables.tf`
+
+## f7230c7 Record Gemini dispatch-to-first-text and stream duration with the held answer and release only alongside verified usage
+
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_chat_worker.py`
+- `apps/core-api/gemini_runtime.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `supabase/migrations/20261213144000_gemini_stream_timings.sql`
+
+## 8a55358 Expose sandbox capabilities and add one-use local line comparison for documents, code and workflow branches
+
+- `apps/core-api/local_api.py`
+- `apps/core-api/tool_registry.py`
+- `apps/core-api/workflow_api.py`
+- `apps/web/src/components/app-shell/answer-tool.tsx`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `apps/web/src/lib/workflows.ts`
+- `services/tool-sandbox/src/diff.rs`
+- `services/tool-sandbox/src/main.rs`
+- `supabase/migrations/20261213145000_line_diff_grants.sql`
