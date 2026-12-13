@@ -313,6 +313,19 @@ actor NativeAPI {
         return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
     }()
     private var current: NativeSession?
+    private var generation = UUID()
+    private var renewal: Task<Void, Error>?
+
+    private func invalidateRenewal() {
+        generation = UUID()
+        renewal?.cancel()
+        renewal = nil
+    }
+
+    func accountLink(register: Bool) throws -> URL {
+        try endpoint("ThinkFrameBrowserOrigin", path: register ? "/signup" : "/forgot-password")
+    }
+
     private var unlockedDraft: DraftScope?
     private func configured(_ key: String) throws -> String {
         guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String, !value.isEmpty else { throw APIError.configuration }
@@ -355,7 +368,8 @@ actor NativeAPI {
         }
         return data
     }
-    private func token(grant: String, body: [String: Any]) async throws {
+    private func token(grant: String, body: [String: Any], generation expected: UUID) async throws {
+        guard generation == expected else { throw APIError.denied }
         let url = try endpoint("ThinkFrameSupabaseOrigin", path: "/auth/v1/token",
                                query: [URLQueryItem(name: "grant_type", value: grant)])
         let data = try await request(url, method: "POST", key: publicKey(), body: body)
@@ -366,25 +380,48 @@ actor NativeAPI {
         guard valid(reply.access_token), valid(reply.refresh_token), (1...86400).contains(reply.expires_in) else { throw APIError.invalidResponse }
         let session = NativeSession(access: reply.access_token, refresh: reply.refresh_token,
                                     expiresAt: Date().addingTimeInterval(TimeInterval(reply.expires_in)))
+        try Task.checkCancellation()
+        guard generation == expected else { throw APIError.denied }
         try SecureSession.save(session)
         current = session
     }
     func restore() throws -> Bool {
+        invalidateRenewal()
         current = try SecureSession.read()
         return current != nil
     }
     func signIn(email: String, password: String) async throws {
         unlockedDraft = nil
         guard !email.isEmpty, email.utf8.count <= 320, !password.isEmpty, password.utf8.count <= 1024 else { throw APIError.configuration }
-        try await token(grant: "password", body: ["email": email, "password": password])
+        invalidateRenewal()
+        try await token(grant: "password", body: ["email": email, "password": password], generation:generation)
     }
     private func access() async throws -> String {
         guard let session = current else { throw APIError.denied }
+        let epoch = generation
         if session.expiresAt.timeIntervalSinceNow <= 60 {
-            do { try await token(grant: "refresh_token", body: ["refresh_token": session.refresh]) }
-            catch { current = nil; try? SecureSession.clear(); throw APIError.denied }
+            // Actor methods can interleave at await. Share exactly one rotation
+            // and never let an old request clear or restore a newer session.
+            if renewal == nil {
+                renewal = Task {
+                    defer { if generation == epoch { renewal = nil } }
+                    do {
+                        try await token(grant:"refresh_token", body:["refresh_token":session.refresh], generation:epoch)
+                    } catch {
+                        if generation == epoch {
+                            current = nil
+                            unlockedDraft = nil
+                            try? SecureSession.clear()
+                        }
+                        throw APIError.denied
+                    }
+                }
+            }
+            guard let rotation=renewal else { throw APIError.denied }
+            try await rotation.value
         }
-        guard let access = current?.access else { throw APIError.denied }
+        try Task.checkCancellation()
+        guard generation == epoch,let access=current?.access else { throw APIError.denied }
         return access
     }
     func workspaces() async throws -> [Membership] {
@@ -997,6 +1034,7 @@ actor NativeAPI {
     }
     func signOut() async throws {
         let old = current
+        invalidateRenewal()
         current = nil
         unlockedDraft = nil
         try SecureSession.clear()

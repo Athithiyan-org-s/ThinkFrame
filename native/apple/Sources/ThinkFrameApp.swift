@@ -8,6 +8,8 @@ struct ThinkFrameApp: App {
 
 struct RootView: View {
     @State private var api = NativeAPI()
+    @State private var registration:URL?
+    @State private var recovery:URL?
     @State private var email = ""
     @State private var password = ""
     @State private var memberships: [Membership] = []
@@ -39,6 +41,13 @@ struct RootView: View {
                         TextField("Email", text: $email).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("Password", text: $password).textContentType(.password)
                         Button("Sign in") { Task { await login() } }.disabled(busy || email.isEmpty || password.isEmpty)
+                        if let registration,let recovery {
+                            Section("Account help"){
+                                Link("Create account",destination:registration)
+                                Link("Reset password",destination:recovery)
+                                Text("Complete email confirmation or recovery in your browser, then sign in here.").font(.caption)
+                            }
+                        }
                     }
                 }
             }
@@ -49,6 +58,8 @@ struct RootView: View {
             }
         }
         .task {
+            registration=try? await api.accountLink(register:true)
+            recovery=try? await api.accountLink(register:false)
             do { if try await api.restore() { signedIn = true; await load() } }
             catch { message = "Unable to restore the secure session." }
         }

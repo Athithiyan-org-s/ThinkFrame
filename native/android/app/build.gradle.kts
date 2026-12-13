@@ -20,6 +20,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "HYBRID_RECOVERY", configValue("thinkframeHybridRecovery"))
+        buildConfigField("String", "BROWSER_ORIGIN", configValue("thinkframeBrowserOrigin"))
         buildConfigField("String", "API_ORIGIN", configValue("thinkframeApiOrigin"))
         buildConfigField("String", "SUPABASE_ORIGIN", configValue("thinkframeSupabaseOrigin"))
         buildConfigField("String", "SUPABASE_PUBLIC_KEY", configValue("thinkframeSupabasePublicKey"))

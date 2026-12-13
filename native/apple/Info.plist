@@ -10,6 +10,7 @@
 <key>CFBundleVersion</key><string>1</string>
 <key>UILaunchScreen</key><dict/>
 <key>NSLocalNetworkUsageDescription</key><string>Connect to your approved private ThinkFrame HTTPS gateway.</string>
+<key>ThinkFrameBrowserOrigin</key><string>$(THINKFRAME_BROWSER_ORIGIN)</string>
 <key>ThinkFrameAPIOrigin</key><string>$(THINKFRAME_API_ORIGIN)</string>
 <key>ThinkFrameSupabaseOrigin</key><string>$(THINKFRAME_SUPABASE_ORIGIN)</string>
 <key>ThinkFrameSupabasePublicKey</key><string>$(THINKFRAME_SUPABASE_PUBLIC_KEY)</string>

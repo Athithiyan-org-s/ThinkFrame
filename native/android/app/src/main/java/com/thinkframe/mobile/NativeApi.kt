@@ -63,6 +63,10 @@ class NativeApi(context: Context) {
             (uri.path.isNullOrEmpty() || uri.path == "/") && uri.query == null && uri.fragment == null)
         return URI("https", null, uri.host, uri.port, path, query, null).toURL()
     }
+    fun accountLink(register:Boolean):String?=runCatching{
+        endpoint(BuildConfig.BROWSER_ORIGIN,if(register)"/signup" else "/forgot-password").toExternalForm()
+    }.getOrNull()
+
     private fun publicKey(): String = BuildConfig.SUPABASE_PUBLIC_KEY.also {
         require(it.startsWith("sb_publishable_") && it.length in 16..512)
     }

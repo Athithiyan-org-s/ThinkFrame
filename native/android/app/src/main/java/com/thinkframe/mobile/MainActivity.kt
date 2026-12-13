@@ -74,6 +74,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall)
         if (!signedIn) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -85,6 +86,20 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
                     finally { busy = false; password = "" }
                 }
             }, enabled = !busy && email.isNotBlank() && password.isNotEmpty()) { Text("Sign in") }
+            if(api.accountLink(true)!=null){
+                listOf(true,false).forEach{ register->
+                    TextButton({
+                        try{
+                            val url=checkNotNull(api.accountLink(register))
+                            password=""
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))
+                                .addCategory(android.content.Intent.CATEGORY_BROWSABLE))
+                        }catch(_:Exception){message="Unable to open account page."}
+                    },enabled=!busy){Text(if(register)"Create account" else "Reset password")}
+                }
+                Text("Complete email confirmation or recovery in your browser, then sign in here.")
+            }
+            }
         } else if (selected == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ scope.launch { load() } }, enabled = !busy) { Text("Refresh") }
