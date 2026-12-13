@@ -241,6 +241,7 @@ async def execute_local_plan(
     reauthorize: Callable[[], Awaitable[None]],
     initial: Checkpoint | None = None, save: Save | None = None,
     answer_reference: str | None = None,
+    tool_for: Callable[[str], Awaitable[str | None]] | None = None,
     delegate: Callable[[str, LocalChatRequest], Awaitable[LocalChatResult]] | None = None,
 ) -> LocalPlanResult:
     if (mode not in ("chat", "team") or request.messages[-1].role != "user"
@@ -311,10 +312,11 @@ async def execute_local_plan(
             await save(checkpoint)
 
         async def execute_task(task):
+            granted = await tool_for("answer" if task.task_id == "answer" else task.action) if tool_for else None
             if task.action == "chat":
                 messages = list(request.messages)
-                if answer_reference:
-                    messages[-1] = Message(role="user", content=messages[-1].content + answer_reference)
+                if granted or answer_reference:
+                    messages[-1] = Message(role="user", content=messages[-1].content + (granted or answer_reference or ""))
                 return await call(messages, request.max_output_tokens)
             evidence = {
                 identifier: clip(checkpoint.outputs[identifier].text)
@@ -349,6 +351,8 @@ async def execute_local_plan(
             payload = {"objective": clip(objective, 4000), "dependencies": evidence, "reference": reference}
             if task.action == "finalize" and answer_reference:
                 payload["answer_reference"] = answer_reference
+            if granted:
+                payload["prompt_measurement"] = granted
             message = json.dumps(payload, ensure_ascii=False)
             while len(message.encode()) > budget:
                 if payload["reference"]:
@@ -472,10 +476,11 @@ async def execute_local_plan(
 async def execute_direct_objective(
     runtime: LocalInference, request: LocalChatRequest, *, mode: Mode,
     reauthorize: Callable[[], Awaitable[None]], answer_reference: str | None = None,
+    tool_for: Callable[[str], Awaitable[str | None]] | None = None,
 ) -> LocalPlanResult | LocalChatResult:
     """Shared local intake for compatibility transports without durable state."""
-    if answer_reference or mode == "team" or (request.messages[-1].role == "user" and needs_planning(request, mode)):
-        return await execute_local_plan(runtime, request, mode=mode, reauthorize=reauthorize, answer_reference=answer_reference)
+    if tool_for or answer_reference or mode == "team" or (request.messages[-1].role == "user" and needs_planning(request, mode)):
+        return await execute_local_plan(runtime, request, mode=mode, reauthorize=reauthorize, answer_reference=answer_reference, tool_for=tool_for)
     await reauthorize()
     result = await runtime.execute(request)
     await reauthorize()

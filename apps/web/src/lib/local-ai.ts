@@ -6,7 +6,12 @@ const mode = z.enum(['chat', 'team']);
 const prompt = z.string().min(1).max(8000);
 const maxOutput = z.number().int().min(1).max(512);
 
-const answerGrant = z.object({ agent: z.literal('answer'), tool: z.enum(['sha256','text_stats']) }).strict();
+const answerGrant = z.object({ agent: z.enum(['answer','analyze','compose','outline','critique']), tool: z.enum(['sha256','text_stats']) }).strict();
+export type ToolAgent = z.infer<typeof answerGrant>['agent'];
+export const toolHistory=z.array(answerGrant.extend({
+  id, actor_id:id, workspace_id:id, created_at:z.string(),
+  state:z.enum(['requested','returned','rejected']),
+}).strict()).max(50);
 export type AnswerTool = z.infer<typeof answerGrant>['tool'];
 
 export const localCommand = z.discriminatedUnion('operation', [
@@ -15,6 +20,7 @@ export const localCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation:z.literal('workflow_objective'), id, workflow_id:id,
     node:z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/), objective:z.string().min(1).max(600),
     consent:z.literal(true) }).strict(),
+  z.object({ ...scope, operation: z.literal('tool_history') }).strict(),
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({
     ...scope, operation: z.literal('submit'), id, mode,

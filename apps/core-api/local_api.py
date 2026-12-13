@@ -37,8 +37,28 @@ class LocalStatus(BaseModel):
 
 class AnswerToolGrant(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    agent: Literal["answer"]
+    agent: Literal["answer","analyze","compose","outline","critique"]
     tool: Literal["text_stats", "sha256"]
+
+
+class JournalEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    actor_id: UUID
+    workspace_id: UUID
+    created_at: datetime
+    agent: Literal["answer","analyze","compose","outline","critique"]
+    tool: Literal["text_stats","sha256"]
+    state: Literal["requested","returned","rejected"]
+
+
+async def journal(upstream, headers, workspace, actor, event=None):
+    rows = await rpc(upstream, headers, "local_tool_journal",
+                     {"p_workspace":str(workspace), "p_event":event}, list[JournalEntry])
+    if (len(rows)>50 or any((row.actor_id,row.workspace_id)!=(actor,workspace) for row in rows)
+            or event and (len(rows)!=1 or str(rows[0].id)!=event["id"] or rows[0].state!=event["state"])):
+        raise HTTPException(502, "Invalid tool activity")
+    return rows
 
 
 class ToolActivity(AnswerToolGrant):
@@ -282,8 +302,14 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     await confirm_context(upstream, headers, body.workspace_id, refs, mems)
 
                 activity = None
-                reference = None
-                if body.grant:
+                claimed = False
+
+                async def tool_for(role):
+                    nonlocal claimed, activity
+                    if claimed or not body.grant or role != body.grant.agent:
+                        return None
+                    # No suspension between checking and consuming the grant.
+                    claimed = True
                     # Bind the grant to the exact user input. Neither the model
                     # nor retrieved documents supply a tool name or arguments.
                     async def authorize_tool(workspace):
@@ -291,10 +317,15 @@ def install_local_routes(app, credentials, authenticated_user, client):
                             raise HTTPException(403, "Tool scope changed")
                         await authorize()
 
+                    invocation = uuid4()
+                    event = {"id":str(invocation), **body.grant.model_dump()}
+                    await journal(upstream, headers, body.workspace_id, user_id, {**event,"state":"requested"})
                     response = await registry.execute(ToolRequest(
-                        invocation_id=uuid4(), workspace_id=body.workspace_id,
+                        invocation_id=invocation, workspace_id=body.workspace_id,
                         name=body.grant.tool, input=body.messages[0].content,
                     ), authorize=authorize_tool)
+                    await journal(upstream, headers, body.workspace_id, user_id,
+                                  {**event,"state":"rejected" if response.error else "returned"})
                     if response.error or response.data is None:
                         raise HTTPException(400, "Tool input rejected")
                     activity = ToolActivity(**body.grant.model_dump(),
@@ -303,8 +334,10 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     if len(reference.encode()) + sum(len(m.content.encode()) for m in request.messages) > 8192:
                         raise HTTPException(400, "Prompt and references exceed context budget")
 
+                    return reference
+
                 result = await execute_direct_objective(runtime, request, mode=body.mode,
-                                                        reauthorize=authorize, answer_reference=reference)
+                                                        reauthorize=authorize, tool_for=tool_for if body.grant else None)
                 return ContextChatResult(result=result, documents=refs, memory_ids=[row.id for row in mems],data_profile=profile,tool_activity=activity)
         except (ToolUnavailable, JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
             raise HTTPException(503, "Local context execution unavailable") from None

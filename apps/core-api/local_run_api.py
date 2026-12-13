@@ -7,13 +7,13 @@ from gemini_agent import bounded_prompt
 from workflow_runtime import enabled as workflows_enabled
 from tool_registry import enabled as tools_enabled
 from uuid import UUID
-from typing import Annotated
+from typing import Literal, Annotated
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi import HTTPException, Request
 import httpx
-from pydantic import Field, TypeAdapter, ValidationError
-from local_api import DirectCommand, ContextChatRequest, retrieve_context
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from local_api import journal, DirectCommand, ContextChatRequest, retrieve_context
 from knowledge_context import authorize_workspace, confirm_context
 from provider_contracts import Message
 from semantic_embeddings import semantic_enabled
@@ -23,7 +23,13 @@ from local_run_contracts import Command, ReleasedEvidence, WorkflowObjective, Li
 from run_events import DurableRunEvents
 
 COMMAND = TypeAdapter(Command)
-CLIENT_COMMAND = TypeAdapter(Annotated[Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | ListRuns | DirectCommand, Field(discriminator="operation")])
+class ToolHistory(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["tool_history"]
+    workspace_id: UUID
+
+
+CLIENT_COMMAND = TypeAdapter(Annotated[ToolHistory | Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | ListRuns | DirectCommand, Field(discriminator="operation")])
 
 
 def install_local_run_routes(app,credentials,authenticated_user,client,execute_direct=None):
@@ -60,7 +66,14 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
             body = CLIENT_COMMAND.validate_json(bytes(raw))
         except (ValidationError, ValueError, TimeoutError):
             raise HTTPException(400, "Invalid local command") from None
-        if isinstance(body, DirectCommand):
+        if isinstance(body, ToolHistory):
+            origin, headers = credentials(authorization)
+            if not inference_enabled() or not local_database(origin):
+                raise HTTPException(404, "Local activity unavailable")
+            async with asyncio.timeout(10), client(origin) as upstream:
+                actor = await authenticated_user(upstream, headers)
+                data = jsonable_encoder(await journal(upstream, headers, body.workspace_id, actor))
+        elif isinstance(body, DirectCommand):
             data = (await execute_direct(body, authorization)).model_dump(mode="json", exclude_none=True)
         else:
             if not enabled():

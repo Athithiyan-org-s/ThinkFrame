@@ -5,7 +5,7 @@ import { boundedText } from '@/server/ai/python-offline';
 import { localMode } from '@/server/ai/python-local';
 import { relayRunEvents } from '@/server/ai/run-events';
 import {
-  localCommand, localRun, localHistory, localCancel, localForget,
+  toolHistory, localCommand, localRun, localHistory, localCancel, localForget,
   directResult, type LocalRun,
 } from '@/lib/local-ai';
 
@@ -29,7 +29,7 @@ export async function POST(request: Request) {
   } catch {
     return error(400);
   }
-  if (command.operation !== 'direct' && !mode.durable) return error(404);
+  if (command.operation !== 'direct' && command.operation !== 'tool_history' && !mode.durable) return error(404);
   try {
     const supabase = await createSupabaseServerClient();
     const { data: { user }, error: identityError } = await supabase.auth.getUser();
@@ -54,9 +54,15 @@ export async function POST(request: Request) {
     const bound = (row: LocalRun) =>
       row.workspace_id === command.workspace_id.toLowerCase() && row.actor_id === user.id;
     let data: unknown;
-    if (command.operation === 'direct') {
+    if (command.operation === 'tool_history') {
+      const rows=toolHistory.parse(raw);
+      if(rows.some(row=>row.workspace_id!==command.workspace_id.toLowerCase()||row.actor_id!==user.id))return error(502);
+      data=rows;
+    } else if (command.operation === 'direct') {
       const result = directResult.parse(raw);
-      if (command.grant?.tool !== result.tool_activity?.tool ||
+      if ((result.tool_activity && (command.grant?.tool !== result.tool_activity.tool ||
+          command.grant?.agent !== result.tool_activity.agent)) ||
+          (command.grant?.agent === 'answer' && !result.tool_activity) ||
           (command.task === 'data') !== ('data_profile' in result && result.data_profile !== undefined) ||
           result.result.completion_tokens > command.max_output ||
           (!command.use_documents && result.documents.length) ||

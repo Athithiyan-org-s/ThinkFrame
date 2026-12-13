@@ -1,6 +1,6 @@
 'use client';
 import ProjectLibrary from './project-library';
-import type { AnswerTool } from '@/lib/local-ai';
+import type { ToolAgent, AnswerTool } from '@/lib/local-ai';
 import { AnswerGrant, ToolReceipt } from './answer-tool';
 
 import { useEffect, useRef, useState } from 'react';
@@ -52,6 +52,7 @@ function Result({ result }: { result: DirectResult['result'] }) {
 export default function LocalWorkspace({ workspaceId, mode, durable, semantic }: {
   workspaceId: string; mode: Mode; durable: boolean; semantic: boolean;
 }) {
+  const [agent,setAgent]=useState<ToolAgent>('answer');
   const [tool, setTool] = useState<AnswerTool | ''>('');
   const [runs, setRuns] = useState<LocalRun[]>([]);
   const [prompt, setPrompt] = useState('');
@@ -184,7 +185,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
           void sendStream();
         } else {
           void send({ operation: 'direct', workspace_id: workspaceId,
-            mode, prompt, ...(tool ? { grant:{agent:'answer' as const, tool} } : {}), max_output: maximum, use_documents: documents, use_memories: memories,
+            mode, prompt, ...(tool ? { grant:{agent, tool} } : {}), max_output: maximum, use_documents: documents, use_memories: memories,
             ...(documents && collection.trim() ? {collection:collection.trim()} : {}) });
           setTool('');
         }
@@ -197,7 +198,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         </label>
         <p>Maximum {limit.toLocaleString()} UTF-8 bytes.</p>
         <label>Output token limit<input type="number" min={1} max={512} step={1} required value={maximum} onChange={(event) => setMaximum(Number(event.target.value))} disabled={busy} /></label>
-        {!save && <AnswerGrant tool={tool} setTool={setTool} busy={busy} />}
+        {!save && <AnswerGrant workspaceId={workspaceId} agent={agent} setAgent={setAgent} tool={tool} setTool={setTool} busy={busy} />}
         {semantic && !parent && <fieldset>
           <legend>Optional private local context</legend>
           <label><input type="checkbox" checked={documents} onChange={(event) => setDocuments(event.target.checked)} disabled={busy} /> Retrieve visible documents</label>
