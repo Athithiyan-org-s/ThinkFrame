@@ -5,7 +5,7 @@ const visibility = z.enum(['private', 'workspace']);
 const id = z.string().uuid();
 const timestamp = z.string().datetime({ offset: true });
 export const knowledgeCommandSchema = z.discriminatedUnion('operation', [
-  workspace.extend({operation:z.literal('office_preview'),kind:z.enum(['docx','odt']),content:z.string().min(1).max(43692)}).strict(),
+  workspace.extend({operation:z.literal('office_preview'),kind:z.enum(['docx','odt','pdf']),content:z.string().min(1).max(43692)}).strict(),
   workspace.extend({operation:z.literal('filing')}).strict(),
   workspace.extend({operation:z.literal('file'),document_id:id,collection:z.string().min(1).max(80).nullable()}).strict(),
   workspace.extend({ operation: z.literal('documents') }).strict(),
