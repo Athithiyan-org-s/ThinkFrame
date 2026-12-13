@@ -150,8 +150,13 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       } else if (input.operation === 'organize') {
         const entry = historyIndex.parse(raw)[0];
         if (!entry) throw Error();
-        setIndex(previous => previous.map(item => item.id === entry.id ? entry : item)
-          .filter(item => item.archived === archived).sort((a,b)=>Number(b.pinned)-Number(a.pinned)));
+        setIndex([]);
+        setNotice('Saved. Search again to see the updated conversation.');
+        const refreshed = await command({operation:'browse',workspace_id:workspaceId,archived,query:term}, abort.signal);
+        if (!abort.signal.aborted) {
+          setIndex(historyIndex.parse(refreshed));
+          setNotice(input.conversation_stamp ? 'Conversation updated.' : 'Turn updated.');
+        }
       } else if (input.operation === 'read') {
         const row = geminiRun.parse(raw);
         setThread(null); setFocused(row); setQuery(''); setObjective(null);
@@ -298,11 +303,13 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
             event.preventDefault();
             const fields=new FormData(event.currentTarget);
             void send({operation:'organize',workspace_id:workspaceId,id:entry.id,revision:entry.revision,
+              ...(fields.has('all') ? {conversation_stamp:entry.conversation_stamp} : {}),
               title:String(fields.get('title')??''),pinned:fields.has('pin'),archived:fields.has('archive')});
           }}>
             <label>Title<input name="title" maxLength={100} defaultValue={entry.title??''} /></label>
             <label><input name="pin" type="checkbox" defaultChecked={entry.pinned} />Pinned</label>
             <label><input name="archive" type="checkbox" defaultChecked={entry.archived} />Archived</label>
+            {entry.turn_count>1 && <label><input name="all" type="checkbox" />Apply title, pin and archive to all {entry.turn_count} retained turns, including hidden results</label>}
             <button disabled={busy}>Save organization</button>
           </form>}
         </article>)}

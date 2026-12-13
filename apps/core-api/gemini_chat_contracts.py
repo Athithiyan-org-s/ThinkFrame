@@ -42,6 +42,7 @@ class Browse(Strict):
 
 
 class Organize(Strict):
+    conversation_stamp: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     operation: Literal["organize"]
     workspace_id: UUID
     id: UUID
@@ -52,6 +53,8 @@ class Organize(Strict):
 
 
 class HistoryEntry(Strict):
+    conversation_stamp: str = Field(pattern=r"^[a-f0-9]{32}$")
+    turn_count: int = Field(ge=1)
     workspace_id: UUID
     actor_id: UUID
     id: UUID

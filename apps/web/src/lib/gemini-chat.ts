@@ -25,7 +25,7 @@ export const geminiCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation:z.literal('edit'), source_id:id, id, prompt:z.string().min(1).max(4000),
     max_output:z.number().int().min(1).max(512), consent:z.literal(true) }).strict(),
   z.object({ ...scope, operation:z.literal('browse'), archived:z.boolean(), query:z.string().max(100) }).strict(),
-  z.object({ ...scope, operation:z.literal('organize'), id, title:z.string().max(100), pinned:z.boolean(),
+  z.object({ ...scope, operation:z.literal('organize'), id, conversation_stamp:z.string().regex(/^[a-f0-9]{32}$/).optional(), title:z.string().max(100), pinned:z.boolean(),
     archived:z.boolean(), revision:z.number().int().nonnegative() }).strict(),
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({ ...contextFields, operation: z.literal('context_preview') }).strict(),
@@ -188,6 +188,7 @@ export type ObjectiveView = z.infer<typeof objectiveView>;
 
 
 export const historyIndex = z.array(z.object({
+  conversation_stamp:z.string().regex(/^[a-f0-9]{32}$/), turn_count:z.number().int().positive(),
   ...scope, id, actor_id:id, created_at:z.string(), state:z.string().max(40),
   revision:z.number().int().nonnegative(), archived:z.boolean(), pinned:z.boolean(),
   title:z.string().max(200).nullable(), preview:z.string().max(200), objective:z.boolean(),
