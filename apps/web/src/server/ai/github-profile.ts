@@ -5,6 +5,11 @@ import { privateCoreOrigin } from '@/server/python-core';
 import { boundedText } from '@/server/ai/python-offline';
 
 const status = z.object({
+  repositories:z.array(z.object({
+    name:z.string().regex(/^[A-Za-z0-9._-]{1,100}$/), language:z.string().max(80).nullable(),
+    open_items:z.number().int().nonnegative(),stars:z.number().int().nonnegative(),archived:z.boolean(),
+    updated_at:z.string().datetime(),
+  }).strict()).max(5).nullish(),
   auto_sync:z.boolean(), failures:z.number().int().min(0).max(3),
   workspace_id:z.string().uuid(), revision:z.number().int().nonnegative(),
   login:z.string().regex(/^[a-zA-Z0-9-]{1,39}$/).nullable(),
@@ -27,6 +32,7 @@ export async function githubProfile(command: {workspace_id:string; operation:str
   if (!response.ok) { await response.body?.cancel(); throw Error(); }
   const data = status.parse(JSON.parse(await boundedText(response,8192)));
   if (data.workspace_id !== command.workspace_id.toLowerCase() ||
-      (command.operation === 'start') !== Boolean(data.authorize_url)) throw Error();
+      (command.operation === 'start') !== Boolean(data.authorize_url) ||
+      (command.operation === 'repositories') !== Array.isArray(data.repositories)) throw Error();
   return data;
 }

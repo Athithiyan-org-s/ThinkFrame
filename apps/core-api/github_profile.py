@@ -24,13 +24,24 @@ from worker_secret import worker_secret
 class Action(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     workspace_id: UUID
-    operation: Literal["status", "start", "callback", "sync", "disconnect", "enable_sync", "disable_sync"]
+    operation: Literal["status", "start", "callback", "sync", "repositories", "disconnect", "enable_sync", "disable_sync"]
     revision: int | None = Field(default=None, ge=0, le=2147483646)
     state: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{43}$", repr=False)
     code: SecretStr | None = Field(default=None, max_length=256)
 
 
+class Repository(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    name: str = Field(pattern=r"^[A-Za-z0-9._-]{1,100}$")
+    language: str | None = Field(max_length=80)
+    open_items: int = Field(ge=0)
+    stars: int = Field(ge=0)
+    archived: bool
+    updated_at: str = Field(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+
 class Status(BaseModel):
+    repositories: list[Repository] | None = Field(default=None, max_length=5)
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
     revision: int
@@ -98,6 +109,29 @@ async def manage(body, actor, db):
 
     if body.operation in ("status", "disconnect"):
         return status(await call(body.operation, body.revision))
+    if body.operation == "repositories":
+        before = status(await call("status", body.revision))
+        if before.revision != body.revision or not before.login:
+            raise ValueError("Connection required")
+        # Public metadata needs no access token. Never dereference a returned URL.
+        async with httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False,
+                                     headers={"Accept":"application/vnd.github+json", "User-Agent":"ThinkFrame"}) as http:
+            rows = await exchange(http, "GET", "https://api.github.com/users/" + before.login + "/repos",
+                                  params={"type":"owner","sort":"updated","direction":"desc","per_page":5})
+        if not isinstance(rows,list) or len(rows)>5:
+            raise ValueError("Invalid repository response")
+        records = []
+        for row in rows:
+            if (row["private"] is not False or row["visibility"]!="public"
+                    or row["owner"]["login"]!=before.login or row["name"] in (".","..")):
+                raise ValueError("Repository scope unavailable")
+            records.append(Repository(name=row["name"],language=row["language"],archived=row["archived"],
+                                      open_items=row["open_issues_count"],stars=row["stargazers_count"],
+                                      updated_at=row["updated_at"]))
+        after = status(await call("status",body.revision))
+        if after != before:
+            raise ValueError("Connection changed")
+        return after.model_copy(update={"repositories":records})
     client_id = os.environ["THINKFRAME_GITHUB_CLIENT_ID"]
     secret = worker_secret("THINKFRAME_GITHUB_CLIENT_SECRET")
     callback = os.environ["THINKFRAME_GITHUB_CALLBACK"]
