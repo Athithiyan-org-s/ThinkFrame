@@ -396,6 +396,17 @@ actor NativeAPI {
         return try await request(endpoint("ThinkFrameAPIOrigin", path: "/v1/local/runs"),
                                  method: "POST", bearer: access(), body: body)
     }
+    func transferEvidence(workspace:UUID,rows:[GeminiRun],goal:String,id:UUID,preview:EvidencePreview?) async throws ->Data {
+        guard (1...3).contains(rows.count), rows.allSatisfy({
+            $0.workspace_id==workspace && $0.actor_id==rows.first?.actor_id && $0.answer_state=="available"
+        }) else { throw APIError.invalidResponse }
+        var values:[String:Any]=["operation":preview==nil ? "evidence_preview":"released_evidence",
+            "id":id.uuidString.lowercased(),"sources":rows.map{$0.id.uuidString.lowercased()},
+            "objective":goal,"consent":preview != nil]
+        if let preview { values["digest"]=preview.digest }
+        return try await localRunRequest(workspace:workspace,values:values)
+    }
+
     func localRuns(workspace: UUID) async throws -> [LocalRun] {
         let data = try await localRunRequest(workspace: workspace, values: ["operation":"list"])
         let values = try JSONDecoder().decode([LocalRun].self, from: data)

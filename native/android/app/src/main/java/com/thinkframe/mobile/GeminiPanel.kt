@@ -325,6 +325,9 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                         finally{busy=false}
                     } }, enabled=!busy && selected.size>=2){Text("Compare selected ("+selected.size+")")}
                     TextButton({selected=emptyList();comparison=emptyList()},enabled=!busy){Text("Clear comparison")}
+                    if(comparison.isNotEmpty())key(workspace.id,comparison.map{it.id}){
+                        LocalSynthesis(api,workspace.id,comparison,!busy)
+                    }
                     comparison.forEach { result ->
                         Text(result.model,style=MaterialTheme.typography.titleMedium)
                         Text(result.prompt)

@@ -202,6 +202,9 @@ struct GeminiView: View {
                     Button("Compare selected (\(selected.count))") { Task { await compare() } }
                         .disabled(busy || selected.count < 2)
                     Button("Clear comparison") { selected = []; comparison = [] }.disabled(busy)
+                    if !comparison.isEmpty {
+                        LocalSynthesis(api:api,workspace:membership.id,rows:comparison).id(comparison.map(\.id)).disabled(busy)
+                    }
                     ForEach(comparison) { row in
                         Text(row.model_id).bold()
                         Text(row.prompt).font(.caption)
