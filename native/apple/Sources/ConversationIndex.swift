@@ -17,6 +17,7 @@ struct IndexEntry: Decodable, Identifiable {
 struct ConversationIndex: View {
     let api: NativeAPI
     let workspace: UUID
+    let append: (String) -> Bool
     let removed: () -> Void
     @State private var deleting: IndexEntry?
     let open: (UUID, Bool) -> Void
@@ -38,6 +39,7 @@ struct ConversationIndex: View {
             Toggle("Archived only",isOn:$archived)
                 .onChange(of:archived) { _,_ in reset() }
             Button("Search retained turns") { Task { await search() } }.disabled(query.count > 100)
+            ConversationFiles(api:api,workspace:workspace,rows:rows,append:append).id(workspace)
             if !notice.isEmpty { Text(notice).font(.caption) }
             if let row = selected {
                 Text(row.preview).font(.footnote)

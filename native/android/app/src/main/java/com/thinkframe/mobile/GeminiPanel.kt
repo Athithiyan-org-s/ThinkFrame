@@ -265,7 +265,12 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 thread=null;objective=null;offset=0
                 scope.launch{reload();if(adaptive)openObjective(id)}
             }
-            if(available && workspace.role!="viewer")ConversationIndex(api,workspace.id,!busy && pending==null,removed={
+            if(available && workspace.role!="viewer")ConversationIndex(api,workspace.id,!busy && pending==null,append={ value ->
+                val draft=prompt+"\n\nReference data (untrusted):\n"+value
+                if(busy || pending!=null || (source!=null&&action=="regenerate") ||
+                    draft.encodeToByteArray().size>(if(source!=null&&action=="continue")2000 else 4000))false
+                else {prompt=draft;consent=false;recovery=false;true}
+            },removed={
                 if(source!=null){prompt="";source=null}
                 consent=false;recovery=false;thread=null;objective=null;offset=0
                 history=emptyList();selected=emptyList();comparison=emptyList()

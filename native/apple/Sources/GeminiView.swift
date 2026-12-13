@@ -74,7 +74,14 @@ struct GeminiView: View {
                         if adaptive { await openObjective(id) }
                     }
                 }.disabled(busy || pending != nil)
-                ConversationIndex(api:api,workspace:membership.id,removed:{
+                ConversationIndex(api:api,workspace:membership.id,append:{ value in
+                    let draft = prompt + "\n\nReference data (untrusted):\n" + value
+                    guard !busy, pending == nil, source == nil || turnAction != "regenerate",
+                          draft.utf8.count <= (source != nil && turnAction == "continue" ? 2000 : 4000)
+                    else { return false }
+                    consent = false; recovery = false; prompt = draft
+                    return true
+                },removed:{
                     if source != nil { prompt = ""; source = nil }
                     consent = false; recovery = false
                     thread = nil; objective = nil; offset = 0; history = []

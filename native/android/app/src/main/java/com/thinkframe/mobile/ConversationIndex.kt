@@ -11,7 +11,7 @@ data class IndexEntry(val id:String,val actor:String,val stamp:String,val count:
                       val title:String,val preview:String,val pinned:Boolean,val archived:Boolean,val objective:Boolean)
 
 @Composable
-fun ConversationIndex(api:NativeApi,workspace:String,enabled:Boolean,removed:()->Unit,open:(String,Boolean)->Unit){
+fun ConversationIndex(api:NativeApi,workspace:String,enabled:Boolean,removed:()->Unit,append:(String)->Boolean,open:(String,Boolean)->Unit){
     val scope=rememberCoroutineScope()
     var expanded by remember(workspace){mutableStateOf(false)}
     var busy by remember(workspace){mutableStateOf(false)}
@@ -62,6 +62,7 @@ fun ConversationIndex(api:NativeApi,workspace:String,enabled:Boolean,removed:()-
             OutlinedTextField(query,{if(it.length<=100){query=it;clear()}},enabled=ready,label={Text("Title, prompt or ID")})
             Row{Checkbox(archived,{archived=it;clear()},enabled=ready);Text("Archived only")}
             Button({perform()},enabled=ready){Text("Search retained turns")}
+            key(workspace){ConversationFiles(api,workspace,rows,ready,append)}
             if(notice.isNotEmpty())Text(notice)
             val entry=selected
             if(entry!=null){
