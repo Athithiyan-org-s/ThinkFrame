@@ -259,7 +259,40 @@ class ExecutionPolicy(BaseModel):
     changes: list[PolicyChange] = Field(max_length=10)
 
 
+class QuoteTerms(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    statement_id: UUID
+    plan_name: str = Field(min_length=1,max_length=80,pattern=r"^[^\x00-\x1f\x7f]+$")
+    currency: Literal["USD","EUR","GBP","INR"]
+    seats: int = Field(strict=True,ge=1,le=100000)
+    monthly_unit_minor: int = Field(strict=True,ge=0,le=100000000)
+
+
+class NewQuote(QuoteTerms):
+    action: Literal["create"]
+    id: UUID
+    consent: Literal[True]
+
+
+class VoidQuote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["void"]
+    id: UUID
+    consent: Literal[True]
+
+
+class InternalQuote(QuoteTerms):
+    id: UUID
+    workspace_id: UUID
+    issued_at: str
+    voided_at: str | None
+    kind: Literal["internal_pro_forma"]
+    estimate_minor: int = Field(strict=True,ge=0,le=10**13)
+    amount_due_minor: Literal[0]
+
+
 class StatementRequest(BaseModel):
+    quote: NewQuote | VoidQuote | None = None
     issue_month: str | None = Field(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
@@ -287,6 +320,7 @@ class ReportingDocument(BaseModel):
 
 
 class StatementResponse(BaseModel):
+    quotes: list[InternalQuote] = Field(max_length=500)
     current_month: str
     documents: list[ReportingDocument] = Field(max_length=120)
     model_config = ConfigDict(extra="forbid")
@@ -351,7 +385,7 @@ def install_execution_policy(app, credentials, authenticated_user, client):
         if os.getenv("PYTHON_USAGE_READS_ENABLED") != "true":
             raise HTTPException(404, "Unavailable")
         writes = os.getenv("THINKFRAME_STATEMENT_WRITES") == "true"
-        if sum(value is not None for value in (body.enabled,body.issue_month)) != int(body.revision is not None):
+        if sum(value is not None for value in (body.enabled,body.issue_month,body.quote)) != int(body.revision is not None):
             raise HTTPException(400, "Missing subscription revision")
         if body.revision is not None and not writes:
             raise HTTPException(403, "Statements read only")
@@ -360,7 +394,8 @@ def install_execution_policy(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await require_workspace_admin(upstream, headers, body.workspace_id, actor)
-                report = await rpc(upstream, headers, "reporting_documents", {
+                report = await rpc(upstream, headers, "quoted_statements", {
+                    "p_quote":body.quote.model_dump(mode="json") if body.quote else None,
                     "p_month":body.issue_month,
                     "p_workspace":str(body.workspace_id), "p_revision":body.revision, "p_enabled":body.enabled,
                 }, StatementResponse)
@@ -370,6 +405,20 @@ def install_execution_policy(app, credentials, authenticated_user, client):
                         or body.enabled is not None and (
                             report.enabled != body.enabled or report.revision != body.revision + 1)):
                     raise HTTPException(502, "Invalid subscription")
+                for quote in report.quotes:
+                    if (quote.workspace_id!=body.workspace_id
+                            or quote.estimate_minor!=quote.seats*quote.monthly_unit_minor):
+                        raise HTTPException(502,"Invalid quote scope or estimate")
+                if body.quote:
+                    item=next((q for q in report.quotes if q.id==body.quote.id),None)
+                    if not item or report.revision!=body.revision:
+                        raise HTTPException(502,"Quote not confirmed")
+                    if isinstance(body.quote,NewQuote):
+                        if item.voided_at or any(getattr(item,k)!=v for k,v in body.quote.model_dump(
+                                include=set(QuoteTerms.model_fields)).items()):
+                            raise HTTPException(502,"Quote terms changed")
+                    elif not item.voided_at:
+                        raise HTTPException(502,"Void not confirmed")
                 for entry in report.documents:
                     if entry.month != entry.summary.month or entry.month>=report.current_month:
                         raise HTTPException(502, "Invalid statement period")

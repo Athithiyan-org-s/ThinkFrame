@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { capacityReport, type CapacityReport, statementResponse, type StatementResponse, policyReport, type PolicyReport } from '@/lib/execution-policy';
+import { type QuoteAction, capacityReport, type CapacityReport, statementResponse, type StatementResponse, policyReport, type PolicyReport } from '@/lib/execution-policy';
 
 export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
   const [report, setReport] = useState<PolicyReport | null>(null);
@@ -65,14 +65,14 @@ function Statements({workspaceId}:{workspaceId:string}) {
   const [report,setReport]=useState<StatementResponse|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
-  async function load(change=false,month?:string) {
+  async function load(change=false,month?:string,quote?:QuoteAction) {
     setBusy(true);
     setMessage('');
     try {
       const response=await fetch('/api/ai/workspace-statement',{method:'POST',cache:'no-store',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({workspace_id:workspaceId,...(change&&report?{
-          revision:report.revision,...(month?{issue_month:month}:{enabled:!report.enabled}),
+          revision:report.revision,...(quote?{quote}:month?{issue_month:month}:{enabled:!report.enabled}),
         }:{})}),signal:AbortSignal.timeout(17000)});
       if(!response.ok)throw Error();
       setReport(statementResponse.parse((await response.json()).data));
@@ -88,6 +88,7 @@ function Statements({workspaceId}:{workspaceId:string}) {
       {report.can_edit && <button type="button" disabled={busy}
         onClick={()=>{if(confirm('Change workspace reporting for all administrators?'))void load(true);}}>
         {report.enabled?'Cancel reporting subscription':'Subscribe to free reports'}</button>}
+      <QuoteLedger report={report} busy={busy} submit={action=>void load(true,undefined,action)}/>
       {report.documents.map(doc=><article key={doc.id}>
         <p>{doc.month} · Issued {new Date(doc.issued_at).toLocaleString()} · {doc.summary.receipts} verified receipts · No amount due</p>
         <a download={'thinkframe-'+doc.month+'.json'} href={'data:application/json,'+
@@ -160,5 +161,52 @@ function CapacityPanel({workspaceId}:{workspaceId:string}){
         {report.history.map(row=><p key={row.revision}>{row.changed_at} · {row.changed_by??'Former account'} · monthly {row.monthly??'unset'} · per member {row.member_daily??'unset'}</p>)}
       </details>
     </>}
+  </details>;
+}
+
+function QuoteLedger({report,busy,submit}:{report:StatementResponse;busy:boolean;submit:(action:QuoteAction)=>void}){
+  const [name,setName]=useState('');
+  const [currency,setCurrency]=useState<'USD'|'EUR'|'GBP'|'INR'>('USD');
+  const [seats,setSeats]=useState('1');
+  const [price,setPrice]=useState('');
+  const [document,setDocument]=useState('');
+  const available=report.documents.filter(doc=>!report.quotes.some(row=>!row.voided_at&&row.statement_id===doc.id));
+  const selected=available.find(doc=>doc.id===document);
+  const valid=selected&&name.trim()&&/^[1-9]\d{0,5}$/.test(seats)&&Number(seats)<=100000&&
+    /^\d{1,9}$/.test(price)&&Number(price)<=100000000;
+  function money(value:number,unit:string){
+    return new Intl.NumberFormat(undefined,{style:'currency',currency:unit}).format(value/100);
+  }
+  return <details><summary>Internal subscription estimates</summary>
+    <p>Use your own monthly seat price to prepare a pro forma estimate against an issued reporting period. No payment, tax calculation, plan activation or change in AI access.</p>
+    {report.enabled&&report.can_edit&&available.length>0&&<fieldset disabled={busy}>
+      <legend>Estimate a monthly plan</legend>
+      <label>Period<select value={document} onChange={e=>setDocument(e.target.value)}>
+        <option value="">Select an issued statement</option>
+        {available.map(doc=><option key={doc.id} value={doc.id}>{doc.month}</option>)}
+      </select></label>
+      <label>Plan name<input maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label>
+      <label>Seats<input inputMode="numeric" value={seats} onChange={e=>setSeats(e.target.value)}/></label>
+      <label>Currency<select value={currency} onChange={e=>setCurrency(e.target.value as typeof currency)}>
+        {['USD','EUR','GBP','INR'].map(unit=><option key={unit}>{unit}</option>)}
+      </select></label>
+      <label>Monthly seat price in minor units, such as cents<input inputMode="numeric" value={price} onChange={e=>setPrice(e.target.value)}/></label>
+      <button type="button" disabled={!valid} onClick={()=>{
+        if(valid&&confirm('Save an internal pro forma estimate for '+money(Number(seats)*Number(price),currency)+'? Nothing will be charged.')){
+          submit({action:'create',id:crypto.randomUUID(),statement_id:document,plan_name:name.trim(),currency,
+            monthly_unit_minor:Number(price),seats:Number(seats),consent:true});
+          setDocument('');
+        }
+      }}>Save estimate</button>
+    </fieldset>}
+    {report.quotes.map(row=><article key={row.id}>
+      <h4>{row.plan_name} · {report.documents.find(doc=>doc.id===row.statement_id)?.month??row.statement_id}</h4>
+      <p>{row.seats} × {money(row.monthly_unit_minor,row.currency)} · Estimate {money(row.estimate_minor,row.currency)} · No amount due</p>
+      <a download={'pro-forma-'+row.id+'.json'} href={'data:application/json,'+encodeURIComponent(JSON.stringify(row,null,2))}>Download pro forma</a>
+      {row.voided_at?<p>Voided {new Date(row.voided_at).toLocaleString()}</p>:report.can_edit&&
+        <button type="button" disabled={busy} onClick={()=>{
+          if(confirm('Void this estimate and retain the history?'))submit({action:'void',id:row.id,consent:true});
+        }}>Void estimate</button>}
+    </article>)}
   </details>;
 }

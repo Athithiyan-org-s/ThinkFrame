@@ -23,13 +23,25 @@ export const policyReport = read.extend({
 }).strict();
 export type PolicyReport = z.infer<typeof policyReport>;
 
-export const statementRequest = z.union([read, read.extend({revision:count,issue_month:z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/)}).strict(),read.extend({revision:count,enabled:z.boolean()}).strict()]);
+const terms=z.object({
+  id,statement_id:id,plan_name:z.string().trim().min(1).max(80),currency:z.enum(['USD','EUR','GBP','INR']),
+  seats:z.number().int().min(1).max(100000),monthly_unit_minor:z.number().int().min(0).max(100000000),
+}).strict();
+const quoteAction=z.discriminatedUnion('action',[
+  terms.extend({action:z.literal('create'),consent:z.literal(true)}),
+  z.object({id,action:z.literal('void'),consent:z.literal(true)}).strict(),
+]);
+export type QuoteAction=z.infer<typeof quoteAction>;
+export const statementRequest = z.union([read,read.extend({revision:count,quote:quoteAction}).strict(), read.extend({revision:count,issue_month:z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/)}).strict(),read.extend({revision:count,enabled:z.boolean()}).strict()]);
 const tokens = z.string().regex(/^[0-9]{1,20}$/);
 const monthlyRecord=z.object({
     month:z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/), receipts:count.positive(),
     input_tokens:tokens, output_tokens:tokens, total_tokens:tokens, cost_status:z.literal('zero_verified'),
 }).strict();
 export const statementResponse = read.extend({
+  quotes:z.array(terms.extend({workspace_id:id,issued_at:z.string(),voided_at:z.string().nullable(),
+    kind:z.literal('internal_pro_forma'),estimate_minor:z.number().int().nonnegative().safe(),amount_due_minor:z.literal(0),
+  })).max(500),
   revision:count, enabled:z.boolean(), can_edit:z.boolean(),current_month:z.string(),
   statements:z.array(monthlyRecord).max(12),
   documents:z.array(z.object({id,month:z.string(),issued_at:z.string(),subscription_revision:count,

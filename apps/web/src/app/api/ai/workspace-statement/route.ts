@@ -26,8 +26,8 @@ export async function POST(request: Request) {
       await response.body?.cancel();
       return fail([400,401,403,404,409,413,422,429].includes(response.status) ? response.status : 503);
     }
-    const data = statementResponse.parse(JSON.parse(await boundedText(response, 65536)));
-    if (data.workspace_id !== cmd.workspace_id.toLowerCase()) return fail(502);
+    const data = statementResponse.parse(JSON.parse(await boundedText(response, 524288)));
+    if (data.workspace_id !== cmd.workspace_id.toLowerCase() || data.quotes.some(row=>row.workspace_id!==data.workspace_id)) return fail(502);
     return Response.json({ data }, { headers });
   } catch { return fail(503); }
 }
