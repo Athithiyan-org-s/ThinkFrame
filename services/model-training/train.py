@@ -93,16 +93,8 @@ def main():
     import transformers
     from transformers import AutoTokenizer, AutoModelForSequenceClassification, AutoModelForCausalLM
     if args.device == "cuda":
-        from admission import reserve_gpu
-        reserve_gpu()
-        if not torch.cuda.is_available() or torch.cuda.device_count()!=1 or not 512<=args.gpu_memory_mib<=32768:
-            raise RuntimeError("Exactly one approved CUDA device and memory budget required")
-        free,total=torch.cuda.mem_get_info(0)
-        allowance=args.gpu_memory_mib*1024**2
-        if allowance+256*1024**2>free or allowance>total:
-            raise RuntimeError("CUDA memory budget unavailable")
-        # Bounds PyTorch's allocator, not all driver or third-party allocations.
-        torch.cuda.set_per_process_memory_fraction(allowance/total,0)
+        from admission import admit_cuda
+        admit_cuda(torch, args.gpu_memory_mib, maximum_mib=32768, headroom_mib=256)
         torch.cuda.manual_seed_all(42)
     elif args.gpu_memory_mib:
         raise ValueError("GPU memory budget requires CUDA")

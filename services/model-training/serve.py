@@ -83,16 +83,8 @@ class Engine:
         torch.set_num_interop_threads(1)
         self.device = device
         if device == "cuda":
-            from admission import reserve_gpu
-            reserve_gpu()
-            if not torch.cuda.is_available() or torch.cuda.device_count()!=1:
-                raise RuntimeError("Exactly one approved CUDA device is required")
-            memory = int(os.environ["THINKFRAME_TORCH_GPU_MEMORY_MIB"])
-            total = torch.cuda.get_device_properties(0).total_memory
-            free,_ = torch.cuda.mem_get_info(0)
-            if not 512 <= memory <= 131072 or memory*1024**2>free or memory*1024**2>total:
-                raise RuntimeError("GPU memory admission unavailable")
-            torch.cuda.set_per_process_memory_fraction(memory*1024**2/total,0)
+            from admission import admit_cuda
+            admit_cuda(torch, int(os.environ["THINKFRAME_TORCH_GPU_MEMORY_MIB"]), maximum_mib=131072)
         root="/models/approved"
         config=AutoConfig.from_pretrained(root,local_files_only=True,trust_remote_code=False)
         if getattr(config,"is_encoder_decoder",False) or getattr(config,"auto_map",None):

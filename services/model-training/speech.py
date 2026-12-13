@@ -20,9 +20,16 @@ def recognizer():
     from transformers import Wav2Vec2CTCTokenizer, Wav2Vec2FeatureExtractor, Wav2Vec2ForCTC
 
     torch.set_num_threads(2)
+    device = os.getenv("THINKFRAME_SPEECH_DEVICE", "cpu")
+    if device == "cuda":
+        from admission import admit_cuda
+        admit_cuda(torch, int(os.environ["THINKFRAME_SPEECH_GPU_MEMORY_MIB"]),
+                   maximum_mib=32768, headroom_mib=256, require_lock=True)
+    elif device != "cpu" or os.getenv("THINKFRAME_SPEECH_GPU_MEMORY_MIB"):
+        raise RuntimeError("Invalid speech device policy")
     tokenizer = Wav2Vec2CTCTokenizer.from_pretrained(root, local_files_only=True)
     features = Wav2Vec2FeatureExtractor.from_pretrained(root, local_files_only=True)
-    model = Wav2Vec2ForCTC.from_pretrained(root, local_files_only=True, use_safetensors=True).eval()
+    model = Wav2Vec2ForCTC.from_pretrained(root, local_files_only=True, use_safetensors=True).to(device).eval()
     if features.sampling_rate != 16000 or model.config.vocab_size != len(tokenizer):
         raise ValueError("Incompatible speech profile")
 
@@ -43,10 +50,10 @@ def recognizer():
             signal = torch.nn.functional.interpolate(signal[None,None,:],size=count*16000//rate,
                                                      mode="linear",align_corners=False)[0,0]
         inputs = features(signal.numpy(), sampling_rate=16000, return_tensors="pt")
-        logits = model(**inputs).logits
+        logits = model(**{name:tensor.to(device) for name,tensor in inputs.items()}).logits
         if not torch.isfinite(logits).all():
             raise ValueError("Nonfinite output")
-        text = tokenizer.batch_decode(logits.argmax(-1), skip_special_tokens=True)[0].strip()
+        text = tokenizer.batch_decode(logits.argmax(-1).cpu(), skip_special_tokens=True)[0].strip()
         if not text or len(text.encode())>4096 or not text.isprintable():
             raise ValueError("No usable transcript")
         return text.encode()

@@ -134,3 +134,7 @@ For the separately authorized Transformers runtime, use the new
 SHA-256 as THINKFRAME_TORCH_MODEL_MANIFEST_SHA256. Mount them read-only.
 This is a source-level handoff, not automatic quality approval, GPU
 compatibility proof, conversion to GGUF, model activation or deployment.
+
+## Isolated speech device selection
+
+The default speech profile remains CPU-only. For a dedicated NVIDIA deployment, overlay compose.speech-cuda.yaml and select a single GPU by ID, a 512–32768 MiB allocator ceiling and the precreated device lock file. The lock must refer to the same host inode used by any training or inference service on that device. The recognizer holds the lease until process exit and requires 256 MiB additional free space at admission. Use separate devices for concurrent resident models. Unavailable device, busy lease or insufficient memory fails closed. Network access, the model manifest, private WAV authorization and the worker's existing deadlines are unchanged. No model download or automatic CPU fallback occurs.
