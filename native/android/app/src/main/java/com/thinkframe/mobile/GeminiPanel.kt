@@ -338,6 +338,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                         SelectionContainer{Text(result.answer.orEmpty())}
                         Text(result.totalTokens.toString()+" total tokens")
                         result.timing?.let { Text(it) }
+                        result.receipt?.let { SelectionContainer{Text(it)} }
                         result.queueMs?.let { Text(it.toString()+" ms from queue to answer") }
                     }
                 }
@@ -394,6 +395,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                         OutlinedButton({openObjective(run.id)},enabled=!busy){Text("Open objective")}
                     }
                     if(run.answerState=="accounting_pending")Text("Awaiting independent cost verification.")
+                    run.receipt?.let { SelectionContainer{Text(it)} }
                     run.answer?.let{SelectionContainer{Text(it)};Text("${run.outputTokens} output tokens · independently verified zero cost")}
                     run.error?.let{Text(it)}
                     if(run.active){

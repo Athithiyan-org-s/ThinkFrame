@@ -198,6 +198,15 @@ private struct GeminiOptions: Decodable {
 }
 
 struct GeminiRun: Decodable, Identifiable {
+    struct Receipt: Decodable {
+        let id,request_id: UUID
+        let verified_at,recorded_at: String
+        let release_delay_ms: Int
+        var summary:String {
+            "Receipt " + id.uuidString + " · verified " + verified_at + " · recorded " + recorded_at + " · " + String(release_delay_ms) + " ms after answer"
+        }
+    }
+    let receipt:Receipt?
     struct Timing: Decodable {
         let first_delta_ms: Int
         let stream_ms: Int
@@ -225,6 +234,10 @@ struct GeminiRun: Decodable, Identifiable {
               (1...4000).contains(prompt.utf8.count), (1...512).contains(max_output),
               model_id.range(of: "^models/[a-zA-Z0-9._-]{1,193}$", options: .regularExpression) != nil
         else { throw APIError.invalidResponse }
+        if let receipt {
+            guard answer_state=="available",receipt.request_id==id,receipt.release_delay_ms>=0
+            else {throw APIError.invalidResponse}
+        }
         if let timing {
             guard answer_state == "available", (0...120000).contains(timing.stream_ms),
                   (0...timing.stream_ms).contains(timing.first_delta_ms),

@@ -39,6 +39,17 @@ function Answer({ row }: { row: GeminiRun }) {
           {row.timing && <p>Gemini request · {row.timing.first_delta_ms} ms to first text · {row.timing.stream_ms} ms to stream completion
             {row.timing.finish_reason==='length' && ' · output limit reached'}</p>}
           {row.queue_to_answer_ms != null && <p>{row.queue_to_answer_ms} ms from queue to answer, excluding reconciliation</p>}
+          {row.receipt && <details>
+            <summary>Zero-cost receipt · {row.receipt.release_delay_ms} ms from answer to recording</summary>
+            <p>Receipt {row.receipt.id} · Request {row.id}</p>
+            <p>Verified {new Date(row.receipt.verified_at).toLocaleString()} · Recorded {new Date(row.receipt.recorded_at).toLocaleString()}</p>
+            <button type="button" onClick={()=>{
+              const file=new Blob([JSON.stringify({model:row.model_id,usage:row.usage,receipt:row.receipt},null,2)],{type:'application/json'});
+              const link=document.createElement('a');
+              link.href=URL.createObjectURL(file);link.download='receipt-'+row.id+'.json';link.click();
+              setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+            }}>Download receipt summary</button>
+          </details>}
           <p>{row.usage?.total_tokens} total tokens · {row.usage?.output_tokens} output tokens · Independently verified zero cost</p>
         </>
       )}

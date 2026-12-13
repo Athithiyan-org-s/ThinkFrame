@@ -316,7 +316,16 @@ class ReleasedTiming(Strict):
     finish_reason: Literal["stop", "length"]
 
 
+class ReleasedReceipt(Strict):
+    id: UUID
+    request_id: UUID
+    verified_at: datetime
+    recorded_at: datetime
+    release_delay_ms: int = Field(ge=0, le=9007199254740991)
+
+
 class GeminiRun(Strict):
+    receipt: ReleasedReceipt | None = None
     timing: ReleasedTiming | None = None
     id: UUID
     workspace_id: UUID
@@ -336,6 +345,11 @@ class GeminiRun(Strict):
 
     @model_validator(mode="after")
     def release(self):
+        if self.receipt is not None and (
+            self.answer_state != "available" or self.receipt.request_id != self.id
+            or self.receipt.verified_at.utcoffset() is None or self.receipt.recorded_at.utcoffset() is None
+        ):
+            raise ValueError("Invalid released receipt")
         if self.timing is not None and (
             self.answer_state != "available" or self.timing.first_delta_ms > self.timing.stream_ms
         ):

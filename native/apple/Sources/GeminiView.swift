@@ -217,6 +217,7 @@ struct GeminiView: View {
                         Text(row.prompt).font(.caption)
                         Text(row.answer ?? "").textSelection(.enabled)
                         Text("\(row.usage?.total_tokens ?? 0) total tokens")
+                        if let receipt=row.receipt { Text(receipt.summary).textSelection(.enabled) }
                         if let timing = row.timing {
                             Text("\(timing.first_delta_ms) ms to first text · \(timing.stream_ms) ms to completion · \(timing.finish_reason)")
                         }
@@ -267,6 +268,7 @@ struct GeminiView: View {
                         Button("Open objective") { Task { await openObjective(run.id) } }.disabled(busy)
                     }
                     if run.answer_state == "accounting_pending" { Text("Awaiting independent cost verification.").font(.footnote) }
+                    if let receipt=run.receipt { Text(receipt.summary).textSelection(.enabled) }
                     if let answer = run.answer, let usage = run.usage {
                         Text(answer).textSelection(.enabled)
                         Text("\(usage.output_tokens) output tokens · independently verified zero cost").font(.caption)

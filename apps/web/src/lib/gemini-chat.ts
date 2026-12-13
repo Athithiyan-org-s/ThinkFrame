@@ -96,6 +96,8 @@ const usage = z.object({
 }).strict();
 
 export const geminiRun = z.object({
+  receipt:z.object({id,request_id:id,verified_at:z.string().datetime({offset:true}),
+    recorded_at:z.string().datetime({offset:true}),release_delay_ms:z.number().int().nonnegative().safe()}).strict().nullish(),
   id,
   workspace_id: id,
   actor_id: id,
@@ -123,7 +125,8 @@ export const geminiRun = z.object({
     : row.answer !== null || row.usage !== null || row.timing!=null ||
       (row.answer_state === 'accounting_pending' && row.state !== 'succeeded') ||
       (row.answer_state === 'not_available' && row.state === 'succeeded');
-  if (invalid) ctx.addIssue({ code: 'custom', message: 'Invalid answer release' });
+  if (invalid || (row.receipt && (row.receipt.request_id!==row.id || row.answer_state!=='available')))
+    ctx.addIssue({ code: 'custom', message: 'Invalid answer release' });
 });
 export const geminiHistory = z.array(geminiRun).max(10);
 export const geminiCancel = z.object({

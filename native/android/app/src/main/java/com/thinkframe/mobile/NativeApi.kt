@@ -46,7 +46,7 @@ data class GeminiConnection(val state: String, val revision: Int, val model: Str
 data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String, val timing:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
     val maxOutput: Int, val answerState: String, val answer: String?, val outputTokens: Int?, val error: String?,val actor: String,
-    val totalTokens:Int?=null, val queueMs:Long?=null, val timing:String?=null) {
+    val totalTokens:Int?=null, val queueMs:Long?=null, val timing:String?=null,val receipt:String?=null) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -352,6 +352,12 @@ class NativeApi(context: Context) {
             require(answer==null && usage==null && ((state=="succeeded")== (answerState=="accounting_pending")))
             null
         }
+        val receipt=row.optJSONObject("receipt")?.let{
+            val delay=it.getLong("release_delay_ms")
+            require(it.getString("request_id")==id && answerState=="available" && delay>=0)
+            "Receipt "+UUID.fromString(it.getString("id"))+" · verified "+it.getString("verified_at")+
+                " · recorded "+it.getString("recorded_at")+" · "+delay+" ms after answer"
+        }
         val timing=row.optJSONObject("timing")?.let {
             val first=it.getLong("first_delta_ms")
             val duration=it.getLong("stream_ms")
@@ -361,7 +367,7 @@ class NativeApi(context: Context) {
             first.toString()+" ms to first text · "+duration+" ms to completion · "+reason
         }
         return GeminiRun(id,state,prompt,model,maxOutput,answerState,answer,tokens,row.optString("error_code").takeUnless { it.isEmpty() || it=="null" },UUID.fromString(row.getString("actor_id")).toString(),
-            usage?.getInt("total_tokens"), if(row.isNull("queue_to_answer_ms")) null else row.getLong("queue_to_answer_ms").also { require(it>=0) }, timing)
+            usage?.getInt("total_tokens"), if(row.isNull("queue_to_answer_ms")) null else row.getLong("queue_to_answer_ms").also { require(it>=0) }, timing, receipt)
     }
     private fun parseIndex(row:JSONObject,workspace:String):IndexEntry {
         require(row.getString("workspace_id")==workspace)
