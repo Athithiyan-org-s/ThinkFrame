@@ -21,7 +21,7 @@ struct StudioReply: Decodable {
     let data_profile:Profile?
 }
 
-private struct Asset: Decodable {
+struct StudioAsset: Decodable {
     struct Content:Decodable { let studio,text:String }
     let id,workspace_id,actor_id: UUID
     let title,project,kind:String
@@ -42,13 +42,13 @@ struct Studios: View {
     @State private var draft=""
     @State private var title=""
     @State private var project=""
-    @State private var origin:Asset?
-    @State private var versions:[Asset]=[]
+    @State private var origin:StudioAsset?
+    @State private var versions:[StudioAsset]=[]
     @State private var offset=0
     @State private var history:UUID?
     @State private var busy=false
     @State private var notice=""
-    @State private var opening:Asset?
+    @State private var opening:StudioAsset?
     private var canSave:Bool {
         !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && draft.utf8.count<=12000 &&
         (1...80).contains(project.count) && (1...100).contains(title.count)
@@ -134,7 +134,7 @@ struct Studios: View {
         catch { notice="Local studio unavailable. Check model, permissions and input size." }
     }
 
-    @MainActor private func library(_ action:String,_ row:Asset?=nil,_ start:Int=0) async {
+    @MainActor private func library(_ action:String,_ row:StudioAsset?=nil,_ start:Int=0) async {
         guard !busy else { return }
         busy=true;notice=""
         defer {busy=false}
@@ -154,7 +154,7 @@ struct Studios: View {
                 if action=="history" { fields["id"]=id.uuidString.lowercased() }
             }
             let data=try await api.artifactRequest(workspace:workspace,actor:actor,values:fields)
-            let rows=try JSONDecoder().decode([Asset].self,from:data)
+            let rows=try JSONDecoder().decode([StudioAsset].self,from:data)
             guard rows.count<=30,rows.allSatisfy({
                 $0.workspace_id==workspace && $0.actor_id==actor && $0.kind=="artifact" &&
                 choices.contains($0.content.studio) && (action=="browse" || $0.id==id)
