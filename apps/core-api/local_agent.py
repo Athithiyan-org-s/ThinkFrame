@@ -390,3 +390,16 @@ async def execute_local_plan(
         total_completion_tokens=sum(step.completion_tokens for step in steps)
         + (planning.completion_tokens if planning else 0),
     )
+
+
+async def execute_direct_objective(
+    runtime: LocalInference, request: LocalChatRequest, *, mode: Mode,
+    reauthorize: Callable[[], Awaitable[None]],
+) -> LocalPlanResult | LocalChatResult:
+    """Shared local intake for compatibility transports without durable state."""
+    if mode == "team" or (request.messages[-1].role == "user" and needs_planning(request, mode)):
+        return await execute_local_plan(runtime, request, mode=mode, reauthorize=reauthorize)
+    await reauthorize()
+    result = await runtime.execute(request)
+    await reauthorize()
+    return result

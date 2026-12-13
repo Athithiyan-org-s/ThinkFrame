@@ -14,7 +14,7 @@ from knowledge_api import Citation, Document, Memory
 from local_tasks import Task, DataProfile, profile_csv, profile_reference, task_instruction
 from knowledge_context import authorize_workspace, live_rows, visible_context, confirm_context
 from durable_worker import JobFailure
-from local_agent import LocalPlanResult, execute_local_plan
+from local_agent import LocalPlanResult, execute_direct_objective
 from local_run_contracts import local_database
 from local_inference import LocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, enabled
 from offline_api import Bearer, rpc
@@ -183,13 +183,13 @@ def install_local_routes(app, credentials, authenticated_user, client):
         try:
             async with asyncio.timeout(70), client(origin) as upstream:
                 user_id = await authenticated_user(upstream, headers)
-                await authorize_workspace(upstream, headers, body.workspace_id, user_id)
+
                 async def authorize():
                     if await authenticated_user(upstream, headers) != user_id:
                         raise HTTPException(403, "Caller identity changed")
                     await authorize_workspace(upstream, headers, body.workspace_id, user_id)
 
-                result = await execute_local_plan(runtime, body, mode="chat", reauthorize=authorize)
+                result = await execute_direct_objective(runtime, body, mode="chat", reauthorize=authorize)
                 return LocalChatResult.model_validate(result.model_dump(include=set(LocalChatResult.model_fields)))
         except (JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError):
             raise HTTPException(503, "Local model unavailable") from None
@@ -248,8 +248,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     await authorize_workspace(upstream, headers, body.workspace_id, user_id)
                     await confirm_context(upstream, headers, body.workspace_id, refs, mems)
 
-                result = await execute_local_plan(runtime, request, mode=body.mode, reauthorize=authorize)
-                await authorize()
+                result = await execute_direct_objective(runtime, request, mode=body.mode, reauthorize=authorize)
                 return ContextChatResult(result=result, documents=refs, memory_ids=[row.id for row in mems],data_profile=profile)
         except (JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
             raise HTTPException(503, "Local context execution unavailable") from None
