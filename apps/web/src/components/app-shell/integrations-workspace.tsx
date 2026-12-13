@@ -35,6 +35,11 @@ export default function IntegrationsWorkspace({workspaceId,local,gemini,workflow
       {local&&<><button disabled={busy} onClick={()=>void load(true)}>{busy?'Checking…':'Refresh local health'}</button>
         <p role="status">{message|| (status?'Listener: '+status.state:'Health not yet available.')}</p>
         {status&&<p>Observed {new Date(status.observed_at_ms).toLocaleTimeString()} · {status.cached?'Short-lived display cache':'Live observation'}</p>}
+        {status?.deployment && <details><summary>Configured model · {status.deployment.engine} · {status.deployment.device}</summary>
+          <p>{status.deployment.slots} inference slots · {status.deployment.context_tokens} context tokens · {status.deployment.maximum_output} maximum output tokens</p>
+          <p>{status.deployment.engine==='llama.cpp'?'GGUF':'Manifest'} SHA-256</p>
+          <code style={{overflowWrap:'anywhere'}}>{status.deployment.digest}</code>
+        </details>}
         {status&&<p>Durable runs: {status.durable_configured?'configured':'disabled'} · Semantic retrieval: {status.semantic_configured?'configured':'disabled'}</p>}
         <p>Listener readiness is not proof of generation, worker readiness or GPU compatibility.</p>
         <Link href="/app/local-ai">Open local AI</Link>

@@ -1,6 +1,8 @@
 """Local-only model paths, distinct from strict-free hosted Gemini execution."""
 import asyncio
 import json
+import os
+import re
 from time import time_ns
 from datetime import UTC, datetime
 from typing import Literal
@@ -23,7 +25,29 @@ from provider_contracts import Message
 from semantic_embeddings import embed, embedding_version, semantic_enabled
 
 
+class ModelDeployment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: Literal["llama.cpp","transformers"]
+    device: Literal["cpu","cuda"]
+    digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    slots: int = Field(ge=1, le=2)
+    context_tokens: Literal[4096] = 4096
+    maximum_output: Literal[512] = 512
+
+
+def configured_deployment():
+    engine = os.environ.get("THINKFRAME_LOCAL_ENGINE")
+    digest = os.environ.get("THINKFRAME_LOCAL_ARTIFACT_SHA256","")
+    device = os.environ.get("THINKFRAME_LOCAL_DEVICE","cpu")
+    if (engine not in ("llama.cpp","transformers") or device not in ("cpu","cuda")
+            or not re.fullmatch(r"[0-9a-f]{64}",digest)):
+        return None
+    return ModelDeployment(engine=engine,device=device,digest=digest,
+                           slots=2 if engine=="llama.cpp" and os.getenv("THINKFRAME_LOCAL_INFERENCE_SLOTS")=="2" else 1)
+
+
 class LocalStatus(BaseModel):
+    deployment: ModelDeployment | None = None
     model_config=ConfigDict(extra="forbid")
     workspace_id: UUID
     model: Literal["thinkframe-local"]="thinkframe-local"
@@ -224,7 +248,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     state,observed,cached="disabled",time_ns()//1_000_000,False
                 await authorize_workspace(upstream,headers,workspace_id,user_id)
                 from local_run_contracts import enabled as durable_enabled
-                return LocalStatus(workspace_id=workspace_id,state=state,observed_at_ms=observed,cached=cached,
+                return LocalStatus(workspace_id=workspace_id,state=state,deployment=configured_deployment() if local else None,observed_at_ms=observed,cached=cached,
                     durable_configured=local and durable_enabled(),
                     semantic_configured=local and semantic_enabled())
         except (TimeoutError,httpx.HTTPError,ValueError,TypeError,AttributeError):

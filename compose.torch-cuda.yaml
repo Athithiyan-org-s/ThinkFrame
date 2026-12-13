@@ -1,5 +1,8 @@
 # Merge only with compose.yaml and compose.torch-ai.yaml on an approved NVIDIA host.
 services:
+  core:
+    environment:
+      THINKFRAME_LOCAL_DEVICE: cuda
   local-model:
     build:
       args:

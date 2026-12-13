@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from agent_engine import drive_plan
+from agent_sdk import execute_bound_step
 from agent_plan import Plan
 from durable_worker import JobFailure
 from local_inference import LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
@@ -280,7 +281,7 @@ async def execute_local_plan(
             elif delegate and node:
                 result = await delegate(node, prompt)
             else:
-                result = await runtime.execute(prompt)
+                result = await execute_bound_step(lambda: runtime.execute(prompt))
         except LocalUnavailable:
             raise JobFailure("LOCAL_MODEL_UNAVAILABLE") from None
         if (not result.text.strip() or len(result.text.encode()) > max_bytes
