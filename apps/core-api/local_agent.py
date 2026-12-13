@@ -136,6 +136,11 @@ class Checkpoint(Strict):
     outputs: dict[TaskId, LocalChatResult] = Field(default_factory=dict, max_length=3)
     started: list[TaskId] = Field(default_factory=list, max_length=3)
     missed: list[TaskId] = Field(default_factory=list, max_length=2)
+    unusable: list[TaskId] = Field(default_factory=list, max_length=2)
+    previous_proposal: Proposal | None = None
+
+    def update(self, **changes):
+        return Checkpoint.model_validate(self.model_dump() | changes)
 
     @model_validator(mode="after")
     def validate_tasks(self):
@@ -144,7 +149,12 @@ class Checkpoint(Strict):
         if (len(active) != len(self.started) or len(missed) != len(self.missed)
                 or (active | missed | completed) - known
                 or active & missed or active & completed or missed & completed or "answer" in missed
+                or set(self.unusable) - missed
                 or (self.proposal.tasks and self.planning is None)
+                or (self.previous_proposal is not None and (
+                    len(self.previous_proposal.tasks) != 1 or len(self.proposal.tasks) != 2
+                    or self.previous_proposal.tasks != self.proposal.tasks[:1]
+                ))
                 or any(not result.text.strip() or len(result.text.encode()) > MAX_RESULT_BYTES
                        for result in self.outputs.values())):
             raise ValueError("Invalid objective checkpoint")
@@ -225,10 +235,7 @@ async def execute_local_plan(
     if "answer" in checkpoint.started:
         raise JobFailure("LOCAL_FINALIZATION_INTERRUPTED")
     if checkpoint.started:
-        checkpoint = Checkpoint(
-            proposal=checkpoint.proposal, planning=checkpoint.planning,
-            outputs=checkpoint.outputs, missed=checkpoint.missed + checkpoint.started,
-        )
+        checkpoint = checkpoint.update(missed=checkpoint.missed + checkpoint.started, started=[])
         if save:
             await save(checkpoint)
 
@@ -244,10 +251,8 @@ async def execute_local_plan(
             if task.action != "finalize" and task.dependencies.intersection(checkpoint.missed)
         ]
         active = [task for task in tasks if task.task_id not in blocked]
-        checkpoint = Checkpoint(
-            proposal=checkpoint.proposal, planning=checkpoint.planning,
-            outputs=checkpoint.outputs, missed=checkpoint.missed + blocked,
-            started=[task.task_id for task in active],
+        checkpoint = checkpoint.update(
+            missed=checkpoint.missed + blocked, started=[task.task_id for task in active],
         )
         if save:
             await save(checkpoint)
@@ -301,6 +306,7 @@ async def execute_local_plan(
 
         batch_outputs = {}
         missed = list(checkpoint.missed)
+        unusable = list(checkpoint.unusable)
 
         async def observe(task):
             try:
@@ -311,6 +317,8 @@ async def execute_local_plan(
                 }:
                     raise
                 missed.append(task.task_id)
+                if failure.code == "LOCAL_OUTPUT_LIMIT":
+                    unusable.append(task.task_id)
 
         # A cancellation, lease failure, or permission change aborts the
         # entire wave. Only ordinary specialist unavailability is recoverable.
@@ -323,17 +331,42 @@ async def execute_local_plan(
                     operation.cancel()
             await asyncio.gather(*running, return_exceptions=True)
 
-        checkpoint = Checkpoint(
-            proposal=checkpoint.proposal, planning=checkpoint.planning,
+        checkpoint = checkpoint.update(
             outputs=checkpoint.outputs | batch_outputs, missed=sorted(missed),
+            unusable=sorted(unusable), started=[],
         )
         if save:
             await save(checkpoint)
 
-    await drive_plan(
-        plan, step_limit=3, allowed_actions=frozenset({"chat", "finalize", *SPECIALTIES}),
-        execute_batch=execute, concurrency=2, completed=frozenset(checkpoint.outputs) | frozenset(checkpoint.missed),
-    )
+    async def run_graph(graph):
+        known = {task.task_id for task in graph.tasks}
+        observed = frozenset(checkpoint.outputs) | frozenset(checkpoint.missed)
+        await drive_plan(
+            graph, step_limit=3, allowed_actions=frozenset({"chat", "finalize", *SPECIALTIES}),
+            execute_batch=execute, concurrency=2, completed=observed & known,
+        )
+
+    if assignments:
+        await run_graph(Plan(plan.tasks[:-1]))
+    if (len(assignments) == 1 and checkpoint.unusable
+            and checkpoint.previous_proposal is None and "answer" not in checkpoint.outputs):
+        original = checkpoint.proposal.tasks[0]
+        recovery = Specialist(
+            id="recovery" if original.id != "recovery" else "reassign",
+            role="outline" if original.role != "outline" else "analyze",
+            objective=clip("Provide only the essential elements: " + original.objective, 220),
+            after=[],
+        )
+        revision = Proposal(tasks=[original, recovery])
+        checkpoint = checkpoint.update(
+            proposal=revision.model_dump(), previous_proposal=checkpoint.proposal.model_dump(),
+        )
+        if save:
+            await save(checkpoint)
+        assignments[recovery.id] = recovery
+        plan = revision.graph()
+
+    await run_graph(plan)
     final = checkpoint.outputs["answer"]
     steps = []
     pending = list(plan.tasks)

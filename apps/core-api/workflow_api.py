@@ -55,9 +55,9 @@ class CapabilityCatalog(BaseModel):
 
 
 TEMPLATES = [
-    WorkflowTemplate(id="text-summary", title="Text statistics and digest", plan=[
+    WorkflowTemplate(id="text-summary", title="Fingerprint text statistics", plan=[
         {"id": "measure", "tool": "text_stats", "input": ""},
-        {"id": "digest", "tool": "sha256", "input": ""},
+        {"id": "digest", "tool": "sha256", "from_node": "measure"},
     ]),
     WorkflowTemplate(id="json-inventory", title="Top-level JSON keys", plan=[
         {"id": "fields", "tool": "json_keys", "input": "{}"},
