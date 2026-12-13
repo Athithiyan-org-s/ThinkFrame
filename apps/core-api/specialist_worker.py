@@ -9,6 +9,7 @@ import httpx
 from pydantic import Field, ValidationError
 
 from durable_worker import WorkerRPC, WorkerUnavailable
+from agent_sdk import execute_bound_step
 from local_agent import Strict, TaskId, SUPPORT_OUTPUT_BYTES
 from local_inference import LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
 from local_run_contracts import enabled
@@ -41,13 +42,20 @@ async def collect(rpc, binding, node, request=None):
         await rpc("local_specialist", {**params, "p_op":"publish", "p_data":request.model_dump(mode="json")})
         from redis_coordination import signal_job
         await signal_job()
+    else:
+        # Adoption retains the immutable request, budget and original expiry.
+        # An already running task under another fence cannot be reclaimed.
+        raw = await rpc("local_specialist", {**params, "p_op":"adopt"})
+        observed = Observation.model_validate_json(raw)
+        if observed.state == "failed":
+            raise LocalUnavailable("SPECIALIST_UNAVAILABLE")
     for _ in range(145):
         snapshot = Observation.model_validate_json(await rpc("local_specialist", {**params, "p_op":"observe"}))
         if snapshot.state == "completed" and snapshot.result:
             if snapshot.result.completion_tokens > 256 or len(snapshot.result.text.encode()) > SUPPORT_OUTPUT_BYTES:
                 raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")
             return snapshot.result
-        if request is None or snapshot.state == "failed":
+        if snapshot.state == "failed":
             break
         await asyncio.sleep(0.5)
     raise LocalUnavailable("SPECIALIST_UNAVAILABLE")
@@ -75,7 +83,7 @@ async def serve():
                 try:
                     if job.request.max_output_tokens > 256 or len(job.request.messages) != 2:
                         raise LocalUnavailable("INVALID_ASSIGNMENT")
-                    response = await runtime.execute(job.request)
+                    response = await execute_bound_step(lambda: runtime.execute(job.request))
                     if (len(response.text.encode()) > SUPPORT_OUTPUT_BYTES or not response.text.strip()
                             or response.completion_tokens > job.request.max_output_tokens):
                         raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")

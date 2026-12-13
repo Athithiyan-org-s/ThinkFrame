@@ -83,14 +83,22 @@ def make_handler(rpc,store,worker_id):
 
             initial = stored.snapshot
             if distributed() and initial and initial.started and "answer" not in initial.started:
-                # The SQL reply may have committed before the root lost its
-                # lease. Fold only completed specialist results into the DAG.
-                recovered = {}
-                for node in initial.started:
+                # Recover committed replies or adopt a never-claimed request.
+                # Observe siblings concurrently under the existing root lease.
+                async def recover(node):
                     try:
-                        recovered[node] = await collect(rpc, binding, node)
+                        return node, await collect(rpc, binding, node)
                     except LocalUnavailable:
-                        continue
+                        return node, None
+
+                pending = [asyncio.create_task(recover(node)) for node in initial.started]
+                try:
+                    replies = await asyncio.gather(*pending)
+                finally:
+                    for task in pending:
+                        task.cancel()
+                    await asyncio.gather(*pending, return_exceptions=True)
+                recovered = {node: result for node, result in replies if result is not None}
                 if recovered:
                     initial = initial.update(
                         outputs=initial.outputs | recovered,
