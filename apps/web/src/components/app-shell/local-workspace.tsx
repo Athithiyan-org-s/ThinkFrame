@@ -1,4 +1,5 @@
 'use client';
+import ProjectLibrary from './project-library';
 import type { AnswerTool } from '@/lib/local-ai';
 import { AnswerGrant, ToolReceipt } from './answer-tool';
 
@@ -159,6 +160,13 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
       <h2>{mode === 'team' ? 'Local Agent Studio' : 'Local AI chat'}</h2>
       <p>{mode === 'team' ? 'Let ThinkFrame select and coordinate local specialists when the objective benefits from delegation.' : 'Chat with the configured local model.'} No hosted inference is used.</p>
       {notice && <p role="alert">{notice}</p>}
+      {mode === 'team' && <ProjectLibrary workspaceId={workspaceId} kind="agent" disabled={busy}
+        read={() => ({objective:prompt, max_output:maximum})} open={value => {
+          if ('objective' in value) {
+            setPrompt(value.objective); setMaximum(value.max_output); setParent(null);
+            setTool(''); setDocuments(false); setMemories(false); setDirect(null);
+          }
+        }} />}
       <form onSubmit={(event) => {
         event.preventDefault();
         if (!prompt.trim() || new TextEncoder().encode(prompt).length > limit ||

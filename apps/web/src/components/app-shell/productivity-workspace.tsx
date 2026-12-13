@@ -1,4 +1,5 @@
 'use client';
+import ProjectLibrary from './project-library';
 import type { AnswerTool } from '@/lib/local-ai';
 import { AnswerGrant, ToolReceipt } from './answer-tool';
 import {useEffect,useRef,useState} from 'react';
@@ -17,6 +18,7 @@ const descriptions:Record<Task,string>={
 export default function ProductivityWorkspace({workspaceId,task,semantic}:{workspaceId:string;task:Task;semantic:boolean}){
   const [tool, setTool] = useState<AnswerTool | ''>('');
   const [prompt,setPrompt]=useState('');
+  const [artifact,setArtifact]=useState('');
   const [csv,setCsv]=useState('');
   const [docs,setDocs]=useState(false);
   const [memories,setMemories]=useState(false);
@@ -42,7 +44,7 @@ export default function ProductivityWorkspace({workspaceId,task,semantic}:{works
           ...(task==='data'?{data_csv:csv}:{})})});
       if(!response.ok)throw Error();
       const parsed=directResult.parse((await response.json()).data);
-      if(!controller.signal.aborted)setResult(parsed);
+      if(!controller.signal.aborted){setResult(parsed);setArtifact(parsed.result.text);}
     }catch{
       if(!controller.signal.aborted)setNotice('Local task unavailable or not confirmed. No automatic retry or hosted fallback.');
     }finally{
@@ -65,6 +67,14 @@ export default function ProductivityWorkspace({workspaceId,task,semantic}:{works
       <button className="button-primary" disabled={busy||!prompt.trim()||(task==='data'&&!csv.trim())}>{busy?'Running…':'Run local task'}</button>
       {busy&&<button type="button" onClick={()=>{abort.current?.abort();setNotice('Cancelled waiting for the result. A running model kernel may finish locally.');}}>Cancel waiting</button>}
     </form>
+    <label>Editable artifact<textarea value={artifact} maxLength={12000} disabled={busy}
+      onChange={event=>setArtifact(event.target.value)} /></label>
+    <ProjectLibrary workspaceId={workspaceId} kind="artifact" disabled={busy}
+      read={()=>({studio:task,text:artifact})} open={value=>{
+        if ('text' in value) {setArtifact(value.text);setResult(null);}
+      }}/>
+    <button type="button" disabled={busy || !artifact || new TextEncoder().encode(artifact).length>4000}
+      onClick={()=>setPrompt(artifact)}>Use artifact as task</button>
     {result&&<>
       <ToolReceipt result={result} />
       {result.data_profile&&<section><h3>Computed CSV profile</h3><p>{result.data_profile.rows} rows · {result.data_profile.columns.length} columns. Numeric-only summaries, excluding missing and other cells.</p>

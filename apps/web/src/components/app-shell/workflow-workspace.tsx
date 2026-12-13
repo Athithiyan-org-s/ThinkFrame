@@ -1,4 +1,5 @@
 'use client';
+import ProjectLibrary from './project-library';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
 import {planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,workflowCatalog,type WorkflowCatalog,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
@@ -122,6 +123,14 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       <button disabled={busy} onClick={()=>{const p=pending.current;if(p)void runCommand(p.command,p.schedule);}}>Retry same request</button>
       <button disabled={busy} onClick={()=>{pending.current=null;setUnconfirmed(false);setNotice('Unconfirmed request dismissed. Check history before creating another.');}}>Dismiss pending request</button>
     </div>}
+    {!mediaOnly && <ProjectLibrary workspaceId={workspaceId} kind="workflow" disabled={blocked}
+      read={()=>({plan:plan()})} open={value=>{
+        if ('plan' in value) {
+          setConsent(false);
+          setNodes(value.plan.map(node=>({key:node.id,tool:node.tool,source:node.from_node??'',
+            input:node.input??'',conditionNode:node.when?.node,conditionField:node.when?.field})));
+        }
+      }}/>}
     {catalog&&<details>
       <summary>Built-in templates and local specialist capabilities</summary>
       <ul>{catalog.templates.map(template=><li key={template.id}>

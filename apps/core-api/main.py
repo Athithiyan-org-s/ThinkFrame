@@ -27,6 +27,7 @@ from gemini_byok import GeminiConnectionStatus, manage as manage_gemini_connecti
 from knowledge_api import install_knowledge_routes
 from tool_api import install_tool_routes
 from approval_api import install_approval_routes
+from library_api import install_library_routes
 from workflow_api import install_workflow_routes
 from workflow_schedule_api import install_workflow_schedule_routes
 from local_api import install_local_routes
@@ -613,6 +614,7 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     install_knowledge_routes(app, credentials, authenticated_user, client)
     install_tool_routes(app, credentials, authenticated_user, client)
     install_approval_routes(app, credentials, authenticated_user, client)
+    install_library_routes(app, credentials, authenticated_user, client)
     install_workflow_routes(app, credentials, authenticated_user, client)
     install_workflow_schedule_routes(app, credentials, authenticated_user, client)
     local_direct = install_local_routes(app, credentials, authenticated_user, client)
