@@ -796,3 +796,55 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## 7869c1e Reserve attached evidence for specialists and synthesis within the existing context ceiling
 
 - `apps/core-api/local_agent.py`
+
+## aa7206b Extract English PNG scans in the isolated Rust converter for Knowledge and chat attachments
+
+- `apps/core-api/knowledge_api.py`
+- `apps/core-api/knowledge_ingestion.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/components/app-shell/knowledge-workspace.tsx`
+- `compose.pdf.yaml`
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/variables.tf`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `services/pdf-preview/Dockerfile`
+- `services/pdf-preview/main.rs`
+
+## 00d48b5 Generate editable poster and score drafts with local creative agents and render private PNG and PCM assets
+
+- `apps/web/public/pcm-worker.js`
+- `apps/web/src/components/app-shell/media-composer.tsx`
+- `apps/web/src/components/app-shell/media-editor.tsx`
+
+## 607fee6 Reallocate unused planning calls to local deliverables and nested delegation within four inferences
+
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/web_ai.py`
+- `apps/core-api/web_stream.py`
+- `apps/web/src/lib/local-ai.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/NativeAPI.swift`
+
+## ad6dad3 Edit, install and run saved agent and workflow templates on Apple and Android
+
+- `apps/web/src/components/app-shell/local-workspace.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Templates.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/Templates.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## e3f6cae Expose scoped schedule authorization, objective branches, controls and trigger receipts to both mobile clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Schedules.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Templates.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/Schedules.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`

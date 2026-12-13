@@ -97,3 +97,5 @@ acceptance is deferred until after Phase 21 implementation.
 [Additional source](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-8950ab5) covers pre-start recovery, scoped planning, pro forma estimates, native Knowledge and studios, and Terraform deployment inputs. Payments and rollout remain inactive.
 
 [PR 90 source through 7869c1e](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-299e136) includes scheduled joins, role admission, routing and context updates, project administration and proposal controls. Acceptance remains separate.
+
+[PR 90 source through e3f6cae](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-1bf0620) covers local structural delegation, optional OCR, graphic and instrumental composition, native template installation and schedule controls.

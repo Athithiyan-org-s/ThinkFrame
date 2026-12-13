@@ -278,3 +278,15 @@ No automated validation or acceptance was performed. The [changed files](CONTINU
 | 7869c1e | Local team prompts budget the goal and evidence separately within 8,192 bytes. Oversized serialized payloads progressively shorten the largest pieces. | Existing local runtime |
 
 Apply forward migrations only under separately authorized rollout. Preserve role enforcement and existing receipts on rollback. Pause schedules with joined inputs before reverting consumers and keep their PostgreSQL dispatch function in place. Older code must never reinterpret joins as single-input work. No new credentials, models, payments or endpoints are activated. [Changed source paths](CONTINUATION_FILES.md) and [open work](../ROADMAP.md) remain distinct from acceptance.
+
+## Continuation after 1bf0620
+
+| Commit | Source | Operator dependencies |
+| --- | --- | --- |
+| aa7206b | Knowledge and Chat can extract text from static English PNG scans on the web. Native Gemini attachments use the same private preview endpoint. The isolated Rust worker removes ancillary metadata and invokes Tesseract with a fixed English model. | Rebuild the optional pdf-preview service. Supply the private socket and enable THINKFRAME_PNG_OCR or Terraform png_ocr. Limit 32 KiB, 8-bit gray or true color with optional alpha, no interlacing, maximum side 2,048 and at most 2 million pixels. No scanned PDF rasterization. |
+| 00d48b5 | Local Creative generates editable graphic layouts and instrumental scores. Browser canvas and the PCM worker render PNG and mono WAV. Existing export and private storage handle reviewed output. | Local inference for drafts. Manual JSON rendering works on device. A malformed response remains editable. No hosted image, audio or video model is enabled. |
+| 607fee6 | Explicit independent deliverables and ordered transformations can supply the local graph directly. A spare inference can service a third specialty or a dependent specialist request. Task evidence and recovery share the existing ledger. | Roll out consumers of four activity rows before the new coordinator. Drain new structured runs before rolling back readers. No quota, concurrency or deadline increase. |
+| ad6dad3 | Apple and Android template editing, history, workspace publishing, private installation, withdrawal, deletion and local runs. Recent workflow jobs expose results and cancellation. | Existing library, workflow and local run routes and role checks. Publish only under the current administrative policy. |
+| e3f6cae | Both mobile platforms support editable schedule definitions, confirmation, objective branch receipts, pause, resume, revoke and webhook triggering. | Existing schedule and optional local objective activation controls. The mobile editor takes JSON. The web editor provides visual controls. |
+
+These increments require no additional migration beyond 20261213163000. Mobile platform builds, OCR assets, local models and interactive acceptance remain external. No validation suite, database change or deployment was performed.
