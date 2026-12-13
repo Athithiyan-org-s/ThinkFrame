@@ -14,3 +14,14 @@ export const policyReport = read.extend({
   }).strict()).max(10),
 }).strict();
 export type PolicyReport = z.infer<typeof policyReport>;
+
+export const statementRequest = z.union([read,read.extend({revision:count,enabled:z.boolean()}).strict()]);
+const tokens = z.string().regex(/^[0-9]{1,20}$/);
+export const statementResponse = read.extend({
+  revision:count, enabled:z.boolean(), can_edit:z.boolean(),
+  statements:z.array(z.object({
+    month:z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/), receipts:count.positive(),
+    input_tokens:tokens, output_tokens:tokens, total_tokens:tokens, cost_status:z.literal('zero_verified'),
+  }).strict()).max(12),
+}).strict();
+export type StatementResponse = z.infer<typeof statementResponse>;

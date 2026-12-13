@@ -219,6 +219,32 @@ class ExecutionPolicy(BaseModel):
     changes: list[PolicyChange] = Field(max_length=10)
 
 
+class StatementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    revision: int | None = Field(default=None, strict=True, ge=0, le=2147483646)
+    enabled: bool | None = Field(default=None, strict=True)
+
+
+class MonthlyRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    receipts: int = Field(ge=1)
+    input_tokens: TokenText
+    output_tokens: TokenText
+    total_tokens: TokenText
+    cost_status: Literal["zero_verified"]
+
+
+class StatementResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    revision: int
+    enabled: bool
+    can_edit: bool
+    statements: list[MonthlyRecord] = Field(max_length=12)
+
+
 def install_execution_policy(app, credentials, authenticated_user, client):
     import asyncio
     import os
@@ -250,3 +276,30 @@ def install_execution_policy(app, credentials, authenticated_user, client):
                 })
         except (TimeoutError, httpx.HTTPError, ValueError):
             raise HTTPException(503, "Policy unavailable") from None
+
+    @app.post("/v1/workspace-statement", response_model=StatementResponse)
+    async def statement(body: StatementRequest, authorization: Bearer):
+        if os.getenv("PYTHON_USAGE_READS_ENABLED") != "true":
+            raise HTTPException(404, "Unavailable")
+        writes = os.getenv("THINKFRAME_STATEMENT_WRITES") == "true"
+        if (body.revision is None) != (body.enabled is None):
+            raise HTTPException(400, "Missing subscription revision")
+        if body.revision is not None and not writes:
+            raise HTTPException(403, "Statements read only")
+        origin, headers = credentials(authorization)
+        try:
+            async with asyncio.timeout(10), client(origin) as upstream:
+                actor = await authenticated_user(upstream, headers)
+                await require_workspace_admin(upstream, headers, body.workspace_id, actor)
+                report = await rpc(upstream, headers, "workspace_statement", {
+                    "p_workspace":str(body.workspace_id), "p_revision":body.revision, "p_enabled":body.enabled,
+                }, StatementResponse)
+                if (report.workspace_id != body.workspace_id or (report.statements and not report.enabled)
+                        or body.revision is not None and (
+                            report.enabled != body.enabled or report.revision != body.revision + 1)):
+                    raise HTTPException(502, "Invalid subscription")
+                for record in report.statements:
+                    validate_tokens(record.input_tokens, record.output_tokens, record.total_tokens)
+                return report.model_copy(update={"can_edit": report.can_edit and writes})
+        except (TimeoutError, httpx.HTTPError, ValueError):
+            raise HTTPException(503, "Statements unavailable") from None

@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { policyReport, type PolicyReport } from '@/lib/execution-policy';
+import { statementResponse, type StatementResponse, policyReport, type PolicyReport } from '@/lib/execution-policy';
 
 export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
   const [report, setReport] = useState<PolicyReport | null>(null);
@@ -27,6 +27,7 @@ export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
     } finally { setBusy(false); }
   }
   return <section aria-label="Durable execution">
+    <Statements workspaceId={workspaceId} />
     <h3>Daily job budget</h3>
     <button type="button" disabled={busy} onClick={() => void load()}>Refresh job usage</button>
     <p role="status">{message}</p>
@@ -57,4 +58,45 @@ export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
       </details>
     </>}
   </section>;
+}
+
+function Statements({workspaceId}:{workspaceId:string}) {
+  const [report,setReport]=useState<StatementResponse|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState('');
+  async function load(change=false) {
+    setBusy(true);
+    setMessage('');
+    try {
+      const response=await fetch('/api/ai/workspace-statement',{method:'POST',cache:'no-store',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({workspace_id:workspaceId,...(change&&report?{
+          revision:report.revision,enabled:!report.enabled,
+        }:{})}),signal:AbortSignal.timeout(17000)});
+      if(!response.ok)throw Error();
+      setReport(statementResponse.parse((await response.json()).data));
+    } catch { setReport(null);setMessage('Subscription unavailable. Refresh before editing.'); }
+    finally { setBusy(false); }
+  }
+  return <details><summary>Monthly verified usage statements</summary>
+    <p>Free workspace reporting only. Months use the receipt date in UTC. Pending and unverified costs are excluded.</p>
+    <button type="button" disabled={busy} onClick={()=>void load()}>Refresh subscription</button>
+    <p role="status">{message}</p>
+    {report && <>
+      <p>{report.enabled?'Subscribed':'Inactive'} · No payments or model access included</p>
+      {report.can_edit && <button type="button" disabled={busy}
+        onClick={()=>{if(confirm('Change workspace reporting for all administrators?'))void load(true);}}>
+        {report.enabled?'Cancel reporting subscription':'Subscribe to free reports'}</button>}
+      {report.enabled && (report.statements.length ? <>
+        <table><caption>Last twelve months with independent evidence</caption>
+          <thead><tr>{['Month','Receipts','Input','Output','Total tokens','Verified cost'].map(h=><th scope="col" key={h}>{h}</th>)}</tr></thead>
+          <tbody>{report.statements.map(row=><tr key={row.month}>
+            <th scope="row">{row.month}</th><td>{row.receipts}</td><td>{row.input_tokens}</td>
+            <td>{row.output_tokens}</td><td>{row.total_tokens}</td><td>Zero</td>
+          </tr>)}</tbody>
+        </table>
+        <a download="thinkframe-statements.json" href={'data:application/json,' + encodeURIComponent(JSON.stringify(report.statements))}>Download records</a>
+      </> : <p>No verified receipts for this period.</p>)}
+    </>}
+  </details>;
 }
