@@ -104,6 +104,7 @@
 !local_agent.py
 
 !gemini_agent.py
+!gemini_objective.py
 !worker_secret.py
 
 !run_events.py

@@ -75,7 +75,10 @@ export default async function ModulePlaceholder({
       return <GeminiContextWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />;
     if (geminiAgent)
       return <>
-        <GeminiAgentWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />
+        <GeminiWorkspace key={member.workspace_id + '-objectives'} workspaceId={member.workspace_id} compare={false} />
+        <details><summary>Existing staged plans</summary>
+          <GeminiAgentWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />
+        </details>
         {geminiContextAvailable() && <Link href="/app/gemini-context">Preview private context for a new agent draft</Link>}
         {local && <Link href="/app/local-ai">Open local AI separately</Link>}
       </>;

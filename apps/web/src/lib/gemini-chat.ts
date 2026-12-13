@@ -11,6 +11,11 @@ const contextFields = {
   use_memories: z.boolean(),
 };
 export const geminiCommand = z.discriminatedUnion('operation', [
+  z.object({ ...scope, operation: z.literal('objective_start'), id, task: z.string().min(1).max(1200),
+    max_output: z.number().int().min(1).max(512), consent: z.literal(true) }).strict(),
+  z.object({ ...scope, operation: z.literal('objective_read'), root_id: id }).strict(),
+  z.object({ ...scope, operation: z.literal('objective_advance'), root_id: id,
+    digest: z.string().regex(/^[a-f0-9]{64}$/), consent: z.literal(true) }).strict(),
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({ ...contextFields, operation: z.literal('context_preview') }).strict(),
   z.object({ ...contextFields, operation: z.literal('context_submit'),
@@ -92,6 +97,7 @@ export const geminiRun = z.object({
   answer_state: z.enum(['not_available', 'accounting_pending', 'available']),
   answer: z.string().max(12000).nullable(),
   usage: usage.nullable(),
+  queue_to_answer_ms: z.number().int().nonnegative().nullish(),
 }).strict().superRefine((row, ctx) => {
   const released = row.answer_state === 'available';
   const invalid = released
@@ -143,3 +149,26 @@ export const geminiContextPreview = z.object({
 }).strict().refine((row) => new TextEncoder().encode(row.prompt).length <= 4000 &&
   row.documents.length + row.memory_ids.length > 0);
 export type GeminiContextPreview = z.infer<typeof geminiContextPreview>;
+
+
+export const objectiveView = z.object({
+  ...scope, root_id: id, actor_id: id, task: z.string().min(1).max(1200),
+  status: z.enum(['waiting', 'ready', 'blocked', 'completed']),
+  steps: z.array(z.object({
+    node: z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/),
+    role: z.enum(['plan','answer','analyze','outline','critique','compose','chat','finalize']),
+    run: geminiRun,
+  }).strict()).min(1).max(4),
+  next: z.object({
+    id, model_id: z.string().max(200), prompt: z.string().min(1).max(4000),
+    max_output: z.number().int().min(1).max(512), sources: z.array(id).max(2),
+    role: z.string().max(24), digest: z.string().regex(/^[a-f0-9]{64}$/),
+  }).strict().nullable(),
+}).strict().refine((v) => {
+  const root = v.steps[0]?.run;
+  return root?.id === v.root_id && v.steps.every(({ run }) =>
+    run.workspace_id === v.workspace_id && run.actor_id === v.actor_id && run.model_id === root.model_id) &&
+    (v.status === 'ready') === !!v.next &&
+    (!v.next || (v.next.model_id === root.model_id && v.steps.every(({ run }) => run.answer_state === 'available')));
+});
+export type ObjectiveView = z.infer<typeof objectiveView>;

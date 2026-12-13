@@ -81,8 +81,7 @@ class Continue(Strict):
 StageName = Literal["draft", "review", "finalize"]
 
 
-class AgentStart(Strict):
-    operation: Literal["agent_start"]
+class ObjectiveInput(Strict):
     workspace_id: UUID
     id: UUID
     task: str = Field(min_length=1, max_length=1200, repr=False)
@@ -94,6 +93,10 @@ class AgentStart(Strict):
         if not self.task.strip() or len(self.task.encode("utf-8")) > 1200 or self.consent is not True:
             raise ValueError("Invalid agent task")
         return self
+
+
+class AgentStart(ObjectiveInput):
+    operation: Literal["agent_start"]
 
 
 class AgentList(Strict):
@@ -175,7 +178,31 @@ class GeminiContextPreview(Strict):
     memory_ids: list[UUID] = Field(max_length=2)
 
 
-Command = Annotated[Union[ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+class ObjectiveStart(ObjectiveInput):
+    operation: Literal["objective_start"]
+
+
+class ObjectiveRead(Strict):
+    operation: Literal["objective_read"]
+    workspace_id: UUID
+    root_id: UUID
+
+
+class ObjectiveAdvance(Strict):
+    operation: Literal["objective_advance"]
+    workspace_id: UUID
+    root_id: UUID
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    consent: bool
+
+    @model_validator(mode="after")
+    def confirmed(self):
+        if not self.consent:
+            raise ValueError("Explicit consent required")
+        return self
+
+
+Command = Annotated[Union[ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 
@@ -206,6 +233,7 @@ class GeminiRun(Strict):
     answer_state: Literal["not_available","accounting_pending","available"]
     answer: str | None = Field(repr=False,max_length=12000)
     usage: VerifiedUsage | None
+    queue_to_answer_ms: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def release(self):
