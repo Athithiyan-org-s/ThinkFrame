@@ -4,7 +4,8 @@ import json
 from time import time_ns
 from datetime import UTC, datetime
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
+from tool_registry import ToolRegistry, ToolRequest, ToolUnavailable
 
 import httpx
 from fastapi import HTTPException, Request
@@ -34,7 +35,19 @@ class LocalStatus(BaseModel):
     cached: bool
 
 
+class AnswerToolGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    agent: Literal["answer"]
+    tool: Literal["text_stats", "sha256"]
+
+
+class ToolActivity(AnswerToolGrant):
+    invocation_id: UUID
+    data: dict[str, int | str]
+
+
 class ContextChatRequest(LocalChatRequest):
+    grant: AnswerToolGrant | None = None
     use_documents: StrictBool = False
     use_memories: StrictBool = False
     mode: Literal["chat", "team"] = "chat"
@@ -46,6 +59,7 @@ class DirectCommand(BaseModel):
     """Browser-compatible local execution command; Python owns routing and bounds."""
     model_config = ConfigDict(extra="forbid")
     operation: Literal["direct"]
+    grant: AnswerToolGrant | None = None
     workspace_id: UUID
     mode: Literal["chat", "team"]
     prompt: str = Field(min_length=1, max_length=8000, repr=False)
@@ -84,6 +98,7 @@ class ContextChatResult(BaseModel):
     documents: list[DocumentReference] = Field(max_length=4)
     memory_ids: list[UUID] = Field(max_length=2)
     data_profile: DataProfile | None = None
+    tool_activity: ToolActivity | None = None
 
 
 async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id):
@@ -148,6 +163,7 @@ async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id)
 
 def install_local_routes(app, credentials, authenticated_user, client):
     runtime = LocalInference()
+    registry = ToolRegistry()
     from local_token_stream import install_local_stream
     install_local_stream(app,runtime,credentials,authenticated_user,client)
 
@@ -191,7 +207,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
 
                 result = await execute_direct_objective(runtime, body, mode="chat", reauthorize=authorize)
                 return LocalChatResult.model_validate(result.model_dump(include=set(LocalChatResult.model_fields)))
-        except (JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError):
+        except (ToolUnavailable, JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError):
             raise HTTPException(503, "Local model unavailable") from None
 
     @app.post("/v1/local/context-chat", response_model=ContextChatResult, response_model_exclude_none=True)
@@ -207,14 +223,16 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     or (body.task=="data")!=(body.data_csv is not None)
                     or (body.task=="data" and selected)):
                 raise HTTPException(400,"Invalid local task")
-        if body.mode == "chat" and not selected and body.task is None:
+        if body.grant and (len(body.messages) != 1 or body.messages[0].role != "user"):
+            raise HTTPException(400, "Tool grant requires a single prompt")
+        if body.mode == "chat" and not selected and body.task is None and not body.grant:
             raise HTTPException(400, "Explicit context selection required")
         if body.mode == "team" and (len(body.messages) != 1
                 or body.messages[0].role != "user"
                 or len(body.messages[0].content.encode()) > 2000):
             raise HTTPException(400, "A local team requires one bounded user task")
         origin, headers = credentials(authorization)
-        if (body.mode == "team" or body.task is not None) and not local_database(origin):
+        if (body.mode == "team" or body.task is not None or body.grant) and not local_database(origin):
             raise HTTPException(404, "Local team storage unavailable")
         try:
             async with asyncio.timeout(120), client(origin) as upstream:
@@ -248,9 +266,32 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     await authorize_workspace(upstream, headers, body.workspace_id, user_id)
                     await confirm_context(upstream, headers, body.workspace_id, refs, mems)
 
-                result = await execute_direct_objective(runtime, request, mode=body.mode, reauthorize=authorize)
-                return ContextChatResult(result=result, documents=refs, memory_ids=[row.id for row in mems],data_profile=profile)
-        except (JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
+                activity = None
+                reference = None
+                if body.grant:
+                    # Bind the grant to the exact user input. Neither the model
+                    # nor retrieved documents supply a tool name or arguments.
+                    async def authorize_tool(workspace):
+                        if body.workspace_id != workspace:
+                            raise HTTPException(403, "Tool scope changed")
+                        await authorize()
+
+                    response = await registry.execute(ToolRequest(
+                        invocation_id=uuid4(), workspace_id=body.workspace_id,
+                        name=body.grant.tool, input=body.messages[0].content,
+                    ), authorize=authorize_tool)
+                    if response.error or response.data is None:
+                        raise HTTPException(400, "Tool input rejected")
+                    activity = ToolActivity(**body.grant.model_dump(),
+                                            invocation_id=response.invocation_id, data=response.data)
+                    reference = "\n\nTool result for the original user prompt: " + json.dumps(response.data)
+                    if len(reference.encode()) + sum(len(m.content.encode()) for m in request.messages) > 8192:
+                        raise HTTPException(400, "Prompt and references exceed context budget")
+
+                result = await execute_direct_objective(runtime, request, mode=body.mode,
+                                                        reauthorize=authorize, answer_reference=reference)
+                return ContextChatResult(result=result, documents=refs, memory_ids=[row.id for row in mems],data_profile=profile,tool_activity=activity)
+        except (ToolUnavailable, JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
             raise HTTPException(503, "Local context execution unavailable") from None
 
 
@@ -261,12 +302,12 @@ def install_local_routes(app, credentials, authenticated_user, client):
         if (command.use_documents or command.use_memories) and not semantic_enabled():
             raise HTTPException(404, "Local context unavailable")
         messages = [Message(role="user", content=command.prompt)]
-        if command.use_documents or command.use_memories or command.mode == "team" or command.task:
+        if command.use_documents or command.use_memories or command.mode == "team" or command.task or command.grant:
             result = await local_context_chat(ContextChatRequest(
                 workspace_id=command.workspace_id, messages=messages,
                 max_output_tokens=command.max_output, mode=command.mode,
                 use_documents=command.use_documents, use_memories=command.use_memories,
-                task=command.task, data_csv=command.data_csv), authorization)
+                task=command.task, data_csv=command.data_csv, grant=command.grant), authorization)
         else:
             result = ContextChatResult(result=await local_chat(LocalChatRequest(
                 workspace_id=command.workspace_id, messages=messages,

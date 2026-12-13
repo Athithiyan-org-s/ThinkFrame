@@ -6,6 +6,9 @@ const mode = z.enum(['chat', 'team']);
 const prompt = z.string().min(1).max(8000);
 const maxOutput = z.number().int().min(1).max(512);
 
+const answerGrant = z.object({ agent: z.literal('answer'), tool: z.enum(['sha256','text_stats']) }).strict();
+export type AnswerTool = z.infer<typeof answerGrant>['tool'];
+
 export const localCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({
@@ -13,7 +16,7 @@ export const localCommand = z.discriminatedUnion('operation', [
     prompt: prompt.max(4000), max_output: maxOutput, parent_id: id.nullable(),
   }).strict(),
   z.object({
-    ...scope, operation: z.literal('direct'), mode, prompt,
+    ...scope, operation: z.literal('direct'), mode, prompt, grant: answerGrant.optional(),
     max_output: maxOutput, use_documents: z.boolean(), use_memories: z.boolean(),
     task: z.enum(['research','coding','documents','data','creative']).optional(), data_csv: z.string().max(16384).optional(),
   }).strict(),
@@ -87,6 +90,12 @@ export const dataProfile = z.object({
   }).strict()).min(1).max(12),
 }).strict().refine(p=>p.columns.every(c=>c.missing+c.numeric+c.other===p.rows));
 export const directResult = z.object({
+  tool_activity: answerGrant.extend({
+    invocation_id: id, data: z.union([
+      z.object({sha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict(),
+      z.object({bytes:z.number(),characters:z.number(),lines:z.number(),words:z.number()}).strict(),
+    ]),
+  }).strict().optional(),
   data_profile:dataProfile.optional(),
   result: localResult,
   documents: z.array(z.object({

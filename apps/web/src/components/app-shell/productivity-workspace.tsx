@@ -1,4 +1,6 @@
 'use client';
+import type { AnswerTool } from '@/lib/local-ai';
+import { AnswerGrant, ToolReceipt } from './answer-tool';
 import {useEffect,useRef,useState} from 'react';
 import {directResult,type DirectResult} from '@/lib/local-ai';
 
@@ -13,6 +15,7 @@ const descriptions:Record<Task,string>={
 };
 
 export default function ProductivityWorkspace({workspaceId,task,semantic}:{workspaceId:string;task:Task;semantic:boolean}){
+  const [tool, setTool] = useState<AnswerTool | ''>('');
   const [prompt,setPrompt]=useState('');
   const [csv,setCsv]=useState('');
   const [docs,setDocs]=useState(false);
@@ -29,11 +32,12 @@ export default function ProductivityWorkspace({workspaceId,task,semantic}:{works
       setNotice('Check the task and data byte limits.');return;
     }
     const controller=new AbortController();abort.current=controller;
-    setBusy(true);setNotice('');setResult(null);
+    setTool('');setBusy(true);setNotice('');setResult(null);
     try{
       const response=await fetch('/api/ai/local',{method:'POST',cache:'no-store',
         headers:{'Content-Type':'application/json'},signal:controller.signal,
         body:JSON.stringify({operation:'direct',workspace_id:workspaceId,mode:'chat',task,prompt,
+          ...(tool ? {grant:{agent:'answer', tool}} : {}),
           max_output:512,use_documents:task!=='data'&&docs,use_memories:task!=='data'&&memories,
           ...(task==='data'?{data_csv:csv}:{})})});
       if(!response.ok)throw Error();
@@ -57,10 +61,12 @@ export default function ProductivityWorkspace({workspaceId,task,semantic}:{works
         <label><input type="checkbox" checked={docs} onChange={e=>setDocs(e.target.checked)}/> Retrieve visible documents</label>
         <label><input type="checkbox" checked={memories} onChange={e=>setMemories(e.target.checked)}/> Use visible saved memories</label>
       </fieldset>}
+      <AnswerGrant tool={tool} setTool={setTool} busy={busy} />
       <button className="button-primary" disabled={busy||!prompt.trim()||(task==='data'&&!csv.trim())}>{busy?'Running…':'Run local task'}</button>
       {busy&&<button type="button" onClick={()=>{abort.current?.abort();setNotice('Cancelled waiting for the result. A running model kernel may finish locally.');}}>Cancel waiting</button>}
     </form>
     {result&&<>
+      <ToolReceipt result={result} />
       {result.data_profile&&<section><h3>Computed CSV profile</h3><p>{result.data_profile.rows} rows · {result.data_profile.columns.length} columns. Numeric-only summaries, excluding missing and other cells.</p>
         <table><thead><tr>{['Column','Missing','Numeric','Other','Min','Max','Mean'].map(s=><th key={s} scope="col">{s}</th>)}</tr></thead>
           <tbody>{result.data_profile.columns.map(c=><tr key={c.name}><th scope="row">{c.name}</th><td>{c.missing}</td><td>{c.numeric}</td><td>{c.other}</td><td>{c.minimum??'—'}</td><td>{c.maximum??'—'}</td><td>{c.mean??'—'}</td></tr>)}</tbody></table>

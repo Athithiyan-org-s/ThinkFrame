@@ -1,4 +1,6 @@
 'use client';
+import type { AnswerTool } from '@/lib/local-ai';
+import { AnswerGrant, ToolReceipt } from './answer-tool';
 
 import { useEffect, useRef, useState } from 'react';
 import { watchRun } from '@/lib/run-events';
@@ -49,6 +51,7 @@ function Result({ result }: { result: DirectResult['result'] }) {
 export default function LocalWorkspace({ workspaceId, mode, durable, semantic }: {
   workspaceId: string; mode: Mode; durable: boolean; semantic: boolean;
 }) {
+  const [tool, setTool] = useState<AnswerTool | ''>('');
   const [runs, setRuns] = useState<LocalRun[]>([]);
   const [prompt, setPrompt] = useState('');
   const [maximum, setMaximum] = useState(256);
@@ -166,21 +169,23 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         if (save && durable) {
           void send({ operation: 'submit', workspace_id: workspaceId,
             id: crypto.randomUUID(), mode, prompt, max_output: maximum, parent_id: parent });
-        } else if (mode === 'chat' && !documents && !memories) {
+        } else if (mode === 'chat' && !documents && !memories && !tool) {
           void sendStream();
         } else {
           void send({ operation: 'direct', workspace_id: workspaceId,
-            mode, prompt, max_output: maximum, use_documents: documents, use_memories: memories });
+            mode, prompt, ...(tool ? { grant:{agent:'answer' as const, tool} } : {}), max_output: maximum, use_documents: documents, use_memories: memories });
+          setTool('');
         }
       }}>
         {durable && <label><input type="checkbox" checked={save} disabled={busy}
-          onChange={(event) => { setSave(event.target.checked); setParent(null); setDocuments(false); setMemories(false); }} /> Save as a durable local run</label>}
+          onChange={(event) => { setTool(''); setSave(event.target.checked); setParent(null); setDocuments(false); setMemories(false); }} /> Save as a durable local run</label>}
         {parent && <p>Continuing one saved turn. <button type="button" disabled={busy} onClick={() => setParent(null)}>Start new chat</button></p>}
         <label>{mode === 'team' ? 'Agent task' : 'Message'}
           <textarea required maxLength={limit} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={busy} />
         </label>
         <p>Maximum {limit.toLocaleString()} UTF-8 bytes.</p>
         <label>Output token limit<input type="number" min={1} max={512} step={1} required value={maximum} onChange={(event) => setMaximum(Number(event.target.value))} disabled={busy} /></label>
+        {!save && <AnswerGrant tool={tool} setTool={setTool} busy={busy} />}
         {semantic && !save && <fieldset>
           <legend>Optional private local context</legend>
           <label><input type="checkbox" checked={documents} onChange={(event) => setDocuments(event.target.checked)} disabled={busy} /> Retrieve visible documents</label>
@@ -192,6 +197,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
       {streaming && <section aria-label="Live local response"><p role="status">Receiving local model output…</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{draftOutput}</pre><button type="button" onClick={()=>controller.current?.abort()}>Cancel streaming</button></section>}
       {direct && <>
         <Result result={direct.result} />
+        <ToolReceipt result={direct} />
         {(direct.documents.length > 0 || direct.memory_ids.length > 0) && <section>
           <h3>Context references</h3>
           {direct.documents.map((ref) => <p key={ref.document_id + ref.ordinal}>Document {ref.document_id} · revision {ref.revision} · excerpt {ref.ordinal}</p>)}

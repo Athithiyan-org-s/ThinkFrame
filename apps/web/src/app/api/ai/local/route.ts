@@ -56,7 +56,8 @@ export async function POST(request: Request) {
     let data: unknown;
     if (command.operation === 'direct') {
       const result = directResult.parse(raw);
-      if ((command.task === 'data') !== ('data_profile' in result && result.data_profile !== undefined) ||
+      if (command.grant?.tool !== result.tool_activity?.tool ||
+          (command.task === 'data') !== ('data_profile' in result && result.data_profile !== undefined) ||
           result.result.completion_tokens > command.max_output ||
           (!command.use_documents && result.documents.length) ||
           (!command.use_memories && result.memory_ids.length) ||
