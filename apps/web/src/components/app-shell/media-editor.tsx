@@ -1,6 +1,7 @@
 'use client';
 
 import { createSupabaseBrowserClient } from '@/server/supabase/browser';
+import MediaComposer from './media-composer';
 import SpeechJobs from './speech-jobs';
 import VideoExport from './video-export';
 import { mediaItems } from '@/lib/workflows';
@@ -66,6 +67,10 @@ export default function MediaEditor({workspaceId, storage, transcription}: {work
     } catch { setNotice('This browser could not process the selected frame.'); }
   }
   return <section aria-label="On-device media">
+    <MediaComposer key={workspaceId} workspaceId={workspaceId} publish={file=>{
+      if(file.type==='audio/wav')setAudio(file);
+      else {reset();setOutput(URL.createObjectURL(file));}
+    }}/>
     <h3>Image and video frames</h3>
     <p>Choose an image or pause a video at the frame you want. Files stay in this tab unless you explicitly save or download them.</p>
     <label>Local file up to 32 MiB<input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"

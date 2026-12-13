@@ -1,6 +1,7 @@
 // Browser-only PCM conversion. No credentials, object URLs or network access.
 self.onmessage = ({data}) => {
   try {
+    if(data.score)return renderScore(data.score);
     const {buffer,start,end,normalize,mono} = data;
     if (!(buffer instanceof ArrayBuffer) || buffer.byteLength > 33554432) throw Error();
     const input = new DataView(buffer);
@@ -35,14 +36,7 @@ self.onmessage = ({data}) => {
     if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||first<0||first>=last)throw Error();
     const tracks=mono?1:channels;
     const length=(last-first)*tracks*2;
-    const wav=new ArrayBuffer(44+length);
-    const out=new DataView(wav);
-    const setTag=(offset,label)=>new Uint8Array(wav,offset,4).set(new TextEncoder().encode(label));
-    setTag(0,'RIFF'); out.setUint32(4,36+length,true); setTag(8,'WAVE'); setTag(12,'fmt ');
-    out.setUint32(16,16,true); out.setUint16(20,1,true); out.setUint16(22,tracks,true);
-    out.setUint32(24,rate,true); out.setUint32(28,rate*tracks*2,true);
-    out.setUint16(32,tracks*2,true); out.setUint16(34,16,true);
-    setTag(36,'data'); out.setUint32(40,length,true);
+    const {wav,out}=pcm(length,tracks,rate);
     let peak=0,energy=0,pos=44;
     for(let frame=first;frame<last;frame++){
       for(let ch=0;ch<tracks;ch++){
@@ -61,3 +55,44 @@ self.onmessage = ({data}) => {
       rms:Math.sqrt(energy/(length/2))/32768},[wav]);
   }catch{self.postMessage({error:true});}
 };
+
+function pcm(length,tracks,rate){
+    const wav=new ArrayBuffer(44+length);
+    const out=new DataView(wav);
+    const setTag=(offset,label)=>new Uint8Array(wav,offset,4).set(new TextEncoder().encode(label));
+    setTag(0,'RIFF'); out.setUint32(4,36+length,true); setTag(8,'WAVE'); setTag(12,'fmt ');
+    out.setUint32(16,16,true); out.setUint16(20,1,true); out.setUint16(22,tracks,true);
+    out.setUint32(24,rate,true); out.setUint32(28,rate*tracks*2,true);
+    out.setUint16(32,tracks*2,true); out.setUint16(34,16,true);
+    setTag(36,'data'); out.setUint32(40,length,true);
+    return {wav,out};
+}
+
+// Convert beats to absolute frames to avoid cumulative timing drift.
+function renderScore({bpm,notes}){
+  if(!Number.isInteger(bpm)||bpm<50||bpm>200||!Array.isArray(notes)||notes.length<1||notes.length>96)throw Error();
+  const rate=44100, frames=rate*60/bpm;
+  const parts=notes.map(row=>{
+    if(!Array.isArray(row)||row.length!==4||!row.every(Number.isFinite))throw Error();
+    const [start,duration,key,gain]=row;
+    if(start<0||duration<0.125||duration>8||start+duration>48||
+       !Number.isInteger(key)||key<36||key>96||gain<=0||gain>1)throw Error();
+    return {first:Math.round(start*frames),end:Math.round((start+duration)*frames),
+      phase:2*Math.PI*440*2**((key-69)/12)/rate,gain};
+  });
+  const count=Math.max(...parts.map(n=>n.end));
+  const mix=new Float32Array(count);
+  for(const note of parts){
+    for(let i=note.first;i<note.end;i++){
+      const tick=i-note.first,x=tick*note.phase;
+      const envelope=Math.min(1,tick/440,(note.end-i)/2205)*Math.exp(-tick/rate);
+      mix[i]+=note.gain*envelope*(Math.sin(x)+0.24*Math.sin(2*x)+0.08*Math.sin(3*x));
+    }
+  }
+  let peak=0;
+  for(const sample of mix)peak=Math.max(peak,Math.abs(sample));
+  if(!Number.isFinite(peak)||peak<0.001)throw Error();
+  const {wav,out}=pcm(count*2,1,rate);
+  for(let i=0;i<count;i++)out.setInt16(44+i*2,Math.round(mix[i]*26500/peak),true);
+  self.postMessage({wav,seconds:count/rate},[wav]);
+}
