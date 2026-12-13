@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { type QuoteAction, capacityReport, type CapacityReport, statementResponse, type StatementResponse, policyReport, type PolicyReport } from '@/lib/execution-policy';
+import { roleReport, type RoleReport, jobKinds, governedRoles, type QuoteAction, capacityReport, type CapacityReport, statementResponse, type StatementResponse, policyReport, type PolicyReport } from '@/lib/execution-policy';
 
 export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
   const [report, setReport] = useState<PolicyReport | null>(null);
@@ -28,6 +28,7 @@ export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
   }
   return <section aria-label="Durable execution">
     <CapacityPanel key={workspaceId} workspaceId={workspaceId}/>
+    <RoleAdmission key={"roles"+workspaceId} workspaceId={workspaceId}/>
     <Statements workspaceId={workspaceId} />
     <h3>Daily job budget</h3>
     <button type="button" disabled={busy} onClick={() => void load()}>Refresh job usage</button>
@@ -208,5 +209,53 @@ function QuoteLedger({report,busy,submit}:{report:StatementResponse;busy:boolean
           if(confirm('Void this estimate and retain the history?'))submit({action:'void',id:row.id,consent:true});
         }}>Void estimate</button>}
     </article>)}
+  </details>;
+}
+
+function RoleAdmission({workspaceId}:{workspaceId:string}){
+  const [report,setReport]=useState<RoleReport|null>(null);
+  const [rules,setRules]=useState<RoleReport['restrictions']>([]);
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function load(edit=false){
+    if(busy)return;
+    if(edit&&(!report?.can_edit||!confirm('Apply the checked restrictions to all new durable jobs for these roles?')))return;
+    setBusy(true);setNotice('');
+    try{
+      const response=await fetch('/api/ai/execution-policy',{method:'POST',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(17000),
+        body:JSON.stringify({scope:'roles',workspace_id:workspaceId,...(edit?{revision:report?.revision,restrictions:rules}:{})})});
+      if(!response.ok)throw Error();
+      const value=roleReport.parse((await response.json()).data);
+      setRules(value.restrictions);setReport(value);
+      setNotice(edit?'Updated job restrictions.':'Loaded current restrictions.');
+    }catch{setReport(null);setNotice('Policy unavailable or update unconfirmed. Refresh before editing.');}
+    finally{setBusy(false);}
+  }
+  return <details>
+    <summary>Durable job restrictions by workspace role</summary>
+    <p>Checked boxes block new jobs, including scheduled jobs. Existing jobs and direct, unsaved calls are unaffected. Unchecking removes this restriction only. All other permissions and quotas still apply.</p>
+    <button type="button" disabled={busy} onClick={()=>void load()}>Refresh restrictions</button>
+    <p role="status">{notice}</p>
+    {report&&<>
+      <table>
+        <caption>Blocked work · revision {report.revision}</caption>
+        <thead><tr><th scope="col">Job</th>{governedRoles.map(role=><th scope="col" key={role}>{role}</th>)}</tr></thead>
+        <tbody>{jobKinds.map(kind=><tr key={kind}>
+          <th scope="row">{kind.replaceAll('_',' ')}</th>
+          {governedRoles.map(role=><td key={role}>
+            <input type="checkbox" aria-label={'Block '+kind+' for '+role} disabled={!report.can_edit||busy}
+              checked={rules.some(rule=>rule.role===role&&rule.kind===kind)}
+              onChange={e=>setRules(e.target.checked?[...rules,{role,kind}]:
+                rules.filter(rule=>rule.role!==role||rule.kind!==kind))}/>
+          </td>)}
+        </tr>)}</tbody>
+      </table>
+      {report.can_edit&&<button type="button" disabled={busy} onClick={()=>void load(true)}>Apply restrictions</button>}
+      {report.history.map(change=><details key={change.revision}>
+        <summary>v{change.revision} · {change.changed_at} · {change.changed_by??'Former account'}</summary>
+        <p>{change.restrictions.map(rule=>rule.role+' / '+rule.kind).join(', ')||'No additional restrictions'}</p>
+      </details>)}
+    </>}
   </details>;
 }

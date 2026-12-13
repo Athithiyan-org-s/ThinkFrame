@@ -222,6 +222,38 @@ class Capacity(BaseModel):
     history: list[CapacityChange] = Field(max_length=10)
 
 
+class Restriction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["admin","manager","member"]
+    kind: Literal["chat_response","comparison","agent_run","knowledge_ingest","team_run",
+                  "workflow_run","local_chat","gemini_chat","local_speech"]
+
+
+class RolePolicyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    scope: Literal["roles"]
+    revision: int | None = Field(strict=True,default=None,ge=0,le=2147483646)
+    restrictions: list[Restriction] | None = Field(default=None,max_length=27)
+
+
+class RoleChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    restrictions: list[Restriction] = Field(max_length=27)
+    changed_at: str
+    changed_by: UUID | None
+
+
+class RolePolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    revision: int
+    can_edit: bool
+    restrictions: list[Restriction] = Field(max_length=27)
+    history: list[RoleChange] = Field(max_length=10)
+
+
 class ExecutionPolicyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
@@ -336,14 +368,17 @@ def install_execution_policy(app, credentials, authenticated_user, client):
     import os
     from offline_api import Bearer, rpc
 
-    @app.post("/v1/execution-policy", response_model=ExecutionPolicy | Capacity)
-    async def policy(body: ExecutionPolicyRequest | CapacityRequest, authorization: Bearer):
+    @app.post("/v1/execution-policy", response_model=ExecutionPolicy | Capacity | RolePolicy)
+    async def policy(body: ExecutionPolicyRequest | CapacityRequest | RolePolicyRequest, authorization: Bearer):
         if os.getenv("PYTHON_USAGE_READS_ENABLED") != "true":
             raise HTTPException(404, "Unavailable")
         editing = body.revision is not None
         if editing and os.getenv("THINKFRAME_WORKSPACE_LIMIT_WRITES") != "true":
             raise HTTPException(403, "Policy changes disabled")
-        if isinstance(body, CapacityRequest):
+        if isinstance(body, RolePolicyRequest):
+            if editing != (body.restrictions is not None):
+                raise HTTPException(400, "Specify revision and restrictions together")
+        elif isinstance(body, CapacityRequest):
             supplied = body.model_fields_set & {"monthly", "member_daily", "revision"}
             if supplied and (not editing or len(supplied)!=3):
                 raise HTTPException(400, "Specify both limits and revision")
@@ -354,6 +389,16 @@ def install_execution_policy(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await require_workspace_admin(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, RolePolicyRequest):
+                    result = await rpc(upstream, headers, "role_admission", {
+                        "w":str(body.workspace_id),"expected":body.revision,
+                        "denied":None if not editing else [rule.model_dump() for rule in body.restrictions],
+                    }, RolePolicy)
+                    if result.workspace_id!=body.workspace_id or editing and (
+                            result.revision!=body.revision+1 or result.restrictions!=body.restrictions):
+                        raise HTTPException(502, "Invalid role policy")
+                    return result.model_copy(update={"can_edit":result.can_edit and
+                        os.getenv("THINKFRAME_WORKSPACE_LIMIT_WRITES")=="true"})
                 if isinstance(body, CapacityRequest):
                     report = await rpc(upstream, headers, "capacity_report", {
                         "w": str(body.workspace_id), "expected": body.revision,
