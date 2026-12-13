@@ -88,6 +88,9 @@ struct WorkspaceView: View {
             Section("Workspace") {
                 Text(membership.workspaces?.name ?? "Workspace")
                 Text("Role: " + membership.role)
+                if ["owner","admin"].contains(membership.role){
+                    NavigationLink("Usage and limits"){Administration(api:api,workspace:membership.id)}
+                }
             }
             if membership.workspaces?.kind == "organization" {
                 Section("Organization sharing") {

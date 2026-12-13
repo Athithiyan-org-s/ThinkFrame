@@ -47,6 +47,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
     var savedRuns by remember { mutableStateOf(false) }
     var gemini by remember { mutableStateOf(false) }
     var approvals by remember { mutableStateOf(false) }
+    var admin by remember { mutableStateOf(false) }
     var templates by remember { mutableStateOf(false) }
     var studios by remember { mutableStateOf(false) }
     var knowledge by remember { mutableStateOf(false) }
@@ -105,6 +106,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             }
         } else if (draftOpen) {
             DraftPanel(api,checkNotNull(selected),{value->prompt=value;answer="";draftOpen=false}) { draftOpen=false }
+        } else if (admin) {
+            Administration(api,checkNotNull(selected).id){admin=false}
         } else if (templates) {
             Templates(api,checkNotNull(selected).id) { templates=false }
         } else if (studios) {
@@ -125,6 +128,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             Text(workspace.name, style = MaterialTheme.typography.titleLarge)
             Text("Role: ${workspace.role}")
             OutlinedButton({ selected = null; prompt = ""; answer = "" }, enabled = !busy) { Text("Back to workspaces") }
+            if(workspace.role in setOf("owner","admin")) OutlinedButton({admin=true},enabled=!busy){Text("Usage and limits")}
             if(workspace.role!="viewer") OutlinedButton({templates=true},enabled=!busy){Text("Agents and workflows")}
             if(workspace.role!="viewer") OutlinedButton({studios=true},enabled=!busy){Text("Productivity studios")}
             if(workspace.role!="viewer") OutlinedButton({knowledge=true},enabled=!busy){Text("Knowledge and memory")}
