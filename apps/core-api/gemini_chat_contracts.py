@@ -29,6 +29,11 @@ class Reroute(Strict):
 
 
 class RouteOption(Strict):
+    binding: str = Field(pattern=r"^[0-9a-f]{64}$")
+    remaining_requests: int = Field(ge=1, le=2**53-1)
+    samples: int = Field(ge=0, le=24)
+    median_ms: int | None = Field(ge=0,le=120000)
+    median_first_ms: int | None = Field(ge=0,le=120000)
     model_id: str = Field(pattern=r"^models/[a-zA-Z0-9._-]+$",max_length=200)
     input_limit: int = Field(ge=1, le=2**53-1)
     output_limit: int = Field(ge=1, le=2**53-1)

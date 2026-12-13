@@ -363,6 +363,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                             if(routingSource==run.id){
                                 if(alternatives.isEmpty()) Text("No separately authorized alternative is available.")
                                 alternatives.forEach { option ->
+                                    if(option.timing.isNotEmpty())Text(option.timing)
                                     Text("Up to "+option.inputBound+" input and "+run.maxOutput+" output tokens")
                                     Button({scope.launch {
                                         if(busy || unresolved!=null || routingSource!=run.id)return@launch

@@ -203,6 +203,9 @@ export const routeChoices=z.object({
   ...scope,actor_id:id,source_id:id,prompt:z.string().min(1).max(4000),max_output:z.number().int().min(1).max(512),
   options:z.array(z.object({
     model_id:z.string().max(200).regex(/^models\/[a-zA-Z0-9._-]+$/),
+    samples:z.number().int().min(0).max(24),remaining_requests:z.number().int().positive().safe(),
+    median_ms:z.number().int().min(0).max(120000).nullable(),
+    median_first_ms:z.number().int().min(0).max(120000).nullable(),
     digest:z.string().regex(/^[a-f0-9]{64}$/),input_bound:z.number().int().min(1).max(999999),
   }).strict()).max(16),
 }).strict();

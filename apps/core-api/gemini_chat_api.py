@@ -190,8 +190,9 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(403, "Gemini execution not authorized")
                     source = await read(body.source_id)
                     route = {**params, "p_source":str(source.id)}
-                    options = await rpc(upstream, headers, "gemini_routes", route, list[RouteOption])
+                    options = await rpc(upstream, headers, "route_observations", route, list[RouteOption])
                     candidates = []
+                    bindings = {}
                     for option in options:
                         try:
                             profile = profile_for(option.model_id)
@@ -199,18 +200,29 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                                                  option.input_limit, option.output_limit)
                         except (OSError, ValueError, KeyError):
                             continue
-                        digest = sha256((str(source.id)+"\n"+option.model_id+"\n"+
-                                         str(source.max_output)+"\n"+source.prompt).encode()).hexdigest()
+                        if option.model_id in bindings or (option.samples>0)!=(
+                            option.median_first_ms is not None and option.median_ms is not None):
+                            raise HTTPException(502, "Invalid route observations")
+                        # Usage observations can change between preview and consent.
+                        # Any grant, profile, account or prompt change requires a fresh preview.
+                        binding = [str(actor),str(body.workspace_id),str(source.id),option.binding,
+                                   profile.model_dump_json(),source.max_output,source.prompt]
+                        digest = sha256("\n".join(map(str,binding)).encode()).hexdigest()
+                        bindings[option.model_id]=option.binding
                         candidates.append({"model_id":option.model_id,"digest":digest,
-                                           "input_bound":profile.input_tokens_upper_bound})
-                    candidates.sort(key=lambda entry:(entry["input_bound"],entry["model_id"]))
+                                           "input_bound":profile.input_tokens_upper_bound,
+                                           "remaining_requests":option.remaining_requests,"samples":option.samples,
+                                           "median_ms":option.median_ms,"median_first_ms":option.median_first_ms})
+                    candidates.sort(key=lambda entry:(
+                        entry["input_bound"],entry["median_ms"] if entry["samples"]>=3 else 120001,entry["model_id"]))
                     if isinstance(body, Routes):
                         return {"workspace_id":body.workspace_id,"actor_id":actor,"source_id":source.id,
                                 "prompt":source.prompt,"max_output":source.max_output,"options":candidates}
                     if not any(c["model_id"] == body.model_id and hmac.compare_digest(c["digest"],body.digest)
                                for c in candidates):
                         raise HTTPException(409, "Routing evidence changed")
-                    result = bind(await rpc(upstream,headers,"gemini_reroute", {
+                    result = bind(await rpc(upstream,headers,"submit_observed_route", {
+                        "p_binding":bindings[body.model_id],
                         **route,"p_id":str(body.id),"p_model":body.model_id,"p_consent":True,
                         "p_prompt":source.prompt,"p_maximum":source.max_output,
                     },GeminiRun),body.id)

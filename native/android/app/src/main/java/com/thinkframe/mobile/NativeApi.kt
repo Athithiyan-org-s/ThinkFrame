@@ -43,7 +43,7 @@ data class PendingRequest(val role:String,val model:String,val prompt:String,val
 data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?,
     val localJob:String?,val localOutcome:String?,val reason:String?)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
-data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String)
+data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String, val timing:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
     val maxOutput: Int, val answerState: String, val answer: String?, val outputTokens: Int?, val error: String?,val actor: String,
     val totalTokens:Int?=null, val queueMs:Long?=null, val timing:String?=null) {
@@ -393,7 +393,15 @@ class NativeApi(context: Context) {
                 val digest=item.getString("digest")
                 require(model!=source.model && Regex("models/[a-zA-Z0-9._-]{1,193}").matches(model) &&
                     bound in 1..999999 && Regex("[0-9a-f]{64}").matches(digest))
-                GeminiAlternative(model,bound,digest)
+                val timing=if(item.isNull("remaining_requests"))"" else buildString{
+                    append(item.getLong("remaining_requests")).append(" requests left on the account")
+                    if(item.getInt("samples")>0){
+                        append(" · last day · ").append(item.getInt("samples")).append(" released samples")
+                        append(" · median first text ").append(item.getInt("median_first_ms")).append(" ms")
+                        append(" · median stream ").append(item.getInt("median_ms")).append(" ms")
+                    }
+                }
+                GeminiAlternative(model,bound,digest,timing)
             }.also { require(it.distinctBy { item -> item.model }.size==it.size) }
         }
     }

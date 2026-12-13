@@ -343,12 +343,16 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
           {choices?.source_id===row.id&&choices.workspace_id===workspaceId&&<section aria-label="Eligible alternatives">
             {!choices.options.length?<p>No other models currently meet the connection, evidence and token limits.</p>:<>
               <pre style={{whiteSpace:'pre-wrap'}}>{choices.prompt}</pre>
-              <p>Each selection sends this exact prompt again with its own quota reservation and receipt. Lowest input bound first.</p>
-              {choices.options.map(option=><button type="button" key={option.model_id} disabled={busy} onClick={()=>{
+              <p>Each selection sends this exact prompt again with its own quota reservation and receipt. Lowest input bound first. Ties favor a lower median stream duration with at least three released samples. Figures cover up to 24 retained responses per model from the last day. Remaining requests are shared across the account and can change.</p>
+              {choices.options.map(option=><div key={option.model_id}>
+                <p>{option.remaining_requests} account requests left · {option.samples
+                  ? option.samples+' samples · median first text '+option.median_first_ms+' ms · median stream '+option.median_ms+' ms'
+                  : 'No released timing samples'}</p>
+                <button type="button" disabled={busy} onClick={()=>{
                 if(confirm('Send the displayed prompt to '+option.model_id+' for up to '+choices.max_output+' output tokens?'))
                   void send({operation:'reroute',id:crypto.randomUUID(),workspace_id:workspaceId,source_id:row.id,
                     model_id:option.model_id,digest:option.digest,consent:true});
-              }}>Authorize {option.model_id} · ≤ {option.input_bound} input tokens</button>)}
+              }}>Authorize {option.model_id} · ≤ {option.input_bound} input tokens</button></div>)}
             </>}
           </section>}
           {compare ? (

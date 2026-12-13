@@ -182,6 +182,7 @@ struct GeminiObjective: Decodable {
 }
 
 struct GeminiAlternative: Decodable {
+    let samples, remaining_requests, median_ms, median_first_ms: Int?
     let model_id: String
     let input_bound: Int
     let digest: String

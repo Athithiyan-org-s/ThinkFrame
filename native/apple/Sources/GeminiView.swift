@@ -238,6 +238,10 @@ struct GeminiView: View {
                             if routingSource == run.id {
                                 if options.isEmpty { Text("No separately authorized alternative is available.") }
                                 ForEach(options, id:\.model_id) { option in
+                                    if let left = option.remaining_requests { Text("\(left) requests left on the account") }
+                                    if let ms = option.median_ms, let first = option.median_first_ms, let count = option.samples {
+                                        Text("Last day · \(count) released samples · median first text \(first) ms · stream \(ms) ms")
+                                    }
                                     Text("Up to \(option.input_bound) input and \(run.max_output) output tokens")
                                     Button("Authorize this exact prompt on " + option.model_id) {
                                         Task { await route(run, option) }
