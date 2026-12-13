@@ -23,7 +23,7 @@ import javax.net.ssl.HttpsURLConnection
 data class Workspace(val id: String, val name: String, val role: String, val kind: String = "")
 data class LocalCompletion(val text:String,val outputTokens:Int)
 
-data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int) {
+data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList()) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -165,10 +165,25 @@ class NativeApi(context: Context) {
         } ?: emptyList()
         val incomplete = result?.optJSONArray("incomplete_tasks")?.length() ?: 0
         require(incomplete in 0..2)
+        val activity = row.optJSONArray("activity")?.let { tasks ->
+            require(tasks.length() in 1..3)
+            val seen = mutableSetOf<String>()
+            List(tasks.length()) { index ->
+                val item = tasks.getJSONObject(index)
+                val key = item.getString("id")
+                val role = item.getString("role")
+                val phase = item.getString("state")
+                require(key.matches(Regex("[a-z][a-z0-9_-]{0,23}")) && seen.add(key))
+                require(index != tasks.length() - 1 || key == "answer")
+                require(role in setOf("chat","draft","review","finalize","analyze","outline","critique","compose"))
+                require(phase in setOf("pending","running","completed","incomplete","skipped"))
+                "$key · $role · $phase"
+            }
+        } ?: emptyList()
         return LocalRun(
             id, mode, state, prompt, answer,
             row.optString("error_code").takeUnless { it == "null" || it.isEmpty() },
-            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete
+            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity
         )
     }
     suspend fun localRuns(workspace: String): List<LocalRun> = withContext(Dispatchers.IO) {

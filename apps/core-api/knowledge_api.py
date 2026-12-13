@@ -1,5 +1,6 @@
 """Caller-authenticated document and memory commands, no provider transport."""
 import asyncio
+import csv
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -8,7 +9,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from knowledge_ingestion import extract_chunks, offline_embedding, OFFLINE_EMBEDDING_VERSION
+from knowledge_ingestion import structured_text, extract_chunks, offline_embedding, OFFLINE_EMBEDDING_VERSION
 from offline_api import Bearer, rpc
 from offline_contracts import offline_enabled
 from semantic_embeddings import semantic_enabled, embedding_version, embed
@@ -28,7 +29,7 @@ class KnowledgeIngest(KnowledgeCommand):
     id: UUID
     title: str = Field(min_length=1, max_length=160)
     visibility: Literal["private", "workspace"]
-    media_type: Literal["text/plain", "text/markdown"]
+    media_type: Literal["text/plain", "text/markdown", "text/csv", "application/json"]
     content: str = Field(min_length=1, max_length=32768, repr=False)
 
 
@@ -124,12 +125,13 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                     if len(raw)>32768:
                         raise HTTPException(400,"Document exceeds 32 KiB acceptance bound")
                     try:
-                        chunks=extract_chunks(body.id,body.media_type,raw)
-                    except ValueError:
+                        media, raw = structured_text(body.media_type, body.content)
+                        chunks = extract_chunks(body.id, media, raw)
+                    except (ValueError, csv.Error, RecursionError):
                         raise HTTPException(400,"Invalid document") from None
                     name,shape="queue_knowledge_ingest",IngestStatus
                     params.update(p_id=str(body.id),p_title=body.title,p_visibility=body.visibility,
-                                  p_media_type=body.media_type,p_chunks=[c.text for c in chunks])
+                                  p_media_type=media,p_chunks=[c.text for c in chunks])
                 elif isinstance(body,KnowledgeReindex):
                     if not semantic_enabled():
                         raise HTTPException(404,"NOT_FOUND")

@@ -36,7 +36,7 @@ export default function KnowledgeWorkspace({
   const [visibility, setVisibility] = useState<'private' | 'workspace'>(
     'private',
   );
-  const [media, setMedia] = useState<'text/plain' | 'text/markdown'>(
+  const [media, setMedia] = useState<'text/plain' | 'text/markdown' | 'text/csv' | 'application/json'>(
     'text/plain',
   );
   const [query, setQuery] = useState('');
@@ -101,10 +101,10 @@ export default function KnowledgeWorkspace({
   async function upload(file: File) {
     if (file.size > 32768)
       throw new Error(
-        'Select a UTF-8 text or Markdown file no larger than 32 KiB.',
+        'Select a UTF-8 text, Markdown, CSV or JSON file no larger than 32 KiB.',
       );
-    if (!/\.(txt|md)$/i.test(file.name))
-      throw new Error('Only .txt and .md files are supported.');
+    if (!/\.(txt|md|csv|json)$/i.test(file.name))
+      throw new Error('Only .txt, .md, .csv and .json files are supported.');
     const text = new TextDecoder('utf-8', {
       fatal: true,
       ignoreBOM: true,
@@ -112,6 +112,8 @@ export default function KnowledgeWorkspace({
     setTitle(file.name.slice(0, 160));
     setContent(text);
     setMedia(
+      file.name.toLowerCase().endsWith('.csv') ? 'text/csv' :
+      file.name.toLowerCase().endsWith('.json') ? 'application/json' :
       file.name.toLowerCase().endsWith('.md') ? 'text/markdown' : 'text/plain',
     );
   }
@@ -165,10 +167,10 @@ export default function KnowledgeWorkspace({
             32 KiB UTF-8 document limit. Documents expire after 30 days.
           </p>
           <label>
-            Text or Markdown file
+            Text, Markdown, CSV or JSON file
             <input
               type="file"
-              accept=".txt,.md"
+              accept=".txt,.md,.csv,.json"
               disabled={busy || !!pending}
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -177,6 +179,8 @@ export default function KnowledgeWorkspace({
             />
           </label>
           <label>
+            {['text/csv','application/json'].includes(media) &&
+              <span>Structured files are indexed as readable text. Both the upload and converted text must fit 32 KiB.</span>}
             Document title
             <input
               required

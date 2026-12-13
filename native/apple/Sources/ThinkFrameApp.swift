@@ -205,6 +205,12 @@ struct LocalRunsView: View {
             ForEach(history) { run in
                 Section(run.mode.capitalized + " · " + run.state) {
                     Text(run.prompt)
+                    if let activity = run.activity, run.result == nil {
+                        ForEach(activity) { step in
+                            Text(step.id + " · " + step.role.capitalized + " · " + step.state)
+                                .font(.caption)
+                        }
+                    }
                     if let result = run.result {
                         Text(result.text).textSelection(.enabled)
                         if let steps = result.steps, steps.count > 1 {

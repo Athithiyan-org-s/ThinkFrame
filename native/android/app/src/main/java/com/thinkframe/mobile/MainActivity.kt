@@ -239,6 +239,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                     Text(run.mode+" · "+run.state,style=MaterialTheme.typography.titleMedium)
                     Text(run.prompt)
                     run.answer?.let { SelectionContainer { Text(it) } }
+                    if (run.answer == null) run.activity.forEach { step -> Text(step) }
                     if (run.agentRoles.size > 1) {
                         Text("Agent activity", style=MaterialTheme.typography.titleSmall)
                         run.agentRoles.forEach { role -> Text(role) }

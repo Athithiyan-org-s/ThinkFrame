@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 from hashlib import blake2b, sha256
 from math import sqrt
+import csv
+import io
+import json
 import re
 from uuid import UUID
 
@@ -68,3 +71,38 @@ def offline_embedding(text: str) -> tuple[float, ...]:
     if not norm:
         return (0.0,) * EMBEDDING_DIMENSIONS
     return tuple(score / norm for score in scores)
+
+
+def structured_text(media_type: str, content: str) -> tuple[str, bytes]:
+    """Render bounded structured input for the existing text revision ledger."""
+    if media_type not in ("text/csv", "application/json"):
+        return media_type, content.encode()
+    content = content.removeprefix("\ufeff")
+    if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]", content):
+        raise ValueError("Invalid input")
+    if media_type == "text/csv":
+        reader = csv.reader(io.StringIO(content, newline=""), strict=True)
+        header = next(reader, [])
+        if (not 1 <= len(header) <= 64 or len(set(header)) != len(header)
+                or any(not name.strip() for name in header)):
+            raise ValueError("Invalid columns")
+        lines = []
+        for number, row in enumerate(reader, 1):
+            if number > 500 or len(row) != len(header):
+                raise ValueError("Invalid row")
+            lines.append(json.dumps(dict(zip(header, row)), ensure_ascii=False))
+        rendered = "\n".join(lines)
+    else:
+        def unique(pairs):
+            if len(dict(pairs)) != len(pairs):
+                raise ValueError("Duplicate key")
+            return dict(pairs)
+
+        value = json.loads(content, object_pairs_hook=unique)
+        if not isinstance(value, (list, dict)):
+            raise ValueError("Expected an array or object")
+        rendered = json.dumps(value, allow_nan=False, ensure_ascii=False, indent=1)
+    raw = rendered.encode()
+    if len(raw) > 32768:
+        raise ValueError("Normalized document too large")
+    return "text/plain", raw

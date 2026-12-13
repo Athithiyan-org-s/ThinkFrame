@@ -14,7 +14,7 @@ export const knowledgeCommandSchema = z.discriminatedUnion('operation', [
       id,
       title: z.string().min(1).max(160),
       visibility,
-      media_type: z.enum(['text/plain', 'text/markdown']),
+      media_type: z.enum(['text/plain', 'text/markdown', 'text/csv', 'application/json']),
       content: z.string().min(1).max(32768),
     })
     .strict(),

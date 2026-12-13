@@ -48,7 +48,19 @@ struct LocalCompletion: Decodable {
     let cost_status: String
 }
 
+struct ObjectiveActivity: Decodable, Identifiable {
+    let id: String
+    let role: String
+    let state: String
+    var valid: Bool {
+        id.range(of: "^[a-z][a-z0-9_-]{0,23}$", options: .regularExpression) != nil &&
+        ["pending", "running", "completed", "incomplete", "skipped"].contains(state) &&
+        ["chat", "draft", "review", "finalize", "analyze", "outline", "critique", "compose"].contains(role)
+    }
+}
+
 struct LocalRun: Decodable, Identifiable {
+    let activity: [ObjectiveActivity]?
     let id: UUID
     let actor_id: UUID
     let resource_id: UUID
@@ -63,6 +75,10 @@ struct LocalRun: Decodable, Identifiable {
     var active: Bool { state == "queued" || state == "running" }
     func validate(workspace: UUID) throws {
         guard id == resource_id, workspace_id == workspace, kind == "local_chat",
+              activity.map({ rows in
+                  (1...3).contains(rows.count) && rows.last?.id == "answer" &&
+                  Set(rows.map(\.id)).count == rows.count && rows.allSatisfy(\.valid)
+              }) ?? true,
               ["chat","team"].contains(mode),
               ["queued","running","succeeded","failed","cancelled","reconciliation_required"].contains(state),
               prompt.utf8.count <= 4000,
