@@ -1,0 +1,162 @@
+package com.thinkframe.mobile
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+private fun Any.asRows(limit:Int=100):List<JSONObject>{
+    val array=this as JSONArray
+    require(array.length()<=limit)
+    return List(array.length()){array.getJSONObject(it)}
+}
+
+@Composable
+fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
+    val scope=rememberCoroutineScope()
+    var documents by remember{mutableStateOf(emptyList<JSONObject>())}
+    var groups by remember{mutableStateOf(emptyMap<String,String>())}
+    var jobs by remember{mutableStateOf(emptyList<JSONObject>())}
+    var notes by remember{mutableStateOf(emptyList<JSONObject>())}
+    var hits by remember{mutableStateOf(emptyList<JSONObject>())}
+    var collection by remember{mutableStateOf("")}
+    var query by remember{mutableStateOf("")}
+    var vector by remember{mutableStateOf(false)}
+    var title by remember{mutableStateOf("")}
+    var content by remember{mutableStateOf("")}
+    var note by remember{mutableStateOf("")}
+    var days by remember{mutableStateOf("30")}
+    var busy by remember{mutableStateOf(false)}
+    var message by remember{mutableStateOf("")}
+    var removal by remember{mutableStateOf<Pair<String,String>?>(null)}
+    fun run(operation:String,id:String?=null){
+        if(busy)return
+        busy=true;message="";hits=emptyList()
+        scope.launch{
+            try{
+                val body=JSONObject()
+                when(operation){
+                    "search"->{
+                        body.put("query",query).put("method",if(vector)"vector" else "text")
+                        if(collection.isNotBlank())body.put("collection",collection.trim())
+                        val rows=api.knowledge(workspace,operation,body).asRows(20)
+                        for(row in rows){
+                            UUID.fromString(row.getString("document_id"))
+                            require(row.getString("revision").matches(Regex("[0-9a-f]{64}")) &&
+                                row.getInt("ordinal") in 0..511 && row.getString("content").length<=2048)
+                        }
+                        hits=rows;message=rows.size.toString()+" passages"
+                        return@launch
+                    }
+                    "ingest","reindex"->{
+                        val key=UUID.randomUUID().toString()
+                        body.put("id",key)
+                        if(operation=="ingest"){
+                            body.put("visibility","private").put("title",title)
+                                .put("content",content).put("media_type","text/plain")
+                        }else body.put("document_id",checkNotNull(id))
+                        val job=api.knowledge(workspace,operation,body) as JSONObject
+                        require(job.getString("id")==key && (operation=="ingest"||job.getString("document_id")==id))
+                        if(operation=="ingest"){title="";content=""}
+                    }
+                    "remember"->{
+                        body.put("content",note).put("visibility","private").put("retention_days",days.toInt())
+                        UUID.fromString(api.knowledge(workspace,operation,body) as String)
+                        note=""
+                    }
+                    "file"->{
+                        body.put("document_id",checkNotNull(id))
+                            .put("collection",if(collection.isBlank())JSONObject.NULL else collection.trim())
+                        require(api.knowledge(workspace,operation,body)==true)
+                    }
+                    "forget_memory","forget_document"->{
+                        require(api.knowledge(workspace,operation,body.put("id",checkNotNull(id)))==true)
+                    }
+                }
+                suspend fun rows(op:String)=api.knowledge(workspace,op,JSONObject()).asRows()
+                val docs=rows("documents")
+                val folders=rows("filing").associate{it.getString("document_id") to it.getString("collection")}
+                val memory=rows("memories")
+                val queue=rows("ingests")
+                documents=docs;notes=memory;jobs=queue;groups=folders
+                message=docs.size.toString()+" documents · "+memory.size+" memories"
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){
+                documents=emptyList();notes=emptyList();jobs=emptyList();groups=emptyMap()
+                message="Unavailable or change unconfirmed. Refresh before resubmitting."
+            }finally{busy=false}
+        }
+    }
+    LaunchedEffect(workspace){run("list")}
+    removal?.let { (operation,id) ->
+        AlertDialog(onDismissRequest={removal=null},title={Text("Forget this item?")},
+            text={Text("This removes the original. Previously saved copies remain.")},
+            confirmButton={TextButton({removal=null;run(operation,id)},enabled=!busy){Text("Forget")}},
+            dismissButton={TextButton({removal=null}){Text("Cancel")}})
+    }
+    LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        item{
+            Row{
+                TextButton(back,enabled=!busy){Text("Back")}
+                OutlinedButton({run("list")},enabled=!busy){Text("Refresh library")}
+            }
+            if(busy)LinearProgressIndicator()
+            Text(message)
+            OutlinedTextField(collection,{if(it.length<=80){collection=it;hits=emptyList()}},
+                enabled=!busy,label={Text("Collection or blank for all")})
+            OutlinedTextField(query,{if(it.length<=256){query=it;hits=emptyList()}},
+                enabled=!busy,label={Text("Query")})
+            Row{Checkbox(vector,{vector=it;hits=emptyList()},enabled=!busy);Text("Vector search")}
+            Button({run("search")},enabled=!busy&&query.isNotBlank()){Text("Search authorized passages")}
+        }
+        items(hits){ row ->
+            SelectionContainer{Text(row.getString("content")+"\n"+row.getString("document_id")+" · excerpt "+
+                row.getInt("ordinal")+" · character "+row.getInt("start_character")+" · "+row.getString("revision"))}
+        }
+        item{
+            Text("Private document",style=MaterialTheme.typography.titleLarge)
+            OutlinedTextField(title,{if(it.length<=160)title=it},enabled=!busy,label={Text("Document title")})
+            OutlinedTextField(content,{if(it.toByteArray().size<=32768)content=it},enabled=!busy,
+                maxLines=12,label={Text("Plain text · up to 32 KiB")})
+            Button({run("ingest")},enabled=!busy&&title.isNotBlank()&&content.isNotBlank()){Text("Queue private ingestion")}
+            Text("Ingestion jobs",style=MaterialTheme.typography.titleMedium)
+        }
+        items(jobs){row->Text(row.getString("state")+" · "+row.getString("document_id"))}
+        item{Text("Documents",style=MaterialTheme.typography.titleLarge)}
+        items(documents){row->
+            val id=row.getString("id")
+            Text(row.getString("title")+" · "+row.getString("visibility")+" · "+(groups[id]?:"Unfiled"))
+            Text("Expires "+row.getString("expires_at"))
+            SelectionContainer{Text(id)}
+            TextButton({run("file",id)},enabled=!busy){
+                Text(if(collection.isBlank())"Remove from collection" else "File in "+collection)
+            }
+            if(row.getString("visibility")=="private"){
+                TextButton({run("reindex",id)},enabled=!busy){Text("Rebuild index")}
+                TextButton({removal="forget_document" to id},enabled=!busy){Text("Forget document")}
+            }
+        }
+        item{
+            Text("Memory",style=MaterialTheme.typography.titleLarge)
+            OutlinedTextField(note,{if(it.toByteArray().size<=1024)note=it},enabled=!busy,label={Text("Private preference")})
+            OutlinedTextField(days,{if(it.length<=2)days=it},enabled=!busy,label={Text("Keep for 1–90 days")})
+            Button({run("remember")},enabled=!busy&&note.isNotBlank()&&(days.toIntOrNull()?:0) in 1..90){
+                Text("Save private memory")
+            }
+        }
+        items(notes){row->
+            Text(row.getString("content"))
+            Text(row.getString("visibility")+" · expires "+row.getString("expires_at"))
+            if(row.getString("visibility")=="private")TextButton(
+                {removal="forget_memory" to row.getString("id")},enabled=!busy){Text("Forget memory")}
+        }
+    }
+}

@@ -95,6 +95,9 @@ struct WorkspaceView: View {
                     if membership.role != "viewer" { NavigationLink("Projects") { Boards(api:api, workspace:membership.id) } }
                 }
             }
+            if membership.role != "viewer" {
+                NavigationLink("Knowledge and memory") { KnowledgeView(api:api,workspace:membership.id) }
+            }
             Section("Gemini") {
                 NavigationLink("Connection and chat") { GeminiView(api: api, membership: membership) }
             }

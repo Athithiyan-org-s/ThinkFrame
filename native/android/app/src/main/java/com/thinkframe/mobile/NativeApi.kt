@@ -714,6 +714,15 @@ class NativeApi(context: Context) {
                 bearer=access(),key=publicKey())).getString("id")).toString()
         }
     }
+    suspend fun knowledge(workspace:String,operation:String,fields:JSONObject):Any = withContext(Dispatchers.IO){
+        mutex.withLock{
+            val body=fields.put("workspace_id",workspace).put("operation",operation)
+            val response=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/knowledge"),"POST",access(),body=body))
+            require(response.getString("operation")==operation)
+            response.get("data")
+        }
+    }
+
     suspend fun documentPreview(workspace:String,kind:String,bytes:ByteArray):String = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(kind in setOf("pdf","docx","odt") && bytes.size in 1..32768)

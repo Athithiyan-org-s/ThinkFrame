@@ -781,6 +781,18 @@ actor NativeAPI {
         throw APIError.unavailable
     }
 
+    func knowledge<T: Decodable>(_ type:T.Type, workspace:UUID, operation:String,
+                                 fields:[String:Any] = [:]) async throws -> T {
+        var body = fields
+        body["workspace_id"] = workspace.uuidString.lowercased()
+        body["operation"] = operation
+        let data = try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/knowledge"),method:"POST",
+                                     bearer:access(),body:body)
+        let result = try JSONDecoder().decode(KnowledgeReply<T>.self,from:data)
+        guard result.operation == operation else { throw APIError.invalidResponse }
+        return result.data
+    }
+
     func documentPreview(workspace: UUID, kind: String, bytes: Data) async throws -> String {
         struct TextPreview: Decodable { let operation, data: String }
         guard ["docx","odt","pdf"].contains(kind), (1...32768).contains(bytes.count)
