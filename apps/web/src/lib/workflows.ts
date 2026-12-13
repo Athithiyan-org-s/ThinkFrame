@@ -25,7 +25,14 @@ export const planSchema = z.array(workflowNode).min(1).max(8).superRefine((plan,
 });
 const scope = {workspace_id: id};
 const target = {...scope, id};
+export const mediaItems = z.array(z.object({
+  ...scope, actor_id:id, created_at:z.string(), title:z.string().min(1).max(240),
+  path:z.string().regex(/^[0-9a-f-]{36}[/][0-9a-f-]{36}[/][0-9a-f-]{36}[.](png|jpg|webp|mp4|webm|wav|mp3)$/),
+}).strict()).max(20);
 export const workflowCommand = z.discriminatedUnion('operation', [
+  z.object({...scope,operation:z.literal('media_list')}).strict(),
+  z.object({...scope,operation:z.literal('media_reserve'), title:z.string().min(1).max(120),
+    mime:z.enum(['image/png','image/jpeg','image/webp','audio/wav','audio/mpeg','video/mp4','video/webm'])}).strict(),
   z.object({...scope, operation:z.literal('list')}).strict(),
   z.object({...scope, operation:z.literal('catalog')}).strict(),
   z.object({...target, operation:z.literal('submit'),plan:planSchema}).strict(),

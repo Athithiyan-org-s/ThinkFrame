@@ -3,6 +3,7 @@ import asyncio
 import os
 from typing import Annotated, Literal
 from uuid import UUID
+from datetime import datetime
 
 import httpx
 from fastapi import HTTPException
@@ -41,6 +42,29 @@ class CatalogRequest(BaseModel):
     workspace_id: UUID
 
 
+class MediaList(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["media_list"]
+    workspace_id: UUID
+
+
+class MediaReserve(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["media_reserve"]
+    workspace_id: UUID
+    title: str = Field(min_length=1, max_length=120)
+    mime: Literal["image/png","image/jpeg","image/webp","audio/wav","audio/mpeg","video/mp4","video/webm"]
+
+
+class MediaItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    actor_id: UUID
+    title: str = Field(min_length=1, max_length=120)
+    created_at: datetime
+    path: str = Field(pattern=r"^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|mp4|webm|wav|mp3)$")
+
+
 class WorkflowTemplate(WorkflowPlan):
     id: Literal["text-summary", "json-inventory"]
     title: str = Field(min_length=1, max_length=80)
@@ -69,11 +93,11 @@ class CancelStatus(BaseModel):
     status: Literal["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"]
 
 
-Command = Annotated[Submit | ReadCancel | ListRuns | CatalogRequest, Field(discriminator="operation")]
+Command = Annotated[Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
 
 
 def install_workflow_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflows",response_model=DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog,
+    @app.post("/v1/workflows",response_model=DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem],
               response_model_exclude_none=False)
     async def workflow(body: Command,authorization: Bearer):
         if not enabled() or not tools_enabled():
@@ -83,6 +107,22 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
         try:
             async with asyncio.timeout(10),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
+                if isinstance(body, (MediaList, MediaReserve)):
+                    if os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") != "true":
+                        raise HTTPException(404, "Media storage disabled")
+                    await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                    title = extension = None
+                    if isinstance(body, MediaReserve):
+                        title = body.title.strip()
+                        extension = {"image/jpeg":"jpg","audio/mpeg":"mp3"}.get(body.mime,body.mime.split("/")[1])
+                    items = await rpc(upstream, headers, "media_library",
+                                      {**params, "p_title":title, "p_extension":extension}, list[MediaItem])
+                    if (len(items)>20 or (extension and len(items)!=1) or any(
+                            item.actor_id!=actor or item.workspace_id!=body.workspace_id or
+                            not item.path.startswith(f"{body.workspace_id}/{actor}/") or
+                            (extension and not item.path.endswith("."+extension)) for item in items)):
+                        raise HTTPException(502, "Invalid media scope")
+                    return items
                 if isinstance(body, CatalogRequest):
                     await authorize_workspace(upstream, headers, body.workspace_id, actor)
                     return CapabilityCatalog(

@@ -4,7 +4,7 @@ import {createSupabaseServerClient} from '@/server/supabase/server';
 import {privateCoreOrigin} from '@/server/python-core';
 import {configuredSameOrigin} from '@/server/request-origin';
 import {boundedText} from '@/server/ai/python-offline';
-import {workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
+import {mediaItems,workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
 
 export function workflowsAvailable(){
   return process.env.THINKFRAME_WORKFLOWS_ENABLED==='true' && process.env.THINKFRAME_RUST_TOOLS_ENABLED==='true';
@@ -44,7 +44,11 @@ export async function workflowProxy(request:Request,schedules:boolean){
     const raw:unknown=JSON.parse(await boundedText(response,2*1024*1024));
     let data:unknown;
     const bound=(row:{workspace_id:string;actor_id:string})=>row.workspace_id===command.workspace_id.toLowerCase()&&row.actor_id===user.id;
-    if(command.operation==='list'){
+    if(command.operation==='media_list'||command.operation==='media_reserve'){
+      const rows=mediaItems.parse(raw);
+      if(rows.some(row=>!bound(row)||!row.path.startsWith(row.workspace_id+'/'+user.id+'/')))return fail(502);
+      data=rows;
+    }else if(command.operation==='list'){
       const rows=(schedules?z.array(workflowSchedule).max(20):z.array(workflowRun).max(10)).parse(raw);
       if(!rows.every(bound)||new Set(rows.map(row=>row.id)).size!==rows.length)return fail(502);
       data=rows;

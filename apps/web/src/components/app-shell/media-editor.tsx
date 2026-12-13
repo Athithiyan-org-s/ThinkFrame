@@ -1,8 +1,10 @@
 'use client';
 
+import { createSupabaseBrowserClient } from '@/server/supabase/browser';
+import { mediaItems } from '@/lib/workflows';
 import { useEffect, useRef, useState } from 'react';
 
-export default function MediaEditor() {
+export default function MediaEditor({workspaceId, storage}: {workspaceId:string; storage:boolean}) {
   const [source, setSource] = useState<{url:string; video:boolean} | null>(null);
   const [output, setOutput] = useState('');
   const [width, setWidth] = useState(960);
@@ -60,7 +62,7 @@ export default function MediaEditor() {
   }
   return <section aria-label="On-device media">
     <h3>Image and video frames</h3>
-    <p>Choose an image or pause a video at the frame you want. Files stay in this tab until cleared.</p>
+    <p>Choose an image or pause a video at the frame you want. Files stay in this tab unless you explicitly save or download them.</p>
     <label>Local file up to 32 MiB<input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
       onChange={event => {
         const file=event.target.files?.[0]; event.target.value='';
@@ -89,6 +91,7 @@ export default function MediaEditor() {
       <a href={output} download="thinkframe-frame.png">Download PNG</a>
     </div>}
     <p role="status">{notice}</p>
+    {storage && <MediaLibrary workspaceId={workspaceId} output={output} />}
     <h3>On-device speech</h3>
     {voices.length ? <>
       <label>Voice<select value={voice} onChange={event=>setVoice(event.target.value)}>
@@ -107,4 +110,62 @@ export default function MediaEditor() {
       <button type="button" onClick={()=>speechSynthesis.cancel()}>Stop speech</button>
     </> : <p>No on-device speech voice is available.</p>}
   </section>;
+}
+
+function MediaLibrary({workspaceId, output}:{workspaceId:string;output:string}) {
+  const [items,setItems]=useState<ReturnType<typeof mediaItems.parse>>([]);
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState('');
+  async function metadata(file?:File) {
+    const command=file ? {operation:'media_reserve',title:file.name.slice(0,120),mime:file.type} : {operation:'media_list'};
+    const response=await fetch('/api/ai/workflows',{method:'POST',cache:'no-store',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({...command,workspace_id:workspaceId}),
+      signal:AbortSignal.timeout(17000)});
+    if (!response.ok) throw Error();
+    return mediaItems.parse((await response.json()).data);
+  }
+  async function act(operation:'upload'|'save'|'download'|'delete'|'list', path?:string, file?:File) {
+    setBusy(true);setStatus('');
+    try {
+      const bucket=createSupabaseBrowserClient().storage.from('thinkframe-media');
+      if (operation==='save' || operation==='upload') {
+        if (operation==='save') file=new File([await (await fetch(output)).blob()],'thinkframe-frame.png',{type:'image/png'});
+        if (!file || file.size>32*1024*1024 || !file.size) throw Error();
+        const [reservation]=await metadata(file);
+        if (!reservation) throw Error();
+        const result=await bucket.upload(reservation.path,file,{contentType:file.type,upsert:false,cacheControl:'0'});
+        if (result.error || result.data.path!==reservation.path) throw Error();
+      } else if (operation==='download' && path) {
+        const result=await bucket.download(path);
+        if (result.error) throw Error();
+        const link=document.createElement('a');
+        const url=URL.createObjectURL(result.data);
+        link.href=url;link.download='thinkframe.'+path.split('.').at(-1);
+        link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      } else if(operation==='delete' && path) {
+        const result=await bucket.remove([path]);
+        if(result.error || result.data.length!==1) throw Error();
+      }
+      const rows=await metadata();
+      setItems(rows);setStatus(rows.length+' files in private storage.');
+    } catch {
+      setItems([]);setStatus('Operation unconfirmed. Refresh your library before trying again.');
+    } finally {setBusy(false);}
+  }
+  return <fieldset disabled={busy}><legend>Private workspace media</legend>
+    <p>Upload to your account in this workspace. Up to 20 files of 32 MiB each. Unused upload slots expire after 15 minutes.</p>
+    <label>Upload file<input type="file" accept="image/png,image/jpeg,image/webp,audio/wav,audio/mpeg,video/mp4,video/webm"
+      onChange={event=>{
+        const file=event.target.files?.[0];event.target.value='';
+        if(file && confirm('Upload this file to private workspace storage?'))void act('upload',undefined,file);
+      }}/></label>
+    {output && <button type="button" onClick={()=>void act('save')}>Upload exported PNG</button>}
+    <button type="button" onClick={()=>void act('list')}>Refresh private files</button>
+    <p role="status">{status}</p>
+    {items.map(item=><article key={item.path}>
+      <p>{item.title} · {new Date(item.created_at).toLocaleString()}</p>
+      <button type="button" onClick={()=>void act('download',item.path)}>Download</button>
+      <button type="button" onClick={()=>{if(confirm('Permanently delete this stored file?'))void act('delete',item.path);}}>Delete</button>
+    </article>)}
+  </fieldset>;
 }

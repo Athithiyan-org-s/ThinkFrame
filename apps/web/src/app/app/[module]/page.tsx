@@ -70,7 +70,7 @@ export default async function ModulePlaceholder({
       return <p role="alert">An active writable workspace is required.</p>;
     if(integrations)return <IntegrationsWorkspace github={process.env.THINKFRAME_GITHUB_PROFILE_ENABLED==='true'} key={member.workspace_id} workspaceId={member.workspace_id} local={Boolean(localMode())} gemini={process.env.PYTHON_GEMINI_BYOK_ENABLED==='true'} workflows={workflowsAvailable()} approvals={approvalsAvailable()}/>;
     if(approvals)return <ApprovalWorkspace key={member.workspace_id} workspaceId={member.workspace_id} actorId={user.id} role={member.role}/>;
-    if(workflow)return <WorkflowWorkspace objectives={Boolean(localMode()?.durable)} key={member.workspace_id} workspaceId={member.workspace_id} schedules={module==='workflows'&&schedulesAvailable()} mediaOnly={module==='media'}/>;
+    if(workflow)return <WorkflowWorkspace storage={process.env.THINKFRAME_MEDIA_STORAGE_ENABLED==='true'} objectives={Boolean(localMode()?.durable)} key={member.workspace_id} workspaceId={member.workspace_id} schedules={module==='workflows'&&schedulesAvailable()} mediaOnly={module==='media'}/>;
     if (geminiContext)
       return <GeminiContextWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />;
     if (geminiAgent)
