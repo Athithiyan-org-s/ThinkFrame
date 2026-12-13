@@ -141,3 +141,56 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `apps/web/src/components/app-shell/gemini-workspace.tsx`
 - `apps/web/src/lib/gemini-chat.ts`
 - `supabase/migrations/20261213100000_gemini_objective_dependencies.sql`
+
+## ec63f1e Reserve private workspace media slots with RLS and manage uploads, exports and removal
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/workflow_api.py`
+- `apps/web/src/app/app/[module]/page.tsx`
+- `apps/web/src/components/app-shell/media-editor.tsx`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `apps/web/src/server/ai/python-workflows.ts`
+- `supabase/migrations/20261213112000_private_media_storage.sql`
+
+## f35ce8b Offer authorized local synthesis of released Gemini evidence and native knowledge selection
+
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/app/app/[module]/page.tsx`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## bc0b3a7 Provide opt-in monthly workspace statements backed by independent zero-cost receipts
+
+- `apps/core-api/grpc_bridge.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `apps/web/src/app/api/ai/workspace-statement/route.ts`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `apps/web/src/lib/execution-policy.ts`
+- `services/api-gateway/gateway.go`
+- `supabase/migrations/20261213111000_workspace_statements.sql`
+
+## c87bce6 Organize retained Gemini requests and resume adaptive plans through the compatibility web UI
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `supabase/migrations/20261213110000_gemini_history_index.sql`
+
+## 9047fc0 Expose receipt-gated hosted objectives and per-step consent on SwiftUI and Compose
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`

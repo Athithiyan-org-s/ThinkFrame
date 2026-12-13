@@ -46,6 +46,11 @@ The branch continued from the existing draft head. Current phase scope and open 
 | e2f8e66 | GitHub profile-only OAuth, encrypted token references and manual synchronization |
 | 179974e | Fenced specialist worker and parent recovery |
 | b689f86 | Saved local retrieval references and worker authorization |
+| 9047fc0 | Mobile Gemini planning, activity, review and per-dispatch approval |
+| c87bce6 | Retained history organization, search and compatibility web objective controls |
+| bc0b3a7 | Opt-in free reporting subscription and monthly verified receipt export |
+| f35ce8b | Explicit one-way Gemini evidence handoff to local agents and native retrieval |
+| ec63f1e | Private media reservation, authenticated uploads, frame saving, listing, download and removal |
 
 ## Prepared database migrations
 
@@ -69,6 +74,9 @@ Keep the five earlier forward migrations and all historical records. The followi
 | 20261213103000_github_profile_connections.sql | Requires Vault and role creation authority. Adds a dedicated non-login role and a private connection broker. Never assign this role to the anonymous, authenticated or ordinary worker roles. |
 | 20261213104000_local_specialist_leases.sql | Depends on local objective checkpoints. Worker-only tasks are deleted with their local run. The claim expires after at most 70 seconds or the root deadline. |
 | 20261213105000_local_knowledge_references.sql | Depends on the activity projection, local context function and knowledge tables. Adds atomic submission with references and re-resolves evidence under the active lease. |
+| 20261213110000_gemini_history_index.sql | Adds private run labels, pinning, archive and versioned changes over retained Gemini prompts. It requires the durable Gemini schema. |
+| 20261213111000_workspace_statements.sql | Requires the quota and independent receipt tables. Adds an owner-controlled free reporting subscription and monthly aggregates. |
+| 20261213112000_private_media_storage.sql | Requires Supabase Storage and durable membership helpers. Adds the private thinkframe-media bucket, reservations and per-author storage policies. |
 
 OpenAPI and generated database type snapshots still need to be regenerated as part of separately authorized acceptance. The TypeScript clients use their explicit response schemas for the new functionality.
 
@@ -91,3 +99,7 @@ OpenAPI and generated database type snapshots still need to be regenerated as pa
 - For a single NVIDIA device shared by isolated workloads, use compose.gpu-lock.yaml with CUDA inference and compose.training-lock.yaml with training. Point THINKFRAME_GPU_LOCK_HOST_FILE at the same existing regular file on a local Linux filesystem. UID 65532 must be able to read it. All participants must opt in. This advisory lock supplements the existing memory limits. A dedicated device remains necessary for isolation against other processes.
 - compose.gemini-secrets.yaml overlays compose.gemini.yaml and mounts separate restricted files for the writer DSN, runtime DSN and worker credential. compose.production-ops.yaml overlays compose.production.yaml for CPU limits, rotated local logs and authenticated loopback core metrics. Supply secret files outside the checkout, readable only by the intended service. These profiles do not activate inference.
 - infra/systemd/thinkframe-backup.service and its timer are optional Linux definitions. Supply a dedicated thinkframe-backup user, the repository scripts under /opt/thinkframe, systemd credential files under /etc/thinkframe/backup and recipient.env with PGSERVICE and the AGE_RECIPIENT public key. Use certificate-verified read-only PostgreSQL access and a separate decryption host. The timer is uninstalled. Off-site replication, retention and restore authorization remain operator responsibilities. Use the existing disposable restore path only for an approved isolated target.
+
+- Monthly statements are opt-in and group only independently matched zero-cost receipts by recorded UTC month for the last twelve calendar months. Enable PYTHON_USAGE_READS_ENABLED for reporting. Subscription edits require a workspace owner, THINKFRAME_STATEMENT_WRITES set to true and the trusted database setting app.thinkframe_statement_writes set to on. These records grant no model access, carry no payment method and do not calculate unverified costs.
+- To enable private media, configure the existing workflow and Rust tool gates plus THINKFRAME_MEDIA_STORAGE_ENABLED on Next and core. Reserve a server-generated path before using the authenticated Supabase Storage client. The bucket accepts bounded PNG, JPEG, WebP, WAV, MP3, MP4 and WebM objects. Twenty slots of up to 32 MiB are available per user per workspace. Upload authorization lasts ten minutes. Empty slots are reclaimed on the next reservation after fifteen minutes. No public bucket, object overwrite or signature-bearing download URL is required. Operator cleanup of orphaned storage after workspace removal remains open.
+- Hybrid synthesis requires the Gemini actor and workspace allowlist and a local durable deployment with caller access to the same released history. If the two data environments are separate this transfer is unavailable. No worker exports local prompts to a hosted provider.
