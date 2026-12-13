@@ -93,7 +93,7 @@ locals {
     core = {
       network = "host"
       command = ["python", "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
-      env = merge(local.public_env, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
+      env = merge(local.public_env, local.speech_flags, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
         PYTHON_INVITATION_EMAIL_MODE = "preview"
         PYTHON_INVITATION_APP_URL = "http://127.0.0.1:8010"
         PYTHON_OFFLINE_EXECUTION_ENABLED      = "false"
@@ -287,7 +287,7 @@ locals {
       memory = 64
     }
   } : {}
-  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services)
+  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.browser_service, local.speech_services)
 }
 
 resource "docker_image" "service" {
@@ -303,11 +303,11 @@ resource "docker_image" "service" {
       error_message = "Local invitation preview requires the explicit workspace write option."
     }
     precondition {
-      condition = (!var.enable_workflows || var.enable_tools) && (!var.enable_workflow_schedules || var.enable_workflows) &&
+      condition = ((!var.enable_workflows || var.enable_tools) && (!var.enable_workflow_schedules || var.enable_workflows) &&
         (!local.durable_enabled || contains(keys(var.worker_secret_files),"local-worker")) &&
         (!var.enable_workflows || contains(keys(var.worker_secret_files),"workflow-worker")) &&
         (!local.semantic_enabled || contains(keys(var.worker_secret_files),"knowledge-worker")) &&
-        (!var.enable_dispatch || (var.enable_coordination && contains(keys(var.worker_secret_files),"dispatch-worker")))
+        (!var.enable_dispatch || (var.enable_coordination && contains(keys(var.worker_secret_files),"dispatch-worker"))))
       error_message = "Select the required tool profile and worker-only secret file for each enabled workload."
     }
   }
@@ -327,7 +327,8 @@ resource "docker_container" "service" {
   security_opts = ["no-new-privileges:true"]
   memory        = each.value.memory
   pids_limit    = 128
-  tmpfs         = each.key == "redis" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/data" = "rw,noexec,nosuid,size=16m" } : { "/tmp" = "rw,noexec,nosuid,size=16m" }
+  entrypoint    = each.key == "speech-recognizer" ? ["python", "/app/speech.py"] : null
+  tmpfs         = each.key == "browser" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/app/apps/web/.next/cache" = "rw,nosuid,nodev,uid=65532,gid=65532,mode=0700,size=128m" } : each.key == "redis" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/data" = "rw,noexec,nosuid,size=16m" } : { "/tmp" = "rw,noexec,nosuid,size=16m" }
   restart       = "no"
   start         = var.start_services
   must_run      = var.start_services

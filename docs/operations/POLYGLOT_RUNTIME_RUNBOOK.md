@@ -65,11 +65,11 @@ gateway exporters and the separate operations token as the browser Basic
 authentication password (username `operator`). Do not expose this endpoint
 over a network, reverse proxy, or public tunnel. Configure
 `THINKFRAME_OPS_WORKERS` as a comma-separated subset of
-`knowledge,local,workflows,gemini`. Include the matching
+`knowledge,local,workflows,gemini,speech`. Include the matching
 `compose.metrics.knowledge.yaml`, `compose.metrics.local.yaml`,
-`compose.metrics.workflows.yaml`, or `compose.metrics.gemini.yaml` only
+`compose.metrics.workflows.yaml`, `compose.metrics.gemini.yaml` or `compose.metrics.speech.yaml` only
 alongside its existing worker service/profile overlay. Worker exporters listen
-on fixed loopback ports 8061–8064 respectively, and require the scrape token.
+on fixed loopback ports 8061–8065 respectively, and require the scrape token.
 No new worker or provider is enabled by the dashboard. Metrics contain fixed
 kinds and outcome labels, never request data or tenant identifiers. Worker
 attempts include lease and reconciliation outcomes, not exactly-once completion

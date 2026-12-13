@@ -30,3 +30,9 @@ build, deployment or runtime verification was performed.
 ## Python-primary account integration
 
 Both the Python core and standalone web receive the same caller-authorized read switches and explicit workspace/avatar write settings. The optional `enable_invitations` setting (default false) requires `enable_workspace_writes` and selects loopback manual links only. No hosted mail, inference, privileged credential or external ingress is enabled by these settings. The default stopped-container and separate approval requirements remain unchanged.
+
+### Browser and speech profiles
+
+For the optional browser, set enable_browser and supply an immutable browser image built from the standalone Next source. Its public build variables must match the configured loopback Supabase origin, publishable key and http://127.0.0.1:3010. The separate compatibility web service keeps port 8010. Use a private Linux Docker host.
+
+The optional speech object configures one disposable workspace UUID, approved model manifest SHA-256, model directory, manifest file and dedicated private socket directory. Supply speech-worker and speech-recognizer image digests. The worker uses the core image with Redis support and a worker_secret_files entry named speech-worker. The recognizer uses the isolated CPU inference image with speech.py. The socket directory must be empty at first start, owned by 65532 and isolated from secrets and other services. Configure workflows, tools and the existing private media storage migration before use. See the private speech activation section of the integration record. Worker metrics use the existing secret file on loopback port 8065.

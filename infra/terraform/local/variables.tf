@@ -131,7 +131,7 @@ variable "worker_secret_files" {
   default     = {}
   validation {
     condition = alltrue([for key, path in var.worker_secret_files :
-      contains(["workflow-worker", "local-worker", "local-specialist", "knowledge-worker", "dispatch-worker"], key) && startswith(path, "/")
+      contains(["workflow-worker", "local-worker", "local-specialist", "speech-worker", "knowledge-worker", "dispatch-worker"], key) && startswith(path, "/")
     ])
     error_message = "Only designated worker secret file paths are accepted."
   }
@@ -213,5 +213,33 @@ variable "distributed_specialists" {
       try(var.local_model.durable, false) && contains(keys(var.worker_secret_files), "local-specialist")
     )
     error_message = "The specialist consumer needs durable local inference and its own worker secret reference."
+  }
+}
+
+variable "enable_browser" {
+  type        = bool
+  default     = false
+  description = "Enable a separately built Next standalone browser BFF at the loopback origin."
+}
+
+variable "speech" {
+  type = object({
+    workspace  = string
+    sha256     = string
+    directory  = string
+    manifest   = string
+    socket_dir = string
+  })
+  default = null
+  validation {
+    condition = var.speech == null ? true : (
+      var.enable_workflows && contains(keys(var.worker_secret_files), "speech-worker") &&
+      can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", var.speech.workspace)) &&
+      can(regex("^[0-9a-f]{64}$", var.speech.sha256)) &&
+      alltrue([for path in [var.speech.directory, var.speech.manifest, var.speech.socket_dir] :
+        startswith(path, "/") && path != "/" && !strcontains(path, "/../")]) &&
+      !contains([var.pdf_socket_dir, var.tool_socket_dir, var.redis_socket_dir, var.speech.directory], var.speech.socket_dir)
+    )
+    error_message = "Speech requires workflows, an independent worker secret, an approved workspace, a model digest and separate local mounts."
   }
 }
