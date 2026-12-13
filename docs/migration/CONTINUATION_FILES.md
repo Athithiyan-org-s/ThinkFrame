@@ -369,3 +369,86 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `apps/core-api/local_token_stream.py`
 - `apps/web/src/app/api/ai/local-stream/route.ts`
 - `apps/web/src/lib/local-token-stream.ts`
+
+## 4a72b7a Reuse the governed SDK for local text steps and expose configured llama.cpp and Transformers deployment metadata
+
+- `apps/core-api/agent_sdk.py`
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_api.py`
+- `apps/web/src/components/app-shell/integrations-workspace.tsx`
+- `apps/web/src/lib/local-status.ts`
+- `compose.cuda.yaml`
+- `compose.local-ai.yaml`
+- `compose.torch-ai.yaml`
+- `compose.torch-cuda.yaml`
+
+## 4d4e7d4 Allow opt-in atomic local recovery only for failed Gemini roots with no reservation or dispatch
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/app/[module]/page.tsx`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `compose.hybrid-recovery.yaml`
+- `supabase/migrations/20261213132000_local_recovery.sql`
+
+## 28807ff Edit dependency graphs visually and execute independent workflow nodes in bounded waves with typed conditions
+
+- `apps/core-api/workflow_runtime.py`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `supabase/migrations/20261213133000_workflow_literals.sql`
+
+## c5a60cd Expose approved workspace destinations and confirmed local browser data removal from the Tauri launcher
+
+- `native/desktop/src-tauri/src/main.rs`
+- `native/desktop/src/main.ts`
+
+## 139b3d0 Connect launcher destinations and local data confirmation controls
+
+- `native/desktop/index.html`
+
+## 098108c Apply labels to retained conversation siblings with stale membership protection and inherit on new turns
+
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `supabase/migrations/20261213134000_conversation_labels.sql`
+
+## cfb0ac5 Bring Gemini release comparison, consented alternate routing and bounded file attachments to mobile and target Mac Catalyst
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/project.yml`
+
+## 71ad8fd Bind external artifact delivery to saved content, distinct admin approval, author release and a single fenced HTTPS attempt
+
+- `apps/core-api/.dockerignore`
+- `apps/core-api/Dockerfile`
+- `apps/core-api/artifact_dispatch.py`
+- `apps/core-api/library_api.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/library/route.ts`
+- `apps/web/src/components/app-shell/artifact-delivery.tsx`
+- `apps/web/src/components/app-shell/project-library.tsx`
+- `apps/web/src/lib/library.ts`
+- `compose.artifact-delivery.yaml`
+- `supabase/migrations/20261213135000_artifact_dispatch.sql`
+
+## 0144386 Extract text PDF attachments through a networkless Rust and Poppler process for Knowledge and Chat
+
+- `apps/core-api/knowledge_api.py`
+- `apps/core-api/knowledge_ingestion.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/components/app-shell/knowledge-workspace.tsx`
+- `compose.pdf.yaml`
+- `services/pdf-preview/Dockerfile`
+- `services/pdf-preview/main.rs`
+
+## c92389d Accept bounded PDF preview commands at the browser session boundary
+
+- `packages/contracts/src/knowledge.ts`

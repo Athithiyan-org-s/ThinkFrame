@@ -433,3 +433,7 @@ publication, hardware verification or production activation was performed.
 The source/checksum artifacts do not substitute for signed provenance,
 security scanning or platform acceptance.
 - S6-01/S6-02/S6-04/S8-01: isolated approved training-to-Transformers inference promotion, digest-bound license/data review, safe artifact copying, serving metadata checks, manifest-last publication and separate no-network container. No training, promotion, activation or acceptance performed.
+
+### PR 90 source continuation after 03703f7
+
+S2, S4, S5, S6, S7 and S8 source work includes Python SDK binding and local recovery, PostgreSQL delivery authorization, isolated Rust PDF extraction, local compute identity, native attachments and comparison, desktop browser storage controls and optional Compose services. The [commit and migration record](INTEGRATION_IMPLEMENTATION.md#continuation-after-03703f7) contains activation requirements. No additional acceptance checkboxes or verified counts are claimed.

@@ -4,7 +4,7 @@ This is the source-of-truth checklist for the sequential implementation prompts 
 
 **Binding scope:** [TECH_STACK_FINAL.md](architecture/TECH_STACK_FINAL.md), [ADR-008](architecture/adr/ADR-008-mandatory-polyglot-stack.md), and [roadmap](ROADMAP.md) govern all phases. Gemini-only BYOK supersedes multi-provider and 200+ requirements for Phase 06. Historical evidence and statuses below are preserved.
 
-**Continuation after 967fa29** — The [source checklist](migration/INTEGRATION_IMPLEMENTATION.md#continuation-from-967fa29) records implementation by commit. Phase acceptance is unchanged.
+**Continuation after 967fa29** — The [source checklist](migration/INTEGRATION_IMPLEMENTATION.md#continuation-from-967fa29) records implementation by commit. The [next increments](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-03703f7) cover consented recovery, workflows, native routing, isolated previews and approved delivery. Phase acceptance is unchanged.
 
 **Integration draft:** [PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90) delivers consolidated implementation with the owner's implementation-only process. Track current source coverage and open requirements in the [roadmap](ROADMAP.md) and [integration record](migration/INTEGRATION_IMPLEMENTATION.md). Earlier evidence below applies to its original revision. Hosted Auth, production activation, payments and paid AI require separate authorization.
 

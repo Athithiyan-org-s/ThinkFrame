@@ -158,3 +158,28 @@ Keep the sixteen earlier forward migrations. These eight additional scripts are 
 ### Remaining source work
 
 The [roadmap](../ROADMAP.md) records remaining work by phase. External authorization is required for live evidence, hosted migrations, storage and archive destinations, signed clients, hardware, payments and production deployment. Those dependencies are separate from incomplete source features. No automated development validation, hosted mutation or deployment is recorded for this continuation.
+
+## Continuation after 03703f7
+
+The [file register](CONTINUATION_FILES.md) maps each implementation commit to its source paths. Activation and production acceptance remain separate.
+
+| Commit | Integrated source | Dependency or limitation |
+| --- | --- | --- |
+| 4a72b7a | Common optional Pydantic AI execution adapter and configured local engine, device and artifact identity | PYTHON_AGENT_SDK_ENABLED at build and runtime. Operator-supplied identity alone does not prove the loaded artifact. |
+| 4d4e7d4 | One consented local recovery for a pre-dispatch Gemini evidence failure, with history and stop propagation | 20261213132000_local_recovery.sql after scheduled objectives and objective control. Use compose.hybrid-recovery.yaml only with the same isolated database on both paths. |
+| 28807ff | Workflow graph layout, move controls, typed equality and parallel execution of independent nodes | 20261213133000_workflow_literals.sql after tool workflow conditions. Two ready nodes per wave, existing lease and output bounds. |
+| c5a60cd and 139b3d0 | Additional approved Tauri surfaces and explicit removal of webview browsing data | Server sign-out remains separate. No remote IPC permissions. |
+| 098108c | Versioned group label, archive and pin changes with inheritance on new turns | 20261213134000_conversation_labels.sql after Gemini history and threads. Upgrade the projection readers with the SQL. |
+| cfb0ac5 | Mobile UTF-8 import, comparison, eligible route discovery and explicit reroute consent, Catalyst target | Caller-scoped release and separate routing grants remain mandatory. Platform SDKs and signing are external. |
+| 71ad8fd | Two-person external artifact release, revocation, isolated signed delivery worker and activity inbox | 20261213135000_artifact_dispatch.sql after workspace library and actor guards. No enabled destinations. |
+| 0144386 and associated contract change | PDF preview in Knowledge and Gemini Chat | Optional networkless Rust converter, Poppler text layers only. |
+
+### Operations and rollback
+
+Prepare the four additional forward migrations in timestamp order after 20261213131000. No application to any database is recorded. Keep all historical scripts, grants and receipts. Disable feature flags and stop new work before reverting readers. For group organization deploy SQL and compatible API and BFF together.
+
+For PDF parsing use compose.pdf.yaml, the pdf profile and THINKFRAME_PDF_PREVIEW on core. Mount a dedicated private directory owned by UID 65532 at THINKFRAME_PDF_SOCKET_DIR. This parser has no network, credentials or access to application data. Inputs and UTF-8 outputs are limited to 32 KiB and at most 32 pages. Review the text before ingestion or sending. Scans without a text layer require separate OCR.
+
+Artifact dispatch is opt-in on a local workspace. Only after independent authorization, register the workspace and fixed DNS hostname in private.artifact_destinations. Use a dedicated TLS login named thinkframe_delivery_login inheriting only thinkframe_delivery, a restricted egress rule for the approved HTTPS IP and database, a unique signing secret of at least 32 random bytes and the file mounts in compose.artifact-delivery.yaml. Set the matching host, public IPv4 address, workspace ID, approvals and delivery flags. The artifact-delivery profile sends only the reviewed studio and text JSON to /thinkframe/artifacts. The endpoint should reject stale X-ThinkFrame-Time, deduplicate Idempotency-Key and verify the hex HMAC-SHA256 in X-ThinkFrame-Signature over timestamp, a dot, request UUID, another dot and the exact body. Never log payloads or database parameters.
+
+A requester discloses a saved version to workspace administrators for twenty minutes. A second active administrator approves, the author explicitly queues and the consumer rechecks the version, identities and destination. Disable the destination and stop the worker to suspend dispatch. Revoke queued items before reactivation. HTTP success means endpoint acceptance only. Treat uncertain and interrupted sends as requiring direct reconciliation with the receiver. No automatic retry or duplicate claim is permitted.

@@ -110,3 +110,7 @@ alert until the terminal update is released. No background watcher, external
 push service, permission bypass, or automatic retry is added. Sign-out and
 the disable control clear the local notification. OS/device acceptance
 remains separate.
+
+### Additional integration surfaces
+
+The launcher offers approved module routes and explicit browser data clearing. Sign out of the server first. The clearing control requires the open workspace window. Keyring preferences are managed separately. The iOS project targets phones and tablets and enables Mac Catalyst. Both mobile clients accept bounded UTF-8 text attachments for review, request comparison of two or three released answers and can send a separately consented prompt to an eligible alternate Gemini model. Keep unknown request IDs for reconciliation. No platform build or signing is recorded here.

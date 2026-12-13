@@ -108,3 +108,7 @@ remain subject to existing authorization. Do not modify hosted Supabase or
 enable production inference as part of documentation work.
 
 See the [source integration record](migration/INTEGRATION_IMPLEMENTATION.md) for exact commits and migration dependencies. The acceptance checklist above is reserved for separate acceptance evidence.
+
+## Implementation after 03703f7
+
+AAI-01 reconciliation is retained. AAI-02 through AAI-05 reuse the model-bound SDK path and execute dependency-ready workflow nodes in bounded waves. AAI-06 adds isolated PDF text extraction and a separate two-person export path. An agent has no grant to queue or approve an export. AAI-07 permits one explicitly consented local recovery only before Gemini dispatch. AAI-08 adds grouped conversation labels, mobile comparison and routing, and desktop destinations. AAI-09 adds opt-in isolated delivery and parser deployments. [Commit evidence and prerequisites](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-03703f7) describe scope. The existing verification checklist remains unchanged.
