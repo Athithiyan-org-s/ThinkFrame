@@ -41,6 +41,7 @@ class Repository(BaseModel):
 
 
 class Status(BaseModel):
+    snapshot: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     repositories: list[Repository] | None = Field(default=None, max_length=5)
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
@@ -131,7 +132,10 @@ async def manage(body, actor, db):
         after = status(await call("status",body.revision))
         if after != before:
             raise ValueError("Connection changed")
-        return after.model_copy(update={"repositories":records})
+        binding = [str(actor), str(body.workspace_id), after.login, after.revision,
+                   [row.model_dump() for row in records]]
+        digest = sha256(json.dumps(binding, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        return after.model_copy(update={"repositories": records, "snapshot": digest})
     client_id = os.environ["THINKFRAME_GITHUB_CLIENT_ID"]
     secret = worker_secret("THINKFRAME_GITHUB_CLIENT_SECRET")
     callback = os.environ["THINKFRAME_GITHUB_CALLBACK"]
@@ -175,6 +179,41 @@ async def manage(body, actor, db):
                                  profile=profile.model_dump()))
 
 
+async def profile_connection():
+    db = await asyncpg.connect(**options())
+    try:
+        if not await db.fetchval("""
+            select current_setting('log_parameter_max_length',true)='0'
+              and current_setting('log_parameter_max_length_on_error',true)='0'
+              and coalesce(current_setting('pgaudit.log_parameter',true),'off')='off'
+        """):
+            raise ValueError()
+        return db
+    except BaseException:
+        await db.close(timeout=1)
+        raise
+
+
+async def read_granted_snapshot(workspace, actor, grant):
+    if os.getenv("THINKFRAME_GITHUB_PROFILE_ENABLED") != "true":
+        raise HTTPException(404, "GitHub connection unavailable")
+    try:
+        async with asyncio.timeout(18):
+            db = await profile_connection()
+            try:
+                result = await manage(Action(workspace_id=workspace, operation="repositories",
+                                             revision=grant.revision), actor, db)
+            finally:
+                await db.close(timeout=1)
+            if not result.repositories or not hmac.compare_digest(result.snapshot or "", grant.snapshot):
+                raise HTTPException(409, "Public records changed. Review them again.")
+            return [row.model_dump() for row in result.repositories]
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Public repository read unavailable") from None
+
+
 def install_github(app, credentials, authenticated_user, client):
     @app.post("/v1/github-profile", response_model=Status)
     async def github(request: Request, authorization: Bearer):
@@ -191,14 +230,8 @@ def install_github(app, credentials, authenticated_user, client):
                 body = Action.model_validate_json(bytes(data))
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
-                db = await asyncpg.connect(**options())
+                db = await profile_connection()
                 try:
-                    if not await db.fetchval("""
-                        select current_setting('log_parameter_max_length',true)='0'
-                          and current_setting('log_parameter_max_length_on_error',true)='0'
-                          and coalesce(current_setting('pgaudit.log_parameter',true),'off')='off'
-                    """):
-                        raise ValueError()
                     enabled = {"enable_sync": True, "disable_sync": False}.get(body.operation)
                     if enabled and os.getenv("THINKFRAME_GITHUB_SYNC_ENABLED") != "true":
                         raise HTTPException(403, "Automatic sync unavailable")
