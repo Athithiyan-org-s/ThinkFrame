@@ -1,4 +1,5 @@
 'use client';
+import type { ScheduleBranch } from '@/lib/workflows';
 import { localRun } from '@/lib/local-ai';
 import MediaEditor from './media-editor';
 import ProjectLibrary from './project-library';
@@ -29,6 +30,11 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
   const [saved,setSaved]=useState<WorkflowSchedule[]>([]);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
+  const [branches,setBranches]=useState<ScheduleBranch[]>([]);
+  function reviseBranches(next:ScheduleBranch[]){
+    setBranches(next);
+    setConsent(false);
+  }
   const [answerTool,setAnswerTool]=useState<''|'text_stats'|'sha256'>('');
   const [objectiveKey,setObjectiveKey]=useState('');
   const [goal,setGoal]=useState('');
@@ -97,7 +103,9 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
         const target=nodes.findIndex(n=>n.key===objectiveKey);
         if(objectiveKey && (target<0 || !goal.trim() || new TextEncoder().encode(goal).length>1000)) throw Error();
         if(objectiveKey && answerTool && parsed.length>7)throw Error();
-        const adaptive=objectiveKey ? {...(answerTool?{answer_tool:answerTool}:{}),objective_consent:true as const,objective_node:parsed[target].id,objective:goal} : {};
+        if(objectiveKey && branches.length && (answerTool || branches.length+parsed.length+1>8 ||
+          branches.some(b=>b.action==='objective' && (!b.goal?.trim() || new TextEncoder().encode(b.goal).length>600))))throw Error();
+        const adaptive=objectiveKey ? {...(branches.length?{branches}:{}),...(answerTool?{answer_tool:answerTool}:{}),objective_consent:true as const,objective_node:parsed[target].id,objective:goal} : {};
         void runCommand({...scope,...adaptive,operation:'create',id:crypto.randomUUID(),title:title.trim(),plan:parsed,trigger_kind:trigger,interval_minutes:trigger==='interval'?minutes:null,max_runs:maxRuns,consent:true},true);
       }else void runCommand({...scope,operation:'submit',id:crypto.randomUUID(),plan:parsed});
     }catch{setNotice('Enter a valid bounded workflow and required schedule fields.');}
@@ -153,7 +161,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       read={()=>({plan:plan()})} open={value=>{
         if ('plan' in value) {
           setConsent(false);
-          setObjectiveKey('');setGoal('');
+          setObjectiveKey('');setGoal('');setBranches([]);setAnswerTool('');
           setNodes(value.plan.map(node=>({key:node.id,tool:node.tool,source:node.from_node??'',
             input:node.input??'',conditionNode:node.when?.node,conditionField:node.when?.field,matches:node.when?.matches})));
         }
@@ -168,7 +176,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       <ul>{catalog.templates.map(template=><li key={template.id}>
         <button type="button" disabled={blocked} onClick={()=>{
           setConsent(false);
-          setObjectiveKey('');setGoal('');
+          setObjectiveKey('');setGoal('');setBranches([]);setAnswerTool('');
           setNodes(template.plan.map(node=>({
             key:node.id,tool:node.tool,source:node.from_node??'',input:node.input??'',
             conditionNode:node.when?.node,conditionField:node.when?.field,matches:node.when?.matches,
@@ -220,7 +228,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
           {node.conditionNode&&<label>Field name <input value={node.conditionField??''} maxLength={40}
             onChange={e=>edit(node.key,{conditionField:e.target.value})}/></label>}
         </fieldset>}
-        {!mediaOnly&&<button disabled={nodes.length===1} onClick={()=>{setConsent(false);if(objectiveKey===node.key)setObjectiveKey('');setNodes(old=>old.filter(n=>n.key!==node.key).map(n=>({
+        {!mediaOnly&&<button disabled={nodes.length===1} onClick={()=>{setConsent(false);if(objectiveKey===node.key){setObjectiveKey('');setBranches([]);setAnswerTool('');}setNodes(old=>old.filter(n=>n.key!==node.key).map(n=>({
           ...n,source:n.source===node.key?'':n.source,
           conditionNode:n.conditionNode===node.key?'':n.conditionNode,
         })));}}>Remove step {i+1}</button>}
@@ -237,12 +245,12 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       <label>Maximum runs <input type="number" min={1} max={100} value={maxRuns} onChange={e=>{setMaxRuns(Number(e.target.value));setConsent(false);}}/></label>
       {objectives && adaptiveSchedules && <>
         <label>Local objective after success
-          <select value={objectiveKey} onChange={e=>{setObjectiveKey(e.target.value);setConsent(false);}}>
+          <select value={objectiveKey} onChange={e=>{setObjectiveKey(e.target.value);setConsent(false);setBranches([]);setAnswerTool("");}}>
             <option value="">No model execution</option>
             {nodes.map((n,i)=><option key={n.key} value={n.key}>Use node {i+1} · {n.tool}</option>)}
           </select>
         </label>
-        {objectiveKey && <label>Process the successful answer
+        {objectiveKey && !branches.length && <label>Process the successful answer
           <select value={answerTool} onChange={e=>{setAnswerTool(e.target.value as typeof answerTool);setConsent(false);}}>
             <option value="">Finish after the objective</option>
             <option value="text_stats">Measure text in the Rust sandbox</option>
@@ -250,6 +258,40 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
           </select>
           {answerTool && <span>Reserves one of eight tool nodes. Each eligible answer up to 8 KiB queues another durable workflow job.</span>}
         </label>}
+        {objectiveKey && !answerTool && <fieldset><legend>Dependent objectives and tools</legend>
+          <p>Step 0 is the first local objective. Choose any earlier output. Separate branches may run together. Each node uses its own quota. An objective saves a copy of up to 1,000 characters of its source. Removing a source leaves existing copies intact.</p>
+          {branches.map((node,i)=>{
+            function update(next:ScheduleBranch){
+              reviseBranches(branches.map((row,index)=>index===i?next:row));
+            }
+            const feedsTool=branches.some(child=>child.parent===i+1&&child.action!=='objective');
+            return <fieldset key={i}>
+              <legend>Step {i+1}</legend>
+              <label>Input<select value={node.parent} onChange={e=>update({...node,parent:Number(e.target.value)})}>
+                <option value={0}>0 · First objective</option>
+                {branches.slice(0,i).map((source,j)=>(node.action==='objective'||source.action==='objective') &&
+                  <option key={j} value={j+1}>{j+1} · {source.action}</option>)}
+              </select></label>
+              <label>Action<select value={node.action} onChange={e=>{
+                const action=e.target.value as ScheduleBranch['action'];
+                update({parent:node.parent,action,...(action==='objective'?{goal:''}:{})});
+              }}>
+                <option value="objective">Local objective</option>
+                {(!node.parent||branches[node.parent-1]?.action==='objective')&&!feedsTool&&<>
+                  <option value="text_stats">Measure answer</option>
+                  <option value="sha256">Hash answer</option>
+                </>}
+              </select></label>
+              {node.action==='objective' && <label>Goal · 600 UTF-8 bytes maximum
+                <textarea value={node.goal??''} maxLength={400} onChange={e=>update({...node,goal:e.target.value})}/>
+              </label>}
+              {i===branches.length-1 && <button type="button" onClick={()=>reviseBranches(branches.slice(0,-1))}>Remove last step</button>}
+            </fieldset>;
+          })}
+          <button type="button" disabled={nodes.length+branches.length+1>=8}
+            onClick={()=>reviseBranches([...branches,{parent:branches.length,action:'objective',goal:''}])}>Add dependent step</button>
+          {!!branches.length&&<p>{nodes.length+branches.length+1} of 8 nodes · 20 minute admission window. Oversized source context, unavailable dependencies and capacity limits skip the affected branch.</p>}
+        </fieldset>}
         {objectiveKey && <label>Objective (1,000 UTF-8 bytes maximum)
           <textarea value={goal} maxLength={600} onChange={e=>{setGoal(e.target.value);setConsent(false);}}/>
           Each successful event may start one saved local objective with this result. Skipped nodes and context over 2,000 bytes are excluded.
@@ -274,6 +316,10 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       <p>Next: {s.next_at??'Not scheduled'} · Expires: {s.expires_at}</p><p>Last outcome: {s.last_outcome??'None'}</p>
       {s.answer_tool && <p>Answer → {s.answer_tool} · {s.answer_outcome??'waiting for objective'} {s.answer_job}</p>}
       {s.objective && <p>{s.objective_node} → {s.objective} · Last handoff {s.objective_outcome ?? 'pending'} {s.objective_job}</p>}
+      {s.branches?.map((node,i)=>{
+        const record=s.branch_runs?.find(row=>row.ordinal===i+1);
+        return <p key={i}>Step {node.parent} → {i+1} · {node.action} {node.goal} · {record?.state??record?.outcome??'waiting'} {record?.job}</p>;
+      })}
       <details><summary>Immutable plan</summary><pre>{JSON.stringify(s.plan,null,2)}</pre></details>
       {(s.state==='active'||s.state==='paused')&&<>
         <button disabled={blocked} onClick={()=>void runCommand({...scope,operation:s.state==='active'?'pause':'resume',id:s.id,revision:s.revision},true)}>{s.state==='active'?'Pause':'Resume'}</button>

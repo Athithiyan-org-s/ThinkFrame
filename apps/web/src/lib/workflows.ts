@@ -41,10 +41,16 @@ export const workflowCommand = z.discriminatedUnion('operation', [
   z.object({...target, operation:z.literal('read')}).strict(),
   z.object({...target, operation:z.literal('cancel')}).strict(),
 ]);
+const branch=z.object({
+  parent:z.number().int().min(0).max(5),action:z.enum(['objective','text_stats','sha256']),
+  goal:z.string().max(400).nullish(),
+}).strict();
+export type ScheduleBranch=z.infer<typeof branch>;
 export const scheduleCommand = z.discriminatedUnion('operation', [
   z.object({...scope, operation:z.literal('list')}).strict(),
   z.object({...target,operation:z.literal('create'),title:z.string().min(1).max(120),
     objective_node:z.string().max(40).optional(), objective:z.string().max(600).optional(),
+    branches:z.array(branch).min(1).max(6).optional(),
     objective_consent:z.literal(true).optional(),answer_tool:z.enum(['sha256','text_stats']).optional(),
     plan:planSchema,trigger_kind:z.enum(['interval','webhook']),
     interval_minutes:z.number().int().min(15).max(1440).nullable(),max_runs:z.number().int().min(1).max(100),consent:z.literal(true)}).strict(),
@@ -81,6 +87,11 @@ export const workflowRun = z.object({
   result:z.record(z.string(),z.unknown()).nullable(),error_code:z.string().nullable(),
 }).strict().refine(row=>row.resource_id===row.id);
 export const workflowSchedule = z.object({
+  branches:z.array(branch).min(1).max(6).nullish(),
+  branch_runs:z.array(z.object({
+    ordinal:z.number().int().min(1).max(6),job:id.nullable(),state:z.string().max(40).nullable(),
+    outcome:z.string().max(40),
+  }).strict()).max(6).nullish(),
   ...target, actor_id:id, title:z.string().max(120),plan:planSchema,
   objective_node:z.string().max(40).nullish(), objective:z.string().max(600).nullish(),
   answer_tool:z.enum(['sha256','text_stats']).nullish(),answer_job:id.nullish(),answer_outcome:z.string().max(40).nullish(),

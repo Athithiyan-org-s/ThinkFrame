@@ -60,6 +60,9 @@ export async function POST(request: Request) {
       data=rows;
     } else if (command.operation === 'direct') {
       const result = directResult.parse(raw);
+      if (command.grant?.tool === 'github_public' && result.tool_activity &&
+          (!('snapshot' in result.tool_activity.data) || command.grant.snapshot !== result.tool_activity.data.snapshot))
+        return error(502);
       if ((result.tool_activity && (command.grant?.tool !== result.tool_activity.tool ||
           command.grant?.agent !== result.tool_activity.agent)) ||
           (command.grant?.agent === 'answer' && !result.tool_activity) ||
