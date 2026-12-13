@@ -19,6 +19,7 @@ from knowledge_context import authorize_workspace, live_rows, visible_context, c
 from durable_worker import JobFailure
 from local_agent import AgentPolicy, LocalPlanResult, execute_direct_objective
 from local_run_contracts import local_database
+import local_registry
 from local_inference import LocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, enabled
 from offline_api import Bearer, rpc
 from provider_contracts import Message
@@ -47,6 +48,7 @@ def configured_deployment():
 
 
 class LocalStatus(BaseModel):
+    registry: list[local_registry.Profile] | None = None
     deployment: ModelDeployment | None = None
     model_config=ConfigDict(extra="forbid")
     workspace_id: UUID
@@ -241,17 +243,19 @@ def install_local_routes(app, credentials, authenticated_user, client):
                 user_id=await authenticated_user(upstream,headers)
                 await authorize_workspace(upstream,headers,workspace_id,user_id)
                 local=local_database(origin)
-                if local and enabled():
+                profiles = local_registry.inventory(workspace_id) if local and local_registry.configured() else None
+                eligible = profiles is None or any(local_registry.permitted(profile) for profile in profiles)
+                if local and enabled() and eligible:
                     from redis_coordination import display_health
                     state,observed,cached=await display_health(origin,workspace_id,runtime.health,fresh=fresh)
                 else:
                     state,observed,cached="disabled",time_ns()//1_000_000,False
                 await authorize_workspace(upstream,headers,workspace_id,user_id)
                 from local_run_contracts import enabled as durable_enabled
-                return LocalStatus(workspace_id=workspace_id,state=state,deployment=configured_deployment() if local else None,observed_at_ms=observed,cached=cached,
+                return LocalStatus(workspace_id=workspace_id,state=state,registry=profiles,deployment=configured_deployment() if local and eligible else None,observed_at_ms=observed,cached=cached,
                     durable_configured=local and durable_enabled(),
                     semantic_configured=local and semantic_enabled())
-        except (TimeoutError,httpx.HTTPError,ValueError,TypeError,AttributeError):
+        except (TimeoutError,httpx.HTTPError,ValueError,TypeError,AttributeError,OSError,RecursionError):
             raise HTTPException(503,"Local status unavailable") from None
 
     @app.post("/v1/local/chat", response_model=LocalChatResult)

@@ -19,6 +19,8 @@ os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 MODEL = "thinkframe-local"
+if os.getenv("THINKFRAME_BIND_ARTIFACT") == "true":
+    MODEL += "-" + os.environ["THINKFRAME_TORCH_MODEL_MANIFEST_SHA256"]
 MAX_CONTEXT = 4096
 MAX_BODY = 32768
 

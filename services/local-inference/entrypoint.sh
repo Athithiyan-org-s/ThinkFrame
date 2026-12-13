@@ -17,10 +17,14 @@ if [ "$layers" -gt 0 ]; then
 fi
 slots="${THINKFRAME_LOCAL_INFERENCE_SLOTS:-1}"
 case "$slots" in 1|2) ;; *) exit 2 ;; esac
+alias_name=thinkframe-local
+if [ "${THINKFRAME_BIND_ARTIFACT:-false}" = true ]; then
+  alias_name="thinkframe-local-$THINKFRAME_LOCAL_MODEL_SHA256"
+fi
 context_size=$((4096 * slots))
 # Clear inherited LLAMA_ARG_* and provider keys. Fixed local file, no download,
 # no tools or browser UI. Runtime GPU visibility is controlled by the operator.
 exec env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH=/opt/llama/bin:/usr/local/cuda/lib64 \
-  /opt/llama/bin/llama-server --model /models/model.gguf --alias thinkframe-local \
+  /opt/llama/bin/llama-server --model /models/model.gguf --alias "$alias_name" \
   --host 127.0.0.1 --port 8040 --ctx-size "$context_size" --parallel "$slots" --threads 4 \
   --n-gpu-layers "$layers" --api-key-file /run/secrets/local-model-token --no-webui

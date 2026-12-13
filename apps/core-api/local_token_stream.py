@@ -17,7 +17,8 @@ from pydantic import ConfigDict, StrictBool
 from durable_worker import JobFailure
 from local_agent import execute_local_plan, needs_planning
 
-from local_inference import LocalChatRequest, LocalChatResult, LocalUnavailable, MODEL, ORIGIN, enabled, model_token
+from local_registry import wire_model
+from local_inference import LocalChatRequest, LocalChatResult, LocalUnavailable, ORIGIN, enabled, model_token
 from local_run_contracts import local_database
 from knowledge_context import authorize_workspace
 from offline_api import Bearer
@@ -82,6 +83,10 @@ async def generate(runtime, body: StreamRequest) -> AsyncIterator[str | LocalCha
     if (sum(len(m.content.encode("utf-8")) for m in body.messages) > 8192
             or not any(m.role == "user" for m in body.messages)):
         raise LocalUnavailable("LOCAL_INVALID_REQUEST")
+    try:
+        alias = wire_model(body.workspace_id,body.max_output_tokens)
+    except (ValueError, OSError, KeyError, RecursionError):
+        raise LocalUnavailable("LOCAL_MODEL_RESTRICTED") from None
     key = model_token()
     fragments = []
     count = 0
@@ -96,7 +101,7 @@ async def generate(runtime, body: StreamRequest) -> AsyncIterator[str | LocalCha
             async with client.stream("POST", "/v1/chat/completions", headers={
                 "Authorization": "Bearer " + key, "Accept": "text/event-stream", "Accept-Encoding": "identity",
             }, json={
-                "model": MODEL, "messages": [m.model_dump() for m in body.messages],
+                "model": alias, "messages": [m.model_dump() for m in body.messages],
                 "max_tokens": body.max_output_tokens, "stream": True, "n": 1,
                 "cache_prompt": False, "stream_options": {"include_usage": True},
             }) as response:
@@ -115,7 +120,7 @@ async def generate(runtime, body: StreamRequest) -> AsyncIterator[str | LocalCha
                             prompt_tokens=usage[0],completion_tokens=usage[1])
                         return
                     row = json.loads(raw,object_pairs_hook=pairs)
-                    if (not isinstance(row,dict) or row.get("model") != MODEL
+                    if (not isinstance(row,dict) or row.get("model") != alias
                             or row.get("object") != "chat.completion.chunk" or "error" in row
                             or not isinstance(row.get("id"),str) or not 1<=len(row["id"])<=256):
                         raise ValueError("Invalid completion binding")
