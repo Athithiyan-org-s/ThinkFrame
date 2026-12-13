@@ -182,6 +182,46 @@ async def read_workspace_usage(upstream: httpx.AsyncClient, headers: dict[str, s
     return summary
 
 
+class CapacityRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    scope: Literal["capacity"]
+    revision: int | None = Field(strict=True, default=None, ge=0, le=2147483646)
+    monthly: int | None = Field(strict=True, default=None, ge=0, le=3100000)
+    member_daily: int | None = Field(strict=True, default=None, ge=0, le=100000)
+
+
+class RoleUsage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: str = Field(pattern="^[a-z_]{1,32}$")
+    calls: int = Field(ge=1)
+    inputs: int = Field(ge=0)
+    outputs: int = Field(ge=1)
+
+
+class CapacityChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    changed_at: str
+    changed_by: UUID | None
+    monthly: int | None
+    member_daily: int | None
+
+
+class Capacity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    day: str
+    revision: int
+    monthly: int | None
+    member_daily: int | None
+    month_admitted: int = Field(ge=0)
+    peak_member: int = Field(ge=0)
+    can_edit: bool
+    roles: list[RoleUsage] = Field(max_length=16)
+    history: list[CapacityChange] = Field(max_length=10)
+
+
 class ExecutionPolicyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
@@ -262,20 +302,37 @@ def install_execution_policy(app, credentials, authenticated_user, client):
     import os
     from offline_api import Bearer, rpc
 
-    @app.post("/v1/execution-policy", response_model=ExecutionPolicy)
-    async def policy(body: ExecutionPolicyRequest, authorization: Bearer):
+    @app.post("/v1/execution-policy", response_model=ExecutionPolicy | Capacity)
+    async def policy(body: ExecutionPolicyRequest | CapacityRequest, authorization: Bearer):
         if os.getenv("PYTHON_USAGE_READS_ENABLED") != "true":
             raise HTTPException(404, "Unavailable")
         editing = body.revision is not None
         if editing and os.getenv("THINKFRAME_WORKSPACE_LIMIT_WRITES") != "true":
             raise HTTPException(403, "Policy changes disabled")
-        if editing != ("daily_jobs" in body.model_fields_set):
+        if isinstance(body, CapacityRequest):
+            supplied = body.model_fields_set & {"monthly", "member_daily", "revision"}
+            if supplied and (not editing or len(supplied)!=3):
+                raise HTTPException(400, "Specify both limits and revision")
+        elif editing != ("daily_jobs" in body.model_fields_set):
             raise HTTPException(400, "Specify both revision and limit when editing")
         origin, headers = credentials(authorization)
         try:
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await require_workspace_admin(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, CapacityRequest):
+                    report = await rpc(upstream, headers, "capacity_report", {
+                        "w": str(body.workspace_id), "expected": body.revision,
+                        "m": body.monthly, "d": body.member_daily,
+                    }, Capacity)
+                    if report.workspace_id != body.workspace_id or editing and (
+                        report.revision != body.revision+1 or report.monthly != body.monthly
+                        or report.member_daily != body.member_daily
+                    ):
+                        raise HTTPException(502, "Capacity scope changed")
+                    return report.model_copy(update={
+                        "can_edit": report.can_edit and os.getenv("THINKFRAME_WORKSPACE_LIMIT_WRITES") == "true",
+                    })
                 result = await rpc(upstream, headers, "workspace_execution_policy", {
                     "p_workspace": str(body.workspace_id), "p_revision": body.revision,
                     "p_limit": body.daily_jobs,
