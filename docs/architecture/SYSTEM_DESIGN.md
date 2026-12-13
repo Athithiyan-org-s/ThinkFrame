@@ -2,6 +2,8 @@
 
 Status: Binding target under [ADR-008](adr/ADR-008-mandatory-polyglot-stack.md); implementation in progress.
 
+[ADR-009](adr/ADR-009-autonomous-adaptive-intelligence.md) records the owner-directed autonomous adaptive execution requirement. Eligible objectives use the [core intelligence engine](AUTONOMOUS_INTELLIGENCE.md): one execution agent when sufficient, dynamic specialist delegation when justified, versioned plans and bounded replanning, with a shared authoritative PostgreSQL run ledger and existing gateway/approval controls. Track implementation in the [AAI follow-up register](../AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). No runtime completion is implied.
+
 Clients (Next.js web, Tauri desktop, SwiftUI Apple, Jetpack Compose Android) use HTTPS via the browser BFF when needed. Go ingress handles authentication/routing and rate limits; internal gRPC connects to the private Python FastAPI core. Python owns domain authorization, Gemini BYOK provider policy, custom agents, LangGraph orchestration and durable workers. Rust isolates tool execution. Python/Go workers coordinate via Redis; PostgreSQL remains authoritative. Supabase Auth/RLS/Storage/Realtime and pgvector are retained. Isolated Python/PyTorch/Transformers training and C++/llama.cpp/CUDA inference are explicit local routes. Docker/Terraform/GitHub Actions govern infrastructure.
 
 Keep legacy TypeScript paths until parity and rollback tests pass. Go and Rust are mandatory at their roadmap phases, not optional alternatives.

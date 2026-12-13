@@ -6,6 +6,8 @@ The [mandatory technology stack](architecture/TECH_STACK_FINAL.md) and [ADR-008]
 
 ## Phase 00–21 implementation requirements
 
+Cross-phase requirement: [ADR-009](architecture/adr/ADR-009-autonomous-adaptive-intelligence.md) and the [autonomous intelligence design](architecture/AUTONOMOUS_INTELLIGENCE.md) govern objective execution. Track AAI-01 through AAI-09 in the [implementation follow-up register](AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). Phase 10 establishes autonomous planning and single-agent execution; Phase 13 delivers dynamic specialist teams and bounded replanning; Phase 14 provides durable coordination. Integrate chat, tools, memory, productivity, clients and production in their assigned phases. Existing provider, approval, acceptance and rollout gates remain unchanged. Documentation does not advance implementation status.
+
 - Phase 00 — Audit: Inventory actual Git branches, implementation, dependencies, security and test evidence; retain history.
 - Phase 01 — Architecture: Adopt the mandatory stack and ADR-008, document interfaces and trust boundaries; no substitute technologies.
 - Phase 02 — Foundation: Next.js/React/TypeScript/JavaScript, Python/FastAPI/Pydantic, shared contracts, pinned tooling, Docker and GitHub Actions.

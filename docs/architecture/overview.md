@@ -4,6 +4,8 @@ The [mandatory technology stack](TECH_STACK_FINAL.md), [system design](SYSTEM_DE
 
 ## High-level
 
+The [autonomous intelligence engine](AUTONOMOUS_INTELLIGENCE.md) is the core objective execution target under [ADR-009](adr/ADR-009-autonomous-adaptive-intelligence.md): one execution agent for simple work; dynamically delegated, bounded multi-agent collaboration for complex work. Plan revisions, evidence, shared budgets and terminal outcomes are durable. See the [follow-up register](../AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). This extends ADR-004 and ADR-008 without changing their trust boundaries.
+
 Clients (Web/Desktop/Mobile) use application services and Supabase. Supabase provides PostgreSQL, Auth, Storage, Realtime, RLS, and pgvector. An AI gateway normalizes provider APIs and routes requests. Separate orchestrator/worker services handle durable agent runs, workflows, ingestion, scheduled tasks, and long-running media tasks.
 
 ```mermaid
