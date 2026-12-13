@@ -4,7 +4,7 @@ import { z } from 'zod';
 const id = z.string().uuid();
 const scope = { workspace_id: id };
 const contextFields = {
-  ...scope, id, mode: z.enum(['chat','agent']),
+  ...scope, id, mode: z.enum(['chat','agent','objective']),
   prompt: z.string().min(1).max(2000),
   max_output: z.number().int().min(1).max(512),
   document_query: z.string().min(1).max(256).nullable(),
@@ -151,7 +151,7 @@ export const geminiAgent = z.object({
 export type GeminiAgent = z.infer<typeof geminiAgent>;
 
 export const geminiContextPreview = z.object({
-  ...scope, id, actor_id: id, mode: z.enum(['chat','agent']),
+  ...scope, id, actor_id: id, mode: z.enum(['chat','agent','objective']),
   model_id: z.string().regex(/^models\/[a-zA-Z0-9._-]+$/).max(200),
   max_output: z.number().int().min(1).max(512),
   prompt: z.string().min(1).max(4000),

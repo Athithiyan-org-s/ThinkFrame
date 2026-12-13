@@ -16,7 +16,7 @@ async function command(input: GeminiCommand) {
 }
 
 export default function GeminiContextWorkspace({ workspaceId }: { workspaceId: string }) {
-  const [mode, setMode] = useState<'chat'|'agent'>('chat');
+  const [mode, setMode] = useState<PreviewCommand['mode']>('objective');
   const [prompt, setPrompt] = useState('');
   const [query, setQuery] = useState('');
   const [memories, setMemories] = useState(false);
@@ -32,7 +32,7 @@ export default function GeminiContextWorkspace({ workspaceId }: { workspaceId: s
 
   async function prepare() {
     if (running.current || !prompt.trim() || (!query.trim() && !memories) ||
-        new TextEncoder().encode(prompt).length > (mode === 'agent' ? 400 : 2000) ||
+        new TextEncoder().encode(prompt).length > (mode !== 'chat' ? 400 : 2000) ||
         !Number.isInteger(maximum) || maximum < 1 || maximum > 512) return;
     running.current = true; setBusy(true); setNotice(''); setConsent(false); setQueued(null);
     const input: PreviewCommand = {
@@ -77,12 +77,13 @@ export default function GeminiContextWorkspace({ workspaceId }: { workspaceId: s
       <p>Only your private document excerpts and private memories are eligible. Shared workspace content is excluded. Preview makes no Gemini request. Confirming saves a copy of the shown prompt and authorizes sending it to Gemini; deleting original sources does not erase the copy.</p>
       {notice && <p role="alert">{notice}</p>}
       {!preview && <form onSubmit={(event) => { event.preventDefault(); void prepare(); }}>
-        <label>Execution<select disabled={busy} value={mode} onChange={(event) => setMode(event.target.value === 'agent' ? 'agent' : 'chat')}>
-          <option value="chat">Chat</option><option value="agent">Agent draft</option>
+        <label>Execution<select disabled={busy} value={mode} onChange={(event) => setMode(event.target.value as PreviewCommand['mode'])}>
+          <option value="objective">Adaptive objective</option><option value="chat">Chat</option><option value="agent">Agent draft</option>
         </select></label>
-        <label>Message or task<textarea required disabled={busy} value={prompt} maxLength={mode === 'agent' ? 400 : 2000}
+        {mode === 'objective' && <p>Up to 256 output tokens per request. Simple objectives run directly. For a team, open this request in Chat and review each additional prompt before sending.</p>}
+        <label>Message or task<textarea required disabled={busy} value={prompt} maxLength={mode !== 'chat' ? 400 : 2000}
           onChange={(event) => setPrompt(event.target.value)} /></label>
-        <p>Maximum {mode === 'agent' ? '400' : '2,000'} UTF-8 bytes.</p>
+        <p>Maximum {mode !== 'chat' ? '400' : '2,000'} UTF-8 bytes.</p>
         <label>Private document search (optional)<input disabled={busy} value={query} maxLength={256}
           onChange={(event) => setQuery(event.target.value)} /></label>
         <label><input type="checkbox" checked={memories} disabled={busy} onChange={(event) => setMemories(event.target.checked)} /> Include recent private memories</label>

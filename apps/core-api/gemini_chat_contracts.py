@@ -202,7 +202,7 @@ class AgentAdvance(Strict):
 class ContextSelection(Strict):
     workspace_id: UUID
     id: UUID
-    mode: Literal["chat", "agent"]
+    mode: Literal["chat", "agent", "objective"]
     prompt: str = Field(min_length=1, max_length=2000, repr=False)
     max_output: int = Field(ge=1, le=512)
     document_query: str | None = Field(default=None, min_length=1, max_length=256)
@@ -211,7 +211,7 @@ class ContextSelection(Strict):
     @model_validator(mode="after")
     def selection_bounds(self):
         if (not self.prompt.strip()
-                or len(self.prompt.encode("utf-8")) > (400 if self.mode == "agent" else 2000)
+                or len(self.prompt.encode("utf-8")) > (400 if self.mode != "chat" else 2000)
                 or not (self.document_query or self.use_memories)
                 or (self.document_query is not None and not self.document_query.strip())):
             raise ValueError("Invalid context selection")
@@ -244,7 +244,7 @@ class GeminiContextPreview(Strict):
     id: UUID
     workspace_id: UUID
     actor_id: UUID
-    mode: Literal["chat", "agent"]
+    mode: Literal["chat", "agent", "objective"]
     model_id: str = Field(pattern=r"^models/[a-zA-Z0-9._-]+$", max_length=200)
     max_output: int = Field(ge=1, le=512)
     prompt: str = Field(min_length=1, max_length=4000, repr=False)
