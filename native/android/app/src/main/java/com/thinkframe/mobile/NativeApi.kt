@@ -845,6 +845,41 @@ class NativeApi(context: Context) {
         }
     }
 
+    suspend fun mediaObject(workspace:String,actor:String,path:String,action:String,upload:ByteArray?=null):ByteArray=withContext(Dispatchers.IO){
+        mutex.withLock{
+            val bearer=access()
+            require(JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),bearer=bearer,key=publicKey())).getString("id")==actor)
+            val mime=mediaType(workspace,actor,path)
+            val base="/storage/v1/object/"
+            if(action=="delete"){
+                val reply=request(endpoint(BuildConfig.SUPABASE_ORIGIN,base+"thinkframe-media"),"DELETE",bearer,publicKey(),
+                    JSONObject().put("prefixes",JSONArray().put(path)))
+                require(JSONArray(reply).length()==1)
+                return@withLock ByteArray(0)
+            }
+            val reading=action=="download"
+            val url=endpoint(BuildConfig.SUPABASE_ORIGIN,base+(if(reading)"authenticated/" else "")+"thinkframe-media/"+path)
+            val conn=url.openConnection() as HttpsURLConnection
+            try{
+                conn.instanceFollowRedirects=false;conn.connectTimeout=5000;conn.readTimeout=75000;conn.useCaches=false
+                conn.setRequestProperty("Authorization","Bearer "+bearer)
+                conn.setRequestProperty("apikey",publicKey())
+                conn.setRequestProperty("Accept-Encoding","identity")
+                if(!reading){
+                    require(action=="upload"&&upload!=null&&upload.size in 1..33554432)
+                    conn.requestMethod="POST";conn.doOutput=true
+                    conn.setRequestProperty("Content-Type",mime)
+                    conn.setRequestProperty("Cache-Control","max-age=0")
+                    conn.setRequestProperty("x-upsert","false")
+                    conn.setFixedLengthStreamingMode(upload.size)
+                    conn.outputStream.use{it.write(upload)}
+                }
+                require(conn.responseCode in 200..299&&(!reading||conn.contentType?.substringBefore(';')==mime))
+                conn.inputStream.use{readMedia(it,if(reading)33554432 else 8192)}
+            }finally{conn.disconnect()}
+        }
+    }
+
     suspend fun templateCommand(workspace:String,actor:String,kind:String,body:JSONObject):String=withContext(Dispatchers.IO){
         mutex.withLock{
             val bearer=access()

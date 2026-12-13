@@ -878,6 +878,42 @@ actor NativeAPI {
         return response
     }
 
+    func mediaObject(_ workspace:UUID,_ actor:UUID,_ row:PrivateMedia,_ action:String,_ upload:Data?) async throws -> Data {
+        guard row.valid(workspace,actor),let mime=PrivateMedia.types[row.suffix],try await approvalIdentity()==actor
+            else{throw APIError.denied}
+        let base="/storage/v1/object/"
+        let object="thinkframe-media/"+row.path
+        let bearer=try await access()
+        if action=="delete"{
+            let data=try await request(endpoint("ThinkFrameSupabaseOrigin",path:base+"thinkframe-media"),
+                method:"DELETE",bearer:bearer,key:publicKey(),body:["prefixes":[row.path]])
+            guard let removed=try JSONSerialization.jsonObject(with:data) as? [[String:Any]],removed.count==1
+                else{throw APIError.invalidResponse}
+            return Data()
+        }
+        let reading=action=="download"
+        var req=URLRequest(url:try endpoint("ThinkFrameSupabaseOrigin",path:base+(reading ? "authenticated/":"")+object))
+        req.setValue("Bearer "+bearer,forHTTPHeaderField:"Authorization")
+        req.setValue(try publicKey(),forHTTPHeaderField:"apikey")
+        if !reading{
+            guard action=="upload",let upload,(1...33554432).contains(upload.count) else{throw APIError.invalidResponse}
+            req.httpMethod="POST";req.httpBody=upload
+            req.setValue(mime,forHTTPHeaderField:"Content-Type")
+            req.setValue("false",forHTTPHeaderField:"x-upsert")
+            req.setValue("max-age=0",forHTTPHeaderField:"Cache-Control")
+        }
+        let (bytes,response)=try await http.bytes(for:req)
+        guard let status=(response as? HTTPURLResponse)?.statusCode,(200...299).contains(status),
+              !reading || response.mimeType==mime else{throw APIError.unavailable}
+        var data=Data()
+        for try await byte in bytes{
+            guard data.count<(reading ? 33554432:8192) else{throw APIError.invalidResponse}
+            data.append(byte)
+        }
+        guard !data.isEmpty else{throw APIError.invalidResponse}
+        return data
+    }
+
     func templateCommand(_ workspace:UUID,_ actor:UUID,_ kind:String,_ values:[String:Any]) async throws -> Data {
         guard try await approvalIdentity()==actor else { throw APIError.denied }
         guard let route=["library":"/v1/library","agent":"/v1/local/runs","workflow":"/v1/workflows","schedules":"/v1/workflow-schedules",

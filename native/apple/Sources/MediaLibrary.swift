@@ -1,0 +1,167 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct PrivateMedia:Decodable,Identifiable {
+    let workspace_id,actor_id:UUID
+    let path,title:String
+    var id:String{path}
+    static let types=["png":"image/png","jpg":"image/jpeg","jpeg":"image/jpeg","webp":"image/webp",
+                      "wav":"audio/wav","mp3":"audio/mpeg","mp4":"video/mp4","webm":"video/webm"]
+    var suffix:String{String(path.split(separator:".").last ?? "")}
+    func valid(_ workspace:UUID,_ actor:UUID)->Bool{
+        let prefix=workspace.uuidString.lowercased()+"/"+actor.uuidString.lowercased()+"/"
+        let name=String(path.dropFirst(prefix.count))
+        return workspace_id==workspace && actor_id==actor && path.hasPrefix(prefix) &&
+            name.range(of:"^[a-f0-9-]{36}[.](jpg|png|webp|wav|mp3|mp4|webm)$",options:.regularExpression) != nil
+    }
+}
+
+private struct MediaFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.data] }
+    var bytes:Data
+    init(_ bytes:Data){self.bytes=bytes}
+    init(configuration:ReadConfiguration)throws{
+        guard let data=configuration.file.regularFileContents,data.count<=33554432 else{throw APIError.invalidResponse}
+        bytes=data
+    }
+    func fileWrapper(configuration:WriteConfiguration)throws->FileWrapper{FileWrapper(regularFileWithContents:bytes)}
+}
+
+struct MediaLibrary:View {
+    let api:NativeAPI
+    let workspace:UUID
+    private struct Speech:Decodable,Identifiable{
+        let actor_id,workspace_id,id:UUID
+        let path,model,state,expires_at:String
+        let text:String?
+    }
+    private struct Decision:Identifiable{
+        let id=UUID()
+        let text:String
+        let apply:()->Void
+    }
+    @State private var entries:[PrivateMedia]=[]
+    @State private var jobs:[Speech]=[]
+    @State private var actor:UUID?
+    @State private var busy=false
+    @State private var message=""
+    @State private var importing=false
+    @State private var exporting=false
+    @State private var output:MediaFile?
+    @State private var filename=""
+    @State private var decision:Decision?
+
+    var body:some View{
+        Form{
+            Section("My files"){
+                Text("Upload up to 32 MiB. Media remains private in this workspace. Exported files remain outside ThinkFrame.")
+                Button("Refresh files"){load()}
+                Button("Choose file"){importing=true}
+                if busy{ProgressView()}
+                if !message.isEmpty{Text(message)}
+                ForEach(entries){ item in
+                    DisclosureGroup(item.title){
+                        Text(item.path).font(.caption)
+                        Button("Save to device"){load("download",item)}
+                        if item.suffix=="wav" {
+                            Button("Transcribe locally"){
+                                decision=Decision(text:"Process this WAV with the local speech worker and retain the transcript for up to 24 hours?"){
+                                    load("submit",item)
+                                }
+                            }
+                        }
+                        Button("Delete file",role:.destructive){
+                            decision=Decision(text:"Delete "+item.title+" from private storage?"){load("delete",item)}
+                        }
+                    }.buttonStyle(.borderless)
+                }
+            }
+            Section("Speech jobs"){
+                Text("Use a 16-bit PCM WAV, mono or stereo, 8–48 kHz, 0.25–20 seconds and up to 4 MiB.")
+                Button("Refresh speech jobs"){load("list")}
+                ForEach(jobs){ job in
+                    DisclosureGroup(job.state+" · "+(entries.first{$0.path==job.path}?.title ?? job.path)){
+                        Text("Expires "+job.expires_at)
+                        if let text=job.text{
+                            Text(verbatim:text).textSelection(.enabled)
+                            ShareLink(item:text){Text("Export transcript")}
+                        }else if job.state=="succeeded"{Text("Source unavailable. Transcript hidden.")}
+                        if ["queued","running"].contains(job.state){
+                            Button("Request cancellation"){load("cancel",nil,job.id)}
+                        }else{
+                            Button("Erase transcript",role:.destructive){
+                                decision=Decision(text:"Erase this job and transcript? The source file remains."){load("erase",nil,job.id)}
+                            }
+                        }
+                    }.buttonStyle(.borderless)
+                }
+            }
+        }.navigationTitle("Private media").disabled(busy)
+        .task{load()}
+        .fileImporter(isPresented:$importing,allowedContentTypes:PrivateMedia.types.keys.compactMap{UTType(filenameExtension:$0)}){ result in
+            if case .success(let url)=result{
+                decision=Decision(text:"Upload "+url.lastPathComponent+" to your private workspace storage?"){
+                    load("upload",nil,nil,url)
+                }
+            }
+        }
+        .fileExporter(isPresented:$exporting,document:output,contentType:.data,defaultFilename:filename){ result in
+            output=nil
+            if case .failure=result {message="Export not confirmed."}
+        }
+        .alert(item:$decision){ item in
+            Alert(title:Text("Confirm media action"),message:Text(item.text),
+                  primaryButton:.default(Text("Confirm")){item.apply()},secondaryButton:.cancel())
+        }
+    }
+
+    private func load(_ action:String="files",_ item:PrivateMedia?=nil,_ job:UUID?=nil,_ url:URL?=nil){
+        guard !busy else{return}
+        busy=true;message=""
+        Task { @MainActor in
+            defer{busy=false}
+            do{
+                let user=try await api.approvalIdentity()
+                guard actor==nil || actor==user else{throw APIError.denied}
+                actor=user
+                let decoder=JSONDecoder()
+                if ["submit","list","cancel","erase"].contains(action){
+                    var command:[String:Any]=["operation":"speech","action":action,"consent":action=="submit"||action=="erase"]
+                    if action != "list" {command["id"]=(job ?? UUID()).uuidString.lowercased()}
+                    command["path"]=item?.path
+                    let data=try await api.templateCommand(workspace,user,"workflow",command)
+                    let list=try decoder.decode([Speech].self,from:data)
+                    guard list.count<=20,list.allSatisfy({ row in
+                        row.actor_id==user && row.workspace_id==workspace &&
+                        row.path.hasPrefix(workspace.uuidString.lowercased()+"/"+user.uuidString.lowercased()+"/") &&
+                        row.path.hasSuffix(".wav") && (row.text==nil || row.state=="succeeded")
+                    }) else{throw APIError.invalidResponse}
+                    jobs=list;message=String(jobs.count)+" speech jobs.";return
+                }
+                if let url,action=="upload"{
+                    guard let mime=PrivateMedia.types[url.pathExtension.lowercased()],url.startAccessingSecurityScopedResource()
+                        else{throw APIError.denied}
+                    defer{url.stopAccessingSecurityScopedResource()}
+                    let handle=try FileHandle(forReadingFrom:url)
+                    defer{try? handle.close()}
+                    guard let bytes=try handle.read(upToCount:33554433),(1...33554432).contains(bytes.count) else{throw APIError.invalidResponse}
+                    let raw=try await api.templateCommand(workspace,user,"workflow",["operation":"media_reserve","title":String(url.lastPathComponent.prefix(120)),"mime":mime])
+                    let slots=try decoder.decode([PrivateMedia].self,from:raw)
+                    guard slots.count==1,let slot=slots.first,PrivateMedia.types[slot.suffix]==mime else{throw APIError.invalidResponse}
+                    _=try await api.mediaObject(workspace,user,slot,action,bytes)
+                }
+                if let item {
+                    let bytes=try await api.mediaObject(workspace,user,item,action,nil)
+                    if action=="download"{
+                        output=MediaFile(bytes);filename="thinkframe."+item.suffix;exporting=true;return
+                    }
+                    jobs=[]
+                }
+                let raw=try await api.templateCommand(workspace,user,"workflow",["operation":"media_list"])
+                let list=try decoder.decode([PrivateMedia].self,from:raw)
+                guard list.count<=20,list.allSatisfy({$0.valid(workspace,user)}) else{throw APIError.invalidResponse}
+                entries=list;message=String(list.count)+" private files."
+            }catch{jobs=[];entries=[];message="Action unconfirmed. Refresh files and jobs before retrying."}
+        }
+    }
+}
