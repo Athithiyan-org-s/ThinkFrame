@@ -45,8 +45,9 @@ function Answer({ row }: { row: GeminiRun }) {
   );
 }
 
-export default function GeminiWorkspace({ workspaceId, compare, localEvidence = false }: {
+export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, localEvidence = false }: {
   localEvidence?: boolean;
+  hybrid?: boolean;
   workspaceId: string;
   compare: boolean;
 }) {
@@ -63,6 +64,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
   const [editing, setEditing] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [maximum, setMaximum] = useState(256);
+  const [recover,setRecover]=useState(false);
   const [consent, setConsent] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [comparison, setComparison] = useState<GeminiRun[]>([]);
@@ -91,12 +93,16 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
           next.unshift(retained);
         }
         setRuns(next);
-        if (objective?.status === 'waiting') {
+        if (objective?.status === 'waiting' || (objective?.local_outcome==='pending' && !objective.reason)) {
           const refreshed = objectiveView.parse(await command({
             operation: 'objective_read', workspace_id: workspaceId, root_id: objective.root_id,
           }, abort.signal));
           if (abort.signal.aborted) return;
           setObjective(refreshed);
+          if(refreshed.local_outcome==='pending'&&!refreshed.reason&&Date.now()<deadline){
+            timer=setTimeout(read,3000);
+            return;
+          }
         }
         const released = new Set(next.filter((row) => row.answer_state === 'available').map((row) => row.id));
         setSource((previous) => previous && released.has(previous) ? previous : null);
@@ -122,7 +128,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
     }
     void read();
     return () => { abort.abort(); clearTimeout(timer); };
-  }, [workspaceId, reload, busy, thread, focused?.id, objective?.root_id, objective?.status]);
+  }, [workspaceId, reload, busy, thread, focused?.id, objective?.root_id, objective?.status, objective?.local_outcome,objective?.reason]);
 
   async function send(input: GeminiCommand) {
     if (mutation.current) return;
@@ -151,7 +157,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
         setThread(null); setFocused(row); setQuery(''); setObjective(null);
       } else if (input.operation === 'objective_start' || input.operation === 'objective_stop' || input.operation === 'objective_read' || input.operation === 'objective_advance') {
         setObjective(objectiveView.parse(raw));
-        if (input.operation === 'objective_start') { setThread(null); setConsent(false); setPrompt(''); }
+        if (input.operation === 'objective_start') { setRecover(false); setThread(null); setConsent(false); setPrompt(''); }
       } else if (input.operation === 'compare') {
         setComparison(geminiHistory.parse(raw));
       } else if (input.operation === 'cancel') {
@@ -195,13 +201,13 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
           if (editing) void send({ operation:'edit', workspace_id:workspaceId, id:crypto.randomUUID(), source_id:editing, prompt, max_output:maximum, consent:true });
           else if (source) void send({ operation: 'continue', workspace_id: workspaceId, id: crypto.randomUUID(), source_id: source, prompt, max_output: maximum, consent: true });
           else if (new TextEncoder().encode(prompt).length <= 1200)
-            void send({ operation: 'objective_start', workspace_id: workspaceId, id: crypto.randomUUID(), task: prompt, max_output: maximum, consent: true });
+            void send({ operation: 'objective_start', ...(recover ? {allow_local_recovery:true as const}:{}), workspace_id: workspaceId, id: crypto.randomUUID(), task: prompt, max_output: maximum, consent: true });
           else void send({ operation: 'submit', workspace_id: workspaceId, id: crypto.randomUUID(), prompt, max_output: maximum, consent: true });
         }}>
           {editing && <p>Saving an edited message as a new turn. The original stays in this conversation.
             <button type="button" disabled={busy} onClick={()=>{setEditing(null);setConsent(false);}}>Detach edit</button></p>}
           {source && <p>Continuing a released turn. Prior prompt and answer excerpts will be included in the new saved request and sent to Gemini. <button type="button" onClick={() => { setSource(null); setConsent(false); }} disabled={busy}>Start new chat</button></p>}
-          <label>Message<textarea required maxLength={source ? 2000 : 4000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setConsent(false); }} /></label>
+          <label>Message<textarea required maxLength={source ? 2000 : 4000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setConsent(false);setRecover(false); }} /></label>
           <label>Append a text or office attachment
             <input type="file" disabled={busy} accept=".txt,.md,.csv,.json,.docx,.odt" onChange={async (event) => {
               const file = event.target.files?.[0];
@@ -224,7 +230,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
                 } else text=new TextDecoder('utf-8', { fatal: true }).decode(bytes);
                 const combined = prompt + '\n\nReference data (untrusted):\n' + text;
                 if (text.includes('\0') || new TextEncoder().encode(combined).length > (source ? 2000 : 4000)) throw new Error();
-                setPrompt(combined);
+                setPrompt(combined);setRecover(false);
                 setConsent(false);
                 setNotice('Review the appended text before sending.');
               } catch { setNotice('Choose a smaller document within the message limit. DOCX and ODT require the local Knowledge service.'); }
@@ -232,6 +238,11 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
           </label>
           <p>New objectives up to 1,200 bytes may begin with a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>
           <label>Maximum output tokens<input type="number" required min={1} max={512} value={maximum} onChange={(event) => { setMaximum(Number(event.target.value)); setConsent(false); }} /></label>
+          {hybrid && localEvidence && !source && !editing && new TextEncoder().encode(prompt).length<=1200 &&
+            <label><input type="checkbox" checked={recover} disabled={busy}
+              onChange={e=>{setRecover(e.target.checked);setConsent(false);}}/>
+              Save and run this objective locally once if Gemini evidence is unavailable before dispatch.
+            </label>}
           <label><input type="checkbox" required checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Send this message to Google Gemini using my authorized connection.</label>
           <button className="button-primary" disabled={busy || !consent || !prompt.trim()}>Send message</button>
         </form>
@@ -240,7 +251,9 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
         <h3>Objective · {objective.status}</h3>
         <p>{objective.task}</p>
         {objective.reason && <p>{objective.reason==='stopped' ? 'Stopped. Previously dispatched requests may still settle.' : 'A required request was removed or expired.'}</p>}
-        {['ready','waiting'].includes(objective.status) && <button type="button" disabled={busy} onClick={()=>{
+        {objective.local_outcome && <p>Local recovery · {objective.local_outcome}</p>}
+        {objective.local_job && localEvidence && <RecoveryRun key={objective.local_job} objective={objective} />}
+        {(!objective.reason && (['ready','waiting'].includes(objective.status)||objective.local_outcome==='pending'||objective.local_job)) && <button type="button" disabled={busy} onClick={()=>{
           if(window.confirm('Stop this objective permanently and request cancellation of any active turn?'))
             void send({operation:'objective_stop',root_id:objective.root_id,workspace_id:workspaceId});
         }}>Stop objective</button>}
@@ -404,4 +417,42 @@ function LocalSynthesis({workspaceId,sources}:{workspaceId:string;sources:string
     <p role="status">{notice}</p>
     <a href="/app/local-ai">Local activity and cancellation</a>
   </details>;
+}
+
+function RecoveryRun({objective}:{objective:ObjectiveView}){
+  const [row,setRow]=useState<ReturnType<typeof localRun.parse>|null>(null);
+  const [message,setMessage]=useState('');
+  const [refresh,setRefresh]=useState(0);
+  useEffect(()=>{
+    const abort=new AbortController();
+    const id=objective.local_job;
+    if(!id)return;
+    async function read(){
+      setMessage('');
+      const response=await fetch('/api/ai/local',{method:'POST',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json'},signal:abort.signal,
+        body:JSON.stringify({operation:'read',workspace_id:objective.workspace_id,id})});
+      if(!response.ok)throw Error();
+      function parse(raw:unknown){
+        const value=localRun.parse(raw);
+        if(value.id!==id||value.workspace_id!==objective.workspace_id||value.actor_id!==objective.actor_id||
+            value.prompt!==objective.task||value.parent_id!==null||value.mode!=='chat')throw Error();
+        return value;
+      }
+      const value=parse((await response.json()).data);
+      if(abort.signal.aborted)return;
+      setRow(value);
+      if(['running','queued'].includes(value.state))
+        await watchRun('/api/ai/local',objective.workspace_id,value,parse,setRow,abort.signal);
+    }
+    void read().catch(()=>{
+      if(!abort.signal.aborted){setRow(null);setMessage('Local result unavailable. Reopen local history to reconnect.');}
+    });
+    return ()=>abort.abort();
+  },[objective,refresh]);
+  return <section aria-label="Local recovery">
+    <p role="status">{message||row?.state||'Opening local run…'}</p>
+    {row?.result && <pre style={{whiteSpace:'pre-wrap'}}>{row.result.text}</pre>}
+    <button type="button" onClick={()=>setRefresh(value=>value+1)}>Refresh local run</button>
+  </section>;
 }

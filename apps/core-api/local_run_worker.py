@@ -19,7 +19,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
+    _names = WorkerRPC._names | {"dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
 
 
 class StoredCheckpoint(Strict):
@@ -111,12 +111,12 @@ def make_handler(rpc,store,worker_id):
     return handle
 
 
-async def dispatch_objectives(rpc, stop):
+async def dispatch_objectives(rpc, stop, operation):
     from redis_coordination import signal_job
     while not stop.is_set():
         try:
             for _ in range(5):
-                outcome = json.loads(await rpc("dispatch_objective", {}))
+                outcome = json.loads(await rpc(operation, {}))
                 if outcome == "idle":
                     break
                 if outcome == "queued":
@@ -151,7 +151,9 @@ async def main():
         logging.getLogger("thinkframe.worker").info("Local durable worker started")
         async with asyncio.TaskGroup() as group:
             if os.getenv("THINKFRAME_SCHEDULED_OBJECTIVES") == "true":
-                group.create_task(dispatch_objectives(rpc, stop))
+                group.create_task(dispatch_objectives(rpc, stop,"dispatch_objective"))
+            if os.getenv("THINKFRAME_HYBRID_RECOVERY") == "true":
+                group.create_task(dispatch_objectives(rpc, stop,"dispatch_local_recovery"))
             group.create_task(worker.serve(stop))
 
 

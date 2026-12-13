@@ -76,6 +76,8 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         **params, "p_root": str(root.id), "p_stop": stop,
                         "p_active": str(last.id) if stop else None,
                     }, ObjectiveControl)
+                    if control.local_outcome:
+                        view.update(local_job=control.local_job,local_outcome=control.local_outcome)
                     if control.stopped or control.missing:
                         view.update(status="blocked", next=None,
                                     reason="stopped" if control.stopped else "missing_request")
@@ -88,6 +90,18 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(403, "Gemini execution not authorized")
                     if isinstance(body, ObjectiveStart):
                         prompt, limit = root_request(body.id, body.task, body.max_output)
+                        if body.allow_local_recovery:
+                            from local_run_contracts import enabled as local_enabled, local_database
+                            if (not local_database(origin) or not local_enabled()
+                                    or os.getenv("THINKFRAME_HYBRID_RECOVERY")!="true"):
+                                raise HTTPException(404, "Hybrid recovery unavailable")
+                            root = bind(await rpc(upstream, headers, "hybrid_root", {
+                                **params,"p_id":str(body.id),"p_prompt":prompt,
+                                "p_max_output":limit,"p_consent":True,
+                            },GeminiRun),body.id)
+                            if (root.prompt,root.max_output)!=(prompt,limit):
+                                raise HTTPException(502,"Invalid objective binding")
+                            return await current_objective(root)
                         return await current_objective(await submit(body.id, prompt, limit))
                     root = await read(body.root_id)
                     view = await current_objective(root)

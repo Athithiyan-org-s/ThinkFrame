@@ -242,6 +242,7 @@ class GeminiContextPreview(Strict):
 
 
 class ObjectiveStart(ObjectiveInput):
+    allow_local_recovery: bool = False
     operation: Literal["objective_start"]
 
 
@@ -257,6 +258,8 @@ class ObjectiveStop(Strict):
     root_id: UUID
 
 class ObjectiveControl(Strict):
+    local_job: UUID | None = None
+    local_outcome: Literal["pending","queued","expired","unavailable"] | None = None
     stopped: bool
     missing: bool
 
