@@ -1,0 +1,11 @@
+# Point the staging workspace at its dedicated local Linux Docker daemon.
+environment = "staging"
+images = {
+  core    = "registry.example/thinkframe/core@sha256:<64-hex>"
+  web     = "registry.example/thinkframe/web@sha256:<64-hex>"
+  gateway = "registry.example/thinkframe/gateway@sha256:<64-hex>"
+}
+supabase_public_key = "<publishable-key>"
+start_services      = false
+enable_workspace_writes = false
+enable_invitations      = false

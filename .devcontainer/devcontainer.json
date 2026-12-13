@@ -1,0 +1,11 @@
+{
+  "name": "ThinkFrame Linux development",
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "22" },
+    "ghcr.io/devcontainers/features/go:1": { "version": "1.26" },
+    "ghcr.io/devcontainers/features/rust:1": { "version": "1.94.0" },
+    "ghcr.io/devcontainers/features/terraform:1": { "version": "1.11.4" }
+  },
+  "remoteEnv": { "PYTHONDONTWRITEBYTECODE": "1" }
+}

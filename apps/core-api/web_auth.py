@@ -13,6 +13,7 @@ import secrets
 import time
 from contextlib import suppress
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -98,6 +99,31 @@ def random_id() -> str:
     return secrets.token_urlsafe(32)
 
 
+def session_key() -> str | None:
+    value = os.getenv("PYTHON_WEB_SESSION_KEY")
+    filename = os.getenv("PYTHON_WEB_SESSION_KEY_FILE")
+    if not filename:
+        return value
+    if value is not None:
+        raise RuntimeError("Configure one session key source")
+    try:
+        with Path(filename).open("rb") as stream:
+            raw = stream.read(67)
+        key = raw.decode("ascii").rstrip("\r\n")
+        if len(raw) > 66 or not re.fullmatch(r"[0-9a-fA-F]{64}", key):
+            raise ValueError
+        return key
+    except (OSError, ValueError):
+        raise RuntimeError("Session key file is unavailable") from None
+
+
+def required_session_key() -> str:
+    key = session_key()
+    if not key:
+        raise RuntimeError("Encrypted session storage requires a key")
+    return key
+
+
 def valid_id(value: str | None) -> bool:
     return bool(value and len(value) == 43 and value.isascii() and all(c.isalnum() or c in "-_" for c in value))
 
@@ -139,7 +165,7 @@ class Auth:
         self.store: SessionStore | None = None
 
     def open_store(self) -> None:
-        path, key = os.getenv("PYTHON_WEB_SESSION_DB"), os.getenv("PYTHON_WEB_SESSION_KEY")
+        path, key = os.getenv("PYTHON_WEB_SESSION_DB"), session_key()
         if https_enabled():
             web_origin()
             supabase_origin()
@@ -366,7 +392,7 @@ class SharedAuth(Auth):
         try:
             self.shared = SharedSessionStore(
                 os.environ["PYTHON_WEB_SESSION_SHARED_DB"],
-                os.environ["PYTHON_WEB_SESSION_KEY"], web_origin() + "|" + supabase_origin())
+                required_session_key(), web_origin() + "|" + supabase_origin())
         except Exception:
             raise RuntimeError("Shared session storage could not be opened") from None
 
@@ -569,7 +595,7 @@ class DistributedAuth(SharedAuth):
         try:
             self.shared = await PostgresSessionStore.open(
                 os.environ["PYTHON_WEB_SESSION_POSTGRES_DSN"],
-                os.environ["PYTHON_WEB_SESSION_KEY"], web_origin() + "|" + supabase_origin(),
+                required_session_key(), web_origin() + "|" + supabase_origin(),
                 os.getenv("PYTHON_WEB_SESSION_POSTGRES_CA_FILE"))
         except Exception:
             raise RuntimeError("Distributed session storage could not be opened") from None
