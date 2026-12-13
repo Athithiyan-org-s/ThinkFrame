@@ -168,3 +168,14 @@ variable "redis_cache_revision" {
     error_message = "Use an approved deployment generation or leave caching disabled."
   }
 }
+
+variable "enable_scheduled_objectives" {
+  type = bool
+  default = false
+  validation {
+    condition = !var.enable_scheduled_objectives || (
+      var.enable_workflows && var.enable_workflow_schedules && var.enable_tools && try(var.local_model.durable,false)
+    )
+    error_message = "Scheduled objectives require durable local inference, schedules and isolated tools."
+  }
+}

@@ -16,6 +16,7 @@ locals {
   durable_enabled = try(var.local_model.durable, false)
   semantic_enabled = var.semantic_model != null
   local_flags = {
+    THINKFRAME_SCHEDULED_OBJECTIVES = tostring(var.enable_scheduled_objectives)
     THINKFRAME_LOCAL_INFERENCE_ENABLED = tostring(local.local_model_enabled)
     THINKFRAME_LOCAL_DURABLE_ENABLED   = tostring(local.durable_enabled)
     THINKFRAME_LANGGRAPH_ENABLED       = tostring(try(var.local_model.langgraph, false))

@@ -1,5 +1,9 @@
+import path from "node:path";
 import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
+  ...(process.env.THINKFRAME_STANDALONE === '1' ? {
+    output: 'standalone' as const, outputFileTracingRoot: path.resolve(process.cwd(), '../..'),
+  } : {}),
   poweredByHeader: false,
   reactStrictMode: true,
   async rewrites() {
