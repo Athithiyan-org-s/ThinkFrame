@@ -1,12 +1,14 @@
 'use client';
 
 import { createSupabaseBrowserClient } from '@/server/supabase/browser';
+import VideoExport from './video-export';
 import { mediaItems } from '@/lib/workflows';
 import { useEffect, useRef, useState } from 'react';
 
 export default function MediaEditor({workspaceId, storage}: {workspaceId:string; storage:boolean}) {
   const [source, setSource] = useState<{url:string; video:boolean} | null>(null);
   const [audio,setAudio]=useState<File|null>(null);
+  const [movie,setMovie]=useState('');
   const [clip,setClip]=useState('');
   const [output, setOutput] = useState('');
   const [width, setWidth] = useState(960);
@@ -93,8 +95,9 @@ export default function MediaEditor({workspaceId, storage}: {workspaceId:string;
       <a href={output} download="thinkframe-frame.png">Download PNG</a>
     </div>}
     <p role="status">{notice}</p>
+    <VideoExport source={source?.video ? source.url : null} output={movie} publish={setMovie}/>
     <AudioEditor file={audio} select={setAudio} clip={clip} publish={setClip}/>
-    {storage && <MediaLibrary workspaceId={workspaceId} output={output} clip={clip} edit={file=>{
+    {storage && <MediaLibrary movie={movie} workspaceId={workspaceId} output={output} clip={clip} edit={file=>{
       if(file.type==='audio/wav')setAudio(file);
       else {reset();setSource({url:URL.createObjectURL(file),video:file.type.startsWith('video/')});}
     }}/>}
@@ -118,7 +121,7 @@ export default function MediaEditor({workspaceId, storage}: {workspaceId:string;
   </section>;
 }
 
-function MediaLibrary({workspaceId, output,clip,edit}:{workspaceId:string;output:string;clip:string;edit:(file:File)=>void}) {
+function MediaLibrary({workspaceId, output,clip,movie,edit}:{workspaceId:string;movie:string;output:string;clip:string;edit:(file:File)=>void}) {
   const [items,setItems]=useState<ReturnType<typeof mediaItems.parse>>([]);
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState('');
@@ -130,11 +133,12 @@ function MediaLibrary({workspaceId, output,clip,edit}:{workspaceId:string;output
     if (!response.ok) throw Error();
     return mediaItems.parse((await response.json()).data);
   }
-  async function act(operation:'upload'|'save'|'audio'|'edit'|'download'|'delete'|'list', path?:string, file?:File) {
+  async function act(operation:'upload'|'save'|'audio'|'movie'|'edit'|'download'|'delete'|'list', path?:string, file?:File) {
     setBusy(true);setStatus('');
     try {
       const bucket=createSupabaseBrowserClient().storage.from('thinkframe-media');
-      if (operation==='save' || operation==='audio' || operation==='upload') {
+      if (operation==='movie' || operation==='save' || operation==='audio' || operation==='upload') {
+        if (operation==='movie') file=new File([await (await fetch(movie)).blob()],'thinkframe-video.webm',{type:'video/webm'});
         if (operation==='audio') file=new File([await (await fetch(clip)).blob()],'thinkframe-clip.wav',{type:'audio/wav'});
         if (operation==='save') file=new File([await (await fetch(output)).blob()],'thinkframe-frame.png',{type:'image/png'});
         if (!file || file.size>32*1024*1024 || !file.size) throw Error();
@@ -172,6 +176,7 @@ function MediaLibrary({workspaceId, output,clip,edit}:{workspaceId:string;output
         const file=event.target.files?.[0];event.target.value='';
         if(file && confirm('Upload this file to private workspace storage?'))void act('upload',undefined,file);
       }}/></label>
+    {movie && <button type="button" onClick={()=>void act('movie')}>Upload exported WebM</button>}
     {clip && <button type="button" onClick={()=>void act('audio')}>Upload exported WAV</button>}
     {output && <button type="button" onClick={()=>void act('save')}>Upload exported PNG</button>}
     <button type="button" onClick={()=>void act('list')}>Refresh private files</button>
