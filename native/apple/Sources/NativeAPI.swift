@@ -407,8 +407,10 @@ actor NativeAPI {
         return try await request(endpoint("ThinkFrameAPIOrigin", path: "/v1/gemini/chats"),
                                  method: "POST", bearer: access(), body: body)
     }
-    func geminiRuns(workspace: UUID) async throws -> [GeminiRun] {
-        let result = try JSONDecoder().decode([GeminiRun].self, from: await geminiRequest(workspace: workspace, values: ["operation":"list"]))
+    func geminiRuns(workspace: UUID, thread: UUID? = nil, offset: Int = 0) async throws -> [GeminiRun] {
+        var command: [String:Any] = ["operation":"list"]
+        if let thread { command = ["operation":"thread","source_id":thread.uuidString.lowercased(),"offset":offset] }
+        let result = try JSONDecoder().decode([GeminiRun].self, from: await geminiRequest(workspace: workspace, values: command))
         guard result.count <= 10, Set(result.map(\.id)).count == result.count else { throw APIError.invalidResponse }
         for row in result { try row.validate(workspace: workspace) }
         return result
@@ -431,9 +433,20 @@ actor NativeAPI {
         return view
     }
 
-    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool) async throws -> GeminiRun {
+    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue") async throws -> GeminiRun {
         guard consent, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               (1...4000).contains(prompt.utf8.count) else { throw APIError.configuration }
+        if let source {
+            guard ["edit","continue","regenerate"].contains(action),
+                  action != "continue" || prompt.utf8.count <= 2000 else { throw APIError.configuration }
+            var command: [String:Any] = ["operation":action,"source_id":source.uuidString.lowercased(),
+                "id":id.uuidString.lowercased(),"consent":true]
+            if action != "regenerate" { command["prompt"] = prompt; command["max_output"] = 256 }
+            let row = try JSONDecoder().decode(GeminiRun.self, from: await geminiRequest(workspace:workspace, values:command))
+            try row.validate(workspace:workspace)
+            guard row.id == id, action == "continue" || row.prompt == prompt else { throw APIError.invalidResponse }
+            return row
+        }
         if prompt.utf8.count <= 1200 {
             let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace,
                 values:["operation":"objective_start","id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]))

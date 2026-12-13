@@ -86,7 +86,7 @@ export async function POST(request: Request) {
       if (view.root_id !== expected.toLowerCase() || view.workspace_id !== command.workspace_id.toLowerCase() ||
           view.actor_id !== user.id) return error(502);
       data = view;
-    } else if (command.operation === 'list' || command.operation === 'compare' || command.operation === 'agent_list') {
+    } else if (command.operation === 'thread' || command.operation === 'list' || command.operation === 'compare' || command.operation === 'agent_list') {
       const rows = geminiHistory.parse(raw);
       if (!rows.every(bound) || new Set(rows.map((row) => row.id)).size !== rows.length)
         return error(502);
@@ -102,7 +102,7 @@ export async function POST(request: Request) {
     } else {
       const row = geminiRun.parse(raw);
       if (!bound(row) || row.id !== command.id.toLowerCase()) return error(502);
-      if (command.operation === 'submit' &&
+      if ((command.operation === 'edit' || command.operation === 'submit') &&
           (row.prompt !== command.prompt || row.max_output !== command.max_output))
         return error(502);
       if (command.operation === 'context_submit' && row.max_output !==

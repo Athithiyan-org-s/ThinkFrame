@@ -10,6 +10,10 @@ struct GeminiView: View {
     @State private var objective: GeminiObjective?
     @State private var prompt = ""
     @State private var consent = false
+    @State private var thread: UUID?
+    @State private var offset = 0
+    @State private var source: UUID?
+    @State private var turnAction = "continue"
     @State private var pending: UUID?
     @State private var busy = false
     @State private var available = false
@@ -41,6 +45,11 @@ struct GeminiView: View {
                     }
                 } else { Text("Connection unavailable. Refresh to load it.") }
                 Button("Refresh connection and history") { Task { await reload() } }.disabled(busy)
+                if thread != nil {
+                    Button("Recent history") { thread = nil; offset = 0; Task { await reload() } }.disabled(busy)
+                    Button("Newer turns") { offset -= 10; Task { await reload() } }.disabled(busy || offset == 0)
+                    Button("Older turns") { offset += 10; Task { await reload() } }.disabled(busy || offset >= 90 || history.count < 10)
+                }
                 if busy { ProgressView() }
                 if !notice.isEmpty { Text(notice).font(.footnote) }
                 if !streamNotice.isEmpty { Text(streamNotice).font(.caption) }
@@ -53,14 +62,18 @@ struct GeminiView: View {
                         Text("Pending request: " + pending.uuidString).font(.caption)
                         Button("Read pending request") { Task { await resolvePending() } }.disabled(busy)
                     }
+                    if source != nil {
+                        Text(turnAction == "continue" ? "Include prior prompt and answer excerpts with this message." : "New turn · " + turnAction)
+                        Button("Start new chat") { source = nil; consent = false; prompt = "" }.disabled(busy || pending != nil)
+                    }
                     TextField("Prompt", text: $prompt, axis: .vertical).lineLimit(3...8)
-                        .disabled(busy || pending != nil)
+                        .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
                         .onChange(of: prompt) { _, _ in consent = false }
                     Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.").font(.caption)
                     Toggle("Send this prompt to Google Gemini", isOn: $consent).disabled(busy || pending != nil)
                     Button(pending == nil ? "Submit Gemini prompt" : "Retry same request ID") {
                         Task { await submit() }
-                    }.disabled(busy || !consent || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > 4000)
+                    }.disabled(busy || !consent || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
                 }
             }
             if let view = objective, available {
@@ -85,6 +98,17 @@ struct GeminiView: View {
                 Section(run.state.replacingOccurrences(of: "_", with: " ")) {
                     Text(run.model_id).font(.caption)
                     Text(run.prompt)
+                    if thread == nil {
+                        Button("Show conversation") { thread = run.id; offset = 0; Task { await reload() } }.disabled(busy)
+                    }
+                    if !busy, pending == nil, membership.role != "viewer",
+                       ["succeeded","failed","cancelled"].contains(run.state), run.answer_state != "accounting_pending" {
+                        if run.answer_state == "available" {
+                            Button("Continue from this answer") { prepare(run, "continue") }
+                        }
+                        Button("Edit as new turn") { prepare(run, "edit") }
+                        Button("Prepare regeneration") { prepare(run, "regenerate") }
+                    }
                     if run.prompt.contains("\"schema\":\"thinkframe.objective.v1\""),
                        run.prompt.contains("\"root\":\"" + run.id.uuidString.lowercased() + "\"") {
                         Button("Open objective") { Task { await openObjective(run.id) } }.disabled(busy)
@@ -154,10 +178,10 @@ struct GeminiView: View {
         do { connection = try await api.geminiConnection(workspace: membership.id) }
         catch { notice = "Connection status unavailable." }
         do {
-            history = try await api.geminiRuns(workspace: membership.id)
+            history = try await api.geminiRuns(workspace: membership.id, thread:thread, offset:offset)
             available = true
             if let pending, history.contains(where: { $0.id == pending }) {
-                self.pending = nil; prompt = ""; consent = false
+                self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false
             }
             notice = connection == nil ? "Connection status unavailable." : ""
         } catch { notice = "Gemini history unavailable. No automatic retry." }
@@ -194,14 +218,21 @@ struct GeminiView: View {
         }
     }
 
+    private func prepare(_ run: GeminiRun, _ action: String) {
+        source = run.id
+        turnAction = action
+        prompt = action == "continue" ? "" : run.prompt
+        consent = false
+    }
+
     @MainActor private func submit() async {
         busy = true
         defer { busy = false }
         let id = pending ?? UUID()
         pending = id
         do {
-            _ = try await api.submitGeminiRun(workspace: membership.id, id: id, prompt: prompt, consent: consent)
-            pending = nil; prompt = ""; consent = false
+            _ = try await api.submitGeminiRun(workspace: membership.id, id: id, prompt: prompt, consent: consent, source:source, action:turnAction)
+            pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false
             await reload()
         } catch { notice = "Outcome unavailable. Read the same request ID or explicitly retry that ID; do not create another run." }
     }
@@ -212,7 +243,7 @@ struct GeminiView: View {
         defer { busy = false }
         do {
             _ = try await api.readGeminiRun(workspace: membership.id, id: pending)
-            self.pending = nil; prompt = ""; consent = false
+            self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false
             await reload()
         } catch { notice = "The request could not be confirmed. It may still exist." }
     }
@@ -222,7 +253,7 @@ struct GeminiView: View {
         defer { busy = false }
         do {
             objective = nil
-            if forget { try await api.forgetGeminiRun(workspace: membership.id, id: run.id) }
+            if forget { thread = nil; offset = 0; try await api.forgetGeminiRun(workspace: membership.id, id: run.id) }
             else { try await api.cancelGeminiRun(workspace: membership.id, id: run.id) }
             await reload()
         } catch { notice = "Action outcome unavailable. Refresh history." }

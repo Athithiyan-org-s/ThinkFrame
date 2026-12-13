@@ -58,6 +58,8 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
   const [focused, setFocused] = useState<GeminiRun | null>(null);
   const [runs, setRuns] = useState<GeminiRun[]>([]);
   const [prompt, setPrompt] = useState('');
+  const [thread, setThread] = useState<{id:string; offset:number} | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [maximum, setMaximum] = useState(256);
   const [consent, setConsent] = useState(false);
@@ -78,10 +80,11 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
     async function read() {
       try {
         const next = geminiHistory.parse(await command(
-          { operation: 'list', workspace_id: workspaceId }, abort.signal,
+          thread ? {operation:'thread',workspace_id:workspaceId,source_id:thread.id,offset:thread.offset}
+            : { operation: 'list', workspace_id: workspaceId }, abort.signal,
         ));
         if (abort.signal.aborted) return;
-        if (focused && !next.some(row => row.id === focused.id)) {
+        if (!thread && focused && !next.some(row => row.id === focused.id)) {
           const retained = geminiRun.parse(await command({operation:'read', workspace_id:workspaceId, id:focused.id},abort.signal));
           if (abort.signal.aborted) return;
           next.unshift(retained);
@@ -118,7 +121,7 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
     }
     void read();
     return () => { abort.abort(); clearTimeout(timer); };
-  }, [workspaceId, reload, busy, focused?.id, objective?.root_id, objective?.status]);
+  }, [workspaceId, reload, busy, thread, focused?.id, objective?.root_id, objective?.status]);
 
   async function send(input: GeminiCommand) {
     if (mutation.current) return;
@@ -141,23 +144,27 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
           .filter(item => item.archived === archived).sort((a,b)=>Number(b.pinned)-Number(a.pinned)));
       } else if (input.operation === 'read') {
         const row = geminiRun.parse(raw);
-        setFocused(row); setQuery(''); setObjective(null);
+        setThread(null); setFocused(row); setQuery(''); setObjective(null);
       } else if (input.operation === 'objective_start' || input.operation === 'objective_read' || input.operation === 'objective_advance') {
         setObjective(objectiveView.parse(raw));
-        if (input.operation === 'objective_start') { setConsent(false); setPrompt(''); }
+        if (input.operation === 'objective_start') { setThread(null); setConsent(false); setPrompt(''); }
       } else if (input.operation === 'compare') {
         setComparison(geminiHistory.parse(raw));
       } else if (input.operation === 'cancel') {
         geminiCancel.parse(raw);
       } else if (input.operation === 'forget') {
         if (!geminiForget.parse(raw).removed) throw new Error('Not removed');
-        setObjective(null); setIndex([]); setFocused(null);
+        setObjective(null); setIndex([]); setFocused(null); setThread(null); setEditing(null); setSource(null); setConsent(false);
         setRuns((previous) => previous.filter((row) => row.id !== input.id));
         setComparison([]);
       } else {
         const row = geminiRun.parse(raw);
         setRuns((previous) => [row, ...previous.filter((entry) => entry.id !== row.id)].slice(0, 10));
-        if (input.operation === 'submit' || input.operation === 'continue') { setPrompt(''); setConsent(false); setSource(null); }
+        if (input.operation === 'submit') setThread(null);
+        if (input.operation === 'edit' || input.operation === 'continue' || input.operation === 'regenerate')
+          setThread({id:row.id, offset:0});
+        if (input.operation === 'edit') setEditing(null);
+        if (input.operation === 'edit' || input.operation === 'submit' || input.operation === 'continue') { setPrompt(''); setConsent(false); setSource(null); }
       }
     } catch {
       if (!abort.signal.aborted)
@@ -181,11 +188,14 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
         <form onSubmit={(event) => {
           event.preventDefault();
           if (!consent || !prompt.trim() || new TextEncoder().encode(prompt).length > (source ? 2000 : 4000)) return;
-          if (source) void send({ operation: 'continue', workspace_id: workspaceId, id: crypto.randomUUID(), source_id: source, prompt, max_output: maximum, consent: true });
+          if (editing) void send({ operation:'edit', workspace_id:workspaceId, id:crypto.randomUUID(), source_id:editing, prompt, max_output:maximum, consent:true });
+          else if (source) void send({ operation: 'continue', workspace_id: workspaceId, id: crypto.randomUUID(), source_id: source, prompt, max_output: maximum, consent: true });
           else if (new TextEncoder().encode(prompt).length <= 1200)
             void send({ operation: 'objective_start', workspace_id: workspaceId, id: crypto.randomUUID(), task: prompt, max_output: maximum, consent: true });
           else void send({ operation: 'submit', workspace_id: workspaceId, id: crypto.randomUUID(), prompt, max_output: maximum, consent: true });
         }}>
+          {editing && <p>Saving an edited message as a new turn. The original stays in this conversation.
+            <button type="button" disabled={busy} onClick={()=>{setEditing(null);setConsent(false);}}>Detach edit</button></p>}
           {source && <p>Continuing a released turn. Prior prompt and answer excerpts will be included in the new saved request and sent to Gemini. <button type="button" onClick={() => { setSource(null); setConsent(false); }} disabled={busy}>Start new chat</button></p>}
           <label>Message<textarea required maxLength={source ? 2000 : 4000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setConsent(false); }} /></label>
           <label>Append a UTF-8 text attachment
@@ -263,9 +273,14 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
           </form>}
         </article>)}
       </details>
-      {focused && <button disabled={busy} onClick={()=>setFocused(null)}>Return to recent history</button>}
+      {thread && <nav aria-label="Saved conversation">
+        <button disabled={busy} onClick={()=>{setThread(null);setFocused(null);}}>Recent history</button>
+        <button disabled={busy || thread.offset===0} onClick={()=>setThread({...thread,offset:thread.offset-10})}>Newer turns</button>
+        <button disabled={busy || thread.offset>=90 || runs.length<10} onClick={()=>setThread({...thread,offset:thread.offset+10})}>Older turns</button>
+      </nav>}
+      {!thread && focused && <button disabled={busy} onClick={()=>setFocused(null)}>Return to recent history</button>}
       <label>Filter recent runs<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <h3>{compare ? 'Choose two or three released answers' : 'Recent runs'}</h3>
+      <h3>{compare ? 'Choose two or three released answers' : thread ? 'Conversation · newest first' : 'Recent runs'}</h3>
       {!runs.length && <p>No accessible saved runs.</p>}
       {runs.filter((row) => (!compare || row.answer_state === 'available') &&
         [row.prompt,row.answer,row.model_id].some(value => value?.toLowerCase().includes(query.toLowerCase()))).map((row) => (
@@ -280,16 +295,18 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
           ) : (
             <>
               <Answer row={row} />
+              {!thread && <button disabled={busy} onClick={()=>{setThread({id:row.id,offset:0});setQuery('');}}>Show conversation</button>}
               {localEvidence && row.answer_state==='available' &&
                 <LocalSynthesis workspaceId={workspaceId} sources={[row.id]} />}
               {row.prompt.includes('"schema":"thinkframe.objective.v1"') && row.prompt.includes('"root":"' + row.id + '"') &&
                 <button type="button" disabled={busy} onClick={() => void send({operation:'objective_read',
                   workspace_id:workspaceId, root_id:row.id})}>Open objective</button>}
-              <button type="button" disabled={busy} onClick={() => {
+              <button type="button" disabled={busy || !['succeeded','failed','cancelled'].includes(row.state) || row.answer_state==='accounting_pending'} onClick={() => {
+                setEditing(row.id);
                 setPrompt(row.id === objective?.root_id ? objective.task : row.prompt);
                 setMaximum(row.max_output); setSource(null); setConsent(false);
               }}>Edit as new message</button>
-              {row.answer_state === 'available' && <button type="button" disabled={busy} onClick={() => { setSource(row.id); setConsent(false); }}>Continue from this answer</button>}
+              {row.answer_state === 'available' && <button type="button" disabled={busy} onClick={() => { setEditing(null); setSource(row.id); setConsent(false); }}>Continue from this answer</button>}
               {(row.state === 'queued' || row.state === 'running') && (
                 <button type="button" disabled={busy} onClick={() => {
                   if (window.confirm('Cancel this run?')) void send({ operation: 'cancel', workspace_id: workspaceId, id: row.id });

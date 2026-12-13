@@ -295,9 +295,11 @@ class NativeApi(context: Context) {
         }
         return GeminiRun(id,state,prompt,model,maxOutput,answerState,answer,tokens,row.optString("error_code").takeUnless { it.isEmpty() || it=="null" },UUID.fromString(row.getString("actor_id")).toString())
     }
-    suspend fun geminiRuns(workspace: String): List<GeminiRun> = withContext(Dispatchers.IO) {
+    suspend fun geminiRuns(workspace: String,thread:String?=null,offset:Int=0): List<GeminiRun> = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val rows=JSONArray(geminiRequest(workspace,JSONObject().put("operation","list")))
+            val command=if(thread==null) JSONObject().put("operation","list") else
+                JSONObject().put("operation","thread").put("source_id",thread).put("offset",offset)
+            val rows=JSONArray(geminiRequest(workspace,command))
             require(rows.length()<=10)
             (0 until rows.length()).map { decodeGeminiRun(rows.getJSONObject(it),workspace) }.also { require(it.map { row->row.id }.toSet().size==it.size) }
         }
@@ -341,9 +343,16 @@ class NativeApi(context: Context) {
             decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
         }
     }
-    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean): GeminiRun = withContext(Dispatchers.IO) {
+    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue"): GeminiRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(consent && prompt.isNotBlank() && prompt.encodeToByteArray().size in 1..4000)
+            if(source!=null) {
+                require(action in setOf("continue","edit","regenerate") && (action!="continue" || prompt.encodeToByteArray().size<=2000))
+                val turn=JSONObject().put("operation",action).put("source_id",source).put("id",id).put("consent",true)
+                if(action!="regenerate") turn.put("prompt",prompt).put("max_output",256)
+                return@withLock decodeGeminiRun(JSONObject(geminiRequest(workspace,turn)),workspace)
+                    .also { require(it.id==id && (action=="continue" || it.prompt==prompt)) }
+            }
             if(prompt.encodeToByteArray().size<=1200){
                 val start=JSONObject().put("operation","objective_start").put("id",id)
                     .put("task",prompt).put("max_output",256).put("consent",true)

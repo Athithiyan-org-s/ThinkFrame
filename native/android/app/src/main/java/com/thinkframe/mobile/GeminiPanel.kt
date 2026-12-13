@@ -19,6 +19,10 @@ import java.util.UUID
 fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack: () -> Unit) {
     val scope=rememberCoroutineScope()
     var connection by remember(workspace.id) { mutableStateOf<GeminiConnection?>(null) }
+    var source by remember(workspace.id){mutableStateOf<String?>(null)}
+    var thread by remember(workspace.id){mutableStateOf<String?>(null)}
+    var offset by remember(workspace.id){mutableStateOf(0)}
+    var action by remember(workspace.id){mutableStateOf("continue")}
     var history by remember(workspace.id) { mutableStateOf(emptyList<GeminiRun>()) }
     var key by remember(workspace.id) { mutableStateOf("") }
     var objective by remember(workspace.id) { mutableStateOf<GeminiObjective?>(null) }
@@ -34,14 +38,20 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var runAlerts by remember(workspace.id){mutableStateOf(false)}
     val notificationContext=LocalContext.current
 
+    fun prepare(run:GeminiRun,mode:String) {
+        action=mode
+        source=run.id
+        consent=false
+        prompt=if(mode=="continue") "" else run.prompt
+    }
     suspend fun reload() {
         busy=true; connection=null; history=emptyList(); available=false;streamNotice=""
         try {
             try { connection=api.geminiConnection(workspace.id) }
             catch(e:CancellationException){throw e}
             catch(_:Exception){notice="Connection unavailable."}
-            history=api.geminiRuns(workspace.id); available=true
-            if(pending!=null && history.any { it.id==pending }) {pending=null;prompt="";consent=false}
+            history=api.geminiRuns(workspace.id,thread,offset); available=true
+            if(pending!=null && history.any { it.id==pending }) {pending=null;source=null;thread=null;offset=0;prompt="";consent=false}
             notice=if(connection==null)"Connection unavailable." else ""
         } catch(e:CancellationException){throw e}
         catch(_:Exception){notice="Gemini history unavailable. No automatic retry."}
@@ -87,6 +97,11 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     LazyColumn(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         item {
             OutlinedButton(onBack,enabled=!busy){Text("Back")}
+            if(thread!=null){
+                OutlinedButton({thread=null;offset=0;scope.launch{reload()}},enabled=!busy){Text("Recent history")}
+                OutlinedButton({offset-=10;scope.launch{reload()}},enabled=!busy&&offset>0){Text("Newer turns")}
+                OutlinedButton({offset+=10;scope.launch{reload()}},enabled=!busy&&offset<90&&history.size==10){Text("Older turns")}
+            }
             Text("Gemini",style=MaterialTheme.typography.titleLarge)
             Text("Your key is sent only to the configured secure server and is not stored on this device. Verification alone does not authorize inference.")
             OutlinedButton({scope.launch{reload()}},enabled=!busy){Text("Refresh connection and history")}
@@ -119,7 +134,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     OutlinedButton({
                         scope.launch{
                             busy=true
-                            try{api.readGeminiRun(workspace.id,id);pending=null;prompt="";consent=false;reload()}
+                            try{api.readGeminiRun(workspace.id,id);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;reload()}
                             catch(e:CancellationException){throw e}
                             catch(_:Exception){notice="Request could not be confirmed. It may still exist."}
                             finally{busy=false}
@@ -127,7 +142,11 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     },enabled=!busy){Text("Read pending request")}
                 }
                 Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.")
-                OutlinedTextField(prompt,{prompt=it;consent=false},label={Text("Prompt")},modifier=Modifier.fillMaxWidth(),enabled=!busy&&pending==null)
+                if(source!=null){
+                    Text(if(action=="continue") "Include prior prompt and answer excerpts." else "New turn · "+action)
+                    OutlinedButton({source=null;consent=false;prompt=""},enabled=!busy&&pending==null){Text("Start new chat")}
+                }
+                OutlinedTextField(prompt,{prompt=it;consent=false},label={Text("Prompt")},modifier=Modifier.fillMaxWidth(),enabled=!busy&&pending==null&&(source==null||action!="regenerate"))
                 Row {
                     Checkbox(consent,{consent=it},enabled=!busy&&pending==null)
                     Text("Send this prompt to Google Gemini")
@@ -136,12 +155,12 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     scope.launch{
                         busy=true
                         val id=pending?:UUID.randomUUID().toString();pending=id
-                        try{api.submitGeminiRun(workspace.id,id,prompt,consent);pending=null;prompt="";consent=false;reload()}
+                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;reload()}
                         catch(e:CancellationException){throw e}
                         catch(_:Exception){notice="Outcome unavailable. Read or retry the same request ID; do not create another."}
                         finally{busy=false}
                     }
-                },enabled=!busy&&consent&&prompt.isNotBlank()&&prompt.encodeToByteArray().size in 1..4000){
+                },enabled=!busy&&consent&&prompt.isNotBlank()&&prompt.encodeToByteArray().size in 1..(if(source!=null&&action=="continue") 2000 else 4000)){
                     Text(if(pending==null)"Submit Gemini prompt" else "Retry same request ID")
                 }
             }
@@ -173,6 +192,12 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     Text(run.state.replace('_',' '),style=MaterialTheme.typography.titleMedium)
                     Text(run.model)
                     Text(run.prompt)
+                    if(thread==null) OutlinedButton({thread=run.id;offset=0;scope.launch{reload()}},enabled=!busy){Text("Show conversation")}
+                    if(!busy&&pending==null&&workspace.role!="viewer"&&run.state in setOf("succeeded","failed","cancelled")&&run.answerState!="accounting_pending"){
+                        if(run.answerState=="available") OutlinedButton({prepare(run,"continue")}){Text("Continue from this answer")}
+                        OutlinedButton({prepare(run,"edit")}){Text("Edit as new turn")}
+                        OutlinedButton({prepare(run,"regenerate")}){Text("Prepare regeneration")}
+                    }
                     if(run.prompt.contains("\"schema\":\"thinkframe.objective.v1\"") &&
                        run.prompt.contains("\"root\":\""+run.id+"\"")){
                         OutlinedButton({openObjective(run.id)},enabled=!busy){Text("Open objective")}
@@ -216,7 +241,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 remove=null
                 scope.launch{
                     busy=true
-                    try{objective=null;api.forgetGeminiRun(workspace.id,run.id);reload()}
+                    try{objective=null;thread=null;offset=0;api.forgetGeminiRun(workspace.id,run.id);reload()}
                     catch(e:CancellationException){throw e}
                     catch(_:Exception){notice="Forget outcome unavailable. Refresh history."}
                     finally{busy=false}

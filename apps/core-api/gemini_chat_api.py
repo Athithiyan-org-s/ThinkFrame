@@ -11,7 +11,7 @@ from run_events import DurableRunEvents
 from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStart, Command, Compare, Continue, RunAction,
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
-from gemini_chat_contracts import Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance
+from gemini_chat_contracts import ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -161,6 +161,14 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                             raise HTTPException(409, "Comparison requires released answers")
                         results.append(row)
                     return results
+                if isinstance(body, ThreadPage):
+                    rows = await rpc(upstream, headers, "gemini_turn", {
+                        **params, "p_source": str(body.source_id), "p_action": "thread",
+                        "p_id": None, "p_prompt": None, "p_max_output": None, "p_offset": body.offset,
+                    }, list[GeminiRun])
+                    if len(rows) > 10 or len({row.id for row in rows}) != len(rows):
+                        raise HTTPException(502, "Invalid thread")
+                    return [bind(row) for row in rows]
                 if isinstance(body, (Submit, Regenerate, Continue)):
                     if not caller_allowed(actor, body.workspace_id):
                         raise HTTPException(403, "Gemini execution not authorized")
@@ -176,6 +184,15 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         prompt, maximum = body.prompt, body.max_output
                     # Each request remains explicitly consented, independently
                     # queued and independently subject to verified-cost release.
+                    if isinstance(body, (Edit, Regenerate, Continue)):
+                        row = bind(await rpc(upstream, headers, "gemini_turn", {
+                            **params, "p_source": str(body.source_id), "p_action": body.operation,
+                            "p_id": str(body.id), "p_prompt": prompt, "p_max_output": maximum,
+                            "p_offset": 0,
+                        }, GeminiRun), body.id)
+                        if (row.prompt, row.max_output) != (prompt, maximum):
+                            raise HTTPException(502, "Invalid turn binding")
+                        return row
                     return await submit(body.id, prompt, maximum)
                 data = await read(body.id)
                 params["p_id"] = str(body.id)

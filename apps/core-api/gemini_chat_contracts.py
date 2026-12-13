@@ -61,6 +61,16 @@ class Submit(Strict):
             raise ValueError("Invalid Gemini submission")
         return self
 
+class Edit(Submit):
+    operation: Literal["edit"]
+    source_id: UUID
+
+class ThreadPage(Strict):
+    operation: Literal["thread"]
+    workspace_id: UUID
+    source_id: UUID
+    offset: int = Field(default=0, strict=True, ge=0, le=90)
+
 class RunAction(Strict):
     operation: Literal["read","cancel","forget"]
     workspace_id: UUID
@@ -233,7 +243,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 
