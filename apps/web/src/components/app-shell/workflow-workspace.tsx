@@ -260,7 +260,7 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
           {answerTool && <span>Reserves one of eight tool nodes. Each eligible answer up to 8 KiB queues another durable workflow job.</span>}
         </label>}
         {objectiveKey && !answerTool && <fieldset><legend>Dependent objectives and tools</legend>
-          <p>Step 0 is the first local objective. Choose any earlier output. Separate branches may run together. Each node uses its own quota. An objective saves a copy of up to 1,000 characters of its source. Removing a source leaves existing copies intact.</p>
+          <p>Step 0 is the first local objective. Choose an earlier output. A join waits for every selected output to succeed. Separate branches may run together. Each node uses its own quota. An objective saves a copy of up to 1,000 characters of a single source or 720 characters divided among joined sources. Removing a source leaves existing copies intact.</p>
           {branches.map((node,i)=>{
             function update(next:ScheduleBranch){
               reviseBranches(branches.map((row,index)=>index===i?next:row));
@@ -268,11 +268,27 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
             const feedsTool=branches.some(child=>child.parent===i+1&&child.action!=='objective');
             return <fieldset key={i}>
               <legend>Step {i+1}</legend>
-              <label>Input<select value={node.parent} onChange={e=>update({...node,parent:Number(e.target.value)})}>
+              <label>Input<select value={node.parent} onChange={e=>{
+                const parent=Number(e.target.value);
+                const remaining=node.also?.filter(n=>n!==parent);
+                update({...node,parent,also:remaining?.length?remaining:undefined});
+              }}>
                 <option value={0}>0 · First objective</option>
                 {branches.slice(0,i).map((source,j)=>(node.action==='objective'||source.action==='objective') &&
                   <option key={j} value={j+1}>{j+1} · {source.action}</option>)}
               </select></label>
+              {node.action==='objective' && i>0 && <fieldset>
+                <legend>Also require these outputs</legend>
+                {['First objective',...branches.slice(0,i).map(b=>b.action)].map((name,index)=>
+                  index!==node.parent && <label key={index}>
+                    <input type="checkbox" checked={node.also?.includes(index)??false} onChange={e=>{
+                      const current=node.also??[];
+                      const next=e.target.checked?[...current,index].sort((a,b)=>a-b):current.filter(n=>n!==index);
+                      update({...node,also:next.length?next:undefined});
+                    }}/>
+                    Step {index} · {name}
+                  </label>)}
+              </fieldset>}
               <label>Action<select value={node.action} onChange={e=>{
                 const action=e.target.value as ScheduleBranch['action'];
                 update({parent:node.parent,action,...(action==='objective'?{goal:''}:{})});
@@ -319,7 +335,7 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
       {s.objective && <p>{s.objective_node} → {s.objective} · Last handoff {s.objective_outcome ?? 'pending'} {s.objective_job}</p>}
       {s.branches?.map((node,i)=>{
         const record=s.branch_runs?.find(row=>row.ordinal===i+1);
-        return <p key={i}>Step {node.parent} → {i+1} · {node.action} {node.goal} · {record?.state??record?.outcome??'waiting'} {record?.job}</p>;
+        return <p key={i}>Step {[node.parent,...(node.also??[])].join(" + ")} → {i+1} · {node.action} {node.goal} · {record?.state??record?.outcome??'waiting'} {record?.job}</p>;
       })}
       <details><summary>Immutable plan</summary><pre>{JSON.stringify(s.plan,null,2)}</pre></details>
       {(s.state==='active'||s.state==='paused')&&<>

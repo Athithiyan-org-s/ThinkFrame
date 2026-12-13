@@ -24,12 +24,15 @@ class ListSchedules(Strict):
     workspace_id: UUID
 
 class Branch(Strict):
+    also: list[Annotated[int, Field(strict=True,ge=0,le=5)]] | None = Field(default=None,min_length=1,max_length=5)
     parent: int = Field(strict=True,ge=0,le=5)
     action: Literal["objective","text_stats","sha256"]
     goal: str | None = Field(default=None,max_length=400,repr=False)
 
     @model_validator(mode="after")
     def goal_bounds(self):
+        if self.also and (self.action != "objective" or self.parent in self.also or len(set(self.also)) != len(self.also)):
+            raise ValueError("Only objectives can join distinct inputs")
         if self.action == "objective":
             if not self.goal or not self.goal.strip() or len(self.goal.encode())>600:
                 raise ValueError("Invalid branch objective")
@@ -67,7 +70,7 @@ class Create(WorkflowPlan):
                 raise ValueError("Invalid branch budget")
             actions = ["objective"]
             for branch in self.branches:
-                if branch.parent >= len(actions) or (branch.action != "objective" and actions[branch.parent] != "objective"):
+                if max([branch.parent, *(branch.also or [])]) >= len(actions) or (branch.action != "objective" and actions[branch.parent] != "objective"):
                     raise ValueError("Invalid branch dependency")
                 actions.append(branch.action)
         if self.answer_tool and (not self.objective_consent or len(self.plan)>7):
