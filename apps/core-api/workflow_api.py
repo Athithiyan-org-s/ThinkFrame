@@ -1,5 +1,6 @@
 """Caller-scoped submission, read, and cancellation of durable pure-tool workflows."""
 import asyncio
+import os
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -8,6 +9,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from durable_worker import DurableJob
+from knowledge_context import authorize_workspace
+from local_agent import SPECIALTIES
 from offline_api import Bearer, rpc
 from workflow_runtime import WorkflowPlan, enabled
 from tool_registry import enabled as tools_enabled
@@ -32,15 +35,46 @@ class ListRuns(BaseModel):
     workspace_id: UUID
 
 
+class CatalogRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["catalog"]
+    workspace_id: UUID
+
+
+class WorkflowTemplate(WorkflowPlan):
+    id: Literal["text-summary", "json-inventory"]
+    title: str = Field(min_length=1, max_length=80)
+    version: Literal[1] = 1
+
+
+class CapabilityCatalog(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    templates: list[WorkflowTemplate]
+    local_specialties: dict[str, str]
+
+
+TEMPLATES = [
+    WorkflowTemplate(id="text-summary", title="Text statistics and digest", plan=[
+        {"id": "measure", "tool": "text_stats", "input": ""},
+        {"id": "digest", "tool": "sha256", "input": ""},
+    ]),
+    WorkflowTemplate(id="json-inventory", title="Top-level JSON keys", plan=[
+        {"id": "fields", "tool": "json_keys", "input": "{}"},
+    ]),
+]
+
+
 class CancelStatus(BaseModel):
     status: Literal["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"]
 
 
-Command = Annotated[Submit | ReadCancel | ListRuns, Field(discriminator="operation")]
+Command = Annotated[Submit | ReadCancel | ListRuns | CatalogRequest, Field(discriminator="operation")]
 
 
 def install_workflow_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflows",response_model=DurableJob | list[DurableJob] | CancelStatus)
+    @app.post("/v1/workflows",response_model=DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog,
+              response_model_exclude_none=False)
     async def workflow(body: Command,authorization: Bearer):
         if not enabled() or not tools_enabled():
             raise HTTPException(404,"NOT_FOUND")
@@ -49,6 +83,13 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
         try:
             async with asyncio.timeout(10),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
+                if isinstance(body, CatalogRequest):
+                    await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                    return CapabilityCatalog(
+                        workspace_id=body.workspace_id,
+                        templates=TEMPLATES,
+                        local_specialties=(SPECIALTIES if os.getenv("THINKFRAME_LOCAL_INFERENCE_ENABLED") == "true" else {}),
+                    )
                 if isinstance(body,ListRuns):
                     data=await rpc(upstream,headers,"list_tool_workflows",params,list[DurableJob])
                     if len(data)>10 or len({j.id for j in data})!=len(data) or any(

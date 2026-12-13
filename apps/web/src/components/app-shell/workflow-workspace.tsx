@@ -1,7 +1,7 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
-import {planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
+import {planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,workflowCatalog,type WorkflowCatalog,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
 
 type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string;filename?:string};
 async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Promise<unknown>{
@@ -18,6 +18,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
   mediaOnly?:boolean;
 }){
   const [nodes,setNodes]=useState<Draft[]>([{key:'first',tool:mediaOnly?'media_info':'text_stats',source:'',input:''}]);
+  const [catalog,setCatalog]=useState<WorkflowCatalog|null>(null);
   const [runs,setRuns]=useState<WorkflowRun[]>([]);
   const [saved,setSaved]=useState<WorkflowSchedule[]>([]);
   const [busy,setBusy]=useState(false);
@@ -43,6 +44,16 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
     const timer=setInterval(()=>void load(),5000);
     return()=>{active=false;clearInterval(timer);};
   },[refresh]);
+  useEffect(()=>{
+    if(mediaOnly)return;
+    let active=true;
+    void call({operation:'catalog',workspace_id:workspaceId}).then(raw=>{
+      if(active)setCatalog(workflowCatalog.parse(raw));
+    }).catch(()=>{
+      if(active)setCatalog(null);
+    });
+    return()=>{active=false;};
+  },[workspaceId,mediaOnly]);
   const [unconfirmed,setUnconfirmed]=useState(false);
   const runCommand=async(command:WorkflowCommand|ScheduleCommand,schedule=false)=>{
     if(mutation.current)return;
@@ -106,6 +117,22 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       <button disabled={busy} onClick={()=>{const p=pending.current;if(p)void runCommand(p.command,p.schedule);}}>Retry same request</button>
       <button disabled={busy} onClick={()=>{pending.current=null;setUnconfirmed(false);setNotice('Unconfirmed request dismissed. Check history before creating another.');}}>Dismiss pending request</button>
     </div>}
+    {catalog&&<details>
+      <summary>Built-in templates and local specialist capabilities</summary>
+      <ul>{catalog.templates.map(template=><li key={template.id}>
+        <button type="button" disabled={blocked} onClick={()=>{
+          setConsent(false);
+          setNodes(template.plan.map(node=>({
+            key:node.id,tool:node.tool,source:node.from_node??'',input:node.input??'',
+          })));
+        }}>{template.title} · v{template.version}</button>
+      </li>)}</ul>
+      {Object.keys(catalog.local_specialties).length>0&&<dl>
+        {Object.entries(catalog.local_specialties).map(([role,description])=><div key={role}>
+          <dt>{role}</dt><dd>{description}</dd>
+        </div>)}
+      </dl>}
+    </details>}
     <fieldset disabled={blocked}><legend>Ordered tool steps</legend>
       {nodes.map((node,i)=><fieldset key={node.key}><legend>Step {i+1}</legend>
         {!mediaOnly&&<label>Tool <select value={node.tool}

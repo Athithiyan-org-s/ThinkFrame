@@ -4,7 +4,7 @@ import {createSupabaseServerClient} from '@/server/supabase/server';
 import {privateCoreOrigin} from '@/server/python-core';
 import {configuredSameOrigin} from '@/server/request-origin';
 import {boundedText} from '@/server/ai/python-offline';
-import {workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus} from '@/lib/workflows';
+import {workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
 
 export function workflowsAvailable(){
   return process.env.THINKFRAME_WORKFLOWS_ENABLED==='true' && process.env.THINKFRAME_RUST_TOOLS_ENABLED==='true';
@@ -48,6 +48,10 @@ export async function workflowProxy(request:Request,schedules:boolean){
       const rows=(schedules?z.array(workflowSchedule).max(20):z.array(workflowRun).max(10)).parse(raw);
       if(!rows.every(bound)||new Set(rows.map(row=>row.id)).size!==rows.length)return fail(502);
       data=rows;
+    }else if(command.operation==='catalog'){
+      const catalog=workflowCatalog.parse(raw);
+      if(catalog.workspace_id!==command.workspace_id.toLowerCase())return fail(502);
+      data=catalog;
     }else if(command.operation==='cancel'){
       data=cancelStatus.parse(raw);
     }else{

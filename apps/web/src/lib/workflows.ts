@@ -23,6 +23,7 @@ const scope = {workspace_id: id};
 const target = {...scope, id};
 export const workflowCommand = z.discriminatedUnion('operation', [
   z.object({...scope, operation:z.literal('list')}).strict(),
+  z.object({...scope, operation:z.literal('catalog')}).strict(),
   z.object({...target, operation:z.literal('submit'),plan:planSchema}).strict(),
   z.object({...target, operation:z.literal('read')}).strict(),
   z.object({...target, operation:z.literal('cancel')}).strict(),
@@ -37,6 +38,22 @@ export const scheduleCommand = z.discriminatedUnion('operation', [
   z.object({...target,operation:z.literal('revoke'),revision:z.number().int().min(1).max(2147483647)}).strict(),
   z.object({...target,operation:z.literal('trigger'),event_id:id}).strict(),
 ]);
+export const workflowCatalog = z.object({
+  ...scope,
+  templates: z.array(z.object({
+    id: z.enum(['text-summary','json-inventory']),
+    title: z.string().min(1).max(80),
+    version: z.literal(1),
+    plan: planSchema,
+  }).strict()).max(2),
+  local_specialties: z.object({
+    analyze: z.string().max(200).optional(),
+    outline: z.string().max(200).optional(),
+    critique: z.string().max(200).optional(),
+    compose: z.string().max(200).optional(),
+  }).strict(),
+}).strict();
+export type WorkflowCatalog = z.infer<typeof workflowCatalog>;
 export const workflowRun = z.object({
   ...target, actor_id:id, resource_id:id, kind:z.literal('workflow_run'),
   state:z.enum(['queued','running','succeeded','failed','cancelled','reconciliation_required']),
