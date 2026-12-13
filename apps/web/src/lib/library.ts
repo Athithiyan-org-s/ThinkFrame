@@ -29,3 +29,21 @@ export const versions = z.array(z.object({
   'objective' in row.content ? 'agent' : 'artifact'))).max(30);
 export type Version = z.infer<typeof versions>[number];
 export type LibraryCommand = z.infer<typeof libraryCommand>;
+
+export const boardAction=z.object({
+  workspace_id:uuid,kind:z.literal('artifact'),operation:z.literal('board'),
+  action:z.enum(['list','create','read','rename','add','remove','task','move','discard','share','withdraw','delete']),
+  board:uuid.optional(),revision:z.number().int().positive().optional(),person:uuid.optional(),
+  title:z.string().trim().min(1).max(200).optional(),item:uuid.optional(),
+  version:z.number().int().min(1).max(100).optional(),consent:z.literal(true).optional(),
+  state:z.enum(['planned','active','done']).optional(),due:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).strict();
+export const boardView=z.object({
+  workspace_id:uuid,actor_id:uuid,
+  boards:z.array(z.object({id:uuid,name:z.string().max(80),owner_id:uuid,revision:z.number().int().positive()}).strict()).max(100),
+  members:z.array(uuid).max(25).optional(),artifacts:versions.optional(),
+  tasks:z.array(z.object({id:uuid,title:z.string().max(200),assigned:uuid,due:z.string().nullish(),
+    state:z.enum(['planned','active','done'])}).strict()).max(100).optional(),
+}).strict();
+export type BoardAction=z.infer<typeof boardAction>;
+export type BoardView=z.infer<typeof boardView>;

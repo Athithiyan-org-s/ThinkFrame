@@ -1,4 +1,4 @@
-import { libraryCommand, versions } from '@/lib/library';
+import { boardAction, boardView, libraryCommand, versions } from '@/lib/library';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 import { configuredSameOrigin } from '@/server/request-origin';
 import { boundedText } from '@/server/ai/python-offline';
@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   if (!configuredSameOrigin(request, process.env.NEXT_PUBLIC_APP_URL)) return fail(403);
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return fail(400);
   try {
-    const cmd = libraryCommand.parse(JSON.parse(await boundedText(request, 65536)));
+    const cmd = libraryCommand.or(boardAction).parse(JSON.parse(await boundedText(request, 65536)));
     if (cmd.kind === 'workflow' ? !workflowsAvailable() : !localMode()) return fail(404);
     const client = await createSupabaseServerClient();
     const { data: { user }, error } = await client.auth.getUser();
@@ -28,6 +28,14 @@ export async function POST(request: Request) {
     if (response.status !== 200) {
       await response.body?.cancel();
       return fail([400,401,403,404,409,413,422,429].includes(response.status) ? response.status : 503);
+    }
+    if(cmd.operation==='board'){
+      const data=boardView.parse(JSON.parse(await boundedText(response,2*1024*1024)));
+      if(data.workspace_id!==cmd.workspace_id.toLowerCase()||data.actor_id!==user.id||
+          data.artifacts?.some(row=>row.workspace_id!==data.workspace_id||row.kind!=='artifact'||
+            !data.members?.includes(row.actor_id))||
+          (cmd.board&&data.boards.some(row=>row.id!==cmd.board?.toLowerCase())))return fail(502);
+      return Response.json({data},{headers});
     }
     const data = versions.parse(JSON.parse(await boundedText(response, 2 * 1024 * 1024)));
     if (data.some(row => row.workspace_id !== cmd.workspace_id.toLowerCase() || row.kind !== cmd.kind ||

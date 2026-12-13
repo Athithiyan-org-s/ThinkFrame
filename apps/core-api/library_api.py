@@ -1,6 +1,6 @@
 """Local, versioned project assets. Template installation only copies data."""
 import asyncio
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -81,11 +81,50 @@ class Version(Asset):
     published: bool
 
 
-Command = Annotated[Page | History | Change | Save, Field(discriminator="operation")]
+class Board(Scope):
+    operation: Literal["board"]
+    kind: Literal["artifact"]
+    action: Literal["list","create","read","rename","add","remove","task","move","discard","share","withdraw","delete"]
+    board: UUID | None = None
+    revision: int | None = Field(default=None, ge=1)
+    person: UUID | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    item: UUID | None = None
+    version: int | None = Field(default=None, ge=1, le=100)
+    consent: bool = Field(default=False, strict=True)
+    state: Literal["planned","active","done"] | None = None
+    due: date | None = None
+
+
+class BoardInfo(Record):
+    id: UUID
+    name: str
+    owner_id: UUID
+    revision: int
+
+
+class BoardTask(Record):
+    id: UUID
+    title: str
+    assigned: UUID
+    state: Literal["planned","active","done"]
+    due: date | None = None
+
+
+class BoardView(Record):
+    workspace_id: UUID
+    actor_id: UUID
+    boards: list[BoardInfo] = Field(max_length=100)
+    members: list[UUID] | None = Field(default=None, max_length=25)
+    tasks: list[BoardTask] | None = Field(default=None, max_length=100)
+    artifacts: list[Version] | None = Field(default=None, max_length=20)
+
+
+Command = Annotated[Board | Page | History | Change | Save, Field(discriminator="operation")]
 
 
 def install_library_routes(app, credentials, authenticated_user, client):
-    @app.post("/v1/library", response_model=list[Version], response_model_exclude_none=True)
+    @app.post("/v1/library", response_model=list[Version] | BoardView, response_model_exclude_none=True)
     async def library(body: Command, authorization: Bearer):
         origin, headers = credentials(authorization)
         available = workflow_enabled() and tools_enabled() if body.kind == "workflow" else inference_enabled()
@@ -95,6 +134,18 @@ def install_library_routes(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, Board):
+                    view = await rpc(upstream, headers, "project_board", {
+                        "p_workspace": str(body.workspace_id),
+                        "p_command": body.model_dump(mode="json", exclude_none=True),
+                    }, BoardView)
+                    if (view.workspace_id != body.workspace_id or view.actor_id != actor
+                            or body.action not in ("list","delete") and
+                                (len(view.boards)!=1 or view.boards[0].id!=body.board or actor not in (view.members or []))
+                            or any(row.workspace_id!=body.workspace_id or row.kind!="artifact"
+                                   or row.actor_id not in (view.members or []) for row in view.artifacts or [])):
+                        raise HTTPException(502, "Invalid project scope")
+                    return view
                 rows = await rpc(upstream, headers, "workspace_library", {
                     "p_workspace": str(body.workspace_id),
                     "p_command": body.model_dump(mode="json", exclude={"workspace_id"}, exclude_none=True),
