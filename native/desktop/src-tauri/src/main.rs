@@ -47,6 +47,21 @@ async fn open_workspace(window: WebviewWindow, app: AppHandle, surface: Option<S
         Some("local") => "/app/local-ai",
         Some("agents") => "/app/agents",
         Some("approvals") => "/app/approvals",
+        Some("chat") => "/app/chat",
+        Some("compare") => "/app/compare",
+        Some("knowledge") => "/app/knowledge",
+        Some("workflows") => "/app/workflows",
+        Some("media") => "/app/media",
+        Some("research") => "/app/research",
+        Some("coding") => "/app/coding",
+        Some("documents") => "/app/documents",
+        Some("data") => "/app/data",
+        Some("creative") => "/app/creative",
+        Some("integrations") => "/app/integrations",
+        Some("activity") => "/app/activity",
+        Some("models") => "/app/models",
+        Some("team") => "/app/team",
+        Some("settings") => "/app/settings",
         _ => return Err("Unsupported workspace surface".into()),
     };
     url.set_path(path);
@@ -74,6 +89,24 @@ fn updates_configured(window: WebviewWindow) -> Result<bool,String> {
     Ok(false)
 }
 
+#[tauri::command]
+async fn clear_workspace_data(window: WebviewWindow, app: AppHandle, confirmed: bool) -> Result<(), String> {
+    local_launcher(&window)?;
+    if !confirmed { return Err("Confirmation required".into()); }
+    #[cfg(feature = "signed-updates")]
+    let update_state = app.state::<updates::UpdateState>();
+    #[cfg(feature = "signed-updates")]
+    let _update_guard = updates::admission(&update_state)?;
+    let workspace = app.get_webview_window("workspace").ok_or("Open the workspace first")?;
+    workspace.hide().map_err(|_| "Unable to hide workspace")?;
+    if workspace.clear_all_browsing_data().is_err() {
+        let _ = workspace.show();
+        return Err("Unable to clear browser data".into());
+    }
+    workspace.destroy().map_err(|_| "Unable to close the workspace")?;
+    Ok(())
+}
+
 fn main() {
     let builder = tauri::Builder::default().manage(preferences::PreferencesLock::default());
     #[cfg(feature = "signed-updates")]
@@ -81,13 +114,13 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
-            workspace_origin, open_workspace,
+            workspace_origin, open_workspace, clear_workspace_data,
             preferences::read_preferences,preferences::save_preferences,preferences::clear_preferences,
             updates::updates_configured,updates::check_release,updates::install_release
         ]);
     #[cfg(not(feature = "signed-updates"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        workspace_origin,open_workspace,preferences::read_preferences,
+        workspace_origin,open_workspace,clear_workspace_data,preferences::read_preferences,
         preferences::save_preferences,preferences::clear_preferences,updates_configured
     ]);
     builder.run(tauri::generate_context!()).expect("ThinkFrame desktop runtime unavailable");

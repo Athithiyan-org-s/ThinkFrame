@@ -171,3 +171,27 @@ void invoke<boolean>("updates_configured").then(enabled=>{
   checkUpdate.disabled=!enabled;
   updateStatus.textContent=enabled?"Check for a signed release when you are ready.":"Signed updates are not enabled in this build.";
 }).catch(()=>{updateStatus.textContent="Signed updates are unavailable.";});
+
+const clearWorkspace = document.querySelector<HTMLButtonElement>("#clear-workspace")!;
+const confirmClear = document.querySelector<HTMLInputElement>("#confirm-clear")!;
+const clearStatus = document.querySelector<HTMLParagraphElement>("#clear-status")!;
+confirmClear.addEventListener("change", () => {
+  clearWorkspace.disabled = !confirmClear.checked;
+});
+clearWorkspace.addEventListener("click", async () => {
+  if (!confirmClear.checked || open.disabled || installUpdate.disabled === false) {
+    clearStatus.textContent = "Finish or cancel any pending launch or update before clearing data.";
+    return;
+  }
+  clearWorkspace.disabled = true;
+  confirmClear.checked = false;
+  confirmClear.disabled = open.disabled = true;
+  try {
+    await invoke("clear_workspace_data", { confirmed: true });
+    clearStatus.textContent = "Local browsing data cleared. Server sessions are managed separately.";
+  } catch {
+    clearStatus.textContent = "Could not confirm removal. Make sure the workspace is open and try again.";
+  } finally {
+    confirmClear.disabled = open.disabled = false;
+  }
+});
