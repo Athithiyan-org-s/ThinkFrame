@@ -35,14 +35,25 @@ fn workspace_origin(window: WebviewWindow) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn open_workspace(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+async fn open_workspace(window: WebviewWindow, app: AppHandle, surface: Option<String>) -> Result<(), String> {
     local_launcher(&window)?;
     #[cfg(feature = "signed-updates")]
     let update_state = app.state::<updates::UpdateState>();
     #[cfg(feature = "signed-updates")]
     let _update_guard = updates::admission(&update_state)?;
-    let url = configured_origin()?;
+    let mut url = configured_origin()?;
+    let path = match surface.as_deref() {
+        None | Some("home") => "/",
+        Some("local") => "/app/local-ai",
+        Some("agents") => "/app/agents",
+        Some("approvals") => "/app/approvals",
+        _ => return Err("Unsupported workspace surface".into()),
+    };
+    url.set_path(path);
     if let Some(existing) = app.get_webview_window("workspace") {
+        if path != "/" {
+            existing.navigate(url).map_err(|_| "Workspace unavailable")?;
+        }
         existing.set_focus().map_err(|_| "Workspace unavailable")?;
         return Ok(());
     }

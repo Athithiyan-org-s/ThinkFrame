@@ -51,6 +51,22 @@ class Submit(Strict):
         return self
 
 
+class WorkflowObjective(Strict):
+    operation: Literal["workflow_objective"]
+    workspace_id: UUID
+    id: UUID
+    workflow_id: UUID
+    node: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
+    objective: str = Field(min_length=1, max_length=600, repr=False)
+    consent: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def authorized(self):
+        if not self.consent or not self.objective.strip() or self.id == self.workflow_id:
+            raise ValueError("Explicit workflow consent required")
+        return self
+
+
 class ReadCancel(Strict):
     operation: Literal["read","cancel","forget"]
     workspace_id: UUID
@@ -62,7 +78,7 @@ class ListRuns(Strict):
     workspace_id: UUID
 
 
-Command = Annotated[Submit | ReadCancel | ListRuns,Field(discriminator="operation")]
+Command = Annotated[Submit | WorkflowObjective | ReadCancel | ListRuns,Field(discriminator="operation")]
 
 
 class LocalActivity(Strict):

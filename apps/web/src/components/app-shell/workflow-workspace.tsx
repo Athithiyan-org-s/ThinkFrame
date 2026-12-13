@@ -1,4 +1,6 @@
 'use client';
+import { localRun } from '@/lib/local-ai';
+import MediaEditor from './media-editor';
 import ProjectLibrary from './project-library';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
@@ -13,7 +15,8 @@ async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Prom
   return z.object({data:z.unknown()}).parse(await response.json()).data;
 }
 const terminal=new Set(['succeeded','failed','cancelled','reconciliation_required']);
-export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false}:{
+export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false,objectives=false}:{
+  objectives?:boolean;
   workspaceId:string;
   schedules:boolean;
   mediaOnly?:boolean;
@@ -114,6 +117,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
   }
   return <section aria-label={mediaOnly?'Media inspection':'Workflow builder'}>
     <h2>{mediaOnly?'Media inspection':'Workflow builder'}</h2>
+    {mediaOnly && <MediaEditor />}
     {mediaOnly
       ? <p>Queue a local header inspection for a small PNG, PCM WAV or MP4 sample. Results appear in workflow history.</p>
       : <p>Chain up to eight local pure-tool steps. No external actions, arbitrary code or hosted model calls.</p>}
@@ -201,6 +205,8 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       <h3>{run.state}</h3><p>{run.id} · Attempt {run.attempt}/{run.max_attempts}</p>
       {run.error_code&&<p>{run.error_code}</p>}
       {run.result&&<details><summary>Node results</summary><pre>{JSON.stringify(run.result,null,2)}</pre></details>}
+      {objectives && run.state==='succeeded' && run.result &&
+        <ObjectiveNode workspaceId={workspaceId} run={run} />}
       {!terminal.has(run.state)&&<button disabled={blocked||run.cancel_requested} onClick={()=>void runCommand({...scope,operation:'cancel',id:run.id})}>Cancel run</button>}
     </article>)}
     {schedules&&<><h2>Schedules</h2>{saved.map(s=><article key={s.id}>
@@ -214,4 +220,48 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
       </>}
     </article>)}</>}
   </section>;
+}
+
+
+function ObjectiveNode({workspaceId,run}:{workspaceId:string;run:WorkflowRun}) {
+  const nodes = z.record(z.string(),z.record(z.string(),z.unknown())).safeParse(run.result?.nodes);
+  const [node,setNode] = useState('');
+  const [objective,setObjective] = useState('');
+  const [notice,setNotice] = useState('');
+  const [busy,setBusy] = useState(false);
+  const pending = useRef<string | null>(null);
+  if (!nodes.success) return null;
+  const entries = Object.entries(nodes.data).filter(([,data])=>!data.skipped);
+  async function submit(){
+    if (!node || !objective.trim() || busy) return;
+    const id = pending.current ?? crypto.randomUUID();
+    pending.current = id;
+    setBusy(true);
+    try {
+      const response = await fetch('/api/ai/local', {
+        method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({operation:'workflow_objective',workspace_id:workspaceId,id,
+          workflow_id:run.id,node,objective,consent:true}),signal:AbortSignal.timeout(17000),
+      });
+      if (!response.ok) throw Error();
+      const row=localRun.parse((await response.json()).data);
+      setNotice('Saved local objective ' + row.id + ' · ' + row.state);
+    } catch { setNotice('Request unconfirmed. Check Local AI history before changing inputs. Retrying unchanged inputs uses the same ID.'); }
+    finally { setBusy(false); }
+  }
+  return <details><summary>Continue with a local agent</summary>
+    <fieldset disabled={busy}><legend>Choose one completed dependency</legend>
+      <label>Result<select value={node} onChange={event=>{pending.current=null;setNode(event.target.value);}}>
+        <option value="">Select a step</option>
+        {entries.map(([key])=><option key={key}>{key}</option>)}
+      </select></label>
+      {node && <pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(nodes.data[node],null,2)}</pre>}
+      <label>Objective<textarea value={objective} maxLength={600}
+        onChange={event=>{pending.current=null;setObjective(event.target.value);}} /></label>
+      <p>The objective and selected result are copied to a new local team run. Combined context is limited to 2,000 bytes.</p>
+      <button type="button" disabled={!node || !objective.trim()} onClick={()=>void submit()}>Save and queue objective</button>
+      <p role="status">{notice}</p>
+      <a href="/app/local-ai">View activity and cancel in Local AI</a>
+    </fieldset>
+  </details>;
 }

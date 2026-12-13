@@ -113,6 +113,7 @@ def valid_media_result(data: dict) -> bool:
             ranges = {
                 "channels": (1, 8), "sample_rate": (1, 384000), "bits_per_sample": (8, 32),
                 "frames": (0, 4096), "duration_ms": (0, 4096000),
+                "peak_per_mille": (0, 1000), "rms_per_mille": (0, 1000),
             }
         case "mp4-container":
             return (metadata.keys() == {"format", "major_brand"}

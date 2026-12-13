@@ -6,6 +6,11 @@
   <h1>ThinkFrame</h1>
   <p>Your AI workspace</p>
   <p id="status" role="status">Checking workspace configuration…</p>
+  <label for="surface">Destination</label>
+  <select id="surface"><option value="home">Workspace</option><option value="local">Local AI and runs</option>
+    <option value="agents">Agent Studio</option><option value="approvals">Approvals</option>
+  </select>
+  <p class="hint">Opening a destination replaces the current workspace page. Save your work first.</p>
   <button id="open" disabled>Open workspace</button>
   <p class="hint">The workspace opens in a restricted webview. It has no native filesystem or shell bridge.</p>
   <section aria-labelledby="settings-title">

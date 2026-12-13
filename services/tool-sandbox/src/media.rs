@@ -30,7 +30,7 @@ fn wav(bytes: &[u8]) -> Result<Value, &'static str> {
     }
     let mut at = 12;
     let mut layout = None;
-    let mut payload_size = None;
+    let mut payload = None;
     while at < bytes.len() {
         let id = number::<4>(bytes, at)?;
         let size = u32::from_le_bytes(number(bytes, at + 4)?) as usize;
@@ -55,21 +55,41 @@ fn wav(bytes: &[u8]) -> Result<Value, &'static str> {
                 }
                 layout = Some((channels, rate, block, bits));
             }
-            b"data" if payload_size.is_none() => payload_size = Some(chunk.len()),
+            b"data" if payload.is_none() => payload = Some(chunk),
             b"fmt " | b"data" => return Err(INVALID),
             _ => {}
         }
     }
     let (channels, rate, block, bits) = layout.ok_or(INVALID)?;
-    let payload = payload_size.ok_or(INVALID)?;
-    if payload % usize::from(block) != 0 {
+    let payload = payload.ok_or(INVALID)?;
+    if payload.len() % usize::from(block) != 0 {
         return Err(INVALID);
     }
-    let frames = payload / usize::from(block);
+    let frames = payload.len() / usize::from(block);
+    // Normalize integer PCM into per-mille full scale. The input has already
+    // been bounded to 4 KiB and aligned to complete interleaved frames.
+    let mut peak = 0u64;
+    let mut energy = 0u64;
+    let width = usize::from(bits / 8);
+    let scale = 1u64 << (bits - 1);
+    for sample in payload.chunks_exact(width) {
+        let signed = match width {
+            1 => i32::from(sample[0]) - 128,
+            2 => i32::from(i16::from_le_bytes(number(sample, 0)?)),
+            3 => i32::from_le_bytes([0, sample[0], sample[1], sample[2]]) >> 8,
+            4 => i32::from_le_bytes(number(sample, 0)?),
+            _ => return Err(INVALID),
+        };
+        let level = u64::from(signed.unsigned_abs()) * 1000 / scale;
+        peak = peak.max(level);
+        energy += level * level;
+    }
+    let samples = payload.len() / width;
+    let rms = ((energy as f64) / samples.max(1) as f64).sqrt() as u64;
     let duration_ms = (frames as u64 * 1000) / u64::from(rate);
     Ok(json!({
         "format":"pcm-wav","channels":channels,"sample_rate":rate,"bits_per_sample":bits,
-        "frames":frames,"duration_ms":duration_ms
+        "frames":frames,"duration_ms":duration_ms,"peak_per_mille":peak,"rms_per_mille":rms
     }))
 }
 

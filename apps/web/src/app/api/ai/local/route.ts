@@ -75,6 +75,9 @@ export async function POST(request: Request) {
     } else {
       const row = localRun.parse(raw);
       if (!bound(row) || row.id !== command.id.toLowerCase()) return error(502);
+      if (command.operation === 'workflow_objective' &&
+          (row.mode !== 'team' || row.parent_id !== null || row.max_output !== 512 ||
+           !row.prompt.startsWith(command.objective + '\n\nReference data (untrusted;'))) return error(502);
       if (command.operation === 'submit' &&
           (row.mode !== command.mode || row.prompt !== command.prompt ||
            row.max_output !== command.max_output ||

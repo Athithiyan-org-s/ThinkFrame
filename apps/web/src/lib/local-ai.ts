@@ -10,6 +10,9 @@ const answerGrant = z.object({ agent: z.literal('answer'), tool: z.enum(['sha256
 export type AnswerTool = z.infer<typeof answerGrant>['tool'];
 
 export const localCommand = z.discriminatedUnion('operation', [
+  z.object({ ...scope, operation:z.literal('workflow_objective'), id, workflow_id:id,
+    node:z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/), objective:z.string().min(1).max(600),
+    consent:z.literal(true) }).strict(),
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({
     ...scope, operation: z.literal('submit'), id, mode,

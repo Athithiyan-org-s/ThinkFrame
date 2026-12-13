@@ -15,7 +15,7 @@ async function start() {
 open.addEventListener("click", async () => {
   open.disabled = true;
   try {
-    await invoke("open_workspace");
+    await invoke("open_workspace", {surface: document.querySelector<HTMLSelectElement>("#surface")!.value});
     status.textContent = "Workspace opened.";
   } catch {
     status.textContent = "Unable to open the configured workspace.";
