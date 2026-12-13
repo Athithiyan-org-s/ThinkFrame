@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { watchRun } from '@/lib/run-events';
 import {
-  objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
+  historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
   type GeminiCommand, type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -50,6 +50,10 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
 }) {
   const [objective, setObjective] = useState<ObjectiveView | null>(null);
   const [query, setQuery] = useState('');
+  const [index, setIndex] = useState<HistoryEntry[]>([]);
+  const [term, setTerm] = useState('');
+  const [archived, setArchived] = useState(false);
+  const [focused, setFocused] = useState<GeminiRun | null>(null);
   const [runs, setRuns] = useState<GeminiRun[]>([]);
   const [prompt, setPrompt] = useState('');
   const [source, setSource] = useState<string | null>(null);
@@ -75,6 +79,11 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
           { operation: 'list', workspace_id: workspaceId }, abort.signal,
         ));
         if (abort.signal.aborted) return;
+        if (focused && !next.some(row => row.id === focused.id)) {
+          const retained = geminiRun.parse(await command({operation:'read', workspace_id:workspaceId, id:focused.id},abort.signal));
+          if (abort.signal.aborted) return;
+          next.unshift(retained);
+        }
         setRuns(next);
         if (objective?.status === 'waiting') {
           const refreshed = objectiveView.parse(await command({
@@ -99,7 +108,7 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
         }
       } catch {
         if (!abort.signal.aborted) {
-          setRuns([]);
+          setRuns([]); setIndex([]); setFocused(null); setObjective(null);
           setComparison([]);
           setNotice('History unavailable. Refresh before another submission.');
         }
@@ -107,7 +116,7 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
     }
     void read();
     return () => { abort.abort(); clearTimeout(timer); };
-  }, [workspaceId, reload, busy, objective?.root_id, objective?.status]);
+  }, [workspaceId, reload, busy, focused?.id, objective?.root_id, objective?.status]);
 
   async function send(input: GeminiCommand) {
     if (mutation.current) return;
@@ -119,7 +128,19 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
     try {
       const raw = await command(input, abort.signal);
       if (abort.signal.aborted) return;
-      if (input.operation === 'objective_start' || input.operation === 'objective_read' || input.operation === 'objective_advance') {
+      if (input.operation === 'browse') {
+        const rows = historyIndex.parse(raw);
+        setIndex(rows);
+        if (!rows.length) setNotice('No saved requests match this search.');
+      } else if (input.operation === 'organize') {
+        const entry = historyIndex.parse(raw)[0];
+        if (!entry) throw Error();
+        setIndex(previous => previous.map(item => item.id === entry.id ? entry : item)
+          .filter(item => item.archived === archived).sort((a,b)=>Number(b.pinned)-Number(a.pinned)));
+      } else if (input.operation === 'read') {
+        const row = geminiRun.parse(raw);
+        setFocused(row); setQuery(''); setObjective(null);
+      } else if (input.operation === 'objective_start' || input.operation === 'objective_read' || input.operation === 'objective_advance') {
         setObjective(objectiveView.parse(raw));
         if (input.operation === 'objective_start') { setConsent(false); setPrompt(''); }
       } else if (input.operation === 'compare') {
@@ -128,7 +149,7 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
         geminiCancel.parse(raw);
       } else if (input.operation === 'forget') {
         if (!geminiForget.parse(raw).removed) throw new Error('Not removed');
-        setObjective(null);
+        setObjective(null); setIndex([]); setFocused(null);
         setRuns((previous) => previous.filter((row) => row.id !== input.id));
         setComparison([]);
       } else {
@@ -206,6 +227,41 @@ export default function GeminiWorkspace({ workspaceId, compare }: {
           workspace_id:workspaceId, root_id:objective.root_id})}>Refresh objective</button>
         <button type="button" disabled={busy} onClick={() => setObjective(null)}>Close activity</button>
       </section>}
+      <details>
+        <summary>Search all retained requests</summary>
+        <form onSubmit={event => {
+          event.preventDefault();
+          void send({operation:'browse', workspace_id:workspaceId, archived, query:term});
+        }}>
+          <label>Title, prompt or request ID<input maxLength={100} value={term} disabled={busy}
+            onChange={event=>setTerm(event.target.value)} /></label>
+          <label><input type="checkbox" checked={archived} disabled={busy}
+            onChange={event=>{setArchived(event.target.checked);setIndex([]);}} />Show archived only</label>
+          <button disabled={busy}>Search</button>
+        </form>
+        <p>Archiving changes this index only. Saved runs still expire under the existing retention policy.</p>
+        {index.map(entry => <article className="feedback" key={entry.id}>
+          <h4>{entry.pinned && '★ '}{entry.title ?? entry.preview}</h4>
+          <p>{entry.state} · {new Date(entry.created_at).toLocaleString()}</p>
+          <button disabled={busy} onClick={()=>void send({operation:'read', workspace_id:workspaceId, id:entry.id})}>
+            Show in history</button>
+          {entry.objective &&
+            <button disabled={busy} onClick={()=>void send({operation:'objective_read', workspace_id:workspaceId,
+              root_id:entry.id})}>Resume objective</button>}
+          {!compare && <form key={entry.revision} onSubmit={event=>{
+            event.preventDefault();
+            const fields=new FormData(event.currentTarget);
+            void send({operation:'organize',workspace_id:workspaceId,id:entry.id,revision:entry.revision,
+              title:String(fields.get('title')??''),pinned:fields.has('pin'),archived:fields.has('archive')});
+          }}>
+            <label>Title<input name="title" maxLength={100} defaultValue={entry.title??''} /></label>
+            <label><input name="pin" type="checkbox" defaultChecked={entry.pinned} />Pinned</label>
+            <label><input name="archive" type="checkbox" defaultChecked={entry.archived} />Archived</label>
+            <button disabled={busy}>Save organization</button>
+          </form>}
+        </article>)}
+      </details>
+      {focused && <button disabled={busy} onClick={()=>setFocused(null)}>Return to recent history</button>}
       <label>Filter recent runs<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <h3>{compare ? 'Choose two or three released answers' : 'Recent runs'}</h3>
       {!runs.length && <p>No accessible saved runs.</p>}

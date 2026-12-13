@@ -5,7 +5,7 @@ import { boundedText } from '@/server/ai/python-offline';
 import { geminiChatAvailable, geminiContextAvailable } from '@/server/ai/python-gemini-chat';
 import { relayRunEvents } from '@/server/ai/run-events';
 import {
-  objectiveView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
+  historyIndex, objectiveView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
   type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -58,7 +58,14 @@ export async function POST(request: Request) {
     const bound = (row: GeminiRun) =>
       row.workspace_id === command.workspace_id.toLowerCase() && row.actor_id === user.id;
     let data: unknown;
-    if (command.operation === 'objective_start' || command.operation === 'objective_read' || command.operation === 'objective_advance') {
+    if (command.operation === 'browse' || command.operation === 'organize') {
+      const rows = historyIndex.parse(raw);
+      if (rows.some(row => row.workspace_id !== command.workspace_id.toLowerCase() ||
+          row.actor_id !== user.id || (command.operation === 'organize' ?
+          row.id !== command.id.toLowerCase() || row.revision !== command.revision+1 :
+          row.archived !== command.archived))) return error(502);
+      data = rows;
+    } else if (command.operation === 'objective_start' || command.operation === 'objective_read' || command.operation === 'objective_advance') {
       const view = objectiveView.parse(raw);
       const expected = command.operation === 'objective_start' ? command.id : command.root_id;
       if (view.root_id !== expected.toLowerCase() || view.workspace_id !== command.workspace_id.toLowerCase() ||

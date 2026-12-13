@@ -16,6 +16,9 @@ export const geminiCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('objective_read'), root_id: id }).strict(),
   z.object({ ...scope, operation: z.literal('objective_advance'), root_id: id,
     digest: z.string().regex(/^[a-f0-9]{64}$/), consent: z.literal(true) }).strict(),
+  z.object({ ...scope, operation:z.literal('browse'), archived:z.boolean(), query:z.string().max(100) }).strict(),
+  z.object({ ...scope, operation:z.literal('organize'), id, title:z.string().max(100), pinned:z.boolean(),
+    archived:z.boolean(), revision:z.number().int().nonnegative() }).strict(),
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({ ...contextFields, operation: z.literal('context_preview') }).strict(),
   z.object({ ...contextFields, operation: z.literal('context_submit'),
@@ -172,3 +175,11 @@ export const objectiveView = z.object({
     (!v.next || (v.next.model_id === root.model_id && v.steps.every(({ run }) => run.answer_state === 'available')));
 });
 export type ObjectiveView = z.infer<typeof objectiveView>;
+
+
+export const historyIndex = z.array(z.object({
+  ...scope, id, actor_id:id, created_at:z.string(), state:z.string().max(40),
+  revision:z.number().int().nonnegative(), archived:z.boolean(), pinned:z.boolean(),
+  title:z.string().max(200).nullable(), preview:z.string().max(200), objective:z.boolean(),
+}).strict()).max(100);
+export type HistoryEntry = z.infer<typeof historyIndex>[number];

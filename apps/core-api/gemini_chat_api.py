@@ -11,7 +11,7 @@ from run_events import DurableRunEvents
 from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStart, Command, Compare, Continue, RunAction,
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
-from gemini_chat_contracts import ObjectiveStart, ObjectiveRead, ObjectiveAdvance
+from gemini_chat_contracts import Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -20,7 +20,7 @@ COMMAND=TypeAdapter(Command)
 
 def install_gemini_chat_routes(app,credentials,authenticated_user,client):
     streams = DurableRunEvents()
-    @app.post("/v1/gemini/chats",response_model=GeminiRun | list[GeminiRun] | GeminiAgentView | GeminiContextPreview | dict)
+    @app.post("/v1/gemini/chats",response_model=GeminiRun | list[GeminiRun] | list[HistoryEntry] | GeminiAgentView | GeminiContextPreview | dict)
     async def gemini_chats(request: Request,authorization: Bearer):
         if request.headers.get("content-type","").split(";",1)[0].strip().lower()!="application/json":
             raise HTTPException(400,"JSON required")
@@ -108,6 +108,15 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(409, "Gemini model configuration changed")
                     return result
 
+                if isinstance(body, (Browse, Organize)):
+                    entries = await rpc(upstream, headers, "gemini_history_index", {
+                        **params, "p_command":body.model_dump(mode="json", exclude={"workspace_id"}),
+                    }, list[HistoryEntry])
+                    if len(entries) > 100 or len({row.id for row in entries}) != len(entries):
+                        raise HTTPException(502, "Invalid history index")
+                    if isinstance(body, Organize) and (len(entries) != 1 or entries[0].revision != body.revision + 1):
+                        raise HTTPException(409, "History changed")
+                    return [bind(row, body.id if isinstance(body, Organize) else None) for row in entries]
                 if isinstance(body, (ListRuns, AgentList)):
                     rows=await rpc(upstream,headers,"list_gemini_chats",params,list[GeminiRun])
                     if len(rows)>10 or len({row.id for row in rows})!=len(rows):

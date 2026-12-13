@@ -12,6 +12,37 @@ from provider_health import AccountHealth
 class Strict(BaseModel):
     model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
 
+class Browse(Strict):
+    operation: Literal["browse"]
+    workspace_id: UUID
+    archived: bool
+    query: str = Field(max_length=100, repr=False)
+
+
+class Organize(Strict):
+    operation: Literal["organize"]
+    workspace_id: UUID
+    id: UUID
+    revision: int = Field(ge=0, le=2147483646)
+    title: str = Field(max_length=100, repr=False)
+    archived: bool
+    pinned: bool
+
+
+class HistoryEntry(Strict):
+    workspace_id: UUID
+    actor_id: UUID
+    id: UUID
+    created_at: datetime
+    state: Literal["queued","running","succeeded","failed","cancelled","reconciliation_required"]
+    title: str | None = Field(max_length=100, repr=False)
+    preview: str = Field(max_length=100, repr=False)
+    objective: bool
+    revision: int = Field(ge=0)
+    archived: bool
+    pinned: bool
+
+
 class ListRuns(Strict):
     operation: Literal["list"]
     workspace_id: UUID
@@ -202,7 +233,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 
