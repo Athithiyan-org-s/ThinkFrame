@@ -38,6 +38,7 @@ The complete file list and commit history are in [PR #90](https://github.com/Ath
 - `20261213091000_local_objective_checkpoints.sql` adds worker-only versioned checkpoints to local runs and a second permitted lease for newly submitted objectives.
 - `20261213092000_media_sample_workflow.sql` allows a bounded media header sample in the existing workflow policy.
 - `20261213093000_tool_workflow_conditions.sql` validates field-presence conditions over prior nodes on the existing PostgreSQL boundary.
+- `20261213094000_local_objective_activity.sql` adds caller-scoped local task states to the existing run projection. Internal prompts and intermediate outputs stay inside the worker checkpoint until terminal release.
 
 OpenAPI and generated database type snapshots still need to be regenerated as part of separately authorized acceptance. The TypeScript clients use their explicit response schemas for the new functionality.
 

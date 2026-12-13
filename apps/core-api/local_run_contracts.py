@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from durable_worker import DurableJob
-from local_agent import LocalPlanResult
+from local_agent import LocalPlanResult, Role, TaskId
 from provider_contracts import Message
 
 Mode = Literal["chat", "team"]
@@ -65,6 +65,12 @@ class ListRuns(Strict):
 Command = Annotated[Submit | ReadCancel | ListRuns,Field(discriminator="operation")]
 
 
+class LocalActivity(Strict):
+    id: TaskId
+    role: Role
+    state: Literal["pending", "running", "completed", "incomplete", "skipped"]
+
+
 class LocalRun(DurableJob):
     mode: Mode
     prompt: str = Field(min_length=1,max_length=4000,repr=False)
@@ -72,11 +78,18 @@ class LocalRun(DurableJob):
     parent_id: UUID | None
     expires_at: datetime
     created_at: datetime
+    activity: list[LocalActivity] | None = Field(default=None, min_length=1, max_length=3)
 
     @model_validator(mode="after")
     def result_scope(self):
         if (self.state == "succeeded") != (self.result is not None):
             raise ValueError("Invalid terminal local result")
+        if self.activity is not None and (
+            len({task.id for task in self.activity}) != len(self.activity)
+            or self.activity[-1].id != "answer"
+            or (self.state in TERMINAL and any(task.state in {"pending", "running"} for task in self.activity))
+        ):
+            raise ValueError("Invalid local activity")
         if self.result is not None:
             result = LocalPlanResult.model_validate(self.result)
             if (len(result.text.encode()) > 12000

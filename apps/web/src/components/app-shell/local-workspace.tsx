@@ -39,7 +39,7 @@ function Result({ result }: { result: DirectResult['result'] }) {
               <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{step.text}</pre>
             </section>
           ))}
-          <p>Total output tokens: {result.total_completion_tokens}</p>
+          <p>Recorded output tokens: {result.total_completion_tokens}</p>
         </>
       )}
     </div>
@@ -204,6 +204,9 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         {runs.filter((row) => row.mode === mode).map((row) => <article className="feedback" key={row.id}>
           <p role="status">{row.state.replaceAll('_', ' ')}</p>
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.prompt}</pre>
+          {active(row) && row.activity && <ul aria-label="Agent activity">
+            {row.activity.map(task=><li key={task.id}>{task.role} · {task.state}</li>)}
+          </ul>}
           {row.result && <Result result={row.result} />}
           {row.error_code && <p role="alert">{row.error_code}</p>}
           {row.parent_id && <p>Previous turn: {row.parent_id}</p>}

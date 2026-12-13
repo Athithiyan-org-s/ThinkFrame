@@ -120,6 +120,10 @@ export const localRun = z.object({
   parent_id: id.nullable(),
   expires_at: z.string(),
   created_at: z.string(),
+  activity: z.array(z.object({
+    id: taskId, role: step.shape.role,
+    state: z.enum(['pending', 'running', 'completed', 'incomplete', 'skipped']),
+  }).strict()).min(1).max(3).nullish(),
 }).strict().superRefine((row, ctx) => {
   const r = row.result;
   if (row.id !== row.resource_id ||

@@ -989,6 +989,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         result=await local_run_read(session,workspace,identifier)
         path=workspace_path(workspace,'local-runs/'+identifier)
         content='<p role="status">State: '+e(result['state'])+'</p><p>Mode: '+e(result['mode'])+'</p><h2>Message</h2><pre>'+e(result['prompt'])+'</pre>'
+        if result['state'] not in TERMINAL and result.get('activity'):
+            activity = rows(result['activity'], 3)
+            content += '<h2>Current agent activity</h2>' + listing([
+                e(item.get('role')) + ' · ' + e(item.get('state')) for item in activity
+            ])
         if result.get('result') is not None:
             data=record(result['result'])
             if data.get('model')!='thinkframe-local' or data.get('cost_status')!='local_no_provider_charge':
@@ -1001,7 +1006,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<h2>Agent activity</h2>'+listing([e(item.get('role'))+'<pre>'+e(item.get('text'))+'</pre>' for item in rows(data.get('steps'),3)])
             if data.get('incomplete_tasks'):
                 content += '<p role="status">Some specialist assignments could not be completed.</p>'
-            content+='<p>Total generated tokens: '+e(data.get('total_completion_tokens'))+' · No hosted provider charge</p>'
+            content+='<p>Recorded output tokens: '+e(data.get('total_completion_tokens'))+' · No hosted provider charge</p>'
         if result.get('error_code'):
             content+='<p role="alert">'+e(result['error_code'])+'</p>'
         if result['state'] not in TERMINAL:
@@ -1279,7 +1284,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             )
             if result.get('incomplete_tasks'):
                 stages += '<p role="status">Some specialist assignments could not be completed.</p>'
-            stages += '<p>Total generated tokens: ' + e(result['total_completion_tokens']) + '</p>'
+            stages += '<p>Recorded output tokens: ' + e(result['total_completion_tokens']) + '</p>'
         return ui(request,'Local AI response','<pre>'+e(result['text'])+'</pre><p>Output tokens: '+e(result['completion_tokens'])+' · No hosted provider charge</p>'+stages+sources+link(workspace_path(workspace_id,'local-ai'),'New local request'),row=row)
 
     @app.get('/app/workspaces/{workspace_id}/approvals')
