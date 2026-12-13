@@ -857,6 +857,15 @@ actor NativeAPI {
         return response
     }
 
+    func templateCommand(_ workspace:UUID,_ actor:UUID,_ kind:String,_ values:[String:Any]) async throws -> Data {
+        guard try await approvalIdentity()==actor else { throw APIError.denied }
+        guard let route=["library":"/v1/library","agent":"/v1/local/runs","workflow":"/v1/workflows"][kind]
+            else { throw APIError.configuration }
+        var body=values
+        body["workspace_id"]=workspace.uuidString.lowercased()
+        return try await request(endpoint("ThinkFrameAPIOrigin",path:route),method:"POST",bearer:access(),body:body)
+    }
+
     func artifactRequest(workspace: UUID, actor: UUID, values: [String:Any]) async throws -> Data {
         guard try await approvalIdentity() == actor else { throw APIError.denied }
         var body = values

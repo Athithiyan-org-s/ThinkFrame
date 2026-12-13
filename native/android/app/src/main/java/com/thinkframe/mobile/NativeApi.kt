@@ -830,6 +830,20 @@ class NativeApi(context: Context) {
         }
     }
 
+    suspend fun templateCommand(workspace:String,actor:String,kind:String,body:JSONObject):String=withContext(Dispatchers.IO){
+        mutex.withLock{
+            val bearer=access()
+            require(JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),bearer=bearer,key=publicKey())).getString("id")==actor)
+            val path=when(kind){
+                "library"->"/v1/library"
+                "agent"->"/v1/local/runs"
+                "workflow"->"/v1/workflows"
+                else->error("Unsupported command")
+            }
+            request(endpoint(BuildConfig.API_ORIGIN,path),"POST",bearer,body=body.put("workspace_id",workspace))
+        }
+    }
+
     suspend fun artifactRequest(workspace:String,actor:String,values:JSONObject):JSONObject = withContext(Dispatchers.IO) {
         mutex.withLock {
             val bearer=access()

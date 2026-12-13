@@ -34,6 +34,7 @@ function Result({ result }: { result: DirectResult['result'] }) {
       {'steps' in result && (
         <>
           <h4>Agent activity</h4>
+          {result.structured && <p>Explicit deliverables supplied the plan. No planning inference was used.</p>}
           {result.incomplete_tasks && (
             <p role="status">{result.incomplete_tasks.length} assignments could not be completed.</p>
           )}
