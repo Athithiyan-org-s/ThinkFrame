@@ -66,7 +66,20 @@ struct LocalCitation: Decodable {
     let ordinal: Int?
 }
 
+struct LocalPolicy: Codable, Equatable {
+    static let specialties = ["analyze","outline","compose","critique"]
+    var roles = specialties
+    var support_tokens = 768
+    var parallelism = 2
+
+    var valid: Bool {
+        Set(roles).count == roles.count && roles.allSatisfy { Self.specialties.contains($0) }
+            && (0...768).contains(support_tokens) && (1...2).contains(parallelism)
+    }
+}
+
 struct LocalRun: Decodable, Identifiable {
+    let policy: LocalPolicy?
     let knowledge_refs: [LocalCitation]?
     let activity: [ObjectiveActivity]?
     let id: UUID
@@ -82,7 +95,8 @@ struct LocalRun: Decodable, Identifiable {
     let error_code: String?
     var active: Bool { state == "queued" || state == "running" }
     func validate(workspace: UUID) throws {
-        guard id == resource_id, workspace_id == workspace, kind == "local_chat",
+        guard policy.map({ $0.valid && mode == "team" }) ?? true,
+              id == resource_id, workspace_id == workspace, kind == "local_chat",
               (knowledge_refs?.count ?? 0) <= 6,
               knowledge_refs?.allSatisfy({ ref in
                 ref.kind == "memory" || (ref.kind == "document" && (0...511).contains(ref.ordinal ?? -1)
@@ -388,17 +402,26 @@ actor NativeAPI {
         for row in values { try row.validate(workspace: workspace) }
         return values
     }
-    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false) async throws -> LocalRun {
+    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false, collection: String = "", policy: LocalPolicy? = nil) async throws -> LocalRun {
         guard ["chat","team"].contains(mode), !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               prompt.utf8.count <= (mode == "team" ? 2000 : 4000), mode == "chat" || parent == nil else { throw APIError.configuration }
         var body: [String: Any] = ["operation":"submit","id":id.uuidString.lowercased(),"mode":mode,"prompt":prompt,"max_output":256]
         body["use_documents"] = documents
         body["use_memories"] = memories
+        if let policy {
+            guard mode == "team", policy.valid else { throw APIError.configuration }
+            body["policy"] = ["roles":policy.roles, "support_tokens":policy.support_tokens,
+                              "parallelism":policy.parallelism] as [String:Any]
+        }
+        if documents && !collection.isEmpty {
+            guard collection.count <= 80 else { throw APIError.configuration }
+            body["collection"] = collection
+        }
         if let parent { body["parent_id"] = parent.uuidString.lowercased() }
         let data = try await localRunRequest(workspace: workspace, values: body)
         let row = try JSONDecoder().decode(LocalRun.self, from: data)
         try row.validate(workspace: workspace)
-        guard row.id == id, row.mode == mode, row.parent_id == parent, row.prompt == prompt,
+        guard row.id == id, row.mode == mode, row.policy == policy, row.parent_id == parent, row.prompt == prompt,
               (documents || memories) == !(row.knowledge_refs ?? []).isEmpty,
               row.knowledge_refs?.allSatisfy({ $0.kind == "document" ? documents : memories }) ?? true else { throw APIError.invalidResponse }
         return row

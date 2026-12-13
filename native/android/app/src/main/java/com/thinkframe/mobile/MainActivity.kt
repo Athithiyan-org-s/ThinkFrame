@@ -156,6 +156,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
 @Composable
 fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack: () -> Unit) {
     val scope=rememberCoroutineScope()
+    var policy by remember(workspace.id) { mutableStateOf(LocalPolicy()) }
+    var collection by remember(workspace.id) { mutableStateOf("") }
     var documents by remember(workspace.id) { mutableStateOf(false) }
     var memories by remember(workspace.id) { mutableStateOf(false) }
     var history by remember(workspace.id) { mutableStateOf(emptyList<LocalRun>()) }
@@ -216,12 +218,39 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
             RunNotificationControl(runAlerts){runAlerts=it}
             if (available && workspace.role!="viewer") {
                 Row { Checkbox(team,{team=it;parent=null;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy); Text("Adaptive local team") }
+                if(team) {
+                    Text("Allowed specialists")
+                    LocalPolicy.specialties.forEach { role ->
+                        Row {
+                            Checkbox(role in policy.roles,{ checked ->
+                                policy=policy.copy(roles=LocalPolicy.specialties.filter { if(it==role)checked else it in policy.roles })
+                                pendingId=java.util.UUID.randomUUID().toString()
+                            },enabled=!busy)
+                            Text(role)
+                        }
+                    }
+                    Text("Support tokens up to "+policy.supportTokens)
+                    Slider(value=policy.supportTokens.toFloat(),valueRange=0f..768f,steps=11,enabled=!busy,onValueChange={
+                        policy=policy.copy(supportTokens=it.toInt());pendingId=java.util.UUID.randomUUID().toString()
+                    })
+                    Row {
+                        Checkbox(policy.parallelism==2,{ parallel ->
+                            policy=policy.copy(parallelism=if(parallel)2 else 1)
+                            pendingId=java.util.UUID.randomUUID().toString()
+                        },enabled=!busy)
+                        Text("Allow two independent specialists in parallel")
+                    }
+                    Text("Zero support tokens or no roles requests one direct answer.")
+                }
                 if (parent!=null) {
                     Text("Continuing previous turn")
                     OutlinedButton({parent=null;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy) { Text("Start new chat") }
                 }
                 if(parent==null){
                     Row { Checkbox(documents,{documents=it;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy);Text("Retrieve visible documents") }
+                    if(documents)OutlinedTextField(collection,{
+                        if(it.length<=80){collection=it;pendingId=java.util.UUID.randomUUID().toString()}
+                    },label={Text("Collection name (blank for all)")},enabled=!busy)
                     Row { Checkbox(memories,{memories=it;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy);Text("Use visible memories") }
                     if(documents||memories)Text("Requires local semantic retrieval. Saved responses can retain excerpts after expiry.")
                 }
@@ -231,8 +260,8 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                         busy=true
                         try {
                             api.submitLocalRun(workspace.id,pendingId,prompt,if(team)"team" else "chat",parent,
-                                parent==null&&documents,parent==null&&memories)
-                            documents=false; memories=false
+                                parent==null&&documents,parent==null&&memories,collection.trim(),if(team)policy else null)
+                            documents=false; memories=false; collection=""
                             prompt="";parent=null;pendingId=java.util.UUID.randomUUID().toString()
                             reload()
                         } catch(e:kotlinx.coroutines.CancellationException) { throw e }

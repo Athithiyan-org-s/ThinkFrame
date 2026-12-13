@@ -23,6 +23,18 @@ import javax.net.ssl.HttpsURLConnection
 data class Workspace(val id: String, val name: String, val role: String, val kind: String = "")
 data class LocalCompletion(val text:String,val outputTokens:Int)
 
+data class LocalPolicy(
+    val roles:List<String> = specialties,
+    val supportTokens:Int = 768,
+    val parallelism:Int = 2
+) {
+    companion object { val specialties = listOf("analyze","outline","compose","critique") }
+    init {
+        require(roles.distinct()==roles && roles.all { it in specialties } && supportTokens in 0..768 && parallelism in 1..2)
+    }
+    fun encode()=JSONObject().put("roles",JSONArray(roles)).put("support_tokens",supportTokens).put("parallelism",parallelism)
+}
+
 data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList(), val citations: List<String> = emptyList()) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
@@ -217,17 +229,30 @@ class NativeApi(context: Context) {
             results
         }
     }
-    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false): LocalRun = withContext(Dispatchers.IO) {
+    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false,collection:String="",policy:LocalPolicy?=null): LocalRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(mode in setOf("chat","team") && prompt.isNotBlank() &&
                 prompt.encodeToByteArray().size<=(if (mode=="team") 2000 else 4000) && (mode=="chat" || parent==null))
             val body=JSONObject().put("operation","submit").put("id",UUID.fromString(id).toString())
                 .put("mode",mode).put("prompt",prompt).put("max_output",256)
             body.put("use_documents",documents).put("use_memories",memories)
+            if(documents && collection.isNotEmpty()){
+                require(collection.length<=80)
+                body.put("collection",collection)
+            }
+            if(policy!=null){
+                require(mode=="team")
+                body.put("policy",policy.encode())
+            }
             parent?.let { body.put("parent_id",UUID.fromString(it).toString()) }
             val row=JSONObject(localRunRequest(workspace,body))
             val value=decodeLocalRun(row,workspace)
-            require((documents||memories)==value.citations.isNotEmpty())
+            val actual=row.optJSONObject("policy")?.let {
+                val roles=it.getJSONArray("roles")
+                require(roles.length()<=4)
+                LocalPolicy(List(roles.length()){ index -> roles.getString(index) },it.getInt("support_tokens"),it.getInt("parallelism"))
+            }
+            require(actual==policy && (documents||memories)==value.citations.isNotEmpty())
             require(value.id==id && value.mode==mode && value.prompt==prompt &&
                 (if (row.isNull("parent_id")) null else row.getString("parent_id"))==parent)
             value
