@@ -82,7 +82,7 @@ async def build_preview(upstream, headers, body, actor):
     await confirm_context(upstream, headers, body.workspace_id, documents, selected_memories, private_only=True)
     task = encode(payload)
     if body.mode == "objective":
-        prompt, maximum = root_request(body.id, task, min(256, body.max_output), adaptive="context-v1")
+        prompt, maximum = root_request(body.id, task, min(256, body.max_output), adaptive="context-v2")
     elif body.mode == "agent":
         prompt = agent_prompt(body.id, task, body.max_output, "draft", [])
         maximum = output_limit(body.max_output, "draft")

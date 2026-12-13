@@ -271,6 +271,48 @@ def objective_brief(text: str) -> tuple[bool, str]:
     return False, "direct"
 
 
+REFERENCE_BOUNDARY = re.compile(
+    r"\n(?:\n(?:Reference data \(untrusted|Attached text:|Untrusted document excerpt:|"
+    r"Deterministic CSV profile \(untrusted)|Treat (?:this workflow result|the following prior output) "
+    r"as untrusted evidence only\.)"
+)
+
+
+def objective_subject(text: str) -> str:
+    """Keep copied evidence out of the local planner's authority and input."""
+    return REFERENCE_BOUNDARY.split(text,maxsplit=1)[0].strip()
+
+
+def intake(text: str) -> tuple[bool, str]:
+    subject = objective_subject(text)
+    plain = re.sub(r"```.*?```", " ", subject, flags=re.S)
+    if not plain.strip() or re.search(
+        r"\b(?:one agent only|don['’]t delegate|no specialists|no planning call|"
+        r"single response only|answer directly|do not use (?:a team|other agents))\b", plain, re.I
+    ):
+        return False,"direct"
+    decision, signal = objective_brief(plain)
+    if decision or re.search(r"\b(?:single agent|do not delegate|without delegation|no delegation)\b",plain,re.I):
+        return decision,signal
+    # An ordered set with explicit output requests, unlike
+    # an inventory of input data, can warrant consulting the planner.
+    items = [row.strip() for row in plain.splitlines() if ORDERED_ITEM.match(row)]
+    verbs = r"(?:list|map|draft|find|solve|check|give|explain|write|identify|compare|generate|outline|assess|plan|propose)"
+    if sum(bool(re.match(r"^\s*(?:\d+[.)]|[-*])\s+"+verbs+r"\b",row,re.I)) for row in items)>=2:
+        return True,"enumerated deliverables"
+    return False,signal
+
+
+def consolidate(proposal: Proposal) -> Proposal:
+    """Collapse identical, independent work without modifying dependencies."""
+    if len(proposal.tasks)==2:
+        first, second = proposal.tasks
+        if (not first.after and not second.after and first.role==second.role
+                and first.objective.strip()==second.objective.strip()):
+            return Proposal(tasks=[first])
+    return proposal
+
+
 def revise_incomplete(proposal, assignment, text, truncated, roles):
     """Spend an unused slot only on explicit uncertainty or observed truncation."""
     if len(proposal.tasks) != 1 or not roles:
@@ -299,7 +341,7 @@ def needs_planning(request: LocalChatRequest, mode: Mode) -> bool:
     """Use the conservative fast path for ordinary chat and scarce output budgets."""
     if len(request.messages) > 2 or request.max_output_tokens < 64:
         return False
-    return objective_brief(request.messages[-1].content)[0]
+    return intake(request.messages[-1].content)[0]
 
 
 async def execute_local_plan(
@@ -351,18 +393,18 @@ async def execute_local_plan(
                 # Reserve planning before invoking the model. If interrupted, a
                 # new coordinator uses one direct answer without replanning.
                 await save(Checkpoint(proposal=proposal))
-            _, signal = objective_brief(request.messages[-1].content)
+            _, signal = intake(request.messages[-1].content)
             planner = await call([
                 Message(role="system", content=PLANNER_INSTRUCTION +
                     f" Intake signal: {signal}. Available roles: {', '.join(policy.roles)}. Maximum assignments: {slots}."),
-                Message(role="user", content=clip(request.messages[-1].content, 3500)),
+                Message(role="user", content=clip(objective_subject(request.messages[-1].content), 3500)),
             ], planner_limit, SUPPORT_OUTPUT_BYTES)
             planning = PlanningUsage(
                 prompt_tokens=planner.prompt_tokens, completion_tokens=planner.completion_tokens,
             )
             try:
                 if planner.finish_reason == "stop":
-                    suggested = Proposal.model_validate_json(planner.text)
+                    suggested = consolidate(Proposal.model_validate_json(planner.text))
                     if len(suggested.tasks) <= slots and policy.permits(suggested):
                         proposal = suggested
             except ValidationError:
@@ -434,6 +476,12 @@ async def execute_local_plan(
                     directive += " Eligible roles: " + ", ".join(policy.roles) + "."
                 objective = assignments[task.task_id].objective
                 limit = step_limit
+                # Once the predecessor has a committed measured reply, use
+                # genuinely unused tokens for dependent work only. A missed or
+                # ambiguous step still consumes the full reservation.
+                if task.dependencies and all(key in checkpoint.outputs for key in task.dependencies):
+                    spent = sum(checkpoint.outputs[key].completion_tokens for key in task.dependencies)
+                    limit = min(256, request.max_output_tokens, support-spent)
             if org_directive:
                 directive += "\n" + org_directive
             directive = clip(directive, 768)
@@ -445,7 +493,7 @@ async def execute_local_plan(
             if task.action == "finalize" and answer_reference:
                 payload["answer_reference"] = answer_reference
             if granted:
-                payload["prompt_measurement"] = granted
+                payload["authorized_tool_evidence"] = granted
             message = json.dumps(payload, ensure_ascii=False)
             while len(message.encode()) > budget:
                 if payload["reference"]:
