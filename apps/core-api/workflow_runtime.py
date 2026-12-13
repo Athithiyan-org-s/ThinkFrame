@@ -13,12 +13,19 @@ def enabled():
     return os.getenv("THINKFRAME_WORKFLOWS_ENABLED") == "true"
 
 
+class FieldCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    node: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
+    field: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+
+
 class Node(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
     tool: ToolName
     input: str | None = Field(default=None, max_length=8192, repr=False)
     from_node: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,39}$")
+    when: FieldCondition | None = None
 
     @model_validator(mode="after")
     def source(self):
@@ -41,7 +48,8 @@ class WorkflowPlan(BaseModel):
     def graph(self):
         seen = set()
         for node in self.plan:
-            if node.id in seen or (node.from_node is not None and node.from_node not in seen):
+            if (node.id in seen or (node.from_node is not None and node.from_node not in seen)
+                    or (node.when is not None and node.when.node not in seen)):
                 raise ValueError("Invalid workflow dependency")
             seen.add(node.id)
         raw = json.dumps([n.model_dump(exclude_none=True) for n in self.plan], ensure_ascii=False)
@@ -78,6 +86,11 @@ def make_workflow_handler(rpc,store,worker_id):
 
         results = {}
         for node in context.plan:
+            if (node.when and (results[node.when.node].get("skipped") is True
+                               or node.when.field not in results[node.when.node])
+                    or node.from_node and results[node.from_node].get("skipped") is True):
+                results[node.id] = {"skipped": True}
+                continue
             raw = node.input if node.input is not None else json.dumps(
                 results[node.from_node],sort_keys=True,separators=(",",":"),ensure_ascii=False
             )

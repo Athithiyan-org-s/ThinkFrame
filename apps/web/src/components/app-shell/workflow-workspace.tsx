@@ -3,7 +3,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
 import {planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,workflowCatalog,type WorkflowCatalog,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
 
-type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string;filename?:string};
+type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string;filename?:string;conditionNode?:string;conditionField?:string};
 async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Promise<unknown>{
   const response=await fetch(schedule?'/api/ai/workflow-schedules':'/api/ai/workflows',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(command),cache:'no-store',signal:AbortSignal.timeout(17000)
@@ -72,7 +72,12 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
   };
   const plan=()=>planSchema.parse(nodes.map((node,i)=>{
     const source=nodes.findIndex(n=>n.key===node.source);
-    return {id:'node_'+(i+1),tool:node.tool,...(node.source?{from_node:'node_'+(source+1)}:{input:node.input})};
+    const condition=nodes.findIndex(n=>n.key===node.conditionNode);
+    return {
+      id:'node_'+(i+1),tool:node.tool,
+      ...(node.source?{from_node:'node_'+(source+1)}:{input:node.input}),
+      ...(node.conditionNode?{when:{node:'node_'+(condition+1),field:node.conditionField??''}}:{}),
+    };
   }));
   const submit=(scheduled:boolean)=>{
     if(unconfirmed)return;
@@ -124,6 +129,7 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
           setConsent(false);
           setNodes(template.plan.map(node=>({
             key:node.id,tool:node.tool,source:node.from_node??'',input:node.input??'',
+            conditionNode:node.when?.node,conditionField:node.when?.field,
           })));
         }}>{template.title} · v{template.version}</button>
       </li>)}</ul>
@@ -151,7 +157,20 @@ export default function WorkflowWorkspace({workspaceId,schedules,mediaOnly=false
               </select></label>
               {!node.source&&<label>Input <textarea value={node.input} maxLength={8192} onChange={e=>edit(node.key,{input:e.target.value})}/></label>}
             </>}
-        {!mediaOnly&&<button disabled={nodes.length===1} onClick={()=>{setConsent(false);setNodes(old=>old.filter(n=>n.key!==node.key).map(n=>n.source===node.key?{...n,source:''}:n));}}>Remove step {i+1}</button>}
+        {!mediaOnly&&i>0&&<fieldset>
+          <legend>Run condition</legend>
+          <label>Require a result field from <select value={node.conditionNode??''}
+            onChange={e=>edit(node.key,{conditionNode:e.target.value})}>
+            <option value="">Always run</option>
+            {nodes.slice(0,i).map((prior,j)=><option key={prior.key} value={prior.key}>Step {j+1}</option>)}
+          </select></label>
+          {node.conditionNode&&<label>Field name <input value={node.conditionField??''} maxLength={40}
+            onChange={e=>edit(node.key,{conditionField:e.target.value})}/></label>}
+        </fieldset>}
+        {!mediaOnly&&<button disabled={nodes.length===1} onClick={()=>{setConsent(false);setNodes(old=>old.filter(n=>n.key!==node.key).map(n=>({
+          ...n,source:n.source===node.key?'':n.source,
+          conditionNode:n.conditionNode===node.key?'':n.conditionNode,
+        })));}}>Remove step {i+1}</button>}
       </fieldset>)}
       {!mediaOnly&&<button disabled={nodes.length>=8} onClick={()=>{const key='draft'+counter.current++;setConsent(false);setNodes(old=>[...old,{key,tool:'sha256',source:old[old.length-1].key,input:''}]);}}>Add step</button>}
       <button disabled={mediaOnly&&!nodes[0]?.input} onClick={()=>submit(false)}>

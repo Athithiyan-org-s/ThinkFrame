@@ -8,12 +8,16 @@ export const workflowNode = z.object({
   tool: z.enum(toolNames),
   input: z.string().max(8192).nullable().optional(),
   from_node: nodeName.nullable().optional(),
+  when: z.object({
+    node: nodeName,
+    field: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),
+  }).strict().optional(),
 }).strict().refine(n => (typeof n.input === 'string') !== (typeof n.from_node === 'string'))
   .refine(n => n.tool !== 'media_info' || (typeof n.input === 'string' && /^(?:[0-9a-f]{2}){8,4096}$/.test(n.input)));
 export const planSchema = z.array(workflowNode).min(1).max(8).superRefine((plan, ctx) => {
   const seen = new Set<string>();
   for (const node of plan) {
-    if (seen.has(node.id) || (node.from_node && !seen.has(node.from_node))) {
+    if (seen.has(node.id) || (node.from_node && !seen.has(node.from_node)) || (node.when && !seen.has(node.when.node))) {
       ctx.addIssue({code: 'custom', message: 'Invalid node dependency'});
     }
     seen.add(node.id);
