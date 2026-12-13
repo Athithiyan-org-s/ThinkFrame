@@ -169,10 +169,13 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         setComparison(geminiHistory.parse(raw));
       } else if (input.operation === 'cancel') {
         geminiCancel.parse(raw);
-      } else if (input.operation === 'forget') {
+      } else if (input.operation === 'forget' || input.operation === 'forget_thread') {
         if (!geminiForget.parse(raw).removed) throw new Error('Not removed');
         setObjective(null); setIndex([]); setFocused(null); setThread(null); setEditing(null); setSource(null); setConsent(false);
-        setRuns((previous) => previous.filter((row) => row.id !== input.id));
+        setSelected([]);
+        if(input.operation==='forget_thread'){
+          setRuns([]);setPrompt('');setNotice('Retained conversation removed. Usage records remain.');
+        } else setRuns((previous) => previous.filter((row) => row.id !== input.id));
         setComparison([]);
       } else {
         const row = geminiRun.parse(raw);
@@ -313,6 +316,11 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
             <label><input name="archive" type="checkbox" defaultChecked={entry.archived} />Archived</label>
             {entry.turn_count>1 && <label><input name="all" type="checkbox" />Apply title, pin and archive to all {entry.turn_count} retained turns, including hidden results</label>}
             <button disabled={busy}>Save organization</button>
+            {!entry.objective && entry.turn_count>1 && entry.turn_count<=100 && <button type="button" disabled={busy} onClick={()=>{
+              if(window.confirm('Permanently delete all '+entry.turn_count+' retained conversation turns, including archived results? Usage and audit records remain. Active, unsettled or linked objectives cannot be removed together.'))
+                void send({operation:'forget_thread',id:entry.id,workspace_id:workspaceId,conversation_stamp:entry.conversation_stamp,
+                  turn_count:entry.turn_count,consent:true});
+            }}>Delete conversation</button>}
           </form>}
         </article>)}
       </details>

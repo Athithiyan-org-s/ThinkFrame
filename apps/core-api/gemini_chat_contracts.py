@@ -96,6 +96,15 @@ class ThreadPage(Strict):
     source_id: UUID
     offset: int = Field(default=0, strict=True, ge=0, le=90)
 
+class ForgetThread(Strict):
+    operation: Literal["forget_thread"]
+    id: UUID
+    workspace_id: UUID
+    conversation_stamp: str = Field(pattern="^[a-f0-9]{32}$")
+    turn_count: int = Field(ge=1, le=100)
+    consent: Literal[True]
+
+
 class RunAction(Strict):
     operation: Literal["read","cancel","forget"]
     workspace_id: UUID
@@ -280,7 +289,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 

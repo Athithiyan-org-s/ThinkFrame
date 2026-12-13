@@ -102,7 +102,7 @@ export async function POST(request: Request) {
       data = rows;
     } else if (command.operation === 'cancel') {
       data = geminiCancel.parse(raw);
-    } else if (command.operation === 'forget') {
+    } else if (command.operation === 'forget' || command.operation === 'forget_thread') {
       data = geminiForget.parse(raw);
     } else {
       const row = geminiRun.parse(raw);
