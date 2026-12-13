@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from knowledge_context import authorize_workspace
+from local_agent import AgentPolicy
 from local_inference import enabled as inference_enabled
 from local_run_contracts import local_database
 from offline_api import Bearer, rpc
@@ -21,6 +22,7 @@ class Record(BaseModel):
 
 
 class AgentPreset(Record):
+    policy: AgentPolicy | None = None
     objective: str = Field(min_length=1, max_length=2000, repr=False)
     max_output: int = Field(strict=True, ge=1, le=512)
 

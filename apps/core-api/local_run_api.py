@@ -170,11 +170,17 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                         if not refs:
                             raise HTTPException(409, "No matching references")
                         await confirm_context(upstream, headers, body.workspace_id, docs, memories)
+                    if body.policy:
+                        data = bind(await rpc(upstream, headers, "submit_agent_objective",
+                            {**submission, "p_policy":body.policy.model_dump(), "p_refs":refs or None}, LocalRun))
+                    elif refs:
                         data = bind(await rpc(upstream, headers, "submit_local_with_context",
                                               {**submission, "p_refs":refs}, LocalRun))
                     else:
                         data = bind(await rpc(upstream, headers, "submit_local_ai_run", {
                             **submission, "p_parent":str(body.parent_id) if body.parent_id else None}, LocalRun))
+                    if data.policy != body.policy:
+                        raise HTTPException(409, "Agent policy changed")
                     if [ref.model_dump(mode="json", exclude_none=True) for ref in data.knowledge_refs or []] != refs:
                         raise HTTPException(409, "Reference binding changed")
                     if (data.mode,data.prompt,data.max_output,data.parent_id)!=(body.mode,body.prompt,body.max_output,body.parent_id):

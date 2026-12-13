@@ -6,6 +6,11 @@ const mode = z.enum(['chat', 'team']);
 const prompt = z.string().min(1).max(8000);
 const maxOutput = z.number().int().min(1).max(512);
 
+export const agentPolicy=z.object({
+  roles:z.array(z.enum(['analyze','outline','compose','critique'])).max(4),
+  support_tokens:z.number().int().min(0).max(768),parallelism:z.number().int().min(1).max(2),
+}).strict().refine(p=>new Set(p.roles).size===p.roles.length);
+export type AgentPolicy=z.infer<typeof agentPolicy>;
 const answerGrant = z.object({ agent: z.enum(['answer','analyze','compose','outline','critique']), tool: z.enum(['sha256','text_stats']) }).strict();
 export type ToolAgent = z.infer<typeof answerGrant>['agent'];
 export const toolHistory=z.array(answerGrant.extend({
@@ -23,12 +28,12 @@ export const localCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('tool_history') }).strict(),
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({
-    ...scope, operation: z.literal('submit'), id, mode,
+    ...scope, operation: z.literal('submit'), id, mode, policy:agentPolicy.optional(),
     collection:z.string().min(1).max(80).optional(), use_documents:z.boolean().optional(), use_memories:z.boolean().optional(),
     prompt: prompt.max(4000), max_output: maxOutput, parent_id: id.nullable(),
   }).strict(),
   z.object({
-    ...scope, operation: z.literal('direct'), mode, prompt, grant: answerGrant.optional(),
+    ...scope, operation: z.literal('direct'), mode, policy:agentPolicy.optional(), prompt, grant: answerGrant.optional(),
     collection:z.string().min(1).max(80).optional(), max_output: maxOutput, use_documents: z.boolean(), use_memories: z.boolean(),
     task: z.enum(['research','coding','documents','data','creative']).optional(), data_csv: z.string().max(16384).optional(),
   }).strict(),
@@ -120,6 +125,7 @@ export const directResult = z.object({
 export type DirectResult = z.infer<typeof directResult>;
 
 export const localRun = z.object({
+  policy:agentPolicy.nullish(),
   id,
   workspace_id: id,
   actor_id: id,

@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from durable_worker import DurableJob
-from local_agent import LocalPlanResult, Role, TaskId
+from local_agent import AgentPolicy, LocalPlanResult, Role, TaskId
 from provider_contracts import Message
 
 Mode = Literal["chat", "team"]
@@ -34,6 +34,7 @@ class Strict(BaseModel):
 
 
 class Submit(Strict):
+    policy: AgentPolicy | None = None
     operation: Literal["submit"]
     id: UUID
     workspace_id: UUID
@@ -49,6 +50,8 @@ class Submit(Strict):
     def bounds(self):
         if not self.prompt.strip() or len(self.prompt.encode()) > (2000 if self.mode == "team" else 4000):
             raise ValueError("Invalid prompt")
+        if self.policy and self.mode != "team":
+            raise ValueError("Agent settings require a team objective")
         if self.parent_id and (self.use_documents or self.use_memories):
             raise ValueError("Select either conversation history or new references")
         if self.parent_id == self.id or (self.mode == "team" and self.parent_id is not None):
@@ -117,6 +120,7 @@ class KnowledgeRef(Strict):
 
 
 class LocalRun(DurableJob):
+    policy: AgentPolicy | None = None
     knowledge_refs: list[KnowledgeRef] | None = Field(default=None, min_length=1, max_length=6)
     mode: Mode
     prompt: str = Field(min_length=1,max_length=4000,repr=False)
@@ -147,6 +151,7 @@ class LocalRun(DurableJob):
 
 
 class Context(Strict):
+    policy: AgentPolicy | None = None
     id: UUID
     workspace_id: UUID
     actor_id: UUID

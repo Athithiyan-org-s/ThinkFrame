@@ -15,7 +15,7 @@ from knowledge_api import Citation, Document, Memory
 from local_tasks import Task, DataProfile, profile_csv, profile_reference, task_instruction
 from knowledge_context import authorize_workspace, live_rows, visible_context, confirm_context
 from durable_worker import JobFailure
-from local_agent import LocalPlanResult, execute_direct_objective
+from local_agent import AgentPolicy, LocalPlanResult, execute_direct_objective
 from local_run_contracts import local_database
 from local_inference import LocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, enabled
 from offline_api import Bearer, rpc
@@ -67,6 +67,7 @@ class ToolActivity(AnswerToolGrant):
 
 
 class ContextChatRequest(LocalChatRequest):
+    policy: AgentPolicy | None = None
     grant: AnswerToolGrant | None = None
     collection: str | None = Field(default=None, min_length=1, max_length=80)
     use_documents: StrictBool = False
@@ -80,6 +81,7 @@ class DirectCommand(BaseModel):
     """Browser-compatible local execution command; Python owns routing and bounds."""
     model_config = ConfigDict(extra="forbid")
     operation: Literal["direct"]
+    policy: AgentPolicy | None = None
     grant: AnswerToolGrant | None = None
     workspace_id: UUID
     mode: Literal["chat", "team"]
@@ -93,6 +95,8 @@ class DirectCommand(BaseModel):
 
     @model_validator(mode="after")
     def bounds(self):
+        if self.policy and self.mode != "team":
+            raise ValueError("Agent settings require a team objective")
         context = self.use_documents or self.use_memories
         size = len(self.prompt.encode("utf-8"))
         if not self.prompt.strip() or size > (2000 if self.mode == "team" else 8000):
@@ -337,7 +341,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     return reference
 
                 result = await execute_direct_objective(runtime, request, mode=body.mode,
-                                                        reauthorize=authorize, tool_for=tool_for if body.grant else None)
+                                                        reauthorize=authorize, policy=body.policy, tool_for=tool_for if body.grant else None)
                 return ContextChatResult(result=result, documents=refs, memory_ids=[row.id for row in mems],data_profile=profile,tool_activity=activity)
         except (ToolUnavailable, JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
             raise HTTPException(503, "Local context execution unavailable") from None
@@ -355,7 +359,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
                 workspace_id=command.workspace_id, messages=messages,
                 max_output_tokens=command.max_output, mode=command.mode,
                 use_documents=command.use_documents, use_memories=command.use_memories, collection=command.collection,
-                task=command.task, data_csv=command.data_csv, grant=command.grant), authorization)
+                task=command.task, data_csv=command.data_csv, grant=command.grant, policy=command.policy), authorization)
         else:
             result = ContextChatResult(result=await local_chat(LocalChatRequest(
                 workspace_id=command.workspace_id, messages=messages,

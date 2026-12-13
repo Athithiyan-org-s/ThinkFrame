@@ -101,7 +101,7 @@ def make_handler(rpc,store,worker_id):
             result = await execute_local_plan(runtime, LocalChatRequest(
                 workspace_id=job.workspace_id, messages=context.messages,
                 max_output_tokens=context.max_output,
-            ), mode=context.mode, reauthorize=authorize, initial=initial, save=save,
+            ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
                 delegate=delegate if distributed() else None)
         except WorkerUnavailable:
             # The fenced checkpoint may have committed before transport failed.

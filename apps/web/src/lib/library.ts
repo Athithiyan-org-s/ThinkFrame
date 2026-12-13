@@ -1,3 +1,4 @@
+import { agentPolicy } from './local-ai';
 import { z } from 'zod';
 import { planSchema } from './workflows';
 
@@ -10,7 +11,7 @@ const target = { ...scope, id: uuid, revision: z.number().int().min(0).max(100) 
 const offset = z.number().int().min(0).max(30000).optional();
 export const contentSchema = z.union([
   z.object({ plan: planSchema }).strict(),
-  z.object({ objective: z.string().min(1).max(2000), max_output: z.number().int().min(1).max(512) }).strict(),
+  z.object({ policy:agentPolicy.optional(), objective: z.string().min(1).max(2000), max_output: z.number().int().min(1).max(512) }).strict(),
   z.object({ studio: z.enum(['creative','documents','coding','research','data']), text: z.string().min(1).max(12000) }).strict(),
 ]);
 const asset = {

@@ -8,10 +8,11 @@ import { watchRun } from '@/lib/run-events';
 import { streamLocalChat } from '@/lib/local-token-stream';
 import {
   localHistory, localRun, localCancel, localForget, directResult,
-  type LocalRun, type LocalCommand, type DirectResult,
+  type AgentPolicy, type LocalRun, type LocalCommand, type DirectResult,
 } from '@/lib/local-ai';
 
 type Mode = 'chat' | 'team';
+const defaultPolicy:AgentPolicy={roles:['analyze','outline','compose','critique'],parallelism:2,support_tokens:768};
 const active = (row: LocalRun) => row.state === 'queued' || row.state === 'running';
 
 async function command(input: LocalCommand, signal?: AbortSignal) {
@@ -52,6 +53,8 @@ function Result({ result }: { result: DirectResult['result'] }) {
 export default function LocalWorkspace({ workspaceId, mode, durable, semantic }: {
   workspaceId: string; mode: Mode; durable: boolean; semantic: boolean;
 }) {
+  const [policy,setPolicy]=useState<AgentPolicy>(defaultPolicy);
+  const settings=mode==='team'?{policy}:{};
   const [agent,setAgent]=useState<ToolAgent>('answer');
   const [tool, setTool] = useState<AnswerTool | ''>('');
   const [runs, setRuns] = useState<LocalRun[]>([]);
@@ -163,9 +166,9 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
       <p>{mode === 'team' ? 'Let ThinkFrame select and coordinate local specialists when the objective benefits from delegation.' : 'Chat with the configured local model.'} No hosted inference is used.</p>
       {notice && <p role="alert">{notice}</p>}
       {mode === 'team' && <ProjectLibrary workspaceId={workspaceId} kind="agent" disabled={busy}
-        read={() => ({objective:prompt, max_output:maximum})} open={value => {
+        read={() => ({objective:prompt, max_output:maximum,policy})} open={value => {
           if ('objective' in value) {
-            setPrompt(value.objective); setMaximum(value.max_output); setParent(null);
+            setPolicy(value.policy??defaultPolicy); setPrompt(value.objective); setMaximum(value.max_output); setParent(null);
             setTool(''); setDocuments(false); setMemories(false); setDirect(null);
           }
         }} />}
@@ -177,19 +180,33 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         }
         setDirect(null);
         if (save && durable) {
-          void send({ operation: 'submit', workspace_id: workspaceId,
+          void send({ ...settings, operation: 'submit', workspace_id: workspaceId,
             id: crypto.randomUUID(), mode, prompt, max_output: maximum, parent_id: parent,
             use_documents: documents, use_memories: memories,
             ...(documents && collection.trim() ? {collection:collection.trim()} : {}) });
         } else if (mode === 'chat' && !documents && !memories && !tool) {
           void sendStream();
         } else {
-          void send({ operation: 'direct', workspace_id: workspaceId,
+          void send({ ...settings, operation: 'direct', workspace_id: workspaceId,
             mode, prompt, ...(tool ? { grant:{agent, tool} } : {}), max_output: maximum, use_documents: documents, use_memories: memories,
             ...(documents && collection.trim() ? {collection:collection.trim()} : {}) });
           setTool('');
         }
       }}>
+        {mode==='team' && <fieldset disabled={busy}>
+          <legend>Specialist policy</legend>
+          {defaultPolicy.roles.map(role=><label key={role}>
+            <input type="checkbox" checked={policy.roles.includes(role)} onChange={e=>setPolicy({...policy,
+              roles:e.target.checked?[...policy.roles,role]:policy.roles.filter(item=>item!==role)})}/>{role}
+          </label>)}
+          <label>Shared planning and specialist token limit
+            <input type="number" required min={0} max={768} value={policy.support_tokens}
+              onChange={e=>setPolicy({...policy,support_tokens:Number(e.target.value)})}/>
+          </label>
+          <label><input type="checkbox" checked={policy.parallelism===2}
+            onChange={e=>setPolicy({...policy,parallelism:e.target.checked?2:1})}/>Allow parallel assignments</label>
+          <p>No roles or a budget below 256 selects one answer agent. Its output limit is separate.</p>
+        </fieldset>}
         {durable && <label><input type="checkbox" checked={save} disabled={busy}
           onChange={(event) => { setTool(''); setSave(event.target.checked); setParent(null); setDocuments(false); setMemories(false); }} /> Save as a durable local run</label>}
         {parent && <p>Continuing one saved turn. <button type="button" disabled={busy} onClick={() => setParent(null)}>Start new chat</button></p>}
@@ -237,7 +254,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
           </p>)}
           {row.parent_id && <p>Previous turn: {row.parent_id}</p>}
           {!active(row) && row.mode === mode && <button type="button" disabled={busy} onClick={() => {
-            setPrompt(row.prompt); setMaximum(row.max_output); setSave(true); setTool('');
+            setPolicy(row.policy??defaultPolicy); setPrompt(row.prompt); setMaximum(row.max_output); setSave(true); setTool('');
             setDocuments(false); setMemories(false); setParent(null);
           }}>Edit or regenerate as a new run</button>}
           {active(row) ? <button type="button" disabled={busy} onClick={() => {
