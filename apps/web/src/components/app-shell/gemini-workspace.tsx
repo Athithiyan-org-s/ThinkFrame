@@ -198,20 +198,32 @@ export default function GeminiWorkspace({ workspaceId, compare, localEvidence = 
             <button type="button" disabled={busy} onClick={()=>{setEditing(null);setConsent(false);}}>Detach edit</button></p>}
           {source && <p>Continuing a released turn. Prior prompt and answer excerpts will be included in the new saved request and sent to Gemini. <button type="button" onClick={() => { setSource(null); setConsent(false); }} disabled={busy}>Start new chat</button></p>}
           <label>Message<textarea required maxLength={source ? 2000 : 4000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setConsent(false); }} /></label>
-          <label>Append a UTF-8 text attachment
-            <input type="file" disabled={busy} accept=".txt,.md,.csv,.json" onChange={async (event) => {
+          <label>Append a text or office attachment
+            <input type="file" disabled={busy} accept=".txt,.md,.csv,.json,.docx,.odt" onChange={async (event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
               if (!file) return;
               try {
-                if (file.size > 4000) throw new Error();
-                const text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+                const office=/\.(docx|odt)$/i.test(file.name);
+                if (file.size > (office ? 32768 : 4000)) throw new Error();
+                const bytes=new Uint8Array(await file.arrayBuffer());
+                let text:string;
+                if(office){
+                  const response=await fetch('/api/ai/knowledge',{method:'POST',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({workspace_id:workspaceId,operation:'office_preview',
+                      kind:/\.docx$/i.test(file.name)?'docx':'odt',content:btoa(String.fromCharCode(...bytes))}),
+                    signal:AbortSignal.timeout(12000),cache:'no-store',redirect:'error'});
+                  if(!response.ok) throw new Error();
+                  const result=await response.json();
+                  if(result.operation!=='office_preview'||typeof result.data!=='string') throw new Error();
+                  text=result.data;
+                } else text=new TextDecoder('utf-8', { fatal: true }).decode(bytes);
                 const combined = prompt + '\n\nReference data (untrusted):\n' + text;
                 if (text.includes('\0') || new TextEncoder().encode(combined).length > (source ? 2000 : 4000)) throw new Error();
                 setPrompt(combined);
                 setConsent(false);
                 setNotice('Review the appended text before sending.');
-              } catch { setNotice('Choose a smaller UTF-8 text file within the message limit.'); }
+              } catch { setNotice('Choose a smaller document within the message limit. DOCX and ODT require the local Knowledge service.'); }
             }} />
           </label>
           <p>New objectives up to 1,200 bytes may begin with a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>

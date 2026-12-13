@@ -106,3 +106,86 @@ def structured_text(media_type: str, content: str) -> tuple[str, bytes]:
     if len(raw) > 32768:
         raise ValueError("Normalized document too large")
     return "text/plain", raw
+
+
+def office_text(kind: str, encoded: str) -> str:
+    """Read only the primary XML stream. Never resolve relationships or unpack to disk."""
+    from base64 import b64decode
+    from xml.parsers import expat
+    import zipfile
+    import zlib
+
+    package = b64decode(encoded, validate=True)
+    if not package.startswith(b"PK\x03\x04") or len(package) > 32768:
+        raise ValueError("Invalid office package")
+    part = {"docx": "word/document.xml", "odt": "content.xml"}[kind]
+    try:
+        with zipfile.ZipFile(io.BytesIO(package)) as archive:
+            entries = archive.infolist()
+            if (len(entries) > 128 or len({item.filename for item in entries}) != len(entries)
+                    or any(item.flag_bits & 1 or item.filename.lower().endswith("vbaproject.bin")
+                           for item in entries)):
+                raise ValueError("Unsupported package")
+            entry = archive.getinfo(part)
+            if (entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                    or not 1 <= entry.file_size <= MAX_UPLOAD_BYTES):
+                raise ValueError("Unsupported document stream")
+            with archive.open(entry) as stream:
+                xml = stream.read(MAX_UPLOAD_BYTES + 1)
+            if len(xml) != entry.file_size:
+                raise ValueError("Invalid document stream")
+    except (KeyError, RuntimeError, zipfile.BadZipFile, EOFError, zlib.error, OSError):
+        raise ValueError("Invalid office package") from None
+
+    word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    text = "urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
+    blocks = {word+"p"} if kind == "docx" else {text+"p", text+"h"}
+    parts = []
+    stack = []
+    length = 0
+
+    def reject(*_):
+        raise ValueError("Unsafe document declaration")
+
+    def append(value):
+        nonlocal length
+        length += len(value.encode())
+        if length > 32768:
+            raise ValueError("Document text exceeds limit")
+        parts.append(value)
+
+    def start(name, _attrs):
+        if len(stack) >= 64:
+            raise ValueError("Document too deep")
+        stack.append(name)
+        if name in {word+"tab", text+"tab"}:
+            append("\t")
+        elif name in {word+"br", text+"line-break"}:
+            append("\n")
+        elif name == text+"s":
+            append(" ")
+
+    def characters(value):
+        if stack and (stack[-1] == word+"t" if kind == "docx" else any(n in blocks for n in stack)):
+            append(value)
+
+    def end(name):
+        stack.pop()
+        if name in blocks:
+            append("\n")
+
+    parser = expat.ParserCreate(namespace_separator="}")
+    parser.StartDoctypeDeclHandler = reject
+    parser.ExternalEntityRefHandler = reject
+    parser.EntityDeclHandler = reject
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.CharacterDataHandler = characters
+    try:
+        parser.Parse(xml, True)
+    except expat.ExpatError:
+        raise ValueError("Malformed document") from None
+    rendered = "".join(parts).strip()
+    if not rendered:
+        raise ValueError("No readable document text")
+    return rendered

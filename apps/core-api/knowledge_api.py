@@ -9,7 +9,8 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from knowledge_ingestion import structured_text, extract_chunks, offline_embedding, OFFLINE_EMBEDDING_VERSION
+from knowledge_context import authorize_workspace
+from knowledge_ingestion import office_text, structured_text, extract_chunks, offline_embedding, OFFLINE_EMBEDDING_VERSION
 from offline_api import Bearer, rpc
 from offline_contracts import offline_enabled
 from semantic_embeddings import semantic_enabled, embedding_version, embed
@@ -22,6 +23,12 @@ class KnowledgeCommand(BaseModel):
 
 class KnowledgeList(KnowledgeCommand):
     operation: Literal["documents", "ingests", "memories", "filing"]
+
+
+class OfficePreview(KnowledgeCommand):
+    operation: Literal["office_preview"]
+    kind: Literal["docx", "odt"]
+    content: str = Field(min_length=1, max_length=43692, repr=False)
 
 
 class KnowledgeIngest(KnowledgeCommand):
@@ -64,7 +71,7 @@ class KnowledgeForget(KnowledgeCommand):
     id: UUID
 
 
-Command = Annotated[FileDocument | KnowledgeList | KnowledgeIngest | KnowledgeReindex | KnowledgeSearch | KnowledgeRemember | KnowledgeForget,
+Command = Annotated[OfficePreview | FileDocument | KnowledgeList | KnowledgeIngest | KnowledgeReindex | KnowledgeSearch | KnowledgeRemember | KnowledgeForget,
                     Field(discriminator="operation")]
 
 
@@ -111,8 +118,8 @@ class Memory(KnowledgeRecord):
 
 
 class KnowledgeResponse(KnowledgeRecord):
-    operation: Literal["filing","file","documents","ingests","memories","ingest","reindex","search","remember","forget_document","forget_memory"]
-    data: list[Filing] | list[Document] | list[IngestStatus] | list[Citation] | list[Memory] | IngestStatus | UUID | bool
+    operation: Literal["office_preview","filing","file","documents","ingests","memories","ingest","reindex","search","remember","forget_document","forget_memory"]
+    data: list[Filing] | list[Document] | list[IngestStatus] | list[Citation] | list[Memory] | IngestStatus | UUID | bool | str
 
 
 def install_knowledge_routes(app,credentials,authenticated_user,client):
@@ -125,7 +132,14 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
         op=body.operation
         try:
             async with asyncio.timeout(10),client(origin) as upstream:
-                await authenticated_user(upstream,headers)
+                actor = await authenticated_user(upstream,headers)
+                if isinstance(body, OfficePreview):
+                    await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                    try:
+                        text = await asyncio.to_thread(office_text, body.kind, body.content)
+                    except ValueError:
+                        raise HTTPException(400, "Invalid, protected or oversized office document") from None
+                    return KnowledgeResponse(operation=op, data=text)
                 if isinstance(body,KnowledgeList):
                     name,shape={
                         "filing":("list_knowledge_filing",list[Filing]),

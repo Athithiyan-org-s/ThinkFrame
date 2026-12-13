@@ -5,6 +5,7 @@ const visibility = z.enum(['private', 'workspace']);
 const id = z.string().uuid();
 const timestamp = z.string().datetime({ offset: true });
 export const knowledgeCommandSchema = z.discriminatedUnion('operation', [
+  workspace.extend({operation:z.literal('office_preview'),kind:z.enum(['docx','odt']),content:z.string().min(1).max(43692)}).strict(),
   workspace.extend({operation:z.literal('filing')}).strict(),
   workspace.extend({operation:z.literal('file'),document_id:id,collection:z.string().min(1).max(80).nullable()}).strict(),
   workspace.extend({ operation: z.literal('documents') }).strict(),
@@ -85,6 +86,7 @@ export const memorySchema = z
   })
   .strict();
 export const knowledgeResponseSchema = z.discriminatedUnion('operation', [
+  z.object({operation:z.literal('office_preview'),data:z.string().min(1).max(32768)}).strict(),
   z.object({operation:z.literal('filing'),data:z.array(z.object({document_id:id,collection:z.string().min(1).max(80)}).strict()).max(100)}).strict(),
   z.object({operation:z.literal('file'),data:z.boolean()}).strict(),
   z
