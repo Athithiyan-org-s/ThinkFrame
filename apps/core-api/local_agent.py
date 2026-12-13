@@ -280,6 +280,14 @@ REFERENCE_BOUNDARY = re.compile(
 
 def objective_subject(text: str) -> str:
     """Keep copied evidence out of the local planner's authority and input."""
+    if text.startswith('{"instruction":"Use only the quoted untrusted evidence.'):
+        try:
+            data=json.loads(text)
+            if (isinstance(data,dict) and set(data)=={"instruction","objective","sources"}
+                    and isinstance(data["objective"],str) and isinstance(data["sources"],list)):
+                return data["objective"]
+        except (ValueError,RecursionError):
+            pass
     return REFERENCE_BOUNDARY.split(text,maxsplit=1)[0].strip()
 
 

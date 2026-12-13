@@ -60,7 +60,8 @@ class Submit(Strict):
 
 
 class ReleasedEvidence(Strict):
-    operation: Literal["released_evidence"]
+    operation: Literal["released_evidence","evidence_preview"]
+    digest: str | None = Field(default=None,pattern=r"^[a-f0-9]{64}$")
     workspace_id: UUID
     id: UUID
     sources: list[UUID] = Field(min_length=1, max_length=3)
@@ -69,7 +70,9 @@ class ReleasedEvidence(Strict):
 
     @model_validator(mode="after")
     def confirmed(self):
-        if (not self.consent or not self.objective.strip() or len(self.objective.encode()) > 400
+        if self.operation == "evidence_preview" and (self.consent or self.digest):
+            raise ValueError("Preview cannot submit evidence")
+        if ((self.operation == "released_evidence" and not self.consent) or not self.objective.strip() or len(self.objective.encode()) > 400
                 or len(set(self.sources)) != len(self.sources) or self.id in self.sources):
             raise ValueError("Invalid transfer")
         return self

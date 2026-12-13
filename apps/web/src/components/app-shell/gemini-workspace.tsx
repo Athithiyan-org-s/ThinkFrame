@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { localRun } from '@/lib/local-ai';
+import { evidencePreview, localRun } from '@/lib/local-ai';
 import { watchRun } from '@/lib/run-events';
 import {
   routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
@@ -412,29 +412,35 @@ function LocalSynthesis({workspaceId,sources}:{workspaceId:string;sources:string
   const [task,setTask]=useState(sources.length>1 ? 'Compare the answers and explain material differences.' : 'Review the answer for unsupported claims.');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
-  const pending=useRef<string|null>(null);
+  const [preview,setPreview]=useState<ReturnType<typeof evidencePreview.parse>|null>(null);
+  const [saved,setSaved]=useState(false);
   async function transfer(){
-    if (busy || !task.trim()) return;
-    const id=pending.current??crypto.randomUUID();
-    pending.current=id;
-    setBusy(true);
+    if (busy || !task.trim() || saved) return;
+    const id=preview?.id??crypto.randomUUID();
+    setBusy(true);setNotice('');
     try{
       const response=await fetch('/api/ai/local',{method:'POST',cache:'no-store',signal:AbortSignal.timeout(16000),
         headers:{'Content-Type':'application/json'},body:JSON.stringify({
-          operation:'released_evidence',id,workspace_id:workspaceId,sources,objective:task,consent:true,
+          id,workspace_id:workspaceId,sources,objective:task,
+          ...(preview?{operation:'released_evidence',digest:preview.digest,consent:true}
+            :{operation:'evidence_preview',consent:false}),
         })});
       if(!response.ok)throw Error();
-      const row=localRun.parse((await response.json()).data);
-      setNotice('Local objective saved · '+row.id);
-    }catch{setNotice('Transfer unconfirmed. Check local history. An unchanged retry uses the same ID.');}
+      const data=(await response.json()).data;
+      if(!preview){setPreview(evidencePreview.parse(data));return;}
+      const row=localRun.parse(data);
+      if(row.id!==id||row.prompt!==preview.prompt||row.actor_id!==preview.actor_id)throw Error();
+      setSaved(true);setNotice('Local objective saved · '+row.id);
+    }catch{setNotice(preview?'Transfer unconfirmed. Check local history. An unchanged retry uses the same ID.':'Preview unavailable. Check source retention and release.');}
     finally{setBusy(false);}
   }
   return <details><summary>Continue on the local model</summary>
-    <p>This saves excerpts of the released answers in a local team run. No local data is sent to Gemini.</p>
+    <p>Preview the copy before saving a local team run. Removing the original does not erase the copy. No data is sent to Gemini.</p>
     <label>Objective (400 UTF-8 bytes)<textarea maxLength={400} value={task} disabled={busy}
-      onChange={event=>{pending.current=null;setTask(event.target.value);setNotice('');}} /></label>
-    <button type="button" onClick={()=>void transfer()} disabled={busy || !task.trim() || new TextEncoder().encode(task).length>400}>
-      Copy excerpts and queue local analysis</button>
+      onChange={event=>{setPreview(null);setSaved(false);setTask(event.target.value);setNotice('');}} /></label>
+    {preview&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.prompt}</pre>}
+    <button type="button" onClick={()=>void transfer()} disabled={busy || saved || !task.trim() || new TextEncoder().encode(task).length>400}>
+      {preview?'Authorize this copy and queue local analysis':'Preview exact excerpts'}</button>
     <p role="status">{notice}</p>
     <a href="/app/local-ai">Local activity and cancellation</a>
   </details>;

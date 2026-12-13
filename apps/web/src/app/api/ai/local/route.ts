@@ -5,7 +5,7 @@ import { boundedText } from '@/server/ai/python-offline';
 import { localMode } from '@/server/ai/python-local';
 import { relayRunEvents } from '@/server/ai/run-events';
 import {
-  toolHistory, localCommand, localRun, localHistory, localCancel, localForget,
+  evidencePreview, toolHistory, localCommand, localRun, localHistory, localCancel, localForget,
   directResult, type LocalRun,
 } from '@/lib/local-ai';
 
@@ -54,7 +54,15 @@ export async function POST(request: Request) {
     const bound = (row: LocalRun) =>
       row.workspace_id === command.workspace_id.toLowerCase() && row.actor_id === user.id;
     let data: unknown;
-    if (command.operation === 'tool_history') {
+    if (command.operation==='evidence_preview') {
+      const preview=evidencePreview.parse(raw);
+      const evidence=JSON.parse(preview.prompt);
+      if(preview.actor_id!==user.id||preview.workspace_id!==command.workspace_id.toLowerCase()||
+          preview.id!==command.id.toLowerCase()||evidence.objective!==command.objective||
+          evidence.sources.length!==command.sources.length||
+          command.sources.some((id,i)=>evidence.sources[i]?.id!==id.toLowerCase())) return error(502);
+      data=preview;
+    } else if (command.operation === 'tool_history') {
       const rows=toolHistory.parse(raw);
       if(rows.some(row=>row.workspace_id!==command.workspace_id.toLowerCase()||row.actor_id!==user.id))return error(502);
       data=rows;

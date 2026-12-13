@@ -1,5 +1,7 @@
 """Bounded caller-scoped local job submission and history."""
 import asyncio
+import hashlib
+import hmac
 import json
 from durable_worker import DurableJob
 from gemini_chat_contracts import GeminiRun, caller_allowed
@@ -132,6 +134,16 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                     }, excerpts, maximum_bytes=2000)
                     if not all(source["excerpt"].strip() for source in sources):
                         raise HTTPException(413, "Insufficient evidence budget")
+                    stamp = hashlib.sha256(json.dumps(
+                        [str(actor),str(body.workspace_id),str(body.id),prompt,512],separators=(",",":")
+                    ).encode()).hexdigest()
+                    if body.operation=="evidence_preview":
+                        return {"workspace_id":body.workspace_id,"actor_id":actor,"id":body.id,
+                                "digest":stamp,"prompt":prompt}
+                    if body.digest is not None and not hmac.compare_digest(stamp,body.digest):
+                        raise HTTPException(409,"Evidence changed. Review a new preview.")
+                    if await authenticated_user(upstream,headers)!=actor or not caller_allowed(actor,body.workspace_id):
+                        raise HTTPException(403,"Evidence scope changed")
                     body = Submit(operation="submit", workspace_id=body.workspace_id, id=body.id,
                                   mode="team", prompt=prompt, max_output=512)
                 if isinstance(body, WorkflowObjective):
