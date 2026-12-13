@@ -45,6 +45,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
     var savedRuns by remember { mutableStateOf(false) }
     var gemini by remember { mutableStateOf(false) }
     var approvals by remember { mutableStateOf(false) }
+    var boards by remember { mutableStateOf(false) }
     var draftOpen by remember { mutableStateOf(false) }
     var liveID by remember { mutableStateOf<String?>(null) }
     var liveJob by remember { mutableStateOf<Job?>(null) }
@@ -99,6 +100,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             }
         } else if (draftOpen) {
             DraftPanel(api,checkNotNull(selected),{value->prompt=value;answer="";draftOpen=false}) { draftOpen=false }
+        } else if (boards) {
+            Boards(api,checkNotNull(selected).id) { boards=false }
         } else if (approvals) {
             ApprovalPanel(api,checkNotNull(selected)) { approvals=false }
         } else if (gemini) {
@@ -111,6 +114,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             Text("Role: ${workspace.role}")
             OutlinedButton({ selected = null; prompt = ""; answer = "" }, enabled = !busy) { Text("Back to workspaces") }
             if (workspace.kind=="organization") OutlinedButton({ approvals=true },enabled=!busy){Text("Organization approvals")}
+            if(workspace.kind=="organization" && workspace.role!="viewer") OutlinedButton({boards=true},enabled=!busy){Text("Projects")}
             OutlinedButton({ gemini = true }, enabled = !busy) { Text("Gemini connection and chat") }
             OutlinedButton({ savedRuns = true }, enabled = !busy) { Text("Saved local AI and team runs") }
             if(workspace.role!="viewer")OutlinedButton({draftOpen=true},enabled=!busy){Text("Private device draft")}

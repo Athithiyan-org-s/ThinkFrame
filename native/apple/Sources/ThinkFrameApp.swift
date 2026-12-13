@@ -92,6 +92,7 @@ struct WorkspaceView: View {
             if membership.workspaces?.kind == "organization" {
                 Section("Organization sharing") {
                     NavigationLink("Approvals") { ApprovalView(api: api, membership: membership) }
+                    if membership.role != "viewer" { NavigationLink("Projects") { Boards(api:api, workspace:membership.id) } }
                 }
             }
             Section("Gemini") {
