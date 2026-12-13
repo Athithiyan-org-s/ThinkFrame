@@ -30,7 +30,7 @@ export async function POST(request:Request){
     const response=await fetch(new URL('/v1/local/chat-stream',privateCoreOrigin(process.env.PYTHON_CORE_URL??'')),{
       method:'POST',redirect:'error',cache:'no-store',
       headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'text/event-stream','Accept-Encoding':'identity'},
-      body:JSON.stringify({workspace_id:command.workspace_id,request_id:command.request_id,
+      body:JSON.stringify({adaptive:true,workspace_id:command.workspace_id,request_id:command.request_id,
         messages:[{role:'user',content:command.prompt}],max_output_tokens:command.max_output}),
       signal:AbortSignal.any([request.signal,AbortSignal.timeout(85000)]),
     });

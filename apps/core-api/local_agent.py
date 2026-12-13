@@ -262,6 +262,7 @@ async def execute_local_plan(
     answer_reference: str | None = None,
     policy: AgentPolicy | None = None,
     tool_for: Callable[[str], Awaitable[str | None]] | None = None,
+    stream_answer: Callable[[LocalChatRequest], Awaitable[LocalChatResult]] | None = None,
     delegate: Callable[[str, LocalChatRequest], Awaitable[LocalChatResult]] | None = None,
 ) -> LocalPlanResult:
     if (mode not in ("chat", "team") or request.messages[-1].role != "user"
@@ -274,7 +275,9 @@ async def execute_local_plan(
             prompt = LocalChatRequest(
                 workspace_id=request.workspace_id, messages=messages, max_output_tokens=limit,
             )
-            if delegate and node:
+            if stream_answer and max_bytes == MAX_RESULT_BYTES:
+                result = await stream_answer(prompt)
+            elif delegate and node:
                 result = await delegate(node, prompt)
             else:
                 result = await runtime.execute(prompt)
@@ -297,6 +300,10 @@ async def execute_local_plan(
     if checkpoint is None:
         proposal, planning = Proposal(tasks=[]), None
         if slots and needs_planning(request, mode):
+            if save:
+                # Reserve planning before invoking the model. If interrupted, a
+                # new coordinator uses one direct answer without replanning.
+                await save(Checkpoint(proposal=proposal))
             planner = await call([
                 Message(role="system", content=PLANNER_INSTRUCTION +
                     f" Available roles: {', '.join(policy.roles)}. Maximum assignments: {slots}."),

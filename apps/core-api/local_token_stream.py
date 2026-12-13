@@ -13,7 +13,9 @@ from uuid import UUID
 import httpx
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import ConfigDict
+from pydantic import ConfigDict, StrictBool
+from durable_worker import JobFailure
+from local_agent import execute_local_plan, needs_planning
 
 from local_inference import LocalChatRequest, LocalChatResult, LocalUnavailable, MODEL, ORIGIN, enabled, model_token
 from local_run_contracts import local_database
@@ -29,6 +31,7 @@ MAX_TEXT = 32768
 class StreamRequest(LocalChatRequest):
     model_config = ConfigDict(extra="forbid", frozen=True)
     request_id: UUID
+    adaptive: StrictBool = False
 
 
 def pairs(items):
@@ -166,6 +169,48 @@ async def generate(runtime, body: StreamRequest) -> AsyncIterator[str | LocalCha
         raise LocalUnavailable("LOCAL_STREAM_UNAVAILABLE") from None
 
 
+async def objective_stream(runtime, body, reauthorize):
+    """Expose only synthesis deltas. Keep specialist output in the validated terminal projection."""
+    if not body.adaptive or len(body.messages) != 1 or not needs_planning(body, "chat"):
+        async with aclosing(generate(runtime,body)) as stream:
+            async for value in stream:
+                yield value
+        return
+
+    queue = asyncio.Queue(maxsize=8)
+
+    async def synthesize(prompt):
+        request = StreamRequest(**prompt.model_dump(), request_id=body.request_id)
+        async with aclosing(generate(runtime, request)) as stream:
+            async for row in stream:
+                if isinstance(row, str):
+                    await queue.put(row)
+                else:
+                    return row
+        raise LocalUnavailable("LOCAL_STREAM_INTERRUPTED")
+
+    async def run():
+        try:
+            result = await execute_local_plan(runtime, body, mode="chat",
+                                              reauthorize=reauthorize, stream_answer=synthesize)
+            await queue.put(result)
+        except Exception:
+            await queue.put(None)
+
+    producer = asyncio.create_task(run())
+    try:
+        while True:
+            value = await queue.get()
+            if value is None:
+                raise JobFailure("LOCAL_STREAM_INTERRUPTED")
+            yield value
+            if isinstance(value, LocalChatResult):
+                return
+    finally:
+        producer.cancel()
+        await asyncio.gather(producer, return_exceptions=True)
+
+
 def frame(event, value):
     return ("event: "+event+"\ndata: "+json.dumps(value,ensure_ascii=True,
             allow_nan=False,separators=(",",":"))+"\n\n").encode("ascii")
@@ -215,7 +260,7 @@ def install_local_stream(app, runtime, credentials, authenticated_user, client):
                 async with asyncio.timeout(68),client(origin) as upstream:
                     await authorize(upstream,actor)
                     last=monotonic()
-                    async with aclosing(generate(runtime,body)) as stream:
+                    async with aclosing(objective_stream(runtime,body,lambda: authorize(upstream,actor))) as stream:
                         async for value in stream:
                             if await request.is_disconnected():
                                 return
@@ -230,9 +275,9 @@ def install_local_stream(app, runtime, credentials, authenticated_user, client):
                                 yield frame("delta",{**binding,"sequence":sequence,"text":value})
                             else:
                                 yield frame("complete",{**binding,"sequence":sequence,
-                                    "result":value.model_dump(mode="json")})
+                                    "result":value.model_dump(mode="json",exclude_none=True)})
                                 return
-            except (LocalUnavailable,HTTPException,TimeoutError,httpx.HTTPError,ValueError,TypeError,AttributeError):
+            except (JobFailure,LocalUnavailable,HTTPException,TimeoutError,httpx.HTTPError,ValueError,TypeError,AttributeError):
                 yield frame("unavailable",{**binding,"code":"LOCAL_STREAM_INTERRUPTED"})
         return StreamingResponse(events(),media_type="text/event-stream",headers={
             "Cache-Control":"no-store, no-transform","X-Accel-Buffering":"no","X-Content-Type-Options":"nosniff",

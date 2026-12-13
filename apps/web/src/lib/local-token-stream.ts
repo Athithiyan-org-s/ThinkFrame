@@ -41,7 +41,7 @@ export async function streamLocalChat(input:{workspace_id:string;request_id:stri
         }else if(event.startsWith('event: complete\ndata: ')){
           const row=complete.parse(JSON.parse(event.slice('event: complete\ndata: '.length)));
           binding(row);
-          if('steps' in row.result||row.result.text!==text||!text.trim()||
+          if(row.result.text!==text||!text.trim()||
             row.result.completion_tokens>input.max_output||
             row.result.prompt_tokens+row.result.completion_tokens>4096)
             throw Error('Invalid terminal result');
