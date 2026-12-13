@@ -239,3 +239,7 @@ Scheduled Rust follow-ups use a separate expiring authorization reference bound 
 ### Scheduled branches and scoped reads
 
 A branch is an explicitly authorized dependency edge within a saved schedule. Each objective still uses adaptive intake. A receipt and child admission commit together. A missing predecessor cannot be replaced with a later job using the same ID. Tool steps consume the original retained answer through the worker lease. The metadata research grant is confined to one matching role in one request. A new repository lookup must reproduce the reviewed snapshot before any data enters local model context. Agent-generated arguments cannot change the account, network target or fields.
+
+### Reservation and start semantics
+
+A distributed consumer receives a short-lived opaque claim before the ledger releases the assignment. A second consumer may reserve abandoned work once while no start has succeeded. The start transition rechecks parent lease, checkpoint, membership, input authorization, worker and fence. After start the system will only collect committed evidence or record missing work. It never assumes that a timed-out call did nothing. For dependent local assignments, a predecessor's known completion count can free unused support tokens. Uncertain attempts retain their full charge. Per-call ceilings and the separate final response reserve remain unchanged.

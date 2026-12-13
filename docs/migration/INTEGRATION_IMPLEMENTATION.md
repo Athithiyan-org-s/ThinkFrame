@@ -249,3 +249,18 @@ Use a disposable local Supabase instance with an approved private storage bucket
 Provide THINKFRAME_SPEECH_MODEL and THINKFRAME_SPEECH_MANIFEST using the existing approved model provenance schema. A reviewed Wav2Vec2 CTC safetensors checkpoint, matching vocabulary, tokenizer and 16 kHz feature extractor are required. Language support depends on that checkpoint. No weights are included or downloaded. The recognizer accepts uncompressed 16-bit PCM WAV, 8–48 kHz, mono or stereo, 0.25–20 seconds and at most 4 MiB. It rejects silence and unusable output. Results are model estimates. Jobs have a three-minute deadline, two attempts, one active admission per actor and workspace, and a 20-job rolling daily cap. Only the current private source version permits reads. Transcript erasure preserves accounting. Results expire after 24 hours and a running worker removes expired terminal records in batches. Worker metrics use optional loopback port 8065. Keep the worker running until expiration has drained on shutdown.
 
 Activation, platform acceptance and operation remain separate. No new CI workflow was authored in this continuation. No verification commands, migration application, hosted data changes, model execution, payments or rollout were performed.
+
+### Continuation after 8950ab5
+
+| Commit | Integrated source | Dependencies |
+| --- | --- | --- |
+| a47d8df | Owner-entered per-seat terms on closed statements, quoted monthly total, administrator readback, export and void history. All pro formas have zero due. | 20261213155000_internal_quotes.sql after reporting documents. Retains both owner write gates. No rate, payment instrument or plan activation is configured. |
+| 10826ec | A specialist first reserves an identity. A current, unexpired start releases the prompt. An unused reservation can move once. | 20261213160000_specialist_reservations.sql after 20261213140000 and the local specialist ledger. Upgrade SQL before consumers. |
+| 382de29 | Local Terraform definitions for the standalone Next BFF, restricted CPU speech service, worker secret mounts and dashboard coverage | Separate approved image digests, local Supabase and model provenance. See infra/terraform/local/README.md. |
+| 2003e77 | Evidence boundaries for intent analysis, explicit direct requests, duplicate assignment elimination, transfer of measured unused capacity to dependent local calls | Preserve earlier hosted intake policies. New roots use bounded-v5 or context-v2. |
+| 933e0ae | Mobile library controls for private plain text, filing, reindexing, text and vector search, citations, preference retention and deletion | Existing authorized Knowledge API and ingestion and embedding workers |
+| 483d87a | Research, Coding, Documents, Data and Creative mobile interfaces, CSV profile, optional document references, private text revisions, browsing and export | Existing local context and version library APIs over the HTTPS gateway |
+
+A specialist reservation lasts at most eight seconds, within the existing assignment expiry. A consumer that obtained a start may have invoked inference and cannot be reassigned. Legacy claims remain atomic. Roll back the consumer first. Retain the migration and terminal task records. A commercial quote is an estimate entered by the workspace owner. It never grants entitlements or requests payment. Voiding preserves the original terms. Roll back application code before removing new commands from service.
+
+No automated validation or acceptance was performed. The [changed files](CONTINUATION_FILES.md) are grouped by commit. The [phase ledger](../ROADMAP.md) tracks remaining work.

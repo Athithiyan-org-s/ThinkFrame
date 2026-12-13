@@ -682,3 +682,51 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## 234e42f Register the caller-scoped adaptive schedule and private speech RPCs
 
 - `apps/core-api/offline_api.py`
+
+## a47d8df Add owner-authored seat pricing scenarios and audited pro forma records without payment activation
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `apps/web/src/app/api/ai/workspace-statement/route.ts`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `apps/web/src/lib/execution-policy.ts`
+- `supabase/migrations/20261213155000_internal_quotes.sql`
+
+## 10826ec Reassign abandoned specialist reservations before releasing input or starting inference
+
+- `apps/core-api/specialist_worker.py`
+- `supabase/migrations/20261213160000_specialist_reservations.sql`
+
+## 382de29 Expose private speech metrics and provision optional loopback Next and speech services in Terraform
+
+- `apps/core-api/ops_dashboard.py`
+- `compose.metrics.speech.yaml`
+- `docs/operations/POLYGLOT_RUNTIME_RUNBOOK.md`
+- `infra/terraform/local/README.md`
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/speech.tf`
+- `infra/terraform/local/variables.tf`
+
+## 2003e77 Exclude attached evidence from intake, collapse redundant assignments and reclaim measured support tokens
+
+- `apps/core-api/gemini_context.py`
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/local_agent.py`
+
+## 933e0ae Manage private documents, indexing, collections, passage citations and expiring memories from mobile
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/KnowledgePanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/KnowledgeView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## 483d87a Connect five native studios to adaptive local execution, cited results and versioned artifact editing
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/StudioPanel.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/Studios.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
