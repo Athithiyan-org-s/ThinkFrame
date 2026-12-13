@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { evidencePreview, localRun } from '@/lib/local-ai';
+import ConversationArchive from './conversation-archive';
 import { watchRun } from '@/lib/run-events';
 import {
   routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
@@ -296,6 +297,12 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
           <button disabled={busy}>Search</button>
         </form>
         <p>Archiving changes this index only. Saved runs still expire under the existing retention policy.</p>
+        {!compare && <ConversationArchive key={workspaceId} workspace={workspaceId} entries={index}
+          command={command} disabled={busy} append={text=>{
+            const combined=prompt+'\n\nReference data (untrusted):\n'+text;
+            if(text.includes('\0') || new TextEncoder().encode(combined).length>(source?2000:4000))return false;
+            setPrompt(combined);setConsent(false);setRecover(false);return true;
+          }}/>}
         {index.map(entry => <article className="feedback" key={entry.id}>
           <h4>{entry.pinned && '★ '}{entry.title ?? entry.preview}</h4>
           <p>{entry.state} · {new Date(entry.created_at).toLocaleString()}</p>
