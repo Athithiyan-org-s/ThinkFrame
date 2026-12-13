@@ -27,6 +27,8 @@ data class LocalRun(val id: String,val mode: String,val state: String,val prompt
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
+data class PendingRequest(val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String)
+data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
     val maxOutput: Int, val answerState: String, val answer: String?, val outputTokens: Int?, val error: String?,val actor: String) {
@@ -287,9 +289,49 @@ class NativeApi(context: Context) {
                 .also { require(it.id==id) }
         }
     }
+    private fun decodeObjective(data: JSONObject, workspace: String, id: String): GeminiObjective {
+        require(data.getString("workspace_id")==workspace && data.getString("root_id")==id)
+        val rows=data.getJSONArray("steps")
+        require(rows.length() in 1..4)
+        val steps=List(rows.length()) { i ->
+            val item=rows.getJSONObject(i)
+            val run=decodeGeminiRun(item.getJSONObject("run"),workspace)
+            require(run.actor==data.getString("actor_id"))
+            item.getString("node") to run
+        }
+        val root=steps.first().second
+        require(root.id==id && steps.all { it.second.model==root.model })
+        val state=data.getString("status")
+        val task=data.getString("task")
+        require(state in setOf("waiting","ready","blocked","completed") && task.encodeToByteArray().size in 1..1200)
+        val next=data.optJSONObject("next")?.let { row ->
+            val digest=row.getString("digest")
+            val prompt=row.getString("prompt")
+            val max=row.getInt("max_output")
+            require(steps.all { it.second.answerState=="available" } && row.getString("model_id")==root.model)
+            require(digest.matches(Regex("[a-f0-9]{64}")) && prompt.encodeToByteArray().size in 1..4000 && max in 1..512)
+            PendingRequest(row.getString("role"),root.model,prompt,max,digest)
+        }
+        require((state=="ready")==(next!=null))
+        return GeminiObjective(id,task,state,steps,next)
+    }
+    suspend fun objective(workspace:String,root:String,approvedDigest:String?=null):GeminiObjective = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val body=JSONObject().put("operation","objective_read").put("root_id",root)
+            if(approvedDigest!=null) body.put("operation","objective_advance").put("digest",approvedDigest).put("consent",true)
+            decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
+        }
+    }
     suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean): GeminiRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(consent && prompt.isNotBlank() && prompt.encodeToByteArray().size in 1..4000)
+            if(prompt.encodeToByteArray().size<=1200){
+                val start=JSONObject().put("operation","objective_start").put("id",id)
+                    .put("task",prompt).put("max_output",256).put("consent",true)
+                val view=decodeObjective(JSONObject(geminiRequest(workspace,start)),workspace,id)
+                require(view.task==prompt)
+                return@withLock view.steps.first().second
+            }
             val body=JSONObject().put("operation","submit").put("id",UUID.fromString(id).toString())
                 .put("prompt",prompt).put("max_output",256).put("consent",true)
             decodeGeminiRun(JSONObject(geminiRequest(workspace,body)),workspace)

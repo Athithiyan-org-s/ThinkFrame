@@ -21,6 +21,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var connection by remember(workspace.id) { mutableStateOf<GeminiConnection?>(null) }
     var history by remember(workspace.id) { mutableStateOf(emptyList<GeminiRun>()) }
     var key by remember(workspace.id) { mutableStateOf("") }
+    var objective by remember(workspace.id) { mutableStateOf<GeminiObjective?>(null) }
     var prompt by remember(workspace.id) { mutableStateOf("") }
     var consent by remember(workspace.id) { mutableStateOf(false) }
     var pending by remember(workspace.id) { mutableStateOf<String?>(null) }
@@ -45,6 +46,18 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
         } catch(e:CancellationException){throw e}
         catch(_:Exception){notice="Gemini history unavailable. No automatic retry."}
         finally{busy=false}
+    }
+    fun openObjective(root:String,digest:String?=null) {
+        scope.launch {
+            if(busy)return@launch
+            busy=true
+            try{
+                objective=api.objective(workspace.id,root,digest)
+                if(digest!=null)reload()
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){objective=null;notice="Objective unavailable. Refresh history before another request."}
+            finally{busy=false}
+        }
     }
     LaunchedEffect(workspace.id){reload()}
     val watched=if(foreground&&!busy)history.firstOrNull{it.active||it.answerState=="accounting_pending"}else null
@@ -113,6 +126,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                         }
                     },enabled=!busy){Text("Read pending request")}
                 }
+                Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.")
                 OutlinedTextField(prompt,{prompt=it;consent=false},label={Text("Prompt")},modifier=Modifier.fillMaxWidth(),enabled=!busy&&pending==null)
                 Row {
                     Checkbox(consent,{consent=it},enabled=!busy&&pending==null)
@@ -132,12 +146,37 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
             }
         }
+        item {
+            if(available) objective?.let { view ->
+                Column {
+                    Text("Objective · "+view.state)
+                    Text(view.task)
+                    view.steps.forEach { (node,run) ->
+                        Text(node+" · "+run.answerState)
+                        if(node=="answer")run.answer?.let{ Text(it) }
+                    }
+                    view.next?.let { proposal ->
+                        Text(proposal.model+" · "+proposal.role+" · up to "+proposal.maximum+" tokens")
+                        SelectionContainer { Text(proposal.prompt) }
+                        Button({openObjective(view.root,proposal.digest)},enabled=!busy && workspace.role!="viewer"){
+                            Text("Authorize this Gemini request")
+                        }
+                    }
+                    OutlinedButton({openObjective(view.root)},enabled=!busy){Text("Refresh objective")}
+                    OutlinedButton({objective=null},enabled=!busy){Text("Close activity")}
+                }
+            }
+        }
         items(history,key={it.id}){run->
             Card(Modifier.fillMaxWidth()){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                     Text(run.state.replace('_',' '),style=MaterialTheme.typography.titleMedium)
                     Text(run.model)
                     Text(run.prompt)
+                    if(run.prompt.contains("\"schema\":\"thinkframe.objective.v1\"") &&
+                       run.prompt.contains("\"root\":\""+run.id+"\"")){
+                        OutlinedButton({openObjective(run.id)},enabled=!busy){Text("Open objective")}
+                    }
                     if(run.answerState=="accounting_pending")Text("Awaiting independent cost verification.")
                     run.answer?.let{SelectionContainer{Text(it)};Text("${run.outputTokens} output tokens · independently verified zero cost")}
                     run.error?.let{Text(it)}
@@ -177,7 +216,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 remove=null
                 scope.launch{
                     busy=true
-                    try{api.forgetGeminiRun(workspace.id,run.id);reload()}
+                    try{objective=null;api.forgetGeminiRun(workspace.id,run.id);reload()}
                     catch(e:CancellationException){throw e}
                     catch(_:Exception){notice="Forget outcome unavailable. Refresh history."}
                     finally{busy=false}

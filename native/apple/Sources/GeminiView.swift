@@ -7,6 +7,7 @@ struct GeminiView: View {
     @State private var connection: GeminiConnection?
     @State private var history: [GeminiRun] = []
     @State private var key = ""
+    @State private var objective: GeminiObjective?
     @State private var prompt = ""
     @State private var consent = false
     @State private var pending: UUID?
@@ -55,16 +56,39 @@ struct GeminiView: View {
                     TextField("Prompt", text: $prompt, axis: .vertical).lineLimit(3...8)
                         .disabled(busy || pending != nil)
                         .onChange(of: prompt) { _, _ in consent = false }
+                    Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.").font(.caption)
                     Toggle("Send this prompt to Google Gemini", isOn: $consent).disabled(busy || pending != nil)
                     Button(pending == nil ? "Submit Gemini prompt" : "Retry same request ID") {
                         Task { await submit() }
                     }.disabled(busy || !consent || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > 4000)
                 }
             }
+            if let view = objective, available {
+                Section("Objective · " + view.status) {
+                    Text(view.task)
+                    ForEach(view.steps, id: \.run.id) { step in
+                        Text(step.node + " · " + step.role + " · " + step.run.answer_state)
+                        if step.node == "answer", let answer = step.run.answer { Text(answer).textSelection(.enabled) }
+                    }
+                    if let next = view.next, membership.role != "viewer" {
+                        Text(next.model_id + " · " + next.role + " · up to \(next.max_output) tokens")
+                        Text(next.prompt).textSelection(.enabled)
+                        Button("Authorize this Gemini request") {
+                            Task { await openObjective(view.root_id, digest:next.digest) }
+                        }.disabled(busy)
+                    }
+                    Button("Refresh objective") { Task { await openObjective(view.root_id) } }.disabled(busy)
+                    Button("Close activity") { objective = nil }.disabled(busy)
+                }
+            }
             ForEach(history) { run in
                 Section(run.state.replacingOccurrences(of: "_", with: " ")) {
                     Text(run.model_id).font(.caption)
                     Text(run.prompt)
+                    if run.prompt.contains("\"schema\":\"thinkframe.objective.v1\""),
+                       run.prompt.contains("\"root\":\"" + run.id.uuidString.lowercased() + "\"") {
+                        Button("Open objective") { Task { await openObjective(run.id) } }.disabled(busy)
+                    }
                     if run.answer_state == "accounting_pending" { Text("Awaiting independent cost verification.").font(.footnote) }
                     if let answer = run.answer, let usage = run.usage {
                         Text(answer).textSelection(.enabled)
@@ -157,6 +181,19 @@ struct GeminiView: View {
         catch { self.connection = nil; notice = "Disconnect outcome unavailable. Refresh status." }
     }
 
+    @MainActor private func openObjective(_ root: UUID, digest: String? = nil) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            objective = try await api.objective(workspace: membership.id, root:root, approvedDigest:digest)
+            if digest != nil { await reload() }
+        } catch {
+            objective = nil
+            notice = "Objective unavailable. Refresh history before another request."
+        }
+    }
+
     @MainActor private func submit() async {
         busy = true
         defer { busy = false }
@@ -184,6 +221,7 @@ struct GeminiView: View {
         busy = true
         defer { busy = false }
         do {
+            objective = nil
             if forget { try await api.forgetGeminiRun(workspace: membership.id, id: run.id) }
             else { try await api.cancelGeminiRun(workspace: membership.id, id: run.id) }
             await reload()

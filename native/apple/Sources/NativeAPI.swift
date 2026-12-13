@@ -108,6 +108,46 @@ struct GeminiUsage: Decodable {
     let total_tokens: Int
     let cost_status: String
 }
+struct GeminiObjective: Decodable {
+    struct Step: Decodable {
+        let node: String
+        let role: String
+        let run: GeminiRun
+    }
+    struct Proposal: Decodable {
+        let prompt: String
+        let digest: String
+        let model_id: String
+        let max_output: Int
+        let role: String
+    }
+    let workspace_id: UUID
+    let actor_id: UUID
+    let root_id: UUID
+    let task: String
+    let steps: [Step]
+    let status: String
+    let next: Proposal?
+
+    func validate(workspace: UUID, root: UUID) throws {
+        guard workspace_id == workspace, root == root_id, steps.first?.run.id == root,
+              (1...4).contains(steps.count), (1...1200).contains(task.utf8.count),
+              ["waiting","ready","completed","blocked"].contains(status),
+              (status == "ready") == (next != nil) else { throw APIError.invalidResponse }
+        for step in steps {
+            try step.run.validate(workspace: workspace)
+            guard step.run.actor_id == actor_id, step.run.model_id == steps.first?.run.model_id,
+                  next == nil || step.run.answer_state == "available" else { throw APIError.invalidResponse }
+        }
+        if let next {
+            guard (1...4000).contains(next.prompt.utf8.count), (1...512).contains(next.max_output),
+                  next.model_id == steps.first?.run.model_id,
+                  next.digest.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil
+            else { throw APIError.invalidResponse }
+        }
+    }
+}
+
 struct GeminiRun: Decodable, Identifiable {
     let id: UUID
     let actor_id: UUID
@@ -362,9 +402,28 @@ actor NativeAPI {
         guard row.id == id else { throw APIError.invalidResponse }
         return row
     }
+    func objective(workspace: UUID, root: UUID, approvedDigest: String? = nil) async throws -> GeminiObjective {
+        var values: [String: Any] = ["operation":"objective_read", "root_id":root.uuidString.lowercased()]
+        if let approvedDigest {
+            values["operation"] = "objective_advance"
+            values["digest"] = approvedDigest
+            values["consent"] = true
+        }
+        let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace, values:values))
+        try view.validate(workspace:workspace, root:root)
+        return view
+    }
+
     func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool) async throws -> GeminiRun {
         guard consent, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               (1...4000).contains(prompt.utf8.count) else { throw APIError.configuration }
+        if prompt.utf8.count <= 1200 {
+            let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace,
+                values:["operation":"objective_start","id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]))
+            try view.validate(workspace:workspace, root:id)
+            guard view.task == prompt, let row = view.steps.first?.run else { throw APIError.invalidResponse }
+            return row
+        }
         let row = try JSONDecoder().decode(GeminiRun.self, from: await geminiRequest(workspace: workspace,
             values: ["operation":"submit","id":id.uuidString.lowercased(),"prompt":prompt,"max_output":256,"consent":true]))
         try row.validate(workspace: workspace)
