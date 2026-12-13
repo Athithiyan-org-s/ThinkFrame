@@ -19,6 +19,13 @@ slots="${THINKFRAME_LOCAL_INFERENCE_SLOTS:-1}"
 case "$slots" in 1|2) ;; *) exit 2 ;; esac
 alias_name=thinkframe-local
 if [ "${THINKFRAME_BIND_ARTIFACT:-false}" = true ]; then
+  test "$THINKFRAME_REGISTRY_ENGINE" = "llama.cpp"
+  test "$THINKFRAME_REGISTRY_ARTIFACT" = "$THINKFRAME_LOCAL_MODEL_SHA256"
+  if [ "$layers" -gt 0 ]; then
+    test "$THINKFRAME_REGISTRY_DEVICE" = cuda
+  else
+    test "$THINKFRAME_REGISTRY_DEVICE" = cpu
+  fi
   alias_name="thinkframe-local-$THINKFRAME_LOCAL_MODEL_SHA256"
 fi
 context_size=$((4096 * slots))

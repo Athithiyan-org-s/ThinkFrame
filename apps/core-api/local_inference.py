@@ -55,6 +55,32 @@ def model_token():
         raise LocalUnavailable("LOCAL_CONFIGURATION_UNAVAILABLE") from None
 
 
+async def require_listener(client, alias, key):
+    """Confirm the registered alias before sending any workspace text."""
+    if alias == MODEL:
+        return
+    engine = os.getenv("THINKFRAME_LOCAL_ENGINE")
+    endpoint = "/v1/models" if engine == "llama.cpp" else "/health"
+    async with asyncio.timeout(3), client.stream("GET",endpoint,headers={
+        "Authorization":"Bearer "+key,"Accept-Encoding":"identity",
+    }) as response:
+        if response.status_code != 200:
+            raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
+        raw = bytearray()
+        async for chunk in response.aiter_bytes():
+            if len(raw) + len(chunk) > 65536:
+                raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
+            raw.extend(chunk)
+    data = json.loads(raw)
+    if engine == "llama.cpp":
+        entries = data.get("data")
+        matched = isinstance(entries,list) and len(entries)==1 and entries[0].get("id")==alias
+    else:
+        matched = data.get("status")=="ok" and data.get("model")==alias
+    if not matched:
+        raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
+
+
 class LocalInference:
     def __init__(self):
         slots = os.getenv("THINKFRAME_LOCAL_INFERENCE_SLOTS", "1")
@@ -68,6 +94,7 @@ class LocalInference:
             key=model_token()
             async with asyncio.timeout(3),httpx.AsyncClient(
                 base_url=ORIGIN,trust_env=False,follow_redirects=False,timeout=2) as client:
+                await require_listener(client,alias,key)
                 async with client.stream("GET","/health",headers={
                     "Authorization":"Bearer "+key,"Accept-Encoding":"identity",
                 }) as response:
@@ -81,7 +108,7 @@ class LocalInference:
                 result=json.loads(raw)
                 if isinstance(result,dict) and result.get("status")=="ok" and result.get("model",alias)==alias:
                     return "ready"
-        except (LocalUnavailable,TimeoutError,httpx.HTTPError,ValueError,TypeError,KeyError):
+        except (LocalUnavailable,TimeoutError,httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError,RecursionError):
             pass
         return "unavailable"
 
@@ -102,6 +129,7 @@ class LocalInference:
             async with asyncio.timeout(60), self.capacity, httpx.AsyncClient(
                 base_url=ORIGIN, trust_env=False, follow_redirects=False,
                 timeout=httpx.Timeout(60, connect=2)) as client:
+                await require_listener(client,alias,key)
                 async with client.stream("POST", "/v1/chat/completions", headers={
                     "Authorization": "Bearer " + key, "Accept-Encoding": "identity",
                 }, json={

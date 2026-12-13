@@ -18,7 +18,7 @@ from durable_worker import JobFailure
 from local_agent import execute_local_plan, needs_planning
 
 from local_registry import wire_model
-from local_inference import LocalChatRequest, LocalChatResult, LocalUnavailable, ORIGIN, enabled, model_token
+from local_inference import LocalChatRequest, LocalChatResult, LocalUnavailable, require_listener, ORIGIN, enabled, model_token
 from local_run_contracts import local_database
 from knowledge_context import authorize_workspace
 from offline_api import Bearer
@@ -98,6 +98,7 @@ async def generate(runtime, body: StreamRequest) -> AsyncIterator[str | LocalCha
             base_url=ORIGIN, trust_env=False, follow_redirects=False,
             timeout=httpx.Timeout(58, connect=2)
         ) as client:
+            await require_listener(client,alias,key)
             async with client.stream("POST", "/v1/chat/completions", headers={
                 "Authorization": "Bearer " + key, "Accept": "text/event-stream", "Accept-Encoding": "identity",
             }, json={
