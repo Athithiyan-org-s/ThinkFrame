@@ -838,6 +838,7 @@ class NativeApi(context: Context) {
                 "library"->"/v1/library"
                 "agent"->"/v1/local/runs"
                 "workflow"->"/v1/workflows"
+                "schedules"->"/v1/workflow-schedules"
                 else->error("Unsupported command")
             }
             request(endpoint(BuildConfig.API_ORIGIN,path),"POST",bearer,body=body.put("workspace_id",workspace))

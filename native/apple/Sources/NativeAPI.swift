@@ -859,7 +859,7 @@ actor NativeAPI {
 
     func templateCommand(_ workspace:UUID,_ actor:UUID,_ kind:String,_ values:[String:Any]) async throws -> Data {
         guard try await approvalIdentity()==actor else { throw APIError.denied }
-        guard let route=["library":"/v1/library","agent":"/v1/local/runs","workflow":"/v1/workflows"][kind]
+        guard let route=["library":"/v1/library","agent":"/v1/local/runs","workflow":"/v1/workflows","schedules":"/v1/workflow-schedules"][kind]
             else { throw APIError.configuration }
         var body=values
         body["workspace_id"]=workspace.uuidString.lowercased()

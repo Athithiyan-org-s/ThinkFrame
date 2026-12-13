@@ -21,11 +21,13 @@ fun Templates(api:NativeApi,workspace:String,back:()->Unit){
     Column{
         Row{
             TextButton(back){Text("Back")}
-            listOf("agent","workflow").forEach{ option->
+            listOf("agent","workflow","schedules").forEach{ option->
                 TextButton({kind=option},enabled=kind!=option){Text(option)}
             }
         }
-        key(workspace,kind){TemplateLibrary(api,workspace,kind)}
+        key(workspace,kind){
+            if(kind=="schedules")Schedules(api,workspace) else TemplateLibrary(api,workspace,kind)
+        }
     }
 }
 
