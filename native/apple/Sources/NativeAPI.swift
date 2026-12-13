@@ -161,7 +161,23 @@ struct GeminiObjective: Decodable {
     }
 }
 
+struct GeminiAlternative: Decodable {
+    let model_id: String
+    let input_bound: Int
+    let digest: String
+}
+
+private struct GeminiOptions: Decodable {
+    let actor_id: UUID
+    let workspace_id: UUID
+    let source_id: UUID
+    let prompt: String
+    let max_output: Int
+    let options: [GeminiAlternative]
+}
+
 struct GeminiRun: Decodable, Identifiable {
+    let queue_to_answer_ms: Int?
     let id: UUID
     let actor_id: UUID
     let workspace_id: UUID
@@ -406,6 +422,43 @@ actor NativeAPI {
         body["workspace_id"] = workspace.uuidString.lowercased()
         return try await request(endpoint("ThinkFrameAPIOrigin", path: "/v1/gemini/chats"),
                                  method: "POST", bearer: access(), body: body)
+    }
+    func alternatives(workspace: UUID, source: GeminiRun) async throws -> [GeminiAlternative] {
+        try source.validate(workspace: workspace)
+        let data = try await geminiRequest(workspace: workspace, values: [
+            "operation":"routes", "source_id":source.id.uuidString.lowercased()])
+        let list = try JSONDecoder().decode(GeminiOptions.self, from: data)
+        guard list.workspace_id == workspace, list.actor_id == source.actor_id,
+              list.source_id == source.id, list.prompt.utf8.elementsEqual(source.prompt.utf8),
+              list.max_output == source.max_output, list.options.count <= 16,
+              Set(list.options.map(\.model_id)).count == list.options.count,
+              list.options.allSatisfy({ option in
+                option.model_id != source.model_id && (1...999999).contains(option.input_bound) &&
+                option.model_id.range(of: "^models/[a-zA-Z0-9._-]{1,193}$", options:.regularExpression) != nil &&
+                option.digest.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil
+              }) else { throw APIError.invalidResponse }
+        return list.options
+    }
+    func authorizeAlternative(workspace: UUID, source: GeminiRun, option: GeminiAlternative, id: UUID) async throws {
+        try source.validate(workspace: workspace)
+        let data = try await geminiRequest(workspace:workspace, values:[
+            "operation":"reroute", "source_id":source.id.uuidString.lowercased(),
+            "id":id.uuidString.lowercased(), "model_id":option.model_id, "digest":option.digest, "consent":true])
+        let run = try JSONDecoder().decode(GeminiRun.self, from:data)
+        try run.validate(workspace:workspace)
+        guard run.actor_id == source.actor_id, run.id == id, run.model_id == option.model_id,
+              run.prompt.utf8.elementsEqual(source.prompt.utf8), run.max_output == source.max_output
+        else { throw APIError.invalidResponse }
+    }
+    func compareGemini(workspace: UUID, ids:[UUID]) async throws -> [GeminiRun] {
+        guard (2...3).contains(ids.count), Set(ids).count == ids.count else { throw APIError.invalidResponse }
+        let data = try await geminiRequest(workspace:workspace, values:[
+            "operation":"compare","ids":ids.map { $0.uuidString.lowercased() }])
+        let runs = try JSONDecoder().decode([GeminiRun].self, from:data)
+        for run in runs { try run.validate(workspace:workspace) }
+        guard runs.map(\.id) == ids, Set(runs.map(\.actor_id)).count == 1,
+              runs.allSatisfy({ $0.answer_state == "available" }) else { throw APIError.invalidResponse }
+        return runs
     }
     func geminiRuns(workspace: UUID, thread: UUID? = nil, offset: Int = 0) async throws -> [GeminiRun] {
         var command: [String:Any] = ["operation":"list"]

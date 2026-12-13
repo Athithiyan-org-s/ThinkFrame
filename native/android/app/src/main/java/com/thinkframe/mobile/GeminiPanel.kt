@@ -1,5 +1,9 @@
 package com.thinkframe.mobile
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,6 +42,38 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var runAlerts by remember(workspace.id){mutableStateOf(false)}
     val notificationContext=LocalContext.current
 
+    var alternatives by remember(workspace.id){ mutableStateOf(emptyList<GeminiAlternative>()) }
+    var routingSource by remember(workspace.id){ mutableStateOf<String?>(null) }
+    var unresolved by remember(workspace.id){ mutableStateOf<String?>(null) }
+    var selected by remember(workspace.id){ mutableStateOf(emptyList<String>()) }
+    var comparison by remember(workspace.id){ mutableStateOf(emptyList<GeminiRun>()) }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        if(uri!=null && !busy && pending==null && uri.scheme=="content") scope.launch {
+            busy=true
+            try {
+                val text=withContext(Dispatchers.IO){
+                    val bytes=ByteArray(4001)
+                    notificationContext.contentResolver.openInputStream(uri)!!.use { input ->
+                        var count=0
+                        while(count<bytes.size) {
+                            val size=input.read(bytes,count,bytes.size-count)
+                            if(size<0) break
+                            require(size>0)
+                            count+=size
+                        }
+                        require(count in 1..4000)
+                        bytes.decodeToString(0,count,throwOnInvalidSequence=true)
+                    }
+                }
+                val draft=prompt+"\n\nAttached text:\n"+text
+                require('\u0000' !in text && draft.encodeToByteArray().size <= (if(source!=null && action=="continue") 2000 else 4000))
+                consent=false;prompt=draft
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){notice="File not added. Choose UTF-8 text within the remaining prompt budget."}
+            finally{busy=false}
+        }
+    }
+
     fun prepare(run:GeminiRun,mode:String) {
         action=mode
         source=run.id
@@ -45,6 +81,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
         prompt=if(mode=="continue") "" else run.prompt
     }
     suspend fun reload() {
+        routingSource=null;alternatives=emptyList();comparison=emptyList();selected=emptyList()
         busy=true; connection=null; history=emptyList(); available=false;streamNotice=""
         try {
             try { connection=api.geminiConnection(workspace.id) }
@@ -141,6 +178,8 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                         }
                     },enabled=!busy){Text("Read pending request")}
                 }
+                OutlinedButton({picker.launch(arrayOf("text/*","application/json"))},
+                    enabled=!busy&&pending==null&&(source==null||action!="regenerate")){Text("Append UTF-8 text file for review")}
                 Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.")
                 if(source!=null){
                     Text(if(action=="continue") "Include prior prompt and answer excerpts." else "New turn · "+action)
@@ -189,6 +228,37 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
             }
         }
+        item {
+            Column {
+                unresolved?.let { id ->
+                    Text("Unconfirmed alternate request " + id)
+                    OutlinedButton({ scope.launch {
+                        busy=true
+                        try {api.readGeminiRun(workspace.id,id);unresolved=null;thread=null;offset=0;reload()}
+                        catch(e:CancellationException){throw e}
+                        catch(_:Exception){notice="No confirmation. The request may still exist."}
+                        finally{busy=false}
+                    } },enabled=!busy){Text("Read request before sending another")}
+                }
+                if(selected.isNotEmpty()){
+                    Button({ scope.launch {
+                        busy=true;comparison=emptyList()
+                        try { comparison=api.compareGemini(workspace.id,selected) }
+                        catch(e:CancellationException){throw e}
+                        catch(_:Exception){notice="Comparison unavailable. Refresh to check retention and release."}
+                        finally{busy=false}
+                    } }, enabled=!busy && selected.size>=2){Text("Compare selected ("+selected.size+")")}
+                    TextButton({selected=emptyList();comparison=emptyList()},enabled=!busy){Text("Clear comparison")}
+                    comparison.forEach { result ->
+                        Text(result.model,style=MaterialTheme.typography.titleMedium)
+                        Text(result.prompt)
+                        SelectionContainer{Text(result.answer.orEmpty())}
+                        Text(result.totalTokens.toString()+" total tokens")
+                        result.queueMs?.let { Text(it.toString()+" ms from queue to answer") }
+                    }
+                }
+            }
+        }
         items(history,key={it.id}){run->
             Card(Modifier.fillMaxWidth()){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
@@ -198,6 +268,39 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     if(thread==null) OutlinedButton({thread=run.id;offset=0;scope.launch{reload()}},enabled=!busy){Text("Show conversation")}
                     if(!busy&&pending==null&&workspace.role!="viewer"&&run.state in setOf("succeeded","failed","cancelled")&&run.answerState!="accounting_pending"){
                         if(run.answerState=="available") OutlinedButton({prepare(run,"continue")}){Text("Continue from this answer")}
+                        if(run.answerState=="available") OutlinedButton({
+                            comparison=emptyList()
+                            selected=if(run.id in selected) selected-run.id else selected+run.id
+                        },enabled=run.id in selected || selected.size<3){
+                            Text(if(run.id in selected) "Remove from comparison" else "Select for comparison")
+                        }
+                        if(unresolved==null && (run.state=="failed" || run.answerState=="available")){
+                            OutlinedButton({scope.launch {
+                                if(busy)return@launch
+                                busy=true;routingSource=null
+                                try{alternatives=api.alternatives(workspace.id,run);routingSource=run.id}
+                                catch(e:CancellationException){throw e}
+                                catch(_:Exception){notice="Route eligibility unavailable."}
+                                finally{busy=false}
+                            }}){Text("Find eligible Gemini alternatives")}
+                            if(routingSource==run.id){
+                                if(alternatives.isEmpty()) Text("No separately authorized alternative is available.")
+                                alternatives.forEach { option ->
+                                    Text("Up to "+option.inputBound+" input and "+run.maxOutput+" output tokens")
+                                    Button({scope.launch {
+                                        if(busy || unresolved!=null || routingSource!=run.id)return@launch
+                                        val id=UUID.randomUUID().toString()
+                                        busy=true;unresolved=id;routingSource=null
+                                        try{
+                                            api.authorizeAlternative(workspace.id,run,option,id)
+                                            unresolved=null;thread=null;offset=0;reload()
+                                        }catch(e:CancellationException){throw e}
+                                        catch(_:Exception){notice="Reroute outcome unknown. Read the request before retrying."}
+                                        finally{busy=false}
+                                    }}){Text("Authorize this exact prompt on "+option.model)}
+                                }
+                            }
+                        }
                         OutlinedButton({prepare(run,"edit")}){Text("Edit as new turn")}
                         OutlinedButton({prepare(run,"regenerate")}){Text("Prepare regeneration")}
                     }

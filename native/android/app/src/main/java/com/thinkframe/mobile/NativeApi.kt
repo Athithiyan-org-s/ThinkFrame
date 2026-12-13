@@ -30,8 +30,10 @@ data class LocalRun(val id: String,val mode: String,val state: String,val prompt
 data class PendingRequest(val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String)
 data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
+data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
-    val maxOutput: Int, val answerState: String, val answer: String?, val outputTokens: Int?, val error: String?,val actor: String) {
+    val maxOutput: Int, val answerState: String, val answer: String?, val outputTokens: Int?, val error: String?,val actor: String,
+    val totalTokens:Int?=null, val queueMs:Long?=null) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -293,7 +295,49 @@ class NativeApi(context: Context) {
             require(answer==null && usage==null && ((state=="succeeded")== (answerState=="accounting_pending")))
             null
         }
-        return GeminiRun(id,state,prompt,model,maxOutput,answerState,answer,tokens,row.optString("error_code").takeUnless { it.isEmpty() || it=="null" },UUID.fromString(row.getString("actor_id")).toString())
+        return GeminiRun(id,state,prompt,model,maxOutput,answerState,answer,tokens,row.optString("error_code").takeUnless { it.isEmpty() || it=="null" },UUID.fromString(row.getString("actor_id")).toString(),
+            usage?.getInt("total_tokens"), if(row.isNull("queue_to_answer_ms")) null else row.getLong("queue_to_answer_ms").also { require(it>=0) })
+    }
+    suspend fun alternatives(workspace:String,source:GeminiRun):List<GeminiAlternative> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val row=JSONObject(geminiRequest(workspace,JSONObject().put("operation","routes").put("source_id",source.id)))
+            require(row.getString("workspace_id")==workspace && row.getString("actor_id")==source.actor &&
+                row.getString("source_id")==source.id && row.getString("prompt")==source.prompt &&
+                row.getInt("max_output")==source.maxOutput)
+            val options=row.getJSONArray("options")
+            require(options.length()<=16)
+            List(options.length()) { index ->
+                val item=options.getJSONObject(index)
+                val model=item.getString("model_id")
+                val bound=item.getInt("input_bound")
+                val digest=item.getString("digest")
+                require(model!=source.model && Regex("models/[a-zA-Z0-9._-]{1,193}").matches(model) &&
+                    bound in 1..999999 && Regex("[0-9a-f]{64}").matches(digest))
+                GeminiAlternative(model,bound,digest)
+            }.also { require(it.distinctBy { item -> item.model }.size==it.size) }
+        }
+    }
+    suspend fun authorizeAlternative(workspace:String,source:GeminiRun,option:GeminiAlternative,id:String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val command=JSONObject().put("operation","reroute").put("source_id",source.id).put("id",id)
+                .put("model_id",option.model).put("digest",option.digest).put("consent",true)
+            val row=decodeGeminiRun(JSONObject(geminiRequest(workspace,command)),workspace)
+            require(row.id==id && row.actor==source.actor && row.prompt==source.prompt &&
+                row.maxOutput==source.maxOutput && row.model==option.model)
+        }
+    }
+    suspend fun compareGemini(workspace:String,ids:List<String>):List<GeminiRun> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(ids.size in 2..3 && ids.distinct().size==ids.size)
+            val command=JSONObject().put("operation","compare").put("ids",JSONArray(ids))
+            val rows=JSONArray(geminiRequest(workspace,command))
+            require(rows.length()==ids.size)
+            List(ids.size){ index ->
+                decodeGeminiRun(rows.getJSONObject(index),workspace).also {
+                    require(it.id==ids[index] && it.answerState=="available")
+                }
+            }.also { require(it.map { row -> row.actor }.distinct().size==1) }
+        }
     }
     suspend fun geminiRuns(workspace: String,thread:String?=null,offset:Int=0): List<GeminiRun> = withContext(Dispatchers.IO) {
         mutex.withLock {

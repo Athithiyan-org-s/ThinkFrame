@@ -1,9 +1,16 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct GeminiView: View {
     @Environment(\.scenePhase) private var scenePhase
     let api: NativeAPI
     let membership: Membership
+    @State private var importing = false
+    @State private var options: [GeminiAlternative] = []
+    @State private var routingSource: UUID?
+    @State private var unresolvedRoute: UUID?
+    @State private var selected: [UUID] = []
+    @State private var comparison: [GeminiRun] = []
     @State private var connection: GeminiConnection?
     @State private var history: [GeminiRun] = []
     @State private var key = ""
@@ -69,6 +76,25 @@ struct GeminiView: View {
                     TextField("Prompt", text: $prompt, axis: .vertical).lineLimit(3...8)
                         .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
                         .onChange(of: prompt) { _, _ in consent = false }
+                    Button("Append UTF-8 text file for review") { importing = true }
+                        .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
+                        .fileImporter(isPresented:$importing,allowedContentTypes:[.plainText,.commaSeparatedText,.json]) { result in
+                            do {
+                                let url = try result.get()
+                                guard url.startAccessingSecurityScopedResource() else { throw APIError.invalidResponse }
+                                defer { url.stopAccessingSecurityScopedResource() }
+                                let file = try FileHandle(forReadingFrom:url)
+                                defer { try? file.close() }
+                                guard let bytes = try file.read(upToCount:4001), !bytes.isEmpty,
+                                      let text = String(data:bytes,encoding:.utf8), !text.contains("\0"),
+                                      !busy, pending == nil else { throw APIError.invalidResponse }
+                                let draft = prompt + "\n\nAttached text:\n" + text
+                                guard draft.utf8.count <= (source != nil && turnAction == "continue" ? 2000 : 4000)
+                                  else { throw APIError.invalidResponse }
+                                consent = false
+                                prompt = draft
+                            } catch { notice = "File not added. Choose a small UTF-8 file within the remaining prompt budget." }
+                        }
                     Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.").font(.caption)
                     Toggle("Send this prompt to Google Gemini", isOn: $consent).disabled(busy || pending != nil)
                     Button(pending == nil ? "Submit Gemini prompt" : "Retry same request ID") {
@@ -99,6 +125,28 @@ struct GeminiView: View {
                     Button("Close activity") { objective = nil }.disabled(busy)
                 }
             }
+            if let id = unresolvedRoute {
+                Section("Unconfirmed alternate request") {
+                    Text(id.uuidString)
+                    Button("Read request before sending another") {
+                        Task { await resolveRoute(id) }
+                    }.disabled(busy)
+                }
+            }
+            if !selected.isEmpty {
+                Section("Compare released answers") {
+                    Button("Compare selected (\(selected.count))") { Task { await compare() } }
+                        .disabled(busy || selected.count < 2)
+                    Button("Clear comparison") { selected = []; comparison = [] }.disabled(busy)
+                    ForEach(comparison) { row in
+                        Text(row.model_id).bold()
+                        Text(row.prompt).font(.caption)
+                        Text(row.answer ?? "").textSelection(.enabled)
+                        Text("\(row.usage?.total_tokens ?? 0) total tokens")
+                        if let ms = row.queue_to_answer_ms { Text("\(ms) ms from queue to answer") }
+                    }
+                }
+            }
             ForEach(history) { run in
                 Section(run.state.replacingOccurrences(of: "_", with: " ")) {
                     Text(run.model_id).font(.caption)
@@ -110,6 +158,25 @@ struct GeminiView: View {
                        ["succeeded","failed","cancelled"].contains(run.state), run.answer_state != "accounting_pending" {
                         if run.answer_state == "available" {
                             Button("Continue from this answer") { prepare(run, "continue") }
+                        }
+                        if run.answer_state == "available" {
+                            Button(selected.contains(run.id) ? "Remove from comparison" : "Select for comparison") {
+                                comparison = []
+                                if selected.contains(run.id) { selected.removeAll { $0 == run.id } }
+                                else { selected.append(run.id) }
+                            }.disabled(selected.count >= 3 && !selected.contains(run.id))
+                        }
+                        if unresolvedRoute == nil && (run.answer_state == "available" || run.state == "failed") {
+                            Button("Find eligible Gemini alternatives") { Task { await routes(run) } }
+                            if routingSource == run.id {
+                                if options.isEmpty { Text("No separately authorized alternative is available.") }
+                                ForEach(options, id:\.model_id) { option in
+                                    Text("Up to \(option.input_bound) input and \(run.max_output) output tokens")
+                                    Button("Authorize this exact prompt on " + option.model_id) {
+                                        Task { await route(run, option) }
+                                    }
+                                }
+                            }
                         }
                         Button("Edit as new turn") { prepare(run, "edit") }
                         Button("Prepare regeneration") { prepare(run, "regenerate") }
@@ -173,12 +240,58 @@ struct GeminiView: View {
         }
     }
 
+    @MainActor private func compare() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        comparison = []
+        do { comparison = try await api.compareGemini(workspace:membership.id, ids:selected) }
+        catch { notice = "Comparison unavailable. Refresh to check retention and release." }
+    }
+
+    @MainActor private func routes(_ run: GeminiRun) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        routingSource = nil
+        do {
+            options = try await api.alternatives(workspace:membership.id,source:run)
+            routingSource = run.id
+        } catch { notice = "Unable to retrieve route eligibility." }
+    }
+
+    @MainActor private func route(_ run: GeminiRun, _ option: GeminiAlternative) async {
+        guard !busy, unresolvedRoute == nil, routingSource == run.id else { return }
+        busy = true
+        defer { busy = false }
+        let id = UUID()
+        unresolvedRoute = id
+        routingSource = nil
+        do {
+            try await api.authorizeAlternative(workspace:membership.id, source:run, option:option, id:id)
+            unresolvedRoute = nil; thread = nil; offset = 0
+            await reload()
+        } catch { notice = "Reroute outcome unknown. Read the request before retrying." }
+    }
+
+    @MainActor private func resolveRoute(_ id: UUID) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await api.readGeminiRun(workspace:membership.id,id:id)
+            unresolvedRoute = nil; thread = nil; offset = 0
+            await reload()
+        } catch { notice = "No confirmation. The request may still exist." }
+    }
+
     @MainActor private func reload() async {
         busy = true
         streamNotice = ""
         defer { busy = false }
         connection = nil
         history = []
+        routingSource = nil; options = []; comparison = []; selected = []
         available = false
         do { connection = try await api.geminiConnection(workspace: membership.id) }
         catch { notice = "Connection status unavailable." }
