@@ -781,6 +781,19 @@ actor NativeAPI {
         throw APIError.unavailable
     }
 
+    func documentPreview(workspace: UUID, kind: String, bytes: Data) async throws -> String {
+        struct TextPreview: Decodable { let operation, data: String }
+        guard ["docx","odt","pdf"].contains(kind), (1...32768).contains(bytes.count)
+        else { throw APIError.configuration }
+        let response = try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/knowledge"),method:"POST",
+            bearer:access(),body:["operation":"office_preview","kind":kind,"content":bytes.base64EncodedString(),
+                                  "workspace_id":workspace.uuidString.lowercased()])
+        let preview = try JSONDecoder().decode(TextPreview.self,from:response)
+        guard preview.operation == "office_preview", (1...32768).contains(preview.data.utf8.count),
+              !preview.data.contains("\0") else { throw APIError.invalidResponse }
+        return preview.data
+    }
+
     func artifactRequest(workspace: UUID, actor: UUID, values: [String:Any]) async throws -> Data {
         guard try await approvalIdentity() == actor else { throw APIError.denied }
         var body = values

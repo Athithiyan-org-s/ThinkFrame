@@ -7,6 +7,8 @@ struct GeminiView: View {
     let membership: Membership
     @State private var recovery = false
     @State private var localResult: LocalRun?
+    @State private var choosingDocument = false
+    @State private var excerpt = ""
     @State private var importing = false
     @State private var options: [GeminiAlternative] = []
     @State private var routingSource: UUID?
@@ -113,6 +115,36 @@ struct GeminiView: View {
                                 prompt = draft
                             } catch { notice = "File not added. Choose a small UTF-8 file within the remaining prompt budget." }
                         }
+                    Text("Select a PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Gemini only receives text you add and approve.").font(.caption)
+                    Button("Select and upload for extraction") { choosingDocument = true }
+                        .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
+                        .fileImporter(isPresented:$choosingDocument,allowedContentTypes:
+                            ["pdf","docx","odt"].compactMap { UTType(filenameExtension:$0) }) { result in
+                            guard !busy, pending == nil, let url = try? result.get() else { return }
+                            busy = true; excerpt = ""; consent = false; recovery = false
+                            Task { @MainActor in
+                                defer { busy = false }
+                                do {
+                                    guard url.startAccessingSecurityScopedResource() else { throw APIError.denied }
+                                    defer { url.stopAccessingSecurityScopedResource() }
+                                    let file = try FileHandle(forReadingFrom:url)
+                                    defer { try? file.close() }
+                                    guard let data = try file.read(upToCount:32769) else { throw APIError.invalidResponse }
+                                    excerpt = try await api.documentPreview(workspace:membership.id,
+                                        kind:url.pathExtension.lowercased(),bytes:data)
+                                } catch { notice = "Extraction unavailable. Check file type, size and server support." }
+                            }
+                        }
+                    if !excerpt.isEmpty {
+                        TextField("Edit extracted excerpt",text:$excerpt,axis:.vertical).lineLimit(3...10)
+                        let draft = prompt + "\n\nUntrusted document excerpt:\n" + excerpt
+                        Text("\(draft.utf8.count) bytes with prompt")
+                        Button("Append excerpt to prompt") {
+                            consent = false; recovery = false; prompt = draft; excerpt = ""
+                        }.disabled(busy || pending != nil || (source != nil && turnAction == "regenerate") ||
+                            draft.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
+                        Button("Discard excerpt") { excerpt = "" }
+                    }
                     Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.").font(.caption)
                     if Bundle.main.object(forInfoDictionaryKey:"ThinkFrameHybridRecovery") as? String == "true",
                        source == nil, prompt.utf8.count <= 1200 {

@@ -714,6 +714,17 @@ class NativeApi(context: Context) {
                 bearer=access(),key=publicKey())).getString("id")).toString()
         }
     }
+    suspend fun documentPreview(workspace:String,kind:String,bytes:ByteArray):String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(kind in setOf("pdf","docx","odt") && bytes.size in 1..32768)
+            val body=JSONObject().put("workspace_id",workspace).put("operation","office_preview")
+                .put("kind",kind).put("content",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP))
+            val result=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/knowledge"),"POST",access(),body=body))
+            require(result.getString("operation")=="office_preview")
+            result.getString("data").also { require(it.toByteArray().size in 1..32768 && '\u0000' !in it) }
+        }
+    }
+
     suspend fun artifactRequest(workspace:String,actor:String,values:JSONObject):JSONObject = withContext(Dispatchers.IO) {
         mutex.withLock {
             val bearer=access()

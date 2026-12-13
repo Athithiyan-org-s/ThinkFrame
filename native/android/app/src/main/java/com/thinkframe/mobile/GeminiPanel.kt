@@ -49,6 +49,34 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var unresolved by remember(workspace.id){ mutableStateOf<String?>(null) }
     var selected by remember(workspace.id){ mutableStateOf(emptyList<String>()) }
     var comparison by remember(workspace.id){ mutableStateOf(emptyList<GeminiRun>()) }
+    var excerpt by remember(workspace.id){ mutableStateOf("") }
+    val formats=mapOf("application/pdf" to "pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
+        "application/vnd.oasis.opendocument.text" to "odt")
+    val officePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        if(uri!=null && !busy && pending==null && uri.scheme=="content")scope.launch{
+            busy=true;excerpt="";consent=false;recovery=false
+            try{
+                excerpt=withContext(Dispatchers.IO){
+                    val resolver=notificationContext.contentResolver
+                    val kind=formats.getValue(checkNotNull(resolver.getType(uri)))
+                    val data=ByteArray(32769)
+                    var count=0
+                    checkNotNull(resolver.openInputStream(uri)).use { input ->
+                        while(count<data.size){
+                            val chunk=input.read(data,count,data.size-count)
+                            if(chunk<0)break
+                            require(chunk>0)
+                            count+=chunk
+                        }
+                    }
+                    api.documentPreview(workspace.id,kind,data.copyOf(count))
+                }
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){notice="Extraction unavailable. Check file type, size and server support."}
+            finally{busy=false}
+        }
+    }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
         if(uri!=null && !busy && pending==null && uri.scheme=="content") scope.launch {
             busy=true
@@ -190,6 +218,20 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
                 OutlinedButton({picker.launch(arrayOf("text/*","application/json"))},
                     enabled=!busy&&pending==null&&(source==null||action!="regenerate")){Text("Append UTF-8 text file for review")}
+                Text("Select a PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Gemini only receives text you add and approve.")
+                OutlinedButton({officePicker.launch(formats.keys.toTypedArray())},
+                    enabled=!busy&&pending==null&&(source==null||action!="regenerate")){Text("Select and upload for extraction")}
+                if(excerpt.isNotEmpty()){
+                    OutlinedTextField(excerpt,{excerpt=it},maxLines=10,label={Text("Edit extracted excerpt")})
+                    val draft=prompt+"\n\nUntrusted document excerpt:\n"+excerpt
+                    Text(draft.toByteArray().size.toString()+" bytes with prompt")
+                    OutlinedButton({consent=false;recovery=false;prompt=draft;excerpt=""},
+                        enabled=!busy && pending==null && (source==null||action!="regenerate") &&
+                            draft.toByteArray().size <= (if(source!=null&&action=="continue")2000 else 4000)){
+                        Text("Append excerpt to prompt")
+                    }
+                    TextButton({excerpt=""}){Text("Discard excerpt")}
+                }
                 Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.")
                 if(source!=null){
                     Text(if(action=="continue") "Include prior prompt and answer excerpts." else "New turn · "+action)
