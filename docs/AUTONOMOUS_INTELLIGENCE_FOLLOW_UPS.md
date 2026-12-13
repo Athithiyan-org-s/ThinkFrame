@@ -137,3 +137,5 @@ AAI-02 and AAI-03 now separate the local planning subject from attached referenc
 ### Structural planning and mobile workflows
 
 [Source after 1bf0620](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-1bf0620) extends AAI-03 through AAI-07 with local structural planning, deeper delegation, checkpoint recovery and isolated PNG recognition. AAI-08 includes local creative composition and native marketplace and schedule operations. AAI-09 adds opt-in OCR service configuration. The hosted budget and approval model are unchanged.
+
+[Source after 36d7cf5](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-36d7cf5) adds a scoped DOI lookup for AAI-06 and AAI-08 and separates user-owned transcript continuity from hosted execution state. AAI-09 includes dedicated production Docker Terraform definitions with Go and mTLS for eligible reads. Rollout and acceptance remain separate.

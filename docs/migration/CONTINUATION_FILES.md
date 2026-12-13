@@ -848,3 +848,38 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/apple/Sources/NativeAPI.swift`
 - `native/apple/Sources/Schedules.swift`
 - `native/apple/Sources/ThinkFrameApp.swift`
+
+## b1a69c5 Define dedicated production Docker Terraform stack with Next, Go, mTLS gRPC, private metrics and TLS edge
+
+- `infra/terraform/production/README.md`
+- `infra/terraform/production/main.tf`
+
+## f3f7ef2 Route workspace reads through Go while retaining core-only browser session commands
+
+- `apps/web/src/server/python-core.ts`
+- `apps/web/src/server/workspaces/python-activity.ts`
+- `apps/web/src/server/workspaces/python-dashboard.ts`
+- `apps/web/src/server/workspaces/python-organization-activity.ts`
+- `apps/web/src/server/workspaces/python-usage.ts`
+- `infra/terraform/production/README.md`
+- `infra/terraform/production/main.tf`
+
+## 387d22d Preserve reviewed retained chats in encrypted private files with scoped text-only reimport
+
+- `apps/web/src/components/app-shell/conversation-archive.tsx`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+
+## d9ee066 Authorize one exact Crossref DOI read for a local research role with citations on web and mobile
+
+- `apps/core-api/Dockerfile`
+- `apps/core-api/local_api.py`
+- `apps/core-api/public_citation.py`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/productivity-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `compose.research.yaml`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/StudioPanel.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/Studios.swift`
+- `supabase/migrations/20261213164000_public_citation.sql`

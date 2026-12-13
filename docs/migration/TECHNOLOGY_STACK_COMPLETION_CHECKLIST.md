@@ -449,3 +449,5 @@ S2, S4, S5, S6, S7 and S8 source work includes Python SDK binding and local reco
 [Source after 299e136](INTEGRATION_IMPLEMENTATION.md#continuation-after-299e136) extends Python, Next, PostgreSQL, SwiftUI and Compose with joined schedule inputs, admission rules, routing observations, native board collaboration and private evidence confirmation. No platform build or deployment is recorded.
 
 [Source after 1bf0620](INTEGRATION_IMPLEMENTATION.md#continuation-after-1bf0620) adds Rust-isolated English OCR, Python structural scheduling, browser media composition, SwiftUI and Compose template and schedule management. Activation and acceptance remain separate.
+
+[Source after 36d7cf5](INTEGRATION_IMPLEMENTATION.md#continuation-after-36d7cf5) includes dedicated production Terraform, scoped Go and gRPC workspace reads, encrypted browser archives and Crossref citations across Python, Next, SwiftUI and Compose. Existing CI and acceptance counts remain unchanged.

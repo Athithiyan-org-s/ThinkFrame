@@ -253,3 +253,9 @@ On local team paths the planner sees the subject. Specialist prompts and synthes
 ### Structural local plans
 
 Eligible explicit lists of independent deliverables or a chain separated by “then” can bind approved roles without planner inference. The local coordinator derives stable IDs and rejects ambiguous, duplicate, oversized or unauthorized matches. Other tasks retain adaptive model planning or the single-agent path. A two-part structural graph can use a third specialist for a leaf delegation or reassessment. All plans keep four model calls including synthesis, at most two parallel calls, the original 768 supporting tokens or lower policy limit, and at most 512 final tokens. A recovered structural plan must match its original request and role policy. Hosted intake continues to use its own versioned consent and slot rules.
+
+### Public citations and transcript authority
+
+A one-use Research Studio DOI grant identifies one role and a caller-entered public identifier. Python binds the configured workspace and fixed Crossref origin, accepts no redirect or custom endpoint and rechecks the caller around the read. Only bibliographic fields enter untrusted agent evidence. Public lookup cannot be combined with private retrieval. The PostgreSQL journal keeps the invocation outcome without the DOI.
+
+Imported conversation files carry no agent authority. Explicitly selected text becomes an untrusted draft excerpt. Execution and accounting still require the current authenticated session and fresh authorization.

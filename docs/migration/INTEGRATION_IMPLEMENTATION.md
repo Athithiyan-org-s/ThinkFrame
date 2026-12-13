@@ -290,3 +290,13 @@ Apply forward migrations only under separately authorized rollout. Preserve role
 | e3f6cae | Both mobile platforms support editable schedule definitions, confirmation, objective branch receipts, pause, resume, revoke and webhook triggering. | Existing schedule and optional local objective activation controls. The mobile editor takes JSON. The web editor provides visual controls. |
 
 These increments require no additional migration beyond 20261213163000. Mobile platform builds, OCR assets, local models and interactive acceptance remain external. No validation suite, database change or deployment was performed.
+
+## Continuation after 36d7cf5
+
+| Commit | Implementation | Activation and limits |
+| --- | --- | --- |
+| b1a69c5, f3f7ef2 | Separate production Docker Terraform module. TLS edge, Next.js browser, Go, mTLS gRPC and FastAPI with private metrics and bounded logs. Internal workspace session commands keep their private origin. | [Host and rollback instructions](../../infra/terraform/production/README.md). Stopped by default. No resources created. This profile disables domain writes and inference. |
+| 387d22d | Browser encrypted export of settled retained turns, account and workspace matching, text-only reimport and manual excerpts with fresh consent | AES-GCM with a separate random salt and nonce per file, PBKDF2 SHA-256, 600,000 iterations. Files outlive server expiry under the user's control. A holder of the file and passphrase can decrypt it independently. No restoration of job state, receipts or permissions. |
+| d9ee066 | Fixed-origin public DOI lookup for the first selected Research Studio role on web, or the answer role on mobile. Output includes the exact DOI and returned metadata. | 20261213164000_public_citation.sql extends the tool journal constraint after 152000. Use compose.research.yaml with THINKFRAME_CROSSREF_ENABLED and THINKFRAME_CROSSREF_WORKSPACE for one approved local workspace. No credential, prompt, document or memory travels to Crossref. No automatic retries or redirected requests. |
+
+Disable the Crossref flag before reverting the app. Keep the forward activity constraint and journal rows. Private chat files have no server recovery key. No automated development validation was run.

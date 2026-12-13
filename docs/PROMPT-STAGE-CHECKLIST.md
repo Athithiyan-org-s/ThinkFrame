@@ -99,3 +99,5 @@ acceptance is deferred until after Phase 21 implementation.
 [PR 90 source through 7869c1e](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-299e136) includes scheduled joins, role admission, routing and context updates, project administration and proposal controls. Acceptance remains separate.
 
 [PR 90 source through e3f6cae](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-1bf0620) covers local structural delegation, optional OCR, graphic and instrumental composition, native template installation and schedule controls.
+
+[PR 90 source through d9ee066](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-36d7cf5) includes production infrastructure definitions, encrypted transcript files and one-use research citations. No hosted activation.
