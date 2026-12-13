@@ -296,7 +296,14 @@ class VerifiedUsage(Strict):
             raise ValueError("Invalid usage")
         return self
 
+class ReleasedTiming(Strict):
+    first_delta_ms: int = Field(ge=0, le=120000)
+    stream_ms: int = Field(ge=0, le=120000)
+    finish_reason: Literal["stop", "length"]
+
+
 class GeminiRun(Strict):
+    timing: ReleasedTiming | None = None
     id: UUID
     workspace_id: UUID
     actor_id: UUID
@@ -315,6 +322,10 @@ class GeminiRun(Strict):
 
     @model_validator(mode="after")
     def release(self):
+        if self.timing is not None and (
+            self.answer_state != "available" or self.timing.first_delta_ms > self.timing.stream_ms
+        ):
+            raise ValueError("Invalid released timing")
         if self.answer_state == "available":
             if self.state != "succeeded" or not self.answer or not self.answer.strip() or self.usage is None:
                 raise ValueError("Unverified release")

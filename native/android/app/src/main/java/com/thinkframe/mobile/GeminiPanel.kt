@@ -254,6 +254,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                         Text(result.prompt)
                         SelectionContainer{Text(result.answer.orEmpty())}
                         Text(result.totalTokens.toString()+" total tokens")
+                        result.timing?.let { Text(it) }
                         result.queueMs?.let { Text(it.toString()+" ms from queue to answer") }
                     }
                 }

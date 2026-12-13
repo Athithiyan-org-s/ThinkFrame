@@ -33,7 +33,7 @@ data class GeminiConnection(val state: String, val revision: Int, val model: Str
 data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
     val maxOutput: Int, val answerState: String, val answer: String?, val outputTokens: Int?, val error: String?,val actor: String,
-    val totalTokens:Int?=null, val queueMs:Long?=null) {
+    val totalTokens:Int?=null, val queueMs:Long?=null, val timing:String?=null) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -295,8 +295,16 @@ class NativeApi(context: Context) {
             require(answer==null && usage==null && ((state=="succeeded")== (answerState=="accounting_pending")))
             null
         }
+        val timing=row.optJSONObject("timing")?.let {
+            val first=it.getLong("first_delta_ms")
+            val duration=it.getLong("stream_ms")
+            val reason=it.getString("finish_reason")
+            require(answerState=="available" && duration in 0L..120000L && first in 0L..duration &&
+                reason in setOf("stop","length"))
+            first.toString()+" ms to first text · "+duration+" ms to completion · "+reason
+        }
         return GeminiRun(id,state,prompt,model,maxOutput,answerState,answer,tokens,row.optString("error_code").takeUnless { it.isEmpty() || it=="null" },UUID.fromString(row.getString("actor_id")).toString(),
-            usage?.getInt("total_tokens"), if(row.isNull("queue_to_answer_ms")) null else row.getLong("queue_to_answer_ms").also { require(it>=0) })
+            usage?.getInt("total_tokens"), if(row.isNull("queue_to_answer_ms")) null else row.getLong("queue_to_answer_ms").also { require(it>=0) }, timing)
     }
     suspend fun alternatives(workspace:String,source:GeminiRun):List<GeminiAlternative> = withContext(Dispatchers.IO) {
         mutex.withLock {

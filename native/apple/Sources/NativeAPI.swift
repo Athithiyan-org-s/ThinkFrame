@@ -177,6 +177,12 @@ private struct GeminiOptions: Decodable {
 }
 
 struct GeminiRun: Decodable, Identifiable {
+    struct Timing: Decodable {
+        let first_delta_ms: Int
+        let stream_ms: Int
+        let finish_reason: String
+    }
+    let timing: Timing?
     let queue_to_answer_ms: Int?
     let id: UUID
     let actor_id: UUID
@@ -198,6 +204,11 @@ struct GeminiRun: Decodable, Identifiable {
               (1...4000).contains(prompt.utf8.count), (1...512).contains(max_output),
               model_id.range(of: "^models/[a-zA-Z0-9._-]{1,193}$", options: .regularExpression) != nil
         else { throw APIError.invalidResponse }
+        if let timing {
+            guard answer_state == "available", (0...120000).contains(timing.stream_ms),
+                  (0...timing.stream_ms).contains(timing.first_delta_ms),
+                  ["stop","length"].contains(timing.finish_reason) else { throw APIError.invalidResponse }
+        }
         if answer_state == "available" {
             guard state == "succeeded", let answer, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   answer.utf8.count <= 12000, let usage, usage.cost_status == "zero_verified",

@@ -143,6 +143,9 @@ struct GeminiView: View {
                         Text(row.prompt).font(.caption)
                         Text(row.answer ?? "").textSelection(.enabled)
                         Text("\(row.usage?.total_tokens ?? 0) total tokens")
+                        if let timing = row.timing {
+                            Text("\(timing.first_delta_ms) ms to first text · \(timing.stream_ms) ms to completion · \(timing.finish_reason)")
+                        }
                         if let ms = row.queue_to_answer_ms { Text("\(ms) ms from queue to answer") }
                     }
                 }

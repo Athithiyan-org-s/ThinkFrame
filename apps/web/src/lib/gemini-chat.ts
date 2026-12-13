@@ -108,6 +108,8 @@ export const geminiRun = z.object({
   answer_state: z.enum(['not_available', 'accounting_pending', 'available']),
   answer: z.string().max(12000).nullable(),
   usage: usage.nullable(),
+  timing:z.object({first_delta_ms:z.number().int().min(0).max(120000),stream_ms:z.number().int().min(0).max(120000),
+    finish_reason:z.enum(['stop','length'])}).strict().refine(t=>t.first_delta_ms<=t.stream_ms).nullish(),
   queue_to_answer_ms: z.number().int().nonnegative().nullish(),
 }).strict().superRefine((row, ctx) => {
   const released = row.answer_state === 'available';
@@ -116,7 +118,7 @@ export const geminiRun = z.object({
       row.usage.output_tokens > row.max_output ||
       row.usage.input_tokens + row.usage.output_tokens > row.usage.total_tokens ||
       new TextEncoder().encode(row.answer).length > 12000
-    : row.answer !== null || row.usage !== null ||
+    : row.answer !== null || row.usage !== null || row.timing!=null ||
       (row.answer_state === 'accounting_pending' && row.state !== 'succeeded') ||
       (row.answer_state === 'not_available' && row.state === 'succeeded');
   if (invalid) ctx.addIssue({ code: 'custom', message: 'Invalid answer release' });

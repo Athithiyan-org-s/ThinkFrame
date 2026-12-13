@@ -35,6 +35,8 @@ function Answer({ row }: { row: GeminiRun }) {
         <>
           <h4>Verified answer</h4>
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.answer}</pre>
+          {row.timing && <p>Gemini request · {row.timing.first_delta_ms} ms to first text · {row.timing.stream_ms} ms to stream completion
+            {row.timing.finish_reason==='length' && ' · output limit reached'}</p>}
           {row.queue_to_answer_ms != null && <p>{row.queue_to_answer_ms} ms from queue to answer, excluding reconciliation</p>}
           <p>{row.usage?.total_tokens} total tokens · {row.usage?.output_tokens} output tokens · Independently verified zero cost</p>
         </>

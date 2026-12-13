@@ -17,7 +17,7 @@ from provider_routing import RouteCandidate, RouteTarget
 from provider_runtime import RuntimeErrorCode
 
 class GeminiChatRPC(WorkerRPC):
-    _names=WorkerRPC._names | {"read_gemini_chat_context","hold_gemini_chat_answer","purge_expired_gemini_chats"}
+    _names=WorkerRPC._names | {"read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats"}
 
 def make_handler(rpc,store,worker_id):
     async def handle(job):
@@ -59,10 +59,11 @@ def make_handler(rpc,store,worker_id):
             marked=await store.mark_effect(job,worker_id)
             if not marked:
                 raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
-        async def hold(answer,reason,usage):
+        async def hold(answer,reason,usage,first_ms,stream_ms):
             nonlocal committed, hold_attempted
             hold_attempted=True
-            status=json.loads(await rpc("hold_gemini_chat_answer",{**binding,
+            status=json.loads(await rpc("hold_timed_gemini",{**binding,
+                "p_first":first_ms,"p_stream":stream_ms,
                 "p_answer":answer,"p_finish":reason,"p_input":usage.input_tokens,
                 "p_output":usage.output_tokens,"p_total":usage.total_tokens}))
             if status!="SUCCEEDED":
