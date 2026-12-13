@@ -17,7 +17,11 @@ const repositoryGrant=z.object({
   agent:z.enum(['answer','analyze']),tool:z.literal('github_public'),consent:z.literal(true),
   revision:z.number().int().min(0).max(2147483646),snapshot:z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
-const observedGrant=answerGrant.extend({tool:z.enum(['sha256','text_stats','line_diff','github_public'])});
+const doi=z.string().regex(/^10\.[0-9]{4,9}\/[A-Za-z0-9][A-Za-z0-9._():;-]{0,159}$/);
+const citationGrant=z.object({
+  agent:z.enum(['answer','analyze']),tool:z.literal('crossref_work'),consent:z.literal(true),doi,
+}).strict();
+const observedGrant=answerGrant.extend({tool:z.enum(['sha256','text_stats','line_diff','github_public','crossref_work'])});
 export const toolHistory=z.array(observedGrant.extend({
   id, actor_id:id, workspace_id:id, created_at:z.string(),
   state:z.enum(['requested','returned','rejected']),
@@ -42,7 +46,7 @@ export const localCommand = z.discriminatedUnion('operation', [
     prompt: prompt.max(4000), max_output: maxOutput, parent_id: id.nullable(),
   }).strict(),
   z.object({
-    ...scope, operation: z.literal('direct'), mode, policy:agentPolicy.optional(), prompt, grant: z.union([answerGrant,repositoryGrant]).optional(),
+    ...scope, operation: z.literal('direct'), mode, policy:agentPolicy.optional(), prompt, grant: z.union([answerGrant,repositoryGrant,citationGrant]).optional(),
     collection:z.string().min(1).max(80).optional(), max_output: maxOutput, use_documents: z.boolean(), use_memories: z.boolean(),
     task: z.enum(['research','coding','documents','data','creative']).optional(), data_csv: z.string().max(16384).optional(),
   }).strict(),
@@ -120,6 +124,9 @@ export const dataProfile = z.object({
 export const directResult = z.object({
   tool_activity: observedGrant.extend({
     invocation_id: id, data: z.union([
+      z.object({doi,title:z.string().min(1).max(300),publisher:z.string().max(140).optional(),
+        authors:z.string().max(290).optional(),year:z.number().int().min(1000).max(9999).optional(),
+        snapshot:z.string().regex(/^[a-f0-9]{64}$/)}).strict(),
       z.object({repositories:z.number().int().min(1).max(5),snapshot:z.string().regex(/^[a-f0-9]{64}$/)}).strict(),
       z.object({added:z.number().int().min(0).max(512),removed:z.number().int().min(0).max(512),
         unchanged:z.number().int().min(0).max(512)}).strict(),

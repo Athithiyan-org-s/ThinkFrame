@@ -1,0 +1,6 @@
+# Explicit opt-in for one local workspace. No remote access during startup.
+services:
+  core:
+    environment:
+      THINKFRAME_CROSSREF_ENABLED: ${THINKFRAME_CROSSREF_ENABLED:-false}
+      THINKFRAME_CROSSREF_WORKSPACE: ${THINKFRAME_CROSSREF_WORKSPACE:-}

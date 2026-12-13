@@ -68,7 +68,10 @@ export async function POST(request: Request) {
       data=rows;
     } else if (command.operation === 'direct') {
       const result = directResult.parse(raw);
-      if (command.grant?.tool === 'github_public' && result.tool_activity &&
+      if (command.grant?.tool === 'crossref_work' && result.tool_activity &&
+          (!('doi' in result.tool_activity.data) || command.grant.doi !== result.tool_activity.data.doi))
+        return error(502);
+      if (command.grant?.tool === 'github_public'  && result.tool_activity &&
           (!('snapshot' in result.tool_activity.data) || command.grant.snapshot !== result.tool_activity.data.snapshot))
         return error(502);
       if ((result.tool_activity && (command.grant?.tool !== result.tool_activity.tool ||

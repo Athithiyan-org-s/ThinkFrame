@@ -21,6 +21,8 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
     var studio by remember{mutableStateOf("research")}
     var menu by remember{mutableStateOf(false)}
     var prompt by remember{mutableStateOf("")}
+    var doi by remember{mutableStateOf("")}
+    var authorize by remember{mutableStateOf(false)}
     var csv by remember{mutableStateOf("")}
     var docs by remember{mutableStateOf(false)}
     var reply by remember{mutableStateOf<JSONObject?>(null)}
@@ -42,7 +44,8 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
             try{
                 if(action=="run"){
                     reply=null
-                    reply=api.studio(workspace,studio,prompt,docs,csv)
+                    val citation=doi;doi=""
+                    reply=api.studio(workspace,studio,prompt,docs,csv,citation)
                     return@launch
                 }
                 val fields=JSONObject().put("operation",action)
@@ -88,7 +91,7 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
                 OutlinedButton({menu=true},enabled=!busy){Text("Local studio · "+studio)}
                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
                     listOf("research","coding","documents","data","creative").forEach { name ->
-                        DropdownMenuItem(text={Text(name)},onClick={studio=name;menu=false;reply=null;docs=false})
+                        DropdownMenuItem(text={Text(name)},onClick={studio=name;menu=false;reply=null;docs=false;doi=""})
                     }
                 }
             }
@@ -99,9 +102,20 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
             }else Row{
                 Checkbox(docs,{docs=it},enabled=!busy);Text("Search authorized documents")
             }
-            Button({execute("run")},enabled=!busy&&prompt.isNotBlank()&&prompt.toByteArray().size<=4000&&
-                (studio!="data"||csv.toByteArray().size in 1..16384)){Text("Run locally")}
+            if(studio=="research"){
+                OutlinedTextField(doi,{doi=it.trim()},enabled=!busy,label={Text("Optional public DOI")})
+                Text("Clear private document retrieval to use Crossref. Only the DOI is sent externally.")
+                if(authorize)AlertDialog(onDismissRequest={authorize=false},title={Text("Authorize one Crossref lookup?")},
+                    text={Text("Send "+doi+" for bibliographic metadata for this answer only.")},
+                    confirmButton={TextButton({authorize=false;execute("run")}){Text("Authorize")}},
+                    dismissButton={TextButton({authorize=false}){Text("Cancel")}})
+            }
+            Button({if(doi.isEmpty())execute("run") else authorize=true},enabled=!busy&&(doi.isEmpty()||!docs)&&prompt.isNotBlank()&&prompt.toByteArray().size<=4000&&
+                (studio!="data"||csv.toByteArray().size in 1..16384)){Text(if(doi.isEmpty())"Run locally" else "Review public lookup")}
             reply?.let { response ->
+                response.optJSONObject("tool_activity")?.let{activity->
+                    SelectionContainer{Text(activity.getJSONObject("data").toString(2))}
+                }
                 val result=response.getJSONObject("result")
                 val text=result.getString("text")
                 SelectionContainer{Text(text)}

@@ -798,13 +798,22 @@ class NativeApi(context: Context) {
         }
     }
 
-    suspend fun studio(workspace:String,task:String,prompt:String,docs:Boolean,csv:String)=withContext(Dispatchers.IO){
+    suspend fun studio(workspace:String,task:String,prompt:String,docs:Boolean,csv:String,doi:String="")=withContext(Dispatchers.IO){
         mutex.withLock{
             val body=JSONObject().put("workspace_id",workspace).put("mode","chat").put("task",task)
                 .put("max_output_tokens",512).put("use_documents",docs)
                 .put("messages",JSONArray().put(JSONObject().put("role","user").put("content",prompt)))
             if(task=="data")body.put("data_csv",csv)
+            if(doi.isNotEmpty()){
+                require(task=="research"&&!docs)
+                body.put("grant",JSONObject().put("agent","answer").put("tool","crossref_work").put("doi",doi).put("consent",true))
+            }
             val row=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/local/context-chat"),"POST",access(),body=body))
+            if(doi.isNotEmpty()){
+                val receipt=row.getJSONObject("tool_activity")
+                require(receipt.getString("agent")=="answer"&&receipt.getString("tool")=="crossref_work"&&
+                    receipt.getJSONObject("data").getString("doi")==doi)
+            }else require(row.isNull("tool_activity"))
             val result=row.getJSONObject("result")
             require(result.getString("cost_status")=="local_no_provider_charge" &&
                 result.getString("text").toByteArray().size<=12000 && row.getJSONArray("memory_ids").length()==0 &&

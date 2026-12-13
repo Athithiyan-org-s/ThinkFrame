@@ -15,6 +15,17 @@ struct StudioReply: Decodable {
         let rows:Int
         let columns:[Field]
     }
+    struct Citation:Decodable {
+        struct Record:Decodable {
+            let doi,title,snapshot:String
+            let authors,publisher:String?
+            let year:Int?
+        }
+        let data:Record
+        let tool,agent:String
+        let invocation_id:UUID
+    }
+    let tool_activity:Citation?
     let result:ChatReply
     let documents:[Document]
     let memory_ids:[UUID]
@@ -37,6 +48,8 @@ struct Studios: View {
     @State private var studio="research"
     @State private var prompt=""
     @State private var csv=""
+    @State private var doi=""
+    @State private var confirmCitation=false
     @State private var documents=false
     @State private var reply:StudioReply?
     @State private var draft=""
@@ -60,16 +73,31 @@ struct Studios: View {
                 if !notice.isEmpty { Text(notice) }
                 Picker("Studio",selection:$studio){
                     ForEach(choices,id:\.self){ Text($0.capitalized).tag($0) }
-                }.onChange(of:studio){_,_ in documents=false;reply=nil }
+                }.onChange(of:studio){_,_ in documents=false;reply=nil;doi="" }
                 TextField("Objective",text:$prompt,axis:.vertical).lineLimit(3...8)
                 if studio=="data" {
                     TextField("CSV with headers",text:$csv,axis:.vertical).lineLimit(3...12)
                     Text("Up to 250 rows and 12 columns. The local model receives the computed profile.").font(.caption)
                 } else { Toggle("Search authorized documents",isOn:$documents) }
-                Button("Run locally") { Task { await run() } }
+                if studio=="research" {
+                    TextField("Optional public DOI",text:$doi).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Text("Private document retrieval cannot be combined with Crossref. Only the DOI is sent externally.").font(.caption)
+                }
+                Button(doi.isEmpty ? "Run locally":"Review public lookup") {
+                    if doi.isEmpty { Task { await run() } }
+                    else { confirmCitation=true }
+                }.alert("Authorize one Crossref lookup?",isPresented:$confirmCitation){
+                    Button("Authorize"){ Task { await run() } }
+                    Button("Cancel",role:.cancel){}
+                }message:{Text("Send "+doi+" for bibliographic metadata for this answer only.")}
+                .disabled(!doi.isEmpty && (documents || studio != "research"))
                     .disabled(prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ||
                         prompt.utf8.count>4000 || (studio=="data" && !(1...16384).contains(csv.utf8.count)))
                 if let reply {
+                    if let citation=reply.tool_activity?.data {
+                        Text(citation.title).bold()
+                        Text([citation.authors,citation.publisher,citation.year.map{String($0)},citation.doi].compactMap{$0}.joined(separator:" · ")).textSelection(.enabled)
+                    }
                     Text(verbatim:reply.result.text).textSelection(.enabled)
                     if let steps=reply.result.steps { Text(steps.map(\.role).joined(separator:" · ")) }
                     if let missed=reply.result.incomplete_tasks,!missed.isEmpty {
@@ -130,7 +158,8 @@ struct Studios: View {
         guard !busy else { return }
         busy=true;reply=nil;notice=""
         defer {busy=false}
-        do { reply=try await api.studio(workspace:workspace,task:studio,prompt:prompt,documents:documents,csv:csv) }
+        let selected=doi;doi=""
+        do { reply=try await api.studio(workspace:workspace,task:studio,prompt:prompt,documents:documents,csv:csv,doi:selected) }
         catch { notice="Local studio unavailable. Check model, permissions and input size." }
     }
 

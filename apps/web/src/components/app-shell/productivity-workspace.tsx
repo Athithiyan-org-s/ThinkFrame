@@ -18,6 +18,7 @@ const descriptions:Record<Task,string>={
 export default function ProductivityWorkspace({workspaceId,task,semantic}:{workspaceId:string;task:Task;semantic:boolean}){
   const [agent,setAgent]=useState<ToolAgent>('answer');
   const [tool, setTool] = useState<AnswerTool | ''>('');
+  const [doi,setDoi]=useState('');
   const [prompt,setPrompt]=useState('');
   const [artifact,setArtifact]=useState('');
   const [csv,setCsv]=useState('');
@@ -34,18 +35,28 @@ export default function ProductivityWorkspace({workspaceId,task,semantic}:{works
         (task==='data'&&(!csv.trim()||new TextEncoder().encode(csv).length>16384))){
       setNotice('Check the task and data byte limits.');return;
     }
+    const lookup=task==='research' && doi.trim();
+    if(lookup){
+      if(tool||docs||memories||!['answer','analyze'].includes(agent)){
+        setNotice('Choose Answer or Analyst and clear sandbox and saved context selections before requesting a citation.');return;
+      }
+      if(!confirm('Authorize one public bibliographic lookup of '+lookup+' by the first '+agent+' role? Only this DOI goes to Crossref. Local collaborators may see its findings.'))return;
+    }
     const controller=new AbortController();abort.current=controller;
-    setTool('');setBusy(true);setNotice('');setResult(null);
+    setDoi('');setTool('');setBusy(true);setNotice('');setResult(null);
     try{
       const response=await fetch('/api/ai/local',{method:'POST',cache:'no-store',
         headers:{'Content-Type':'application/json'},signal:controller.signal,
         body:JSON.stringify({operation:'direct',workspace_id:workspaceId,mode:'chat',task,prompt,
-          ...(tool ? {grant:{agent, tool}} : {}),
+          ...(lookup ? {grant:{agent,tool:'crossref_work',doi:lookup,consent:true}} : tool ? {grant:{agent, tool}} : {}),
           max_output:512,use_documents:task!=='data'&&docs,use_memories:task!=='data'&&memories,
           ...(task==='data'?{data_csv:csv}:{})})});
       if(!response.ok)throw Error();
       const parsed=directResult.parse((await response.json()).data);
-      if(!controller.signal.aborted){setResult(parsed);setArtifact(parsed.result.text);}
+      if(!controller.signal.aborted){
+        setResult(parsed);setArtifact(parsed.result.text);
+        if(lookup && !parsed.tool_activity)setNotice('The selected specialist was not needed. No citation was retrieved.');
+      }
     }catch{
       if(!controller.signal.aborted)setNotice('Local task unavailable or not confirmed. No automatic retry or hosted fallback.');
     }finally{
@@ -63,6 +74,12 @@ export default function ProductivityWorkspace({workspaceId,task,semantic}:{works
       </label>:semantic&&<fieldset disabled={busy}><legend>Optional local context</legend>
         <label><input type="checkbox" checked={docs} onChange={e=>setDocs(e.target.checked)}/> Retrieve visible documents</label>
         <label><input type="checkbox" checked={memories} onChange={e=>setMemories(e.target.checked)}/> Use visible saved memories</label>
+      </fieldset>}
+      {task==='research'&&<fieldset disabled={busy}>
+        <legend>Optional public citation</legend>
+        <label>Crossref DOI<input type="text" value={doi} maxLength={173} placeholder="10.1234/example"
+          onChange={e=>setDoi(e.target.value)} /></label>
+        <p>Requires operator activation. Use a public DOI only. Choose Answer or Analyst below, leave sandbox access off and clear private context. Crossref provides metadata, not full text.</p>
       </fieldset>}
       <AnswerGrant workspaceId={workspaceId} agent={agent} setAgent={setAgent} tool={tool} setTool={setTool} busy={busy} />
       <button className="button-primary" disabled={busy||!prompt.trim()||(task==='data'&&!csv.trim())}>{busy?'Running…':'Run local task'}</button>
