@@ -136,7 +136,7 @@ def local_candidates(body, actor, task, inventory, local):
                               "No approved local deployment for this workspace")]
 
 
-def hosted_candidates(body, actor, task, inventory, allowed):
+async def hosted_candidates(body, actor, task, inventory, allowed, upstream, headers):
     rows = []
     for entry in inventory["models"] if allowed else []:
         model = entry["model_id"]
@@ -161,6 +161,18 @@ def hosted_candidates(body, actor, task, inventory, allowed):
                 reason = "First reservation exceeds the hosted aggregate ceiling"
             elif body.seconds < 35:
                 reason = "Insufficient time for hosted admission and request"
+            else:
+                state=await rpc(upstream,headers,"hosted_route_readiness",{
+                    "p_workspace":str(body.workspace_id),"p_binding":entry["binding"],"p_model":model,
+                    "p_profile":profile.evidence_sha256,"p_bound":profile.input_tokens_upper_bound,"p_maximum":limit},dict)
+                if state.get("actor_id")!=str(actor) or state.get("workspace_id")!=str(body.workspace_id):
+                    reason="Worker scope mismatch"
+                elif state.get("live") is not True:
+                    reason="No live worker for this credential revision and token profile"
+                elif state.get("quota") is not True:
+                    reason="Insufficient current request or token quota"
+                elif state.get("effect_capacity") is not True:
+                    reason="Dispatch restricted by capacity or unsettled effects"
         except (ValueError, TypeError, OSError, KeyError, RecursionError, HTTPException):
             reason = "Missing current token evidence or objective exceeds model limits"
         rows.append(candidate(body,actor,"gemini",model,prompt,limit,reason,
@@ -221,7 +233,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     return view
                 task=objective(body,snapshot["source"])
                 choices=local_candidates(body,actor,task,snapshot,local)
-                choices.extend(hosted_candidates(body,actor,task,snapshot,discover))
+                choices.extend(await hosted_candidates(body,actor,task,snapshot,discover,upstream,headers))
                 choices.sort(key=lambda r:(r["state"]!="eligible",r["provider"]!=("gemini" if body.preference=="gemini" else "local",
                                            -r.get("slots",0),r.get("model","")) )
                 adaptive,signal=intake(body.objective)

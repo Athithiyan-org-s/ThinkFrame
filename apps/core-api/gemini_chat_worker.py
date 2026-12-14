@@ -5,11 +5,12 @@ import logging
 import os
 import re
 import signal
-from uuid import uuid4
+from uuid import uuid4, UUID
+from time import monotonic
 
 import httpx
-from durable_worker import SourceRevoked, DurableWorker, JobCommitted, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore
-from gemini_chat_contracts import Context, caller_allowed, enabled, read_profile
+from durable_worker import WorkerUnavailable, SourceRevoked, DurableWorker, JobCommitted, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore
+from gemini_chat_contracts import Context, caller_allowed, enabled, read_profile, profile_for
 from gemini_live_worker import _configuration, dispatch
 from gemini_runtime import _live_scope
 from provider_contracts import CredentialReference, ExecutionRequest, Message, ModelCapabilities, ModelReference
@@ -17,7 +18,31 @@ from provider_routing import RouteCandidate, RouteTarget
 from provider_runtime import RuntimeErrorCode
 
 class GeminiChatRPC(WorkerRPC):
-    _names=WorkerRPC._names | {"route_still_current","read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats"}
+    _names=WorkerRPC._names | {"hosted_listener_poll","route_still_current","read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats"}
+
+class HostedStore(WorkerStore):
+    next_poll=0.0
+
+    async def claim(self,worker,lease_seconds,kinds):
+        if monotonic()>=self.next_poll:
+            self.next_poll=monotonic()+10
+            try:
+                user=UUID(os.environ["AI_GEMINI_LIVE_USER_ID"])
+                workspace=UUID(os.environ["AI_GEMINI_LIVE_WORKSPACE_ID"])
+                model=os.environ["AI_GEMINI_MODEL_ID"]
+                profile=profile_for(model)
+                if (caller_allowed(user,workspace) and os.getenv("PYTHON_VAULT_RUNTIME_ENABLED")=="true"
+                        and os.getenv("PYTHON_GEMINI_LIVE_EXECUTION_ENABLED")=="true"):
+                    await self._rpc("hosted_listener_poll",{"p_workspace":str(workspace),"p_actor":str(user),
+                        "p_account":str(UUID(os.environ["AI_GEMINI_LIVE_ACCOUNT_ID"])),
+                        "p_credential":str(UUID(os.environ["AI_GEMINI_LIVE_CREDENTIAL_ID"])),
+                        "p_model":model,"p_profile":profile.evidence_sha256,"p_bound":profile.input_tokens_upper_bound})
+            except (WorkerUnavailable,KeyError,ValueError,OSError,RecursionError):
+                # A missing heartbeat expires the advisory candidate. Ordinary
+                # queued jobs retain their independent dispatch and quota checks.
+                pass
+        return await super().claim(worker,lease_seconds,kinds)
+
 
 def make_handler(rpc,store,worker_id):
     async def handle(job):
@@ -110,7 +135,7 @@ async def main():
     async with httpx.AsyncClient(base_url=origin,headers={"apikey":key,"Authorization":"Bearer "+key},
                                 trust_env=False,follow_redirects=False,timeout=10,verify=True) as client:
         rpc=GeminiChatRPC(client)
-        store=WorkerStore(rpc)
+        store=HostedStore(rpc)
         worker_id=uuid4()
         worker=DurableWorker(store,{"gemini_chat":make_handler(rpc,store,worker_id)},
             lease_seconds=45,worker_id=worker_id)
