@@ -301,7 +301,7 @@ These increments require no additional migration beyond 20261213163000. Mobile p
 
 Disable the Crossref flag before reverting the app. Keep the forward activity constraint and journal rows. Private chat files have no server recovery key. No automated development validation was run.
 
-## Resume checkpoint · 2026-12-13
+## Historical checkpoint · 2026-12-13
 
 **Safe stop.** The last source commit is `da97b9bc9b9e439a25ee28c84c3496d5069bb0fb` on `feat/thinkframe-autonomous-integration` in Athithiyan-org-s/ThinkFrame-Agent. Keep [PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90) open against `Develop`. Start from the current remote PR head. Preserve newer commits and local edits. Use [the file register](CONTINUATION_FILES.md) and [roadmap](../ROADMAP.md) to skip completed work.
 
@@ -319,7 +319,7 @@ Disable the Crossref flag before reverting the app. Keep the forward activity co
 
 ### Pending work and blockers
 
-1. The next unfinished item is Phase 12 scanned PDF ingestion. No rasterization changes were started. Extend `services/pdf-preview/main.rs` for bounded, opt-in offline OCR when an unencrypted PDF has no text layer. Preserve ordinary PDF extraction, input and output caps, the isolated process boundary and deadlines. Then expose the option via `apps/core-api/knowledge_ingestion.py`, `knowledge_api.py`, the existing Compose and Terraform parser settings, and web and native preview guidance.
+1. Phase 12 scanned PDF ingestion was the next item, since implemented in ae4d0dc and extended in 1d04a55. No rasterization changes were started. Extend `services/pdf-preview/main.rs` for bounded, opt-in offline OCR when an unencrypted PDF has no text layer. Preserve ordinary PDF extraction, input and output caps, the isolated process boundary and deadlines. Then expose the option via `apps/core-api/knowledge_ingestion.py`, `knowledge_api.py`, the existing Compose and Terraform parser settings, and web and native preview guidance.
 2. Continue the remaining [phase rows](../ROADMAP.md) and [AAI register](../AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md). Hosted recovery and scheduling must retain independent consent and avoid duplicate dispatch. Other open work includes authorized comparison routing, integration adapters, media formats, enterprise administration and native parity.
 3. External activation depends on approved Gemini evidence, isolated service credentials, infrastructure, platform SDKs, signed native builds and GPU resources. No merge, deployment, hosted write, paid service or production activation is authorized.
 
@@ -352,3 +352,24 @@ Use compose.orcid.yaml with THINKFRAME_ORCID_CLIENT_HOST_FILE and THINKFRAME_ORC
 Only the /authenticate scope is requested. State is actor and workspace bound, expires after five minutes and is consumed before exchange. OAuth tokens are discarded. The stored public iD grants no workspace privileges. Public works retrieval is manual, without a bearer token, capped at 1 MiB and ten DOI results. Large records or unavailable anonymous access can prevent retrieval. Selecting a DOI only fills the local form. Sending it to Crossref requires separate operator configuration and user consent. Disconnect clears the workspace link. Provider authorization can be revoked separately at ORCID.
 
 For rollback, disable new browser and native controls before disabling core services. Disable PDF OCR before reverting the parser. Retain the append-only SQL history, private connection records and report documents. Retain readers for saved objective versions and outstanding reservations.
+
+## Continuation after 35abaa8
+
+| Commit | Installed source and remaining dependencies |
+| --- | --- |
+| 4edc08e | Pure workflow nodes commit success or skip independently. A new worker can restore a dependency-closed prefix under its own valid lease. Enable THINKFRAME_WORKFLOW_CHECKPOINTS or the local Terraform workflow_checkpoints setting only after migration and worker upgrade. |
+| 4da6d0d | Caller-only attempt and node activity across web, Apple and Android. The progress projection omits inputs and results. Use final receipts after intermediate data expires. |
+| 8a4cca5 | Confirmed halt locks and revokes a schedule and requests cancellation of outstanding retained jobs in all its trigger receipts. Existing revoke only stops future triggers. Running work may finish before observing cancellation. |
+| b41b93a | Apple and Android edit private images and PCM WAV clips on-device. Explicit private uploads create new files. Maximum 24 MP, 8,192 pixels per axis, mono or stereo 16-bit PCM at 8–48 kHz, up to 20 seconds per rendered excerpt. |
+| a24a3c0, 8bf9e1d | Operator-supplied frozen bucket trees can be streamed to an age-encrypted media companion, linked to the encrypted PostgreSQL dump by digest. See infra/backup/README.md for isolated extraction, custody and consistency responsibilities. No hosted restore occurs. |
+| 1d04a55 | The optional PDF scan path recognizes individual pages without selectable text in short mixed PDFs. An entirely white page is ignored. Text and images on the same page still use the text layer only. |
+
+### Workflow migration order
+
+Prepare 20261214002000_workflow_progress.sql after the existing private workflow reader, tool workflow runs and durable worker lease definitions. The service-only checkpoint RPC reauthorizes each write, matches the source digest and bounds saved results to 48 KB. Terminal transition or parent deletion removes progress. Next, 20261214003000_workflow_activity.sql reads this table under caller scope. Then 20261214004000_schedule_halt.sql requires the existing answer lifetime, branch, join and durable cancellation definitions. Apply none until separately authorized. Expose clients after SQL and Python. To roll back, hide the controls and disable worker checkpoint use, drain in-flight jobs and retain all SQL and receipts. Replaying previously uncommitted pure nodes can consume compute. No external side effects are eligible for node replay.
+
+## Resume checkpoint · 2026-12-14
+
+The latest source included here is 1d04a55 on feat/thinkframe-autonomous-integration. Resume from the live head of draft PR #90 against Develop. The two continuation tables after cf10913 and 35abaa8 cover completed changes, dependencies and the four prepared migrations. See [changed paths by commit](CONTINUATION_FILES.md). The next item is guided scheduling from existing private workflow versions on Apple and Android. Reuse the shared review and consent command in both Schedules views. Continue open phase and AAI rows without duplicating earlier work.
+
+No development verification commands ran under the implementation-only instruction. No production acceptance, deployment, migration application or merge. External activation still requires provider consent and eligibility evidence, service credentials, deployment resources, isolated native SDKs, GPU hardware and independent acceptance. The [requested recurrence](#requested-recurrence--inactive) remains inactive.

@@ -1031,3 +1031,60 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/android/app/src/main/java/com/thinkframe/mobile/GovernanceControls.kt`
 - `native/apple/Sources/Administration.swift`
 - `native/apple/Sources/GovernanceControls.swift`
+
+## 4edc08e Resume pure workflow nodes from PostgreSQL under the active job lease and immutable source digest
+
+- `apps/core-api/tool_registry.py`
+- `apps/core-api/workflow_runtime.py`
+- `apps/core-api/workflow_worker.py`
+- `compose.workflows.yaml`
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/variables.tf`
+- `supabase/migrations/20261214002000_workflow_progress.sql`
+
+## 4da6d0d Present caller-scoped workflow attempts and node activity without exposing intermediate payloads
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/workflow_api.py`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `apps/web/src/server/ai/python-workflows.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Templates.kt`
+- `native/apple/Sources/Templates.swift`
+- `supabase/migrations/20261214003000_workflow_activity.sql`
+
+## 8a4cca5 Stop schedules and request cancellation for retained descendants under one authorized schedule lock
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/workflow_schedule_api.py`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Schedules.kt`
+- `native/apple/Sources/Schedules.swift`
+- `supabase/migrations/20261214004000_schedule_halt.sql`
+
+## b41b93a Edit private images and PCM speech clips on Apple and Android with local previews and separate save consent
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/MediaDraft.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/PrivateMedia.kt`
+- `native/apple/Sources/MediaDraft.swift`
+- `native/apple/Sources/MediaLibrary.swift`
+
+## a24a3c0 Pair encrypted database dumps with bounded frozen media snapshots and isolated file recovery
+
+- `infra/backup/README.md`
+- `infra/backup/create-encrypted-pg-backup.sh`
+- `infra/backup/media_snapshot.py`
+- `infra/backup/replicate-encrypted.sh`
+
+## 8bf9e1d Use shell continuations in the offline media recovery example
+
+- `infra/backup/README.md`
+
+## 1d04a55 Recover scanned pages behind selectable PDF cover sheets in the isolated parser
+
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/components/app-shell/knowledge-workspace.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `services/pdf-preview/main.rs`

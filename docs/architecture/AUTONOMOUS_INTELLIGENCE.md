@@ -267,3 +267,7 @@ New local checkpoints store grants in assignment order, including any unused chi
 Gemini bounded-v6 and later and context-v3 share serialized space across dependency excerpts. Short excerpts return their unused space to the remaining sources. Historical versions retain the previous serialization so approved digests remain reproducible. The bounded-v7 plain task envelope reserves room for the complete task, assignment, policy and evidence within the existing provider budget. Oversized planner proposals cannot dispatch an unbounded child. The user still reviews every additional request.
 
 The optional ORCID link is personal attribution. It conveys no workspace role, model authorization, tool capability or autonomous publication right. A user-selected DOI remains subject to the same one-use research grant as a manually entered identifier.
+
+### Workflow restart and revocation
+
+A worker can retain pure node results under the current durable PostgreSQL job fence. Restoring progress requires the authorized input snapshot, its digest, the predecessor set and an active lease. Losing the lease or an ambiguous checkpoint reply ends that attempt. Redis carries no intermediate authority. The caller sees only structural activity until final release. Schedule revocation alone blocks future launches. A separately confirmed halt requests cancellation across retained runs, including adaptive children and tools, without undoing committed work.

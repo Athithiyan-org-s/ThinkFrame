@@ -459,3 +459,7 @@ S2, S4, S5, S6, S7 and S8 source work includes Python SDK binding and local reco
 - S7-02 through S7-04 include new mobile objective limits, DOI selection, role editing and internal reporting in fbe0d5c, 2e7cd5c and 8e94ab8.
 
 [Source and activation requirements](INTEGRATION_IMPLEMENTATION.md#continuation-after-cf10913). Verification counts remain unchanged.
+
+### Additional source evidence · 2026-12-14
+
+S4-05 and S5-06/07 include mixed PDF page OCR and PostgreSQL recovery of pure nodes (1d04a55, 4edc08e). S7-02/03/04 include SwiftUI and Compose activity, schedule halt and local media editing (4da6d0d, 8a4cca5, b41b93a). S8-01/02/06 include the worker rollout setting and paired backup tooling (4edc08e, a24a3c0). [Activation dependencies](INTEGRATION_IMPLEMENTATION.md#workflow-migration-order) remain open. These additions do not establish acceptance.

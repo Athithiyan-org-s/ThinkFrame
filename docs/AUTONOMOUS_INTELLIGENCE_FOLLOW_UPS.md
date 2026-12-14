@@ -143,3 +143,7 @@ AAI-02 and AAI-03 now separate the local planning subject from attached referenc
 ### Source after cf10913
 
 [Implementation and dependencies](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-cf10913) cover AAI-02 and AAI-03 adaptive Python Studio entry, expanded bounded intake and relative workload estimation. AAI-04, AAI-05 and AAI-07 persist specialist allocations, preserve nested ancestors and share fan-in capacity. AAI-06 adds optional offline scan extraction and user-selected researcher citations. AAI-08 and AAI-09 extend native reporting, comparison metrics and infrastructure controls. AAI-01 remains preserved. These changes do not enable concurrent hosted inference, unattended hosted schedules or ambiguous-effect replay.
+
+### Durable workflow continuation · 2026-12-14
+
+AAI-04, AAI-05 and AAI-07 gain fenced recovery for pure workflow nodes in 4edc08e. The service reauthorizes scheduled context and only restores matching progress. AAI-06 and AAI-08 include caller-scoped progress and explicit cancellation of retained schedule descendants in 4da6d0d and 8a4cca5. AAI-09 adds encrypted media companions in a24a3c0. External effects, hosted schedule consent and operational acceptance remain separate. See the [migration order and checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#workflow-migration-order).
