@@ -139,6 +139,11 @@ integration ownership to avoid concurrent conflicting writes.
 - Hierarchical: a delegated lead may propose child work within inherited limits;
   children cannot expand scope or reset the parent's budget/deadline.
 - Iterative: a verification finding may justify a bounded revision or targeted
+  specialist. Hosted Gemini graphs currently allow at most three child requests,
+  including one nested dependent specialist. Each child is advanced with
+  explicit caller consent; the existing one-in-flight actor/workspace admission
+  remains unchanged.
+- Iterative: a verification finding may justify a bounded revision or targeted
   specialist. Do not blindly repeat an unsuccessful plan.
 
 Do not spawn more agents solely because a task is labeled complex. Estimate
