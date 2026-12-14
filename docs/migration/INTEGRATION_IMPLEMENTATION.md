@@ -325,10 +325,6 @@ Disable the Crossref flag before reverting the app. Keep the forward activity co
 
 **Test results.** No development validation commands were run under the implementation-only instruction. No passing result or production acceptance is claimed. Record independent evidence for the applicable revision before marking objectives verified.
 
-### Requested recurrence · inactive
-
-No scheduler is attached. This record cannot wake a thread. The requested policy for a scheduler with access to the original conversation is a six-hour start interval with a 60-minute target and at least five hours idle. Skip a slot if an earlier run is active, five hours have not elapsed since it ended, or usage is exhausted. Do not queue catch-up runs. Enforce single execution for this thread and branch at the scheduler. Reserve the last few minutes for a safe stop and replace this checkpoint with the latest source head, completed work, pending tasks, test evidence and blockers. Disable recurrence once all objectives have implementation and verification evidence. Never merge without explicit approval.
-
 ## Continuation after cf10913
 
 The implementation plan for this increment was to finish the saved scan task, improve adaptive planning and resource sharing, then extend Research Studio, media editing and native governance. Acceptance depends on retaining all authorization, consent, usage and isolation limits on each supported target. The following records describe source changes only.
