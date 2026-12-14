@@ -49,9 +49,66 @@ data class LocalToolGrant(val agent:String,val tool:String){
     }
 }
 
+data class LocalMixedNode(val id:String,val role:String,val after:List<String>,
+    val objective:String?=null,val agent:String?=null,val tool:String?=null,val consent:Boolean?=null){
+    fun encode()=JSONObject().put("id",id).put("role",role).put("after",JSONArray(after)).apply {
+        objective?.let{put("objective",it)};agent?.let{put("agent",it)};tool?.let{put("tool",it)};consent?.let{put("consent",it)}
+    }
+}
+data class LocalMixedPlan(val tasks:List<LocalMixedNode>){
+    fun encode()=JSONObject().put("explicit",true).put("tasks",JSONArray(tasks.map{it.encode()}))
+    fun valid(policy:LocalPolicy?):Boolean{
+        if(policy==null || tasks.size !in 1..3 || tasks.none{it.role=="tool"} ||
+            tasks.count{it.role!="tool"}>policy.supportTokens)return false
+        val seen=mutableSetOf<String>()
+        for(node in tasks){
+            if(!node.id.matches(Regex("[a-z][a-z0-9_-]{0,23}")) || node.id in setOf("plan","answer") ||
+                node.id in seen || node.after.size>2 || node.after.distinct().size!=node.after.size ||
+                !seen.containsAll(node.after))return false
+            if(node.role=="tool"){
+                if(node.objective!=null || node.consent!=true || (node.agent!="answer" && (node.agent==null || node.agent !in policy.roles)) ||
+                    node.tool !in listOf("text_stats","sha256","line_diff"))return false
+            }else if(node.role !in policy.roles || node.objective.isNullOrBlank() || node.objective.codePointCount(0,node.objective.length)>220 ||
+                node.agent!=null || node.tool!=null || node.consent!=null)return false
+            seen.add(node.id)
+        }
+        return true
+    }
+    companion object{
+        const val example="""{"explicit":true,"tasks":[{"id":"inspect","role":"tool","agent":"analyze","tool":"text_stats","after":[],"consent":true},{"id":"review","role":"analyze","objective":"Explain the inspection results","after":["inspect"]},{"id":"digest","role":"tool","agent":"answer","tool":"sha256","after":["review"],"consent":true}]}"""
+        fun decode(raw:JSONObject):LocalMixedPlan{
+            require(raw.keys().asSequence().toSet()==setOf("explicit","tasks") && raw.get("explicit")==true)
+            val tasks=raw.getJSONArray("tasks")
+            require(tasks.length() in 1..3)
+            return LocalMixedPlan(List(tasks.length()){i->
+                val row=tasks.getJSONObject(i)
+                val role=row.get("role") as String
+                val after=row.getJSONArray("after")
+                require(after.length()<=2)
+                val deps=List(after.length()){after.get(it) as String}
+                if(role=="tool"){
+                    require(row.keys().asSequence().toSet()==setOf("id","role","after","agent","tool","consent") && row.get("consent")==true)
+                    LocalMixedNode(row.get("id") as String,role,deps,agent=row.get("agent") as String,tool=row.get("tool") as String,consent=true)
+                }else{
+                    require(row.keys().asSequence().toSet()==setOf("id","role","after","objective"))
+                    LocalMixedNode(row.get("id") as String,role,deps,objective=row.get("objective") as String)
+                }
+            })
+        }
+        fun parse(text:String,policy:LocalPolicy):LocalMixedPlan? = try {
+            require(text.encodeToByteArray().size<=8192)
+            decode(JSONObject(text)).takeIf{it.valid(policy)}
+        }catch(_:Exception){null}
+    }
+}
+data class LocalNodeToolActivity(val task:String,val agent:String,val tool:String,val digest:String,
+    val expires:String,val state:String,val invocation:String?,val dispatched:String?,val revoked:String?){
+    val canRevoke:Boolean get()=state in setOf("available","requested") && dispatched==null && revoked==null
+    val label:String get()=if(state=="requested"&&dispatched!=null)"outcome unresolved" else state
+}
 data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList(), val citations: List<String> = emptyList(),
     val grant:LocalToolGrant?=null,val toolState:String?=null,val invocation:String?=null,
-    val toolTask:String?=null,val toolDigest:String?=null,val toolDispatched:String?=null,val toolRevoked:String?=null) {
+    val toolTask:String?=null,val toolDigest:String?=null,val toolDispatched:String?=null,val toolRevoked:String?=null,val explicitPlan:LocalMixedPlan?=null,val nodeTools:List<LocalNodeToolActivity> = emptyList()) {
     val canRevokeTool:Boolean get()=active && grant!=null && toolRevoked==null && toolDispatched==null && (invocation==null || (toolTask!=null && toolState=="requested"))
     val active: Boolean get() = state == "queued" || state == "running"
 }
@@ -256,7 +313,7 @@ class NativeApi(context: Context) {
                 val phase = item.getString("state")
                 require(key.matches(Regex("[a-z][a-z0-9_-]{0,23}")) && seen.add(key))
                 require(index != tasks.length() - 1 || key == "answer")
-                require(role in setOf("chat","draft","review","finalize","analyze","outline","critique","compose"))
+                require(role in setOf("chat","draft","review","finalize","analyze","outline","critique","compose","tool"))
                 require(phase in setOf("pending","running","completed","incomplete","skipped"))
                 "$key · $role · $phase"
             }
@@ -290,10 +347,46 @@ class NativeApi(context: Context) {
         val toolRevoked=optionalToolField("tool_revoked_at")
         require((toolTask==null)==(toolDigest==null) && (toolTask==null||toolTask.matches(Regex("[a-z][a-z0-9_-]{0,23}"))) &&
             (toolDigest==null||toolDigest.matches(Regex("[a-f0-9]{64}"))) && (toolDispatched==null||toolTask!=null) && (toolRevoked==null||grant!=null))
+        val explicitPlan=row.optJSONObject("explicit_plan")?.let{LocalMixedPlan.decode(it)}
+        val nodeTools=row.optJSONArray("node_tool_activity")?.let{items->
+            require(items.length() in 1..3)
+            List(items.length()){index->
+                val item=items.getJSONObject(index)
+                fun optional(key:String)=if(item.isNull(key))null else item.getString(key)
+                LocalNodeToolActivity(item.getString("task_id"),item.getString("agent"),item.getString("tool"),
+                    item.getString("payload_digest"),item.getString("expires_at"),item.getString("state"),
+                    optional("invocation_id")?.let{UUID.fromString(it).toString()},optional("dispatched_at"),optional("revoked_at"))
+            }
+        }?:emptyList()
+        if(explicitPlan!=null){
+            val actualPolicy=row.getJSONObject("policy")
+            val policyRoles=actualPolicy.getJSONArray("roles")
+            require(policyRoles.length()<=4)
+            val policy=LocalPolicy(List(policyRoles.length()){policyRoles.getString(it)},actualPolicy.getInt("support_tokens"),actualPolicy.getInt("parallelism"))
+            require(mode=="team" && grant==null && row.isNull("parent_id") && explicitPlan.valid(policy))
+            val tools=explicitPlan.tasks.filter{it.role=="tool"}
+            val digest=java.security.MessageDigest.getInstance("SHA-256").digest(prompt.encodeToByteArray()).joinToString(""){"%02x".format(it.toInt() and 255)}
+            require(tools.size==nodeTools.size && tools.zip(nodeTools).all{(node,item)->
+                node.id==item.task && node.agent==item.agent && node.tool==item.tool && item.digest==digest &&
+                item.state in setOf("available","requested","returned","rejected","revoked","expired") &&
+                (item.state !in setOf("requested","returned","rejected")||item.invocation!=null) &&
+                (item.dispatched==null||item.invocation!=null) && ((item.state=="revoked")== (item.revoked!=null)) &&
+                (item.revoked==null||item.dispatched==null) && (item.state!="returned"||item.dispatched!=null)
+            })
+            result?.let{res->
+                require(res.getBoolean("explicit"))
+                val steps=res.getJSONArray("steps")
+                for(index in 0 until steps.length()){
+                    val step=steps.getJSONObject(index)
+                    if(step.getString("role")=="tool")require(nodeTools.any{it.task==step.getString("task_id") &&
+                        it.tool==step.getString("tool") && it.invocation==step.getString("invocation_id") && it.state=="returned"})
+                }
+            }
+        }else require(nodeTools.isEmpty() && result?.optBoolean("explicit")!=true)
         return LocalRun(
             id, mode, state, prompt, answer,
             row.optString("error_code").takeUnless { it == "null" || it.isEmpty() },
-            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation, toolTask, toolDigest, toolDispatched, toolRevoked
+            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation, toolTask, toolDigest, toolDispatched, toolRevoked, explicitPlan, nodeTools
         )
     }
     suspend fun localRuns(workspace: String): List<LocalRun> = withContext(Dispatchers.IO) {
@@ -305,7 +398,7 @@ class NativeApi(context: Context) {
             results
         }
     }
-    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false,collection:String="",policy:LocalPolicy?=null,grant:LocalToolGrant?=null): LocalRun = withContext(Dispatchers.IO) {
+    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false,collection:String="",policy:LocalPolicy?=null,grant:LocalToolGrant?=null,explicitPlan:LocalMixedPlan?=null): LocalRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(mode in setOf("chat","team") && prompt.isNotBlank() &&
                 prompt.encodeToByteArray().size<=(if (mode=="team") 2000 else 4000) && (mode=="chat" || parent==null))
@@ -324,6 +417,10 @@ class NativeApi(context: Context) {
                 require(policy!=null && (grant.agent=="answer" || grant.agent in policy.roles))
                 body.put("grant",JSONObject().put("agent",grant.agent).put("tool",grant.tool))
             }
+            if(explicitPlan!=null){
+                require(mode=="team"&&grant==null&&parent==null&&explicitPlan.valid(policy))
+                body.put("explicit_plan",explicitPlan.encode())
+            }
             parent?.let { body.put("parent_id",UUID.fromString(it).toString()) }
             val row=JSONObject(localRunRequest(workspace,body))
             val value=decodeLocalRun(row,workspace)
@@ -332,7 +429,7 @@ class NativeApi(context: Context) {
                 require(roles.length()<=4)
                 LocalPolicy(List(roles.length()){ index -> roles.getString(index) },it.getInt("support_tokens"),it.getInt("parallelism"))
             }
-            require(actual==policy && value.grant==grant && (documents||memories)==value.citations.isNotEmpty())
+            require(actual==policy && value.grant==grant && value.explicitPlan==explicitPlan && (documents||memories)==value.citations.isNotEmpty())
             require(value.id==id && value.mode==mode && value.prompt==prompt &&
                 (if (row.isNull("parent_id")) null else row.getString("parent_id"))==parent)
             value
@@ -352,6 +449,18 @@ class NativeApi(context: Context) {
             require(actor==run.actor)
             val row=decodeLocalRun(JSONObject(localRunRequest(workspace,JSONObject().put("operation","revoke_tool").put("id",run.id).put("consent",true))),workspace)
             require(row.id==run.id && row.actor==actor && row.grant==run.grant && row.prompt==run.prompt && row.toolRevoked!=null)
+        }
+    }
+    suspend fun revokeLocalNodeTool(workspace:String,run:LocalRun,task:String)=withContext(Dispatchers.IO){
+        mutex.withLock {
+            require(run.active && run.nodeTools.any{it.task==task && it.canRevoke})
+            val bearer=access()
+            val actor=JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),bearer=bearer,key=publicKey())).getString("id")
+            require(actor==run.actor)
+            val row=decodeLocalRun(JSONObject(localRunRequest(workspace,JSONObject().put("operation","revoke_node_tool")
+                .put("id",run.id).put("task_id",task).put("consent",true))),workspace)
+            require(row.id==run.id && row.actor==actor && row.prompt==run.prompt && row.explicitPlan==run.explicitPlan &&
+                row.nodeTools.any{it.task==task && it.state=="revoked"})
         }
     }
     suspend fun forgetLocalRun(workspace: String,id: String) = withContext(Dispatchers.IO) {

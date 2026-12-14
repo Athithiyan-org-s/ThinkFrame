@@ -209,7 +209,11 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
     var prompt by remember(workspace.id) { mutableStateOf("") }
     var team by remember(workspace.id) { mutableStateOf(false) }
     var parent by remember(workspace.id) { mutableStateOf<String?>(null) }
-    var consent by remember(workspace.id,prompt,team,policy,recipient,tool){mutableStateOf(false)}
+    var mixed by remember(workspace.id){mutableStateOf(false)}
+    var mixedJSON by remember(workspace.id){mutableStateOf(LocalMixedPlan.example)}
+    val mixedPlan=remember(mixedJSON,policy,mixed,team){if(mixed&&team)LocalMixedPlan.parse(mixedJSON,policy)else null}
+    var consent by remember(workspace.id,prompt,team,policy,recipient,tool,mixed,mixedJSON){mutableStateOf(false)}
+    var revokeTask by remember(workspace.id){mutableStateOf<String?>(null)}
     var pendingId by remember(workspace.id) { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var available by remember(workspace.id) { mutableStateOf(false) }
     var busy by remember(workspace.id) { mutableStateOf(false) }
@@ -264,7 +268,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
             if (streamNotice.isNotEmpty()) Text(streamNotice)
             RunNotificationControl(runAlerts){runAlerts=it}
             if (available && workspace.role!="viewer") {
-                Row { Checkbox(team,{team=it;parent=null;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy); Text("Adaptive local team") }
+                Row { Checkbox(team,{team=it;mixed=false;parent=null;pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy); Text("Adaptive local team") }
                 if(team) {
                     Text("Allowed specialists")
                     LocalPolicy.specialties.forEach { role ->
@@ -288,6 +292,16 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                         Text("Allow two independent specialists in parallel")
                     }
                     Text("Zero support tokens or no roles requests one direct answer.")
+                    Row {
+                        Checkbox(mixed,{mixed=it;tool="";pendingId=java.util.UUID.randomUUID().toString()},enabled=!busy)
+                        Text("Explicit model and tool graph")
+                    }
+                    if(mixed){
+                        Text("Up to three ordered nodes. Tools inspect the exact original prompt. A final answer is added.")
+                        OutlinedTextField(mixedJSON,{if(it.encodeToByteArray().size<=8192){mixedJSON=it;pendingId=java.util.UUID.randomUUID().toString()}},
+                            label={Text("Explicit graph JSON")},modifier=Modifier.fillMaxWidth(),enabled=!busy,minLines=6)
+                        if(mixedPlan==null)Text("Invalid graph or specialist policy.")
+                    }else{
                     Text("One-time sandbox inspection of this prompt")
                     (listOf("answer")+policy.roles).forEach{ role->
                         FilterChip(recipient==role,{recipient=role;pendingId=java.util.UUID.randomUUID().toString()},
@@ -299,6 +313,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                     }
                     if(tool=="line_diff")Text("Separate two versions with a line containing --- revised ---")
                     Text("The first matching role can include findings in its answer. Retrieved content stays outside the inspection.")
+                    }
                 }
                 if (parent!=null) {
                     Text("Continuing previous turn")
@@ -313,9 +328,9 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                     if(documents||memories)Text("Requires local semantic retrieval. Saved responses can retain excerpts after expiry.")
                 }
                 OutlinedTextField(prompt,{prompt=it;pendingId=java.util.UUID.randomUUID().toString()},label={Text("Message")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                if(team && tool.isNotEmpty())Row{
+                if(team && (mixed||tool.isNotEmpty()))Row{
                     Checkbox(consent,{consent=it},enabled=!busy)
-                    Text("Allow "+recipient+" to use "+tool+" once on this prompt.")
+                    Text(if(mixed)"Authorize every listed tool once on this exact prompt, in the displayed graph." else "Allow "+recipient+" to use "+tool+" once on this prompt.")
                 }
                 Button({
                     scope.launch {
@@ -323,7 +338,8 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                         try {
                             api.submitLocalRun(workspace.id,pendingId,prompt,if(team)"team" else "chat",parent,
                                 parent==null&&documents,parent==null&&memories,collection.trim(),if(team)policy else null,
-                                if(team&&tool.isNotEmpty()&&consent)LocalToolGrant(recipient,tool) else null)
+                                if(team&&!mixed&&tool.isNotEmpty()&&consent)LocalToolGrant(recipient,tool) else null,
+                                if(team&&mixed&&consent)requireNotNull(mixedPlan) else null)
                             recipient="answer";tool="";consent=false
                             documents=false; memories=false; collection=""
                             prompt="";parent=null;pendingId=java.util.UUID.randomUUID().toString()
@@ -332,7 +348,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                         catch(_:Exception) { notice="Run outcome unavailable. Refresh before retrying." }
                         finally { busy=false }
                     }
-                },enabled=!busy&&(!team||tool.isEmpty()||consent)&&prompt.isNotBlank()&&prompt.encodeToByteArray().size<=(if(team)2000 else 4000)) { Text("Queue local run") }
+                },enabled=!busy&&(!team||(if(mixed)consent&&mixedPlan!=null else tool.isEmpty()||consent))&&prompt.isNotBlank()&&prompt.encodeToByteArray().size<=(if(team)2000 else 4000)) { Text("Queue local run") }
             }
         }
         items(history,key={it.id}) { run ->
@@ -344,7 +360,13 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                         Text(g.agent+" · "+g.tool+" · "+(if(run.toolRevoked!=null)"revoked" else run.toolState?:if(run.active)"available" else "unused"))
                         run.toolTask?.let{Text("Assignment: "+it)}
                         run.invocation?.let{Text(it)}
-                        if(run.canRevokeTool) OutlinedButton({revoke=run},enabled=!busy){Text("Revoke unused permission")}
+                        if(run.canRevokeTool) OutlinedButton({revokeTask=null;revoke=run},enabled=!busy){Text("Revoke unused permission")}
+                    }
+                    run.nodeTools.forEach{item->
+                        Text(item.task+" · "+item.agent+" · "+item.tool+" · "+item.label)
+                        Text("Payload "+item.digest+" · Expires "+item.expires)
+                        item.invocation?.let{Text(it)}
+                        if(run.active&&item.canRevoke)OutlinedButton({revokeTask=item.task;revoke=run},enabled=!busy){Text("Revoke "+item.task)}
                     }
                     run.answer?.let { SelectionContainer { Text(it) } }
                     run.citations.forEach { Text(it) }
@@ -378,8 +400,8 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
     revoke?.let { run ->
         AlertDialog(onDismissRequest={revoke=null},title={Text("Revoke unused tool permission?")},
             dismissButton={TextButton({revoke=null}){Text("Cancel")}},
-            confirmButton={TextButton({revoke=null;scope.launch {busy=true
-                try{api.revokeLocalTool(workspace.id,run);reload()}
+            confirmButton={TextButton({val task=revokeTask;revokeTask=null;revoke=null;scope.launch {busy=true
+                try{if(task==null)api.revokeLocalTool(workspace.id,run)else api.revokeLocalNodeTool(workspace.id,run,task);reload()}
                 catch(e:kotlinx.coroutines.CancellationException){throw e}
                 catch(_:Exception){notice="Revocation outcome unavailable; refresh."}
                 finally{busy=false}
