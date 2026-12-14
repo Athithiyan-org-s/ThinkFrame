@@ -1,5 +1,6 @@
 """Advisory discovery and explicit, payload-bound admission to existing workers."""
 import asyncio
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import hmac
 import json
@@ -71,7 +72,7 @@ def objective(body, source):
     if not body.source_id:
         return body.objective
     if not source or not source.get("excerpt") or body.source_id == body.id:
-        raise HTTPException(409, "Released standalone source required")
+        raise HTTPException(409, "Retained, released source and current route budget required")
     item = {"id": str(body.source_id), "excerpt": ""}
     task = bounded_prompt({
         "objective": body.objective,
@@ -83,13 +84,33 @@ def objective(body, source):
     return task
 
 
+def route_budget(body, inventory):
+    budget = (inventory["source"] or {}).get("budget")
+    return budget or dict(root_id=str(body.id), revision=0,
+                          hosted_limit=body.aggregate_total_limit or 4001280,
+                          hosted_reserved=0, local_output_reserved=0)
+
+
 def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
+    budget = facts.get("budget")
+    if budget:
+        expires = budget.get("expires_at")
+        if budget["revision"] >= 16:
+            reason = "Route revision limit reached"
+        elif expires and datetime.fromisoformat(expires) <= datetime.now(timezone.utc) + timedelta(seconds=body.seconds):
+            reason = "Deadline exceeds the original transfer window"
+        elif provider == "local" and budget["local_output_reserved"] + 768 + maximum > 5120:
+            reason = "Local output allocation exhausted"
+        facts["allocation"] = (f"Root {budget['root_id']} · revision {budget['revision']} · "
+            f"hosted tokens reserved {budget['hosted_reserved']} of {budget['hosted_limit']} · "
+            f"local output reserved {budget['local_output_reserved']} of 5120 · "
+            f"new allocation {maximum+768 if provider == 'local' else facts.get('hosted_tokens', 0)}")
     record = dict(provider=provider, model=model, reason=reason, state="blocked" if reason else "eligible",
                   input="text", output="text", max_output=maximum, **facts)
     if not reason:
         signed = [str(actor), body.model_dump(mode="json", exclude={"operation","consent","decision"}),
                   provider, model, prompt, maximum, facts.get("deployment"), facts.get("binding"),
-                  facts.get("evidence"), facts.get("source_digest"), facts.get("destination")]
+                  facts.get("evidence"), facts.get("source_digest"), facts.get("destination"), budget, facts.get("hosted_tokens")]
         record.update(prompt=prompt, decision=sha256(json.dumps(signed, sort_keys=True,
                       separators=(",", ":")).encode()).hexdigest(),
                       reason="Review exact transfer and authorize Gemini" if provider == "gemini"
@@ -124,10 +145,8 @@ def local_candidates(body, actor, task, inventory, local):
                 reason = "Local capacity busy"
             elif body.max_output > profile.max_output or len(task.encode()) > 2000:
                 reason = "Local objective or output exceeds deployment limit"
-            elif inventory["source"] and inventory["source"]["kind"] != "gemini_chat":
-                reason = "Select released Gemini evidence for local synthesis"
             rows.append(candidate(body,actor,"local",route.alias if route else profile.name,
-                task,body.max_output,reason,profile=profile.model_dump(),
+                task,body.max_output,reason,budget=route_budget(body,inventory),profile=profile.model_dump(),
                 deployment=route.model_dump() if route else None,destination="Registered local worker",
                 health=("ready" if listener["available"] else "busy") if listener else "unavailable",
                 slots=listener["slots"] if listener else 0,observed=listener["observed"] if listener else None,
@@ -141,11 +160,19 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
     for entry in inventory["models"] if allowed else []:
         model = entry["model_id"]
         prompt, limit, reason = None, body.max_output, None
-        details = {}
+        budget=route_budget(body,inventory)
+        details = {"budget":budget}
         try:
             profile = profile_for(model)
+            initial,_ = root_request(body.id, task, body.max_output, adaptive="auto")
+            manifest = json.loads(initial)
+            support = manifest.get("support_budget", 0)
+            upper = profile.input_tokens_upper_bound * (4 if support else 1) + support + body.max_output
+            allocation = min(upper, budget["hosted_limit"]-budget["hosted_reserved"],
+                             body.aggregate_total_limit or 4001280)
+            details["hosted_tokens"] = allocation
             prompt, limit = root_request(body.id,task,body.max_output,adaptive="auto",
-                                        aggregate_total_limit=body.aggregate_total_limit)
+                                        aggregate_total_limit=max(2,allocation))
             profile.check_bounds(model,prompt,limit,entry["input_limit"],entry["output_limit"])
             details.update(context=profile.context_window,input_bound=profile.input_tokens_upper_bound,
                            evidence=profile.evidence_sha256,expires=profile.expires_at.isoformat())
@@ -157,7 +184,7 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
                 reason = "Select a completed local result for Gemini transfer"
             elif inventory["hosted_active"]:
                 reason = "Active or unresolved hosted request"
-            elif body.aggregate_total_limit and profile.input_tokens_upper_bound + limit > body.aggregate_total_limit:
+            elif profile.input_tokens_upper_bound + limit > allocation:
                 reason = "First reservation exceeds the hosted aggregate ceiling"
             elif body.seconds < 35:
                 reason = "Insufficient time for hosted admission and request"
@@ -214,7 +241,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                 actor=await authenticated_user(upstream,headers)
                 await authorize_workspace(upstream,headers,body.workspace_id,actor)
                 hosted = request.url.path != "/v1/local/routes" and caller_allowed(actor,body.workspace_id)
-                if body.source_id and not (combined and local and hosted):
+                if body.source_id and not local:
                     raise HTTPException(403,"Both execution scopes required")
                 discover = hosted and body.preference!="local" and body.operation!="history"
                 snapshot=await rpc(upstream,headers,"intelligence_inventory",{
@@ -231,11 +258,13 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         (r["kind"]=="local_chat" and local) or (r["kind"]=="gemini_chat" and hosted)]}
                 if body.operation=="history":
                     return view
+                if body.source_id and (snapshot["source"] or {}).get("kind")=="gemini_chat" and not (combined and hosted):
+                    raise HTTPException(403,"Gemini evidence access required")
                 task=objective(body,snapshot["source"])
                 choices=local_candidates(body,actor,task,snapshot,local)
                 choices.extend(await hosted_candidates(body,actor,task,snapshot,discover,upstream,headers))
-                choices.sort(key=lambda r:(r["state"]!="eligible",r["provider"]!=("gemini" if body.preference=="gemini" else "local",
-                                           -r.get("slots",0),r.get("model","")) )
+                choices.sort(key=lambda r:(r["state"]!="eligible",r["provider"]!=("gemini" if body.preference=="gemini" else "local"),
+                                           -r.get("slots",0),r.get("model","")))
                 adaptive,signal=intake(body.objective)
                 if body.operation=="preview":
                     return dict(**view, routes=choices, strategy="adaptive" if adaptive else "single",
@@ -250,6 +279,9 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     "p_route":selected.get("deployment"),"p_binding":selected.get("binding"),
                     "p_evidence":selected.get("evidence"),"p_decision":body.decision,
                     "p_source":str(body.source_id) if body.source_id else None,
+                    "p_tree_limit":selected["budget"]["hosted_limit"],
+                    "p_revision":selected["budget"]["revision"],
+                    "p_hosted_tokens":selected.get("hosted_tokens",0),
                     "p_source_digest":selected.get("source_digest"),"p_seconds":body.seconds,"p_consent":True},dict)
                 if any(result.get(k)!=v for k,v in {**scope,"id":str(body.id),"decision":body.decision}.items()):
                     raise HTTPException(502,"Unexpected execution identity")
