@@ -131,6 +131,31 @@ class Submit(Strict):
             raise ValueError("Invalid Gemini submission")
         return self
 
+class ReviewedTurn(Strict):
+    operation: Literal["turn_preview","turn_submit"]
+    workspace_id: UUID
+    source_id: UUID
+    id: UUID
+    action: Literal["continue","edit","regenerate"]
+    prompt: str | None = Field(default=None,min_length=1,max_length=4000,repr=False)
+    max_output: int | None = Field(default=None,ge=1,le=512)
+    decision: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
+    consent: bool = False
+
+    @model_validator(mode="after")
+    def exact(self):
+        submit=self.operation=="turn_submit"
+        if self.id==self.source_id or self.consent!=submit or submit!=(self.decision is not None):
+            raise ValueError("Separate decision required")
+        if self.action=="regenerate":
+            if self.prompt is not None or self.max_output is not None:
+                raise ValueError("Original prompt required")
+        elif (not self.prompt or not self.prompt.strip() or self.max_output is None or
+              len(self.prompt.encode())>(2000 if self.action=="continue" else 4000)):
+            raise ValueError("Invalid message")
+        return self
+
+
 class Edit(Submit):
     operation: Literal["edit"]
     source_id: UUID
@@ -474,7 +499,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveSiblings, ObjectiveRecovery, ObjectiveForget, HostedEffectCapacity, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[ReviewedTurn, ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveSiblings, ObjectiveRecovery, ObjectiveForget, HostedEffectCapacity, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 

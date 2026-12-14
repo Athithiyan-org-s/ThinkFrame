@@ -2,9 +2,10 @@
 import asyncio
 import os
 import hmac
+import json
 from fractions import Fraction
 from hashlib import sha256
-from gemini_chat_contracts import Routes, Reroute, RouteOption, ComparableRoute, profile_for
+from gemini_chat_contracts import ReviewedTurn, Routes, Reroute, RouteOption, ComparableRoute, profile_for
 from uuid import UUID
 import httpx
 from fastapi import HTTPException, Request
@@ -405,6 +406,42 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     if len(rows) > 10 or len({row.id for row in rows}) != len(rows):
                         raise HTTPException(502, "Invalid thread")
                     return [bind(row) for row in rows]
+                if isinstance(body,ReviewedTurn):
+                    if not caller_allowed(actor,body.workspace_id):
+                        raise HTTPException(403,"Gemini execution not authorized")
+                    source=await read(body.source_id)
+                    if source.state not in ("succeeded","failed","cancelled") or source.answer_state=="accounting_pending":
+                        raise HTTPException(409,"Source run is not settled")
+                    prompt,maximum=body.prompt,body.max_output
+                    if body.action=="continue":
+                        prompt=continuation_prompt(source,prompt)
+                    elif body.action=="regenerate":
+                        prompt,maximum=source.prompt,source.max_output
+                    inventory=await rpc(upstream,headers,"intelligence_inventory",{
+                        **params,"p_source":None,"p_hosted":True},dict)
+                    model=source.model_id
+                    option=next((x for x in inventory["models"] if x["model_id"]==model and x["primary_model"]),None)
+                    if not option or inventory["actor_id"]!=str(actor) or inventory["workspace_id"]!=str(body.workspace_id):
+                        raise HTTPException(409,"Source model or connection unavailable")
+                    profile=profile_for(model)
+                    profile.check_bounds(model,prompt,maximum,option["input_limit"],option["output_limit"])
+                    view={"id":str(body.id),"workspace_id":str(body.workspace_id),"actor_id":str(actor),
+                          "source_id":str(source.id),"action":body.action,"model_id":model,"prompt":prompt,
+                          "max_output":maximum,"binding":option["binding"],"evidence":profile.evidence_sha256,
+                          "destination":"https://generativelanguage.googleapis.com/v1beta/"+model+":streamGenerateContent?alt=sse"}
+                    digest=sha256(json.dumps(view,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+                    if body.operation=="turn_preview":
+                        return {**view,"decision":digest}
+                    if not hmac.compare_digest(digest,body.decision):
+                        raise HTTPException(409,"Review the changed transfer")
+                    row=bind(await rpc(upstream,headers,"submit_reviewed_turn",{
+                        **params,"p_source":str(source.id),"p_action":body.action,"p_id":str(body.id),
+                        "p_prompt":prompt,"p_max_output":maximum,"p_model":model,"p_consent":body.consent,
+                        "p_binding":option["binding"],"p_evidence":profile.evidence_sha256,"p_decision":digest,
+                    },GeminiRun),body.id)
+                    if (row.prompt,row.max_output,row.model_id)!=(prompt,maximum,model):
+                        raise HTTPException(502,"Changed turn scope")
+                    return row
                 if isinstance(body, (Submit, Regenerate, Continue)):
                     if not caller_allowed(actor, body.workspace_id):
                         raise HTTPException(403, "Gemini execution not authorized")
