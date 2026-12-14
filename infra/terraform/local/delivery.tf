@@ -15,7 +15,7 @@ variable "artifact_delivery" {
       can(regex("^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$",var.artifact_delivery.workspace)) &&
       can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",var.artifact_delivery.hostname)) &&
       length(var.artifact_delivery.hostname)<=253 &&
-      can(cidrnetmask("@{var.artifact_delivery.ipv4}/32")) &&
+      can(cidrnetmask("${var.artifact_delivery.ipv4}/32")) &&
       var.artifact_delivery.signing_key_file!=var.artifact_delivery.dsn_file &&
       alltrue([for file in [var.artifact_delivery.signing_key_file,var.artifact_delivery.dsn_file]:
         can(regex("^/[^\\r\\n]+$",file)) && file==abspath(file) &&

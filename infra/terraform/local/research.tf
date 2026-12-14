@@ -58,8 +58,8 @@ variable "orcid" {
 }
 
 locals {
-  browser_authority = var.browser_tls==null ? "" : "@{var.browser_tls.hostname}:9443"
-  browser_url = var.browser_tls==null ? "http://127.0.0.1:3010" : "https://@{local.browser_authority}"
+  browser_authority = var.browser_tls==null ? "" : "${var.browser_tls.hostname}:9443"
+  browser_url = var.browser_tls==null ? "http://127.0.0.1:3010" : "https://${local.browser_authority}"
   browser_edge_service = var.browser_tls==null ? {} : {
     "browser-edge" = {
       network = "host"
@@ -79,7 +79,7 @@ locals {
     THINKFRAME_DATACITE_WORKSPACE = lookup(var.citation_workspaces,"datacite","")
   }, var.orcid==null ? {} : {
     THINKFRAME_ORCID_ENABLED = "true"
-    THINKFRAME_ORCID_CALLBACK = "@{local.browser_url}/api/ai/orcid/callback"
+    THINKFRAME_ORCID_CALLBACK = "${local.browser_url}/api/ai/orcid/callback"
     THINKFRAME_ORCID_CLIENT_ID = var.orcid.client_id
     THINKFRAME_ORCID_CLIENT_SECRET_FILE = "/run/secrets/orcid-client"
     THINKFRAME_ORCID_DSN_FILE = "/run/secrets/orcid-broker"
