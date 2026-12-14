@@ -632,3 +632,14 @@ GitHub confirmed `7f2fbae06e6b3ce19e6c0606e0483498d6f2851b` on PR #90. See [file
 - [ ] Next extend the native Tauri launcher in `native/desktop/src-tauri/src/main.rs` and `native/desktop/src` with independent Rust-owned Supabase sessions and workspace controls, reviewed routes and active jobs. Preserve the remote webview isolation. Continue the remaining roadmap and cross-engine planning gaps.
 
 Runtime acceptance remains pending. No development verification commands, external activation, hosted writes or deployment.
+
+## Desktop bridge checkpoint
+
+GitHub confirmed PR #90 through `3c3228ab5127e90ca9dc218a0dbdd07b5c1ffed2`. [Changed files](CONTINUATION_FILES.md) and [native configuration](../../native/README.md#desktop-native-workspace) record deployment dependencies. The [first replay prerequisite](#migration-replay-prerequisite) still applies. No further migration in this unit.
+
+- [x] `e12a743` adds launcher-only Rust sessions, opt-in platform vault rotation and a bounded, fixed-origin API bridge.
+- [x] `80d98fb` adds desktop workspace switching, direct route review, run history, local chat, knowledge, approval actions, grant revocation, workflow, studio, marketplace and neural media controls.
+- [x] `3c3228a` adds schedule review and controls, connected profile metadata, administrator settings and optional foreground activity monitoring.
+- [ ] Continue native parity with exact hosted child review, stream recovery, richer file handling and membership controls. Shared browser surfaces still handle advanced operations. Then continue the remaining roadmap and distributed assignment gaps.
+
+No platform build, automated verification, signing, hosted data changes or deployment performed. Runtime acceptance and activation remain pending.

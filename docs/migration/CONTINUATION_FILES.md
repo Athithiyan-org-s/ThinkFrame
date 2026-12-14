@@ -1907,3 +1907,20 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
 - `native/apple/Sources/ObjectiveRouting.swift`
 - `supabase/migrations/20261214046000_scheduled_route_release.sql`
+
+## e12a743 Add Rust-owned desktop Auth rotation, OS keyring opt-in and caller-scoped HTTPS requests
+- `native/desktop/src-tauri/Cargo.toml`
+- `native/desktop/src-tauri/src/main.rs`
+- `native/desktop/src-tauri/src/session.rs`
+
+## 80d98fb Connect native desktop workspace controls to reviewed routes, Chat, tools, private media and administration
+- `native/desktop/index.html`
+- `native/desktop/src/main.ts`
+- `native/desktop/src/style.css`
+- `native/desktop/src/workspace.ts`
+
+## 3c3228a Manage schedules, sync decisions, enterprise policies and activity alerts from Tauri
+- `native/desktop/index.html`
+- `native/desktop/src-tauri/src/main.rs`
+- `native/desktop/src-tauri/src/session.rs`
+- `native/desktop/src/workspace.ts`

@@ -305,3 +305,7 @@ The [shared route contract](COMPUTE_ROUTING.md) binds each reviewed objective to
 ### Versioned route roots
 
 Migration 20261214041000 groups individually approved route decisions under a [shared budget](COMPUTE_ROUTING.md). Each downstream transfer depends on a retained result and matching ancestor digests. Changes to the tree require a fresh preview. Route allocations do not authorize hosted child calls.
+
+### Native desktop workspace
+
+Phase 20, AAI-08/09 and S7 now include independent Tauri session management, route consent and activity controls. The remote workspace retains its isolated webview. See [implementation and remaining parity](../migration/INTEGRATION_IMPLEMENTATION.md#desktop-bridge-checkpoint). No platform acceptance recorded.
