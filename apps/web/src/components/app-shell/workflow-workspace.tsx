@@ -81,7 +81,7 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
       if(command.operation==='cancel')cancelStatus.parse(result);
       else if(schedule&&command.operation!=='trigger')workflowSchedule.parse(result);
       else workflowRun.parse(result);
-      pending.current=null;setConsent(false);setNotice('Operation confirmed.');
+      pending.current=null;setConsent(false);setNotice(command.operation==='halt'?'Schedule stopped. Cancellation requested for outstanding jobs. Refresh to see final states.':'Operation confirmed.');
       try{await refresh();}catch{setNotice('Operation confirmed; history refresh unavailable.');}
     }catch{setUnconfirmed(true);setNotice('Outcome not confirmed. Refresh history or retry only the exact same request.');}
     finally{mutation.current=false;setBusy(false);}
@@ -339,9 +339,13 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
         return <p key={i}>Step {[node.parent,...(node.also??[])].join(" + ")} → {i+1} · {node.action} {node.goal} · {record?.state??record?.outcome??'waiting'} {record?.job}</p>;
       })}
       <details><summary>Immutable plan</summary><pre>{JSON.stringify(s.plan,null,2)}</pre></details>
+      <button type="button" disabled={blocked} onClick={()=>{
+        if(confirm('Permanently stop '+s.title+' and request cancellation of all outstanding jobs from every run? Completed results remain.'))
+          void runCommand({...scope,operation:'halt',id:s.id,revision:s.revision,consent:true},true);
+      }}>Stop schedule and outstanding jobs</button>
       {(s.state==='active'||s.state==='paused')&&<>
         <button disabled={blocked} onClick={()=>void runCommand({...scope,operation:s.state==='active'?'pause':'resume',id:s.id,revision:s.revision},true)}>{s.state==='active'?'Pause':'Resume'}</button>
-        <button disabled={blocked} onClick={()=>void runCommand({...scope,operation:'revoke',id:s.id,revision:s.revision},true)}>Revoke</button>
+        <button disabled={blocked} onClick={()=>void runCommand({...scope,operation:'revoke',id:s.id,revision:s.revision},true)}>Revoke future runs</button>
         {s.state==='active'&&s.trigger_kind==='webhook'&&<button disabled={blocked} onClick={()=>void runCommand({...scope,operation:'trigger',id:s.id,event_id:crypto.randomUUID()},true)}>Trigger once</button>}
       </>}
     </article>)}</>}

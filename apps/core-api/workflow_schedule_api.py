@@ -91,6 +91,14 @@ class Change(Strict):
     id: UUID
     revision: int=Field(strict=True,ge=1,le=2147483647)
 
+class Halt(Strict):
+    operation: Literal["halt"]
+    workspace_id: UUID
+    id: UUID
+    revision: int=Field(strict=True,ge=1,le=2147483647)
+    consent: bool=Field(strict=True)
+
+
 class Trigger(Strict):
     operation: Literal["trigger"]
     workspace_id: UUID
@@ -130,7 +138,7 @@ class Schedule(WorkflowPlan):
             raise ValueError("Invalid schedule state")
         return self
 
-COMMAND=TypeAdapter(Annotated[ListSchedules|Create|Change|Trigger,Field(discriminator="operation")])
+COMMAND=TypeAdapter(Annotated[ListSchedules|Create|Change|Halt|Trigger,Field(discriminator="operation")])
 
 def install_workflow_schedule_routes(app,credentials,authenticated_user,client):
     @app.post("/v1/workflow-schedules",response_model=Schedule|list[Schedule]|DurableJob)
@@ -191,6 +199,15 @@ def install_workflow_schedule_routes(app,credentials,authenticated_user,client):
                     if (result.title,result.plan,result.trigger_kind,result.interval_minutes,result.max_runs)!=(
                         body.title,body.plan,body.trigger_kind,body.interval_minutes,body.max_runs):
                         raise HTTPException(502,"Invalid schedule binding")
+                    return result
+                if isinstance(body,Halt):
+                    if not body.consent:
+                        raise HTTPException(403,"Confirm cancellation of admitted jobs")
+                    result=bind(await rpc(upstream,headers,"halt_workflow_schedule",{
+                        **params,"p_revision":body.revision,"p_consent":True,
+                    },Schedule))
+                    if result.state!="revoked" or result.revision not in (body.revision,body.revision+1):
+                        raise HTTPException(502,"Schedule halt not confirmed")
                     return result
                 if isinstance(body,Trigger):
                     result=await rpc(upstream,headers,"trigger_workflow_schedule",{**params,"p_event":str(body.event_id)},DurableJob)

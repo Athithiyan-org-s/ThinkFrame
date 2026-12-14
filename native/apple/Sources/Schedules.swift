@@ -34,9 +34,10 @@ struct Schedules: View {
                 ForEach(items){ row in
                     DisclosureGroup(row.title+" · "+row.state){
                         Text(verbatim:row.json).textSelection(.enabled)
+                        Button("Stop schedule and outstanding jobs",role:.destructive){ change(row,"halt") }
                         if ["active","paused"].contains(row.state){
                             Button(row.state=="active" ? "Pause":"Resume"){ change(row,row.state=="active" ? "pause":"resume") }
-                            Button("Revoke",role:.destructive){ change(row,"revoke") }
+                            Button("Revoke future runs",role:.destructive){ change(row,"revoke") }
                             if row.state=="active" && row.trigger=="webhook" {
                                 Button("Trigger once"){ change(row,"trigger") }
                             }
@@ -48,7 +49,9 @@ struct Schedules: View {
         .sheet(item:$pending){ request in
             VStack {
                 Text(request.label).bold()
-                Text("Previously queued jobs remain. Each local objective consumes capacity. Authorized copies may remain after source removal.")
+                if request.values["operation"] as? String=="halt" {
+                    Text("Permanently stop this schedule and request cancellation of outstanding jobs from every run. Completed results remain.")
+                }else{Text("Previously queued jobs remain. Each local objective consumes capacity. Authorized copies may remain after source removal.")}
                 ScrollView { Text(verbatim:pretty(request.values)).textSelection(.enabled) }
                 Button("Confirm"){ pending=nil;send(request.values) }
                 Button("Cancel"){pending=nil}
@@ -77,6 +80,7 @@ struct Schedules: View {
         var values:[String:Any]=["operation":action,"id":row.id.uuidString.lowercased()]
         if action=="trigger"{values["event_id"]=UUID().uuidString.lowercased()}
         else{values["revision"]=row.revision}
+        if action=="halt" { values["consent"]=true }
         pending=Command(label:action.capitalized+" · "+row.title,values:values)
     }
 

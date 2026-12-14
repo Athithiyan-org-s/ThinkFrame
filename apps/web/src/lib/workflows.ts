@@ -72,6 +72,7 @@ export const scheduleCommand = z.discriminatedUnion('operation', [
     interval_minutes:z.number().int().min(15).max(1440).nullable(),max_runs:z.number().int().min(1).max(100),consent:z.literal(true)}).strict(),
   z.object({...target,operation:z.literal('pause'),revision:z.number().int().min(1).max(2147483647)}).strict(),
   z.object({...target,operation:z.literal('resume'),revision:z.number().int().min(1).max(2147483647)}).strict(),
+  z.object({...target,operation:z.literal('halt'),revision:z.number().int().min(1).max(2147483647),consent:z.literal(true)}).strict(),
   z.object({...target,operation:z.literal('revoke'),revision:z.number().int().min(1).max(2147483647)}).strict(),
   z.object({...target,operation:z.literal('trigger'),event_id:id}).strict(),
 ]);

@@ -66,6 +66,7 @@ fun Schedules(api:NativeApi,workspace:String){
         val values=JSONObject().put("operation",action).put("id",row.getString("id"))
         if(action=="trigger")values.put("event_id",UUID.randomUUID().toString())
         else values.put("revision",row.getInt("revision"))
+        if(action=="halt")values.put("consent",true)
         decision=values
     }
 
@@ -73,7 +74,8 @@ fun Schedules(api:NativeApi,workspace:String){
         AlertDialog(onDismissRequest={decision=null},title={Text(if(cmd.optBoolean("objective_consent"))
             "Authorize recurring tools and local objectives" else "Confirm schedule action")},
             text={Column(Modifier.verticalScroll(rememberScrollState())){
-                Text("Queued jobs remain. Each objective consumes capacity. Copies may remain after source removal.")
+                if(cmd.optString("operation")=="halt")Text("Stop every run permanently and request cancellation of outstanding jobs. Completed results remain.")
+                else Text("Queued jobs remain. Each objective consumes capacity. Copies may remain after source removal.")
                 SelectionContainer{Text(cmd.toString(2))}
             }},confirmButton={TextButton({decision=null;send(cmd)},enabled=!busy){Text("Confirm")}},
             dismissButton={TextButton({decision=null}){Text("Cancel")}})
@@ -100,10 +102,11 @@ fun Schedules(api:NativeApi,workspace:String){
             val state=row.getString("state")
             Text(row.getString("title")+" · "+state)
             SelectionContainer{Text(row.toString(2))}
+            TextButton({change(row,"halt")},enabled=!busy){Text("Stop schedule and outstanding jobs")}
             if(state=="active"||state=="paused"){
                 val next=if(state=="active")"pause" else "resume"
                 TextButton({change(row,next)},enabled=!busy){Text(next)}
-                TextButton({change(row,"revoke")},enabled=!busy){Text("Revoke")}
+                TextButton({change(row,"revoke")},enabled=!busy){Text("Revoke future runs")}
                 if(state=="active"&&row.getString("trigger_kind")=="webhook"){
                     TextButton({change(row,"trigger")},enabled=!busy){Text("Trigger once")}
                 }
