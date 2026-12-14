@@ -96,8 +96,11 @@ begin
 
   select exists(select from private.route_roots where root_id=root) into has_route_root;
   if has_route_root then
-    select local_output_reserved into v_output_limit from private.route_roots
-      where root_id=root for update;
+    perform 1 from private.route_roots where root_id=root for update;
+    -- The shared route tree has a fixed 5,120-token local-output ceiling.
+    -- Its local_output_reserved column already tracks consumed output capacity;
+    -- it is not the ceiling itself.
+    v_output_limit:=5120;
     -- Four graph nodes, each with at most four local model calls, at the
     -- platform's bounded maximum context. This is an aggregate root budget,
     -- not a substitute for each loaded model's actual context.
