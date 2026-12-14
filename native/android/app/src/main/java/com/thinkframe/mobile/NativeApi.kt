@@ -20,6 +20,8 @@ import java.net.URL
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 
+class APIConflictException : Exception()
+
 val previewFormats=mapOf("image/png" to "png","application/pdf" to "pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" to "xlsx",
@@ -106,7 +108,9 @@ class NativeApi(context: Context) {
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
             }
-            require(connection.responseCode in 200..299)
+            val status=connection.responseCode
+            if(status==409)throw APIConflictException()
+            require(status in 200..299)
             return connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
