@@ -1443,6 +1443,32 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             bad_core()
         return result
 
+    def released_metrics(entry):
+        if entry['answer_state']!='available':
+            bad_core()
+        usage=entry['usage']
+        values=[e(usage['input_tokens'])+' input tokens',e(usage['output_tokens'])+' output tokens',
+                e(usage['total_tokens'])+' total tokens','Zero cost independently verified']
+        def duration(value):
+            if type(value) is not int or value<0:
+                bad_core()
+            return e(value)+' ms'
+        if entry.get('queue_to_answer_ms') is not None:
+            values.append(duration(entry['queue_to_answer_ms'])+' from queue to answer')
+        if entry.get('timing') is not None:
+            timing=record(entry['timing'])
+            values.append(duration(timing.get('first_delta_ms'))+' to first text')
+            values.append(duration(timing.get('stream_ms'))+' streaming')
+            if timing.get('finish_reason')=='length':
+                values.append('Output limit reached')
+        if entry.get('receipt') is not None:
+            receipt=record(entry['receipt'])
+            if receipt.get('request_id')!=entry['id']:
+                bad_core()
+            values.append('Receipt '+e(uid(receipt.get('id'),upstream=True)))
+            values.append(duration(receipt.get('release_delay_ms'))+' from answer to release')
+        return '<p>'+' · '.join(values)+'</p>'
+
     async def gemini_chat_read(session,workspace,identifier):
         return check_gemini_run(await invoke(session,'POST','/v1/gemini/chats',
             {'operation':'read','workspace_id':workspace,'id':identifier}),workspace,session,identifier)
@@ -1531,7 +1557,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+=action(request,path+'/advance',hidden('digest',proposal['digest'])
                     +confirm('Authorize this Gemini request up to '+str(proposal['max_output'])+' tokens'),'Queue next request')
         if result['answer_state']=='available':
-            content+='<h2>Verified response</h2><pre>'+e(result['answer'])+'</pre><p>Output tokens: '+e(result['usage']['output_tokens'])+' · Independently verified zero cost</p>'
+            content+='<h2>Released response</h2><pre>'+e(result['answer'])+'</pre>'+released_metrics(result)
             if gemini_chat_enabled() and row['role']!='viewer':
                 content+='<p>Continue this turn with bounded prior prompt and answer excerpts saved in the new request.</p>'
                 content+=action(request,path+'/continue',hidden('id',str(uuid4()))+area('New message','prompt',2000)
@@ -1539,6 +1565,13 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     +confirm('Send the new message and prior excerpts to Gemini'),'Continue conversation')
         elif result['answer_state']=='accounting_pending':
             content+='<p>The response is held privately until an independent cost receipt is recorded. Refresh this page to check release status.</p>'
+        if (row['role']!='viewer' and gemini_chat_enabled()
+                and (result['answer_state']=='available' or result['state']=='failed')):
+            content+='<p>'+link(path+'/routes','Review separately authorized Gemini models')+'</p>'
+            content+=action(request,path+'/edit',hidden('id',str(uuid4()))
+                +'<label>Edited prompt<textarea name="prompt" maxlength="4000" required>'+e(result['prompt'])+'</textarea></label>'
+                +input_box('Maximum output tokens','max_output',result['max_output'],kind='number',min_value=1,max_value=512)
+                +confirm('Send the edited prompt as a new saved turn and keep the original'),'Send edited turn')
         if result.get('error_code'):
             content+='<p role="alert">'+e(result['error_code'])+'</p>'
         if result['state'] not in TERMINAL or result['answer_state']=='accounting_pending':
@@ -1561,9 +1594,42 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             return await gemini_chat_read(session,str(workspace_id),str(run_id))
         return await streams.response(request,load,kind="gemini")
 
+    @app.get('/app/workspaces/{workspace_id}/gemini-chat/{run_id}/routes')
+    async def gemini_routes(request: Request,workspace_id: UUID,run_id: UUID):
+        session,row=await access(request,workspace_id)
+        if not gemini_chat_enabled() or row['role']=='viewer':
+            raise HTTPException(403,'Forbidden')
+        workspace,identifier=str(workspace_id),str(run_id)
+        source=await gemini_chat_read(session,workspace,identifier)
+        view=record(await invoke(session,'POST','/v1/gemini/chats',
+            {'operation':'routes','workspace_id':workspace,'source_id':identifier}))
+        if (view.get('workspace_id'),view.get('actor_id'),view.get('source_id'),view.get('prompt'),view.get('max_output'))!=(
+                workspace,str(session.user_id),identifier,source['prompt'],source['max_output']):
+            bad_core()
+        path=workspace_path(workspace,'gemini-chat/'+identifier)
+        content='<p>Review the saved prompt and model before sending another independent request.</p>'
+        content+='<pre>'+e(source['prompt'])+'</pre><p>Output limit '+e(source['max_output'])+' tokens</p>'
+        options=rows(view.get('options'),32)
+        if not options:
+            content+='<p>No alternative has a current grant and sufficient capacity for this prompt.</p>'
+        for option in options:
+            model=option.get('model_id')
+            digest=option.get('digest')
+            if (not isinstance(model,str) or not re.fullmatch(r'models/[a-zA-Z0-9._-]{1,193}',model)
+                    or not isinstance(digest,str) or not re.fullmatch('[0-9a-f]{64}',digest)
+                    or any(type(option.get(k)) is not int or option[k]<0
+                           for k in ('remaining_requests','input_bound','samples'))):
+                bad_core()
+            content+='<h2>'+e(model)+'</h2><p>Input bound '+e(option['input_bound'])+' tokens · '+e(option['remaining_requests'])+' account requests remaining</p>'
+            if option['samples']:
+                content+='<p>'+e(option['samples'])+' released samples · median first text '+e(option['median_first_ms'])+' ms · median stream '+e(option['median_ms'])+' ms</p>'
+            content+=action(request,path+'/reroute',hidden('id',str(uuid4()))+hidden('model_id',model)
+                +hidden('digest',digest)+confirm('Authorize this prompt with '+model),'Queue alternate request')
+        return ui(request,'Eligible Gemini routes',content+link(path,'Return to saved turn'),row=row)
+
     @app.post('/app/workspaces/{workspace_id}/gemini-chat/{run_id}/{operation}')
     async def gemini_chat_action(request: Request,workspace_id: UUID,run_id: UUID,operation: str):
-        operation=choice(operation,('cancel','forget','regenerate','continue','advance','stop'))
+        operation=choice(operation,('cancel','forget','regenerate','continue','edit','advance','stop','reroute'))
         values=await read_form(request)
         if operation=='stop':
             exact(values,'confirm')
@@ -1588,8 +1654,13 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             await invoke(session,'POST','/v1/gemini/chats',{'operation':'objective_advance',
                 'workspace_id':str(workspace_id),'root_id':str(run_id),'digest':values['digest'],'consent':True})
             return redirect(workspace_path(str(workspace_id),'gemini-chat/'+str(run_id)))
-        if operation=='continue':
+        if operation in ('continue','edit'):
             exact(values,'confirm','id','prompt','max_output')
+        elif operation=='reroute':
+            exact(values,'confirm','id','model_id','digest')
+            if (not re.fullmatch(r'models/[a-zA-Z0-9._-]{1,193}',values['model_id'])
+                    or not re.fullmatch('[0-9a-f]{64}',values['digest'])):
+                invalid()
         elif operation=='regenerate':
             exact(values,'confirm','id')
         else:
@@ -1598,17 +1669,23 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             invalid()
         session,row=await access(request,workspace_id)
         workspace,identifier=str(workspace_id),str(run_id)
-        if operation in ('regenerate','continue'):
+        if operation in ('regenerate','continue','edit','reroute'):
             if not gemini_chat_enabled():
                 raise HTTPException(404,'Gemini chat disabled')
             if row['role']=='viewer':
                 raise HTTPException(403,'Forbidden')
             next_id=uid(values['id'])
             payload={'operation':operation,'workspace_id':workspace,'id':next_id,'source_id':identifier,'consent':True}
-            if operation=='continue':
-                payload.update(prompt=text(values['prompt'],2000),max_output=integer(values['max_output'],1,512))
-            result=await invoke(session,'POST','/v1/gemini/chats',payload)
-            check_gemini_run(result,workspace,session,next_id)
+            if operation in ('continue','edit'):
+                payload.update(prompt=text(values['prompt'],2000 if operation=='continue' else 4000),
+                               max_output=integer(values['max_output'],1,512))
+            if operation=='reroute':
+                payload.update(model_id=values['model_id'],digest=values['digest'])
+            result=check_gemini_run(await invoke(session,'POST','/v1/gemini/chats',payload),workspace,session,next_id)
+            if operation=='reroute' and result['model_id']!=values['model_id']:
+                bad_core()
+            if operation=='edit' and result['prompt']!=payload['prompt']:
+                bad_core()
             return redirect(workspace_path(workspace,'gemini-chat/'+next_id))
         await gemini_chat_read(session,workspace,identifier)
         result=record(await invoke(session,'POST','/v1/gemini/chats',
@@ -1662,12 +1739,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             'workspace_id':workspace,'ids':identifiers},array=True),2)
         if len(result)!=2:
             bad_core()
-        content='<p>Saved answers only; no new provider request.</p>'
+        content='<p>Comparing saved answers. No inference requested.</p>'
         for identifier,raw in zip(identifiers,result):
             entry=check_gemini_run(raw,workspace,session,identifier)
             if entry['answer_state']!='available':
                 bad_core()
-            content+='<section><h2>'+e(entry['model_id'])+'</h2><h3>Prompt</h3><pre>'+e(entry['prompt'])+'</pre><h3>Verified answer</h3><pre>'+e(entry['answer'])+'</pre><p>Output tokens: '+e(entry['usage']['output_tokens'])+'</p></section>'
+            content+='<section><h2>'+e(entry['model_id'])+'</h2><h3>Prompt</h3><pre>'+e(entry['prompt'])+'</pre><h3>Released answer</h3><pre>'+e(entry['answer'])+'</pre>'+released_metrics(entry)+'</section>'
+        if any(result[0][key]!=result[1][key] for key in ('prompt','max_output')):
+            content='<p role="status">Prompts or output limits differ. Account for this when comparing usage and timing.</p>'+content
         return ui(request,'Gemini comparison',content+link(workspace_path(workspace,'gemini-compare'),'Choose other answers'),row=row)
 
     def check_agent_view(value, workspace, session, root_id):
