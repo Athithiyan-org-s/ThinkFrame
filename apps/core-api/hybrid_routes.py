@@ -66,7 +66,7 @@ def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge):
         "Decompose the objective into a bounded team graph with at most fourteen specialist tasks and one final local synthesis. "
         "Choose the smallest useful team; independent tasks may run concurrently and dependent tasks must wait for every prerequisite. "
         "Build a topologically ordered DAG. Each specialist may depend on zero or more earlier tasks, including multi-parent joins. "
-        "Pure tool nodes use action tool, a tool name from text_stats, sha256, json_keys, line_diff or media_info, an exact input string and max_output 0. "
+        "If tool is allowed, pure tool nodes use action tool, a tool name from text_stats, sha256, json_keys, line_diff or media_info, an exact input string and max_output 0. "
         "If knowledge is allowed, read-only knowledge nodes use action knowledge, tool knowledge_search, an input JSON object with one bounded query property and max_output 0. "
         "Every tool and knowledge node needs its own explicit user approval before execution. "
         "Each objective must be self-contained and at most 240 UTF-8 bytes. "
