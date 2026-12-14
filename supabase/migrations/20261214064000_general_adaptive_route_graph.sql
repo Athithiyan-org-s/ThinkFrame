@@ -334,6 +334,15 @@ begin
   if jsonb_typeof(sources) is distinct from 'array' or jsonb_array_length(sources)<1 then
     raise exception 'Graph dependencies unavailable' using errcode='42501';
   end if;
+  perform 1 from private.durable_jobs j
+    join jsonb_array_elements(sources) s on j.id=(s->>'id')::uuid
+    where j.workspace_id=p_workspace and j.actor_id=actor and j.state='succeeded'
+    for share of j;
+  if exists(select 1 from jsonb_array_elements(sources) s
+      where private.route_source(p_workspace,actor,(s->>'id')::uuid)->>'digest'
+        is distinct from s->>'digest') then
+    raise exception 'Graph dependency release changed' using errcode='40001';
+  end if;
   source_value:=sources->0;
   source_id:=(source_value->>'id')::uuid;
   source_digest:=source_value->>'digest';
