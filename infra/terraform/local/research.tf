@@ -1,5 +1,11 @@
 # Each public adapter requires an independent opt-in. The credentials never
 # enter the browser, gateway, bridge or Terraform variable values.
+variable "gemini_objective_plan_ledger" {
+  type = bool
+  default = false
+  description = "Enable persisted Gemini objective plan revisions after applying migration 20261214013000."
+}
+
 variable "citation_workspaces" {
   type = map(string)
   default = {}
@@ -77,6 +83,7 @@ locals {
     THINKFRAME_CROSSREF_WORKSPACE = lookup(var.citation_workspaces,"crossref","")
     THINKFRAME_DATACITE_ENABLED = tostring(contains(keys(var.citation_workspaces),"datacite"))
     THINKFRAME_DATACITE_WORKSPACE = lookup(var.citation_workspaces,"datacite","")
+    THINKFRAME_GEMINI_OBJECTIVE_PLAN_LEDGER = tostring(var.gemini_objective_plan_ledger)
   }, var.orcid==null ? {} : {
     THINKFRAME_ORCID_ENABLED = "true"
     THINKFRAME_ORCID_CALLBACK = "${local.browser_url}/api/ai/orcid/callback"
