@@ -22,7 +22,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity","local_context_binding"}
+    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity","local_context_binding","reserve_local_prompt_tokens"}
 
 
 class LocalWorkerStore(WorkerStore):
@@ -124,6 +124,30 @@ def make_handler(rpc,store,worker_id):
                 if await runtime.listener_profile(saved.alias)!=profile:
                     raise JobFailure("LOCAL_CONTEXT_CHANGED")
             bound_runtime=BoundLocalInference(runtime,saved,reauthorize=authorize,profile=profile)
+            reserved_input_tokens=0
+            reserved_output_tokens=0
+
+            async def reserve_prompt(node, prompt, measurement):
+                nonlocal reserved_input_tokens,reserved_output_tokens
+                if saved.mode!="registered":
+                    return
+                reply=json.loads(await rpc("reserve_local_prompt_tokens",{
+                    **binding,"p_node":node,"p_prompt_digest":measurement.prompt_digest,
+                    "p_input_tokens":measurement.input_tokens,"p_output_tokens":measurement.output_reserved,
+                    "p_route":measurement.route.model_dump(mode="json"),
+                    "p_profile":measurement.profile.model_dump(mode="json"),
+                }))
+                if (not isinstance(reply,dict)
+                        or reply.get("prompt_digest")!=measurement.prompt_digest
+                        or reply.get("input_tokens")!=measurement.input_tokens
+                        or reply.get("output_tokens")!=measurement.output_reserved
+                        or reply.get("route")!=measurement.route.model_dump(mode="json")
+                        or reply.get("profile")!=measurement.profile.model_dump(mode="json")
+                        or reply.get("root_id")!=manifest.get("root")):
+                    raise JobOutcomeUnknown
+                reserved_input_tokens+=measurement.input_tokens
+                reserved_output_tokens+=measurement.output_reserved
+
             grant = context.grant
             explicit = context.explicit_plan
             if explicit and (not durable_grants_enabled() or not tools_enabled()):
@@ -262,8 +286,11 @@ def make_handler(rpc,store,worker_id):
                     raise JobOutcomeUnknown
                 version = written.version
 
-            async def delegate(node, request):
-                return await collect(rpc, binding, node, request)
+            async def delegate(node, request, measurement):
+                result=await collect(rpc, binding, node, request)
+                if result.prompt_tokens!=measurement.input_tokens:
+                    raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
+                return result
 
             initial = stored.snapshot
             recovered = {}
@@ -315,7 +342,12 @@ def make_handler(rpc,store,worker_id):
                 max_output_tokens=context.max_output,
             ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
                 bound_tool_for=tool_for if grant else None, delegate=delegate if distributed() else None,
+                reserve_prompt=reserve_prompt if saved.mode=="registered" else None,
                 explicit_plan=explicit, execute_tool_node=execute_node if explicit else None)
+            if (saved.mode=="registered"
+                    and (result.total_prompt_tokens!=reserved_input_tokens
+                         or result.total_completion_tokens>reserved_output_tokens)):
+                raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
         except WorkerUnavailable:
             # The fenced checkpoint may have committed before transport failed.
             # Leave the existing lease eligible for bounded recovery.

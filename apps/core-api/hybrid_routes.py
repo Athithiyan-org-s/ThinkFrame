@@ -162,7 +162,10 @@ def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
     if not reason:
         signed = [str(actor), body.model_dump(mode="json", exclude={"operation","consent","decision"}),
                   provider, model, prompt, maximum, facts.get("deployment"), facts.get("binding"),
-                  facts.get("evidence"), facts.get("source_digest"), facts.get("destination"), budget, facts.get("hosted_tokens"), facts.get("context"), facts.get("peers")]
+                  facts.get("evidence"), facts.get("source_digest"), facts.get("destination"), budget,
+                  facts.get("hosted_tokens"), facts.get("context"), facts.get("peers"),
+                  facts.get("context_input_scope"), facts.get("context_input_bound"),
+                  facts.get("context_output_reserved"), facts.get("context_remaining")]
         if provider=="local":
             signed.append(facts.get("context_profile"))
         record.update(prompt=prompt, decision=sha256(json.dumps(signed, sort_keys=True,
@@ -240,7 +243,8 @@ async def local_candidates(body, actor, task, inventory, local):
                 health=("ready" if listener["available"] else "busy") if listener else "unavailable",
                 slots=listener["slots"] if listener else 0,observed=listener["observed"] if listener else None,
                 context=context,context_profile=context_profile,context_state=context_state,
-                context_input_bound=input_bound,context_output_reserved=body.max_output,
+                context_input_scope="objective_only",context_input_bound=input_bound,
+                context_output_reserved=body.max_output,
                 context_remaining=max(0,context-input_bound-body.max_output) if context_profile else None,
                 registered_output_ceiling=profile.max_output,
                 peers=inventory.get("peers",[]),source_digest=(inventory["source"] or {}).get("digest")))

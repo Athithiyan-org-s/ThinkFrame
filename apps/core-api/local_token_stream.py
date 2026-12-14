@@ -18,7 +18,7 @@ from durable_worker import JobFailure
 from local_agent import execute_local_plan, needs_planning
 
 from local_registry import ModelRoute, active_route
-from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, ContextProfile, require_listener_profile, reserve_input, completion_payload, ORIGIN, enabled, model_token
+from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, ContextProfile, PromptMeasurement, build_prompt_measurement, require_listener_profile, reserve_input, completion_payload, ORIGIN, enabled, model_token
 from local_run_contracts import local_database
 from knowledge_context import authorize_workspace
 from offline_api import Bearer
@@ -77,7 +77,9 @@ async def payloads(response: httpx.Response) -> AsyncIterator[bytes]:
         raise ValueError("Incomplete completion frame")
 
 
-async def generate(runtime, body: StreamRequest, expected_route: ModelRoute | None = None, expected_profile: ContextProfile | None = None, reauthorize=None) -> AsyncIterator[str | LocalChatResult]:
+async def generate(runtime, body: StreamRequest, expected_route: ModelRoute | None = None,
+                   expected_profile: ContextProfile | None = None, reauthorize=None,
+                   expected_measurement: PromptMeasurement | None = None) -> AsyncIterator[str | LocalChatResult]:
     if not enabled():
         raise LocalUnavailable("LOCAL_DISABLED")
     if (sum(len(m.content.encode("utf-8")) for m in body.messages) > 8192
@@ -108,6 +110,9 @@ async def generate(runtime, body: StreamRequest, expected_route: ModelRoute | No
             if reauthorize is not None:
                 await reauthorize()
             reserved=await reserve_input(client,alias,key,body,profile)
+            observed_measurement=build_prompt_measurement(route,profile,body,reserved)
+            if expected_measurement is not None and observed_measurement!=expected_measurement:
+                raise LocalUnavailable("LOCAL_PROMPT_CHANGED")
             if reauthorize is not None:
                 await reauthorize()
             if (active_route(body.workspace_id,body.max_output_tokens)!=route
@@ -199,9 +204,10 @@ async def objective_stream(runtime, body, reauthorize):
 
     queue = asyncio.Queue(maxsize=8)
 
-    async def synthesize(prompt):
+    async def synthesize(prompt,measurement):
         request = StreamRequest(**prompt.model_dump(), request_id=body.request_id)
-        async with aclosing(generate(runtime, request, route,profile,reauthorize)) as stream:
+        async with aclosing(generate(runtime, request, route,profile,reauthorize,
+                                     expected_measurement=measurement)) as stream:
             async for row in stream:
                 if isinstance(row, str):
                     await queue.put(row)

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -30,6 +31,48 @@ class LocalChatResult(BaseModel):
     prompt_tokens: int = Field(ge=0, le=4096)
     completion_tokens: int = Field(ge=1, le=512)
     cost_status: Literal["local_no_provider_charge"] = "local_no_provider_charge"
+
+
+class PromptMeasurement(BaseModel):
+    """Exact, non-generative token count bound to one immutable local route."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    route: ModelRoute
+    profile: ContextProfile
+    prompt_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    route_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    profile_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    input_tokens: int = Field(ge=1, le=4096)
+    output_reserved: int = Field(ge=1, le=512)
+    context_limit: int = Field(ge=128, le=4096)
+    remaining_tokens: int = Field(ge=0, le=4096)
+
+    @model_validator(mode="after")
+    def envelope(self):
+        if (self.context_limit != self.profile.effective
+                or self.input_tokens + self.output_reserved > self.context_limit
+                or self.remaining_tokens != self.context_limit - self.input_tokens - self.output_reserved):
+            raise ValueError("Invalid exact prompt envelope")
+        return self
+
+
+def _digest(value):
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def build_prompt_measurement(route, profile, request, input_tokens):
+    route_data = route.model_dump(mode="json")
+    profile_data = profile.model_dump(mode="json")
+    payload = completion_payload(route.alias, request)
+    return PromptMeasurement(
+        route=route, profile=profile,
+        prompt_digest=_digest({"route": route_data, "profile": profile_data, "payload": payload}),
+        route_digest=_digest(route_data), profile_digest=_digest(profile_data),
+        input_tokens=input_tokens, output_reserved=request.max_output_tokens,
+        context_limit=profile.effective,
+        remaining_tokens=profile.effective-input_tokens-request.max_output_tokens,
+    )
 
 
 class LocalUnavailable(Exception):
@@ -183,8 +226,8 @@ class LocalInference:
         profile=await self.listener_profile()
         return profile.effective if profile else None
 
-    async def measure_input(self, request, route, profile):
-        """Count the exact runtime chat template without dispatching inference."""
+    async def measure_prompt(self, request, route, profile):
+        """Count the final serialized messages with the loaded runtime tokenizer."""
         if not enabled() or active_route(request.workspace_id,request.max_output_tokens)!=route:
             raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
         key=model_token()
@@ -198,9 +241,12 @@ class LocalInference:
                 if (active_route(request.workspace_id,request.max_output_tokens)!=route
                         or await require_listener_profile(client,route.alias,key)!=profile):
                     raise LocalUnavailable("LOCAL_CONTEXT_CHANGED")
-                return count
+                return build_prompt_measurement(route,profile,request,count)
         except (TimeoutError,httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError,RecursionError):
             raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE") from None
+
+    async def measure_input(self, request, route, profile):
+        return (await self.measure_prompt(request,route,profile)).input_tokens
     async def planning_context(self, request):
         try:
             route=active_route(request.workspace_id,request.max_output_tokens)
@@ -211,7 +257,9 @@ class LocalInference:
             raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
         return route,profile
 
-    async def execute(self, request: LocalChatRequest, *, expected_route: ModelRoute | None = None, expected_profile: ContextProfile | None = None, reauthorize=None):
+    async def execute(self, request: LocalChatRequest, *, expected_route: ModelRoute | None = None,
+                      expected_profile: ContextProfile | None = None,
+                      expected_measurement: PromptMeasurement | None = None, reauthorize=None):
         if not enabled():
             raise LocalUnavailable("LOCAL_DISABLED")
         if sum(len(m.content.encode("utf-8")) for m in request.messages) > 8192:
@@ -238,6 +286,9 @@ class LocalInference:
                 if reauthorize is not None:
                     await reauthorize()
                 reserved=await reserve_input(client,alias,key,request,profile)
+                observed_measurement=build_prompt_measurement(route,profile,request,reserved)
+                if expected_measurement is not None and observed_measurement!=expected_measurement:
+                    raise LocalUnavailable("LOCAL_PROMPT_CHANGED")
                 if reauthorize is not None:
                     await reauthorize()
                 if (active_route(request.workspace_id,request.max_output_tokens)!=route
@@ -288,8 +339,22 @@ class BoundLocalInference:
         self.profile=profile
         return route,profile
 
-    async def execute(self,request):
+    async def measure_prompt(self,request):
+        if self.profile is None:
+            await self.planning_context(request)
+        if self.reauthorize is not None:
+            await self.reauthorize()
+        measurement=await self.runtime.measure_prompt(request,self.route,self.profile)
+        if self.reauthorize is not None:
+            await self.reauthorize()
+        return measurement
+
+    async def measure_input(self,request):
+        return (await self.measure_prompt(request)).input_tokens
+
+    async def execute(self,request,expected_measurement=None):
         if self.profile is None:
             await self.planning_context(request)
         return await self.runtime.execute(request,expected_route=self.route,
-            expected_profile=self.profile,reauthorize=self.reauthorize)
+            expected_profile=self.profile,expected_measurement=expected_measurement,
+            reauthorize=self.reauthorize)

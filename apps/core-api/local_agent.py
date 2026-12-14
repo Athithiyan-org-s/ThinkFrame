@@ -11,7 +11,7 @@ from agent_engine import drive_plan
 from agent_sdk import execute_bound_step
 from agent_plan import Plan
 from durable_worker import JobFailure
-from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
+from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable, PromptMeasurement
 from provider_contracts import Message
 from tool_registry import valid_tool_result
 
@@ -630,8 +630,9 @@ async def execute_local_plan(
     policy: AgentPolicy | None = None,
     tool_for: Callable[[str], Awaitable[str | None]] | None = None,
     bound_tool_for: Callable[[str, str], Awaitable[str | None]] | None = None,
-    stream_answer: Callable[[LocalChatRequest], Awaitable[LocalChatResult]] | None = None,
-    delegate: Callable[[str, LocalChatRequest], Awaitable[LocalChatResult]] | None = None,
+    stream_answer: Callable[[LocalChatRequest, PromptMeasurement], Awaitable[LocalChatResult]] | None = None,
+    delegate: Callable[[str, LocalChatRequest, PromptMeasurement], Awaitable[LocalChatResult]] | None = None,
+    reserve_prompt: Callable[[str, LocalChatRequest, PromptMeasurement], Awaitable[None]] | None = None,
     explicit_plan: ExplicitGraph | None = None,
     execute_tool_node: Callable[[ToolAssignment], Awaitable[PureToolResult]] | None = None,
 ) -> LocalPlanResult:
@@ -650,7 +651,7 @@ async def execute_local_plan(
     if request.max_output_tokens>ceiling or request.max_output_tokens>=context:
         raise JobFailure("INVALID_LOCAL_CONTEXT")
 
-    async def call(messages, limit, max_bytes=MAX_RESULT_BYTES, node=None):
+    async def call(messages, limit, max_bytes=MAX_RESULT_BYTES, node=None, reservation_id=None):
         await reauthorize()
         try:
             if not 1<=limit<=getattr(route,"max_output",512) or limit>=context:
@@ -658,17 +659,30 @@ async def execute_local_plan(
             prompt = LocalChatRequest(
                 workspace_id=request.workspace_id, messages=messages, max_output_tokens=limit,
             )
+            measurement=await runtime.measure_prompt(prompt)
+            if measurement.input_tokens+limit>context:
+                raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
+            if reserve_prompt is not None:
+                if reservation_id is None:
+                    raise JobFailure("LOCAL_PROMPT_RESERVATION_ID_REQUIRED")
+                await reserve_prompt(reservation_id,prompt,measurement)
             if stream_answer and max_bytes == MAX_RESULT_BYTES:
-                result = await stream_answer(prompt)
+                result = await stream_answer(prompt,measurement)
             elif delegate and node:
-                result = await delegate(node, prompt)
+                result = await delegate(node,prompt,measurement)
             else:
-                result = await execute_bound_step(lambda: runtime.execute(prompt))
-        except LocalUnavailable:
-            raise JobFailure("LOCAL_MODEL_UNAVAILABLE") from None
+                result = await execute_bound_step(
+                    lambda: runtime.execute(prompt,expected_measurement=measurement))
+        except LocalUnavailable as error:
+            code=str(error)
+            if code not in {"LOCAL_CONTEXT_EXCEEDED","LOCAL_CONTEXT_CHANGED","LOCAL_ROUTE_CHANGED",
+                            "LOCAL_CONTEXT_UNAVAILABLE","LOCAL_PROMPT_CHANGED"}:
+                code="LOCAL_MODEL_UNAVAILABLE"
+            raise JobFailure(code) from None
         if (not result.text.strip() or len(result.text.encode()) > max_bytes
-                or result.completion_tokens > limit):
-            raise JobFailure("LOCAL_OUTPUT_LIMIT")
+                or result.completion_tokens > limit
+                or result.prompt_tokens != measurement.input_tokens):
+            raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
         await reauthorize()
         return result
 
@@ -724,7 +738,7 @@ async def execute_local_plan(
                     f" Loaded usable context: {context} tokens per call. Output ceiling: {ceiling}."
                     " Keep each assignment and its evidence within that envelope."),
                 Message(role="user", content=subject),
-            ], planner_limit, SUPPORT_OUTPUT_BYTES)
+            ], planner_limit, SUPPORT_OUTPUT_BYTES, reservation_id="planner")
             planning = PlanningUsage(
                 prompt_tokens=planner.prompt_tokens, completion_tokens=planner.completion_tokens,
             )
@@ -795,7 +809,7 @@ async def execute_local_plan(
                 messages = list(request.messages)
                 if granted or answer_reference:
                     messages[-1] = Message(role="user", content=messages[-1].content + (granted or "") + (answer_reference or ""))
-                return await call(messages, request.max_output_tokens)
+                return await call(messages, request.max_output_tokens, reservation_id="answer")
             evidence = {
                 identifier: clip(checkpoint.outputs[identifier].text)
                 for identifier in sorted(task.dependencies) if identifier in checkpoint.outputs
@@ -857,7 +871,8 @@ async def execute_local_plan(
                 Message(role="system", content=directive),
                 Message(role="user", content=message),
             ], limit, MAX_RESULT_BYTES if task.action == "finalize" else SUPPORT_OUTPUT_BYTES,
-                node=None if task.action == "finalize" else task.task_id)
+                node=None if task.action == "finalize" else task.task_id,
+                reservation_id="answer" if task.action == "finalize" else task.task_id)
 
         async def observe(task):
             try:
