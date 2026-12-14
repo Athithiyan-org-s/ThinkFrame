@@ -105,7 +105,8 @@ class ToolRegistry:
                 else:
                     data = result.data
                     valid = valid_tool_result(request.name, data)
-                    if not valid:
+                    if (not valid or (request.name == "sha256" and data["sha256"] != sha256(input_bytes).hexdigest())
+                            or (request.name == "text_stats" and data["bytes"] != len(input_bytes))):
                         raise ValueError("Invalid tool result")
                 await authorize(request.workspace_id)
                 return result

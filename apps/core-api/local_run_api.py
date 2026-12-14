@@ -21,7 +21,7 @@ from provider_contracts import Message
 from semantic_embeddings import semantic_enabled
 from local_inference import enabled as inference_enabled
 from offline_api import Bearer, rpc
-from local_run_contracts import durable_grants_enabled, Command, ReleasedEvidence, WorkflowObjective, ListRuns, LocalRun, ReadCancel, RevokeTool, Submit, enabled, local_database
+from local_run_contracts import durable_grants_enabled, Command, ReleasedEvidence, WorkflowObjective, ListRuns, LocalRun, ReadCancel, RevokeTool, RevokeNodeTool, Submit, enabled, local_database
 from run_events import DurableRunEvents
 
 COMMAND = TypeAdapter(Command)
@@ -31,7 +31,7 @@ class ToolHistory(BaseModel):
     workspace_id: UUID
 
 
-CLIENT_COMMAND = TypeAdapter(Annotated[ToolHistory | Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | RevokeTool | ListRuns | DirectCommand, Field(discriminator="operation")])
+CLIENT_COMMAND = TypeAdapter(Annotated[ToolHistory | Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | RevokeTool | RevokeNodeTool | ListRuns | DirectCommand, Field(discriminator="operation")])
 
 
 def install_local_run_routes(app,credentials,authenticated_user,client,execute_direct=None):
@@ -169,7 +169,7 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                     body = Submit(operation="submit", workspace_id=body.workspace_id, id=body.id,
                                   mode="team", prompt=prompt, max_output=512)
                 if isinstance(body,Submit):
-                    if body.grant and (not tools_enabled() or not durable_grants_enabled()):
+                    if (body.grant or body.explicit_plan) and (not tools_enabled() or not durable_grants_enabled()):
                         raise HTTPException(404, "Durable tool access unavailable")
                     submission = {**params, "p_mode":body.mode, "p_prompt":body.prompt, "p_max_output":body.max_output}
                     refs = []
@@ -184,7 +184,11 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                         if not refs:
                             raise HTTPException(409, "No matching references")
                         await confirm_context(upstream, headers, body.workspace_id, docs, memories)
-                    if body.policy:
+                    if body.explicit_plan:
+                        data = bind(await rpc(upstream, headers, "submit_mixed_objective",
+                            {**submission, "p_policy":body.policy.model_dump(), "p_refs":refs or None,
+                             "p_plan":body.explicit_plan.model_dump(mode="json")}, LocalRun))
+                    elif body.policy:
                         data = bind(await rpc(upstream, headers,
                             "submit_granted_objective" if body.grant else "submit_agent_objective",
                             {**submission, "p_policy":body.policy.model_dump(), "p_refs":refs or None,
@@ -195,13 +199,19 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                     else:
                         data = bind(await rpc(upstream, headers, "submit_local_ai_run", {
                             **submission, "p_parent":str(body.parent_id) if body.parent_id else None}, LocalRun))
-                    if data.policy != body.policy or data.grant != body.grant:
+                    if data.policy != body.policy or data.grant != body.grant or data.explicit_plan != body.explicit_plan:
                         raise HTTPException(409, "Agent policy changed")
                     if [ref.model_dump(mode="json", exclude_none=True) for ref in data.knowledge_refs or []] != refs:
                         raise HTTPException(409, "Reference binding changed")
                     if (data.mode,data.prompt,data.max_output,data.parent_id)!=(body.mode,body.prompt,body.max_output,body.parent_id):
                         raise HTTPException(502,"Invalid local request binding")
                     return data
+                if isinstance(body, RevokeNodeTool):
+                    result=bind(await rpc(upstream,headers,"revoke_mixed_tool",
+                        {**params,"p_task":body.task_id,"p_consent":body.consent},LocalRun))
+                    if not any(row.task_id==body.task_id and row.state=="revoked" for row in result.node_tool_activity or []):
+                        raise HTTPException(502,"Invalid node grant revocation")
+                    return result
                 if isinstance(body, RevokeTool):
                     result=bind(await rpc(upstream,headers,"revoke_local_tool",
                         {**params,"p_consent":body.consent},LocalRun))

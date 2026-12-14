@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 from worker_secret import worker_secret
 from specialist_worker import collect, distributed
-from local_agent import Checkpoint, Strict, execute_local_plan
+from local_agent import Checkpoint, Strict, PureToolResult, ToolAssignment, execute_local_plan
 from durable_worker import DurableWorker, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore, WorkerUnavailable
 from local_inference import LocalChatRequest, LocalInference, LocalUnavailable
 from tool_registry import CAPABILITIES, ToolRegistry, ToolRequest, ToolUnavailable, enabled as tools_enabled
@@ -21,7 +21,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
+    _names = WorkerRPC._names | {"consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
 
 
 class StoredCheckpoint(Strict):
@@ -66,6 +66,9 @@ def make_handler(rpc,store,worker_id):
                     raise JobFailure("LOCAL_CONTEXT_CHANGED")
 
             grant = context.grant
+            explicit = context.explicit_plan
+            if explicit and (not durable_grants_enabled() or not tools_enabled()):
+                raise JobFailure("LOCAL_TOOL_DISABLED")
             if grant and (not durable_grants_enabled() or not tools_enabled() or
                           not CAPABILITIES[grant.tool].agent_grant):
                 raise JobFailure("LOCAL_TOOL_DISABLED")
@@ -125,6 +128,65 @@ def make_handler(rpc,store,worker_id):
                 await transition("returned")
                 return "\n\nTool result for the original user prompt: " + json.dumps(response.data)
 
+            async def mixed_transition(assignment, state, invocation=None, digest=None, data=None):
+                reply = json.loads(await rpc("consume_mixed_tool", {
+                    **binding, "p_task": assignment.id, "p_tool": assignment.tool,
+                    "p_invocation": str(invocation) if invocation else None,
+                    "p_state": state, "p_digest": digest, "p_result": data,
+                }))
+                if not isinstance(reply, dict):
+                    raise JobOutcomeUnknown
+                if reply in ({"state":"spent"}, {"state":"revoked"}, {"state":"expired"}, {"state":"unavailable"}):
+                    if state not in ("requested", "observe"):
+                        raise JobOutcomeUnknown
+                    return reply
+                if (reply.get("state") != ("returned" if state == "observe" else state)
+                        or reply.get("agent_id") != assignment.id or reply.get("tool") != assignment.tool
+                        or not re.fullmatch(r"[a-f0-9]{64}", reply.get("payload_digest") or "")
+                        or (invocation is not None and reply.get("invocation") != str(invocation))
+                        or (digest is not None and reply["payload_digest"] != digest)):
+                    raise JobOutcomeUnknown
+                return reply
+
+            async def execute_node(assignment: ToolAssignment):
+                invocation = uuid4()
+                claim = await mixed_transition(assignment, "requested", invocation)
+                if claim["state"] in ("revoked", "expired"):
+                    raise JobFailure("LOCAL_TOOL_REVOKED")
+                if claim["state"] != "requested":
+                    # A lost response is not permission to execute again.
+                    raise JobFailure("LOCAL_TOOL_UNAVAILABLE")
+                prompt, digest = claim.get("prompt"), claim["payload_digest"]
+                if (not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode()) > 2000
+                        or sha256(prompt.encode()).hexdigest() != digest
+                        or not context.messages[-1].content.startswith(prompt)):
+                    raise JobFailure("INVALID_LOCAL_CONTEXT")
+                dispatched = False
+
+                async def check(workspace):
+                    nonlocal dispatched
+                    if workspace != context.workspace_id:
+                        raise JobFailure("INVALID_LOCAL_CONTEXT")
+                    await authorize()
+                    await mixed_transition(assignment, "authorize" if dispatched else "dispatch",
+                                           invocation, digest)
+                    dispatched = True
+
+                try:
+                    response = await registry.execute(ToolRequest(invocation_id=invocation,
+                        workspace_id=context.workspace_id, name=assignment.tool, input=prompt,
+                        payload_digest=digest), authorize=check)
+                except (ToolUnavailable, TimeoutError):
+                    raise JobFailure("LOCAL_TOOL_UNAVAILABLE") from None
+                if response.error or response.data is None:
+                    await mixed_transition(assignment, "rejected", invocation, digest)
+                    raise JobFailure("LOCAL_TOOL_REJECTED")
+                result = PureToolResult(tool=assignment.tool, invocation_id=str(invocation), data=response.data)
+                receipt = await mixed_transition(assignment, "returned", invocation, digest, result.data)
+                if receipt.get("result") != result.data:
+                    raise JobOutcomeUnknown
+                return result
+
             stored = StoredCheckpoint.model_validate_json(await rpc("local_objective_checkpoint", binding))
             if (stored.version == 0) != (stored.snapshot is None):
                 raise JobFailure("INVALID_OBJECTIVE_CHECKPOINT")
@@ -145,7 +207,21 @@ def make_handler(rpc,store,worker_id):
                 return await collect(rpc, binding, node, request)
 
             initial = stored.snapshot
-            if distributed() and initial and initial.started and "answer" not in initial.started:
+            if explicit and initial and initial.started and "answer" not in initial.started:
+                if initial.proposal != explicit:
+                    raise JobFailure("INVALID_EXPLICIT_GRAPH")
+                recovered = {}
+                for assignment in explicit.tasks:
+                    if isinstance(assignment, ToolAssignment) and assignment.id in initial.started:
+                        receipt = await mixed_transition(assignment, "observe")
+                        if receipt["state"] == "returned":
+                            recovered[assignment.id] = PureToolResult(
+                                tool=assignment.tool, invocation_id=receipt["invocation"], data=receipt["result"])
+                if recovered:
+                    initial = initial.update(outputs=initial.outputs | recovered,
+                        started=[key for key in initial.started if key not in recovered])
+                    await save(initial)
+            if not explicit and distributed() and initial and initial.started and "answer" not in initial.started:
                 # Recover committed replies or adopt a never-claimed request.
                 # Observe siblings concurrently under the existing root lease.
                 async def recover(node):
@@ -173,7 +249,8 @@ def make_handler(rpc,store,worker_id):
                 workspace_id=job.workspace_id, messages=context.messages,
                 max_output_tokens=context.max_output,
             ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
-                bound_tool_for=tool_for if grant else None, delegate=delegate if distributed() else None)
+                bound_tool_for=tool_for if grant else None, delegate=delegate if distributed() and not explicit else None,
+                explicit_plan=explicit, execute_tool_node=execute_node if explicit else None)
         except WorkerUnavailable:
             # The fenced checkpoint may have committed before transport failed.
             # Leave the existing lease eligible for bounded recovery.
