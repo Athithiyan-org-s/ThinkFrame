@@ -1705,6 +1705,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             +'<label>Routing preference<select name="preference"><option value="local">Local only</option>'
              '<option value="auto">Consider both, prefer local</option><option value="gemini">Prefer Gemini</option></select></label>'
              '<label>Optional routed run or workflow occurrence ID<input name="source_id" maxlength="36"></label>'
+             '<label><input type="checkbox" name="join_released" value="yes">Include up to three released sibling branches for local synthesis. Choose Local only and a routed source.</label>'
              '<label>Hosted ceiling for root or next allocation<input name="total" type="number" min="2" max="4001280"></label>'
             +input_box('Output tokens','maximum',256,kind='number',min_value=1,max_value=512)
             +input_box('Delay after approval in seconds','delay',0,kind='number',min_value=0,max_value=180)
@@ -1743,9 +1744,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 invalid()
             body.update(operation='submit',decision=values['decision'],consent=True)
         else:
+            join=choice(values.pop('join_released','no'),('yes','no'))
             exact(values,'id','objective','source_id','total','seconds','maximum','preference','delay')
             try:
-                body={'id':uid(values['id']),'objective':values['objective'],'preference':values['preference'],
+                body={'id':uid(values['id']),'objective':values['objective'],'preference':values['preference'],'join_released':join=='yes',
                       'source_id':uid(values['source_id']) if values['source_id'] else None,
                       'max_output':int(values['maximum']),'seconds':int(values['seconds']),'delay':int(values['delay']),
                       'aggregate_total_limit':int(values['total']) if values['total'] else None,'operation':'preview'}
@@ -1773,7 +1775,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         'Send to Gemini' if option['provider']=='gemini' else 'Run locally')
             content+='<h2>Specialized services</h2>'+listing([e(x['name']+' · '+x['state']+' · '+x['reason']) for x in rows(result['capabilities'])])
             content+='<h2>Recent decisions</h2>'+listing([e(x['model']+' · '+x['id']+' · '+x['state']+' · '+x['created_at']
-                +(' · root '+x['root_id']+' · revision '+str(x['revision']) if x.get('root_id') else ''))
+                +(' · root '+x['root_id']+' · revision '+str(x['revision']) if x.get('root_id') else '')
+                +(' · joined '+', '.join(p['id'] for p in x['peers']) if x.get('peers') else ''))
                 for x in rows(result['history'])])
             for root in sorted({x['root_id'] for x in result['history'] if x.get('root_id')
                                 and not (x.get('budget') or {}).get('stopped_at')}):

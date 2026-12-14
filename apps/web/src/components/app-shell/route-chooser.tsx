@@ -3,13 +3,13 @@
 import { useState } from 'react';
 
 type Item = { provider:string; model:string; state:string; reason:string; destination?:string;
-  deployment?:unknown; health?:string; context?:number; remaining?:number; slots?:number; profile?:unknown;
+  deployment?:unknown; health?:string; context?:number|null; remaining?:number; slots?:number; profile?:unknown;
   allocation?:string; prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string };
 type Report = { routes?:Item[]; strategy?:string; reason?:string; recommended?:string;
   capabilities:{name:string; state:string; reason:string}[];
-  history:{id:string; model:string; kind:string; state:string; budget?:{stopped_at?:string}; root_id?:string; revision?:number; source_id?:string; available_at:string; created_at:string}[] };
+  history:{id:string; model:string; kind:string; state:string; budget?:{stopped_at?:string}; root_id?:string; revision?:number; source_id?:string; peers?:{id:string}[]; available_at:string; created_at:string}[] };
 type Input = {workspace_id:string; id:string; preference:string; objective:string; source_id?:string;
-  max_output:number; seconds:number; delay?:number; aggregate_total_limit?:number};
+  join_released?:boolean; max_output:number; seconds:number; delay?:number; aggregate_total_limit?:number};
 
 export default function RouteChooser({workspace}:{workspace:string}) {
   const [input,setInput]=useState<Input>();
@@ -39,19 +39,20 @@ export default function RouteChooser({workspace}:{workspace:string}) {
     } finally { setBusy(false); }
   }
   return <details id="routes"><summary>Choose an execution route</summary>
-    <p>Previewing uses workspace services only. A transfer includes the displayed excerpt from one completed request. Each handoff needs separate approval and draws from the same root budget.</p>
+    <p>Previewing uses workspace services only. A local synthesis can include the selected release and up to three recent sibling branches. Review all excerpts before sending. Each handoff needs separate approval and draws from the same root budget.</p>
     <form onChange={()=>{setReport(undefined);setStatus('');}} onSubmit={event=>{
       event.preventDefault();
       const data=new FormData(event.currentTarget);
       void send({workspace_id:workspace,id:crypto.randomUUID(),objective:String(data.get('objective')),
         preference:String(data.get('preference')),max_output:Number(data.get('output')),seconds:Number(data.get('seconds')),delay:Number(data.get('delay')),
-        source_id:String(data.get('source')).trim()||undefined,aggregate_total_limit:Number(data.get('total'))||undefined},'preview');
+        source_id:String(data.get('source')).trim()||undefined,join_released:data.has('join'),aggregate_total_limit:Number(data.get('total'))||undefined},'preview');
     }}>
       <fieldset disabled={busy}><legend>Objective and limits</legend>
         <label>Objective<textarea name="objective" required maxLength={2400}/></label>
         <label>Destination<select name="preference"><option value="local">Local only</option>
           <option value="auto">Consider both, prefer local</option><option value="gemini">Consider both, prefer Gemini</option></select></label>
         <label>Optional routed run or workflow occurrence ID<input name="source" maxLength={36}/></label>
+        <label><input type="checkbox" name="join"/> Include released sibling branches for local synthesis (requires a routed source and Local only)</label>
         <label>Output tokens<input name="output" type="number" min={1} max={512} defaultValue={256} required/></label>
         <label>Hosted ceiling for root or next allocation<input name="total" type="number" min={2} max={4001280}/></label>
         <label>Delay after approval in seconds<input name="delay" type="number" min={0} max={180} defaultValue={0} required/></label>
@@ -79,6 +80,6 @@ export default function RouteChooser({workspace}:{workspace:string}) {
           if(window.confirm('Stop every local and hosted branch of '+root+'?'))
             void send({workspace_id:workspace,id:root,objective:'',preference:'local',max_output:256,seconds:300},'stop');
         }}>Stop objective {root}</button>)}
-      <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · eligible from {h.available_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id} {h.root_id && ' · root '+h.root_id+' · revision '+h.revision}</li>)}</ol></>}
+      <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · eligible from {h.available_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id} {!!h.peers?.length && ' · joined '+h.peers.map(p=>p.id).join(', ')} {h.root_id && ' · root '+h.root_id+' · revision '+h.revision}</li>)}</ol></>}
   </details>;
 }

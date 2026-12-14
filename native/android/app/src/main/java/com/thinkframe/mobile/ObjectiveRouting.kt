@@ -18,6 +18,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     val scope=rememberCoroutineScope()
     var objective by remember(workspace){mutableStateOf("")}
     var stopping by remember(workspace){mutableStateOf<String?>(null)}
+    var joinReleased by remember(workspace){mutableStateOf(false)}
     var source by remember(workspace){mutableStateOf("")}
     var preference by remember(workspace){mutableStateOf("local")}
     var delay by remember(workspace){mutableStateOf("0")}
@@ -47,7 +48,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 else if(action!="history"){
                     body.put("objective",objective).put("seconds",seconds.toInt()).put("delay",delay.toInt()).put("max_output",maximum.toInt())
                         .put("preference",if(preference=="hosted")"gemini" else preference)
-                    if(source.isNotBlank())body.put("source_id",source.trim())
+                    if(source.isNotBlank())body.put("source_id",source.trim()).put("join_released",preference=="local"&&joinReleased)
                     if(total.isNotEmpty())body.put("aggregate_total_limit",total.toInt())
                 }
                 if(digest!=null)body.put("decision",digest).put("consent",true)
@@ -80,6 +81,12 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         if(view==null && !busy){
             OutlinedTextField(objective,{objective=it},label={Text("Objective")})
             OutlinedTextField(source,{source=it;if(it.isNotBlank() && preference=="hosted")preference="gemini"},label={Text("Routed run or workflow occurrence ID")})
+            if(source.isNotBlank() && preference=="local"){
+                Row {
+                    androidx.compose.material3.Checkbox(joinReleased,{joinReleased=it})
+                    Text("Synthesize with up to three released sibling branches")
+                }
+            }
             listOf("local" to "Local only","auto" to "Both, prefer local","gemini" to "Both, prefer Gemini","hosted" to "Gemini only").filter { it.first!="hosted" || source.isBlank() }.forEach{(key,label)->
                 Row { RadioButton(preference==key,{preference=key}); Text(label) }
             }

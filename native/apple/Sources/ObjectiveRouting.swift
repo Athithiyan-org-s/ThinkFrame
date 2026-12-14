@@ -30,6 +30,7 @@ struct ObjectiveRouting: View {
     let api: NativeAPI
     let workspace: UUID
     @State private var objective = ""
+    @State private var joinReleased = false
     @State private var source = ""
     @State private var stopping:UUID?
     @State private var preference = "local"
@@ -105,6 +106,9 @@ struct ObjectiveRouting: View {
                     Text("Both, prefer Gemini").tag("gemini")
                     if source.isEmpty { Text("Gemini only").tag("hosted") }
                 }
+                if !source.isEmpty && preference=="local" {
+                    Toggle("Synthesize with up to three released sibling branches",isOn:$joinReleased)
+                }
                 Stepper("Output tokens \(output)", value: $output, in: 1...512)
                 Stepper("Delay after approval \(delay) seconds",value:$delay,in:0...180,step:5)
                 Stepper("Deadline including delay \(seconds) seconds", value: $seconds, in: 30...300, step: 5)
@@ -130,7 +134,10 @@ struct ObjectiveRouting: View {
             var body: [String:Any] = ["operation":operation,"id":id.uuidString.lowercased(),
                "objective":objective,"preference":preference == "hosted" ? "gemini" : preference,
                "seconds":seconds,"delay":delay,"max_output":output]
-            if !source.isEmpty && operation != "history" && root == nil { body["source_id"] = source }
+            if !source.isEmpty && operation != "history" && root == nil {
+                body["source_id"] = source
+                body["join_released"] = preference=="local" && joinReleased
+            }
             if !ceiling.isEmpty && root == nil {
                 guard let parsed = Int(ceiling) else { throw APIError.invalidResponse }
                 body["aggregate_total_limit"] = parsed

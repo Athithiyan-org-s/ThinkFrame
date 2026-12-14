@@ -100,13 +100,14 @@ function routes(){
   const prompt=field("Objective","",true);
   const choice=select("Available services",["Local only","Both, prefer local","Both, prefer Gemini","Gemini only"]);
   const source=field("Optional routed run or scheduled occurrence ID");
+  const join=select("Source scope",["Selected source","Local synthesis with up to three released sibling branches"]);
   const max=field("Maximum output tokens","256"),cap=field("Optional hosted total ceiling");
   const delay=field("Delay in seconds","0"),seconds=field("Deadline including delay","300");
   text(page,"Preview uses workspace services. Review the exact destination, evidence and allocation before authorizing.");
   async function preview(history:boolean){
-    const endpoint=["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
+    const endpoint=source.value.trim() && choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
     const request={id:uuid(),preference:["local","auto","gemini","gemini"][choice.selectedIndex],
-      ...(history?{}:{objective:prompt.value,source_id:source.value.trim()||undefined,max_output:Number(max.value),
+      ...(history?{}:{objective:prompt.value,join_released:join.selectedIndex===1,source_id:source.value.trim()||undefined,max_output:Number(max.value),
         seconds:Number(seconds.value),delay:Number(delay.value),aggregate_total_limit:cap.value?Number(cap.value):undefined})};
     const report=await call(endpoint,{...request,operation:history?"history":"preview"});
     if(report.id!==request.id || report.actor_id!==actor || report.workspace_id!==space.value)throw Error();
