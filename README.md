@@ -178,7 +178,6 @@ It is separate from the default local Python runtime, requires the
 existing owner-approved free-only configuration, and starts no hosted
 service unless explicitly selected by the operator.
 
-
 ## Python-first migration branch
 
 The functional migration branch is tracked by [PR #87](https://github.com/Athithiyan-org-s/ThinkFrame/pull/87).

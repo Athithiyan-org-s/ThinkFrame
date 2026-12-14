@@ -2,11 +2,11 @@
 
 ThinkFrame reserves three GitHub Actions environments:
 
-| Environment | Intended use | Recommended deployment branch policy |
-| --- | --- | --- |
-| `development` | Development-only integrations and preview deployment work | `Develop`, `feat/**`, `fix/**` |
-| `staging` | Controlled pre-production acceptance | `Develop`, `release/**` |
-| `production` | Production deployment only, when separately approved | `main` only |
+| Environment   | Intended use                                              | Recommended deployment branch policy |
+| ------------- | --------------------------------------------------------- | ------------------------------------ |
+| `development` | Development-only integrations and preview deployment work | `Develop`, `feat/**`, `fix/**`       |
+| `staging`     | Controlled pre-production acceptance                      | `Develop`, `release/**`              |
+| `production`  | Production deployment only, when separately approved      | `main` only                          |
 
 These are deployment boundaries, not substitutes for pull-request review or
 repository branch protection. The current repository has no application

@@ -691,7 +691,6 @@ The Python Gemini command endpoint now supports `context_preview` and `context_s
 
 Both web clients expose the opt-in private-context page. The first operation previews the exact prompt; confirmation is separate, and a changed digest is rejected. An uncertain retained-client submission displays its original request ID and prevents automatic retry. Previewed private records are rechecked for private visibility as well as revision before copying.
 
-
 ## Independent hosted HTTPS web profile and distributed sessions
 
 The default development command remains Python-primary with the retained

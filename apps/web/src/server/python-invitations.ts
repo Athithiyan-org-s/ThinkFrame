@@ -9,7 +9,11 @@ type Client = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 type Command =
   | { operation: 'list'; workspaceId: string }
   | { operation: 'create'; workspaceId: string; email: string; role: string }
-  | { operation: 'resend' | 'revoke'; workspaceId: string; invitationId: string }
+  | {
+      operation: 'resend' | 'revoke';
+      workspaceId: string;
+      invitationId: string;
+    }
   | { operation: 'accept' | 'reject'; token: string };
 
 const id = z.string().uuid();
@@ -25,7 +29,9 @@ const preview = z.string().max(2048).optional();
 const resultSchemas = {
   list: z.object({
     invitations: z
-      .array(row.extend({ status: z.literal('pending'), created_at: z.string() }))
+      .array(
+        row.extend({ status: z.literal('pending'), created_at: z.string() }),
+      )
       .max(1000),
   }),
   create: z.object({
@@ -39,7 +45,9 @@ const resultSchemas = {
     delivery,
     developmentPreviewUrl: preview,
   }),
-  revoke: z.object({ invitation: z.object({ id, status: z.literal('revoked') }) }),
+  revoke: z.object({
+    invitation: z.object({ id, status: z.literal('revoked') }),
+  }),
   accept: z.object({ workspaceId: id }),
   reject: z.object({ workspaceId: id, rejected: z.literal(true) }),
 };
@@ -82,7 +90,10 @@ export async function pythonInvitationRequest(
       { status, headers: { 'Cache-Control': 'no-store' } },
     );
   const unknown = () =>
-    fail('Invitation operation could not be confirmed. Reload before retrying.', 503);
+    fail(
+      'Invitation operation could not be confirmed. Reload before retrying.',
+      503,
+    );
   const origin = process.env.PYTHON_CORE_URL;
   if (!origin || process.env.PYTHON_CORE_WRITES_ENABLED !== 'true')
     return fail('Python invitation service unavailable', 503);
@@ -90,7 +101,8 @@ export async function pythonInvitationRequest(
     const {
       data: { session },
     } = await client.auth.getSession();
-    if (!session || session.user.id !== userId) return fail('Unauthorized', 401);
+    if (!session || session.user.id !== userId)
+      return fail('Unauthorized', 401);
     const response = await fetch(
       new URL('/internal/invitations', privateCoreOrigin(origin)),
       {

@@ -28,11 +28,14 @@ export async function GET(request: Request) {
 
     const coreUrl = process.env.PYTHON_CORE_URL;
     if (coreUrl) {
-      const upstream = await fetch(new URL('/ready', privateCoreOrigin(coreUrl)), {
-        cache: 'no-store',
-        redirect: 'error',
-        signal: AbortSignal.timeout(6500),
-      });
+      const upstream = await fetch(
+        new URL('/ready', privateCoreOrigin(coreUrl)),
+        {
+          cache: 'no-store',
+          redirect: 'error',
+          signal: AbortSignal.timeout(6500),
+        },
+      );
       if (upstream.status !== 200) {
         await upstream.body?.cancel().catch(() => undefined);
         return notReady();

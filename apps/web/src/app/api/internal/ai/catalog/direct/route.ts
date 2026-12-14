@@ -69,7 +69,8 @@ export async function POST(request: Request) {
         return error('NOT_FOUND', 'Private catalog unavailable.', 404);
       return runPythonCatalogMaintenance(request, requestId, provider.data);
     }
-    if (pythonPrimary()) return error('NOT_FOUND', 'Legacy direct catalog disabled.', 404);
+    if (pythonPrimary())
+      return error('NOT_FOUND', 'Legacy direct catalog disabled.', 404);
     const readPythonCatalog = {
       groq: readPythonGroqCatalog,
       gemini: readPythonGeminiCatalog,

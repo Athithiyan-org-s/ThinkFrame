@@ -67,7 +67,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const coreUrl = process.env.PYTHON_CORE_URL;
   if (coreUrl && process.env.PYTHON_CORE_WRITES_ENABLED === 'true') {
-    const { data: { session }, error } = await supabase.auth.getSession();
+    const {
+      data: { session },
+      error,
+    } = await supabase.auth.getSession();
     if (error || !session || session.user.id !== user.id)
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const input = await readMutationBody(request);

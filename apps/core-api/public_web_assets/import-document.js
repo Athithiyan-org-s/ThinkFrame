@@ -5,17 +5,22 @@ for (const picker of document.querySelectorAll('[data-import-document]')) {
   const status = picker.querySelector('output');
   const button = picker.querySelector('button');
   const target = form.elements.namedItem(picker.dataset.importDocument);
-  const types = {txt:'text/plain',md:'text/markdown',csv:'text/csv',json:'application/json'};
-  const bytes = value => new TextEncoder().encode(value).length;
+  const types = {
+    txt: 'text/plain',
+    md: 'text/markdown',
+    csv: 'text/csv',
+    json: 'application/json',
+  };
+  const bytes = (value) => new TextEncoder().encode(value).length;
   const source = picker.querySelector('textarea');
   const insert = picker.querySelector('[data-insert]');
   const isDocument = target.name === 'content';
   button.disabled = false;
-  button.addEventListener('click',async()=>{
+  button.addEventListener('click', async () => {
     const file = fileInput.files?.[0];
     source.value = '';
     insert.disabled = true;
-    if (!file?.size || file.size>32768) {
+    if (!file?.size || file.size > 32768) {
       status.textContent = 'Choose a file between 1 byte and 32 KiB.';
       return;
     }
@@ -25,44 +30,82 @@ for (const picker of document.querySelectorAll('[data-import-document]')) {
     try {
       const binary = new Uint8Array(await file.arrayBuffer());
       let value;
-      if (Object.hasOwn(types,kind)) {
-        value = new TextDecoder('utf-8',{fatal:true}).decode(binary);
+      if (Object.hasOwn(types, kind)) {
+        value = new TextDecoder('utf-8', { fatal: true }).decode(binary);
       } else {
-        if (!['docx','odt','xlsx','pptx','pdf','png'].includes(kind)) throw Error();
+        if (!['docx', 'odt', 'xlsx', 'pptx', 'pdf', 'png'].includes(kind))
+          throw Error();
         const url = picker.dataset.endpoint;
-        const response = await fetch(url,{method:'POST',mode:'same-origin',redirect:'error',
-          signal:AbortSignal.timeout(16000),
-          body:new URLSearchParams({csrf:form.elements.namedItem('csrf').value,
-                  pictures:picker.querySelector("[data-pictures]")?.checked?"yes":"no",kind,content:btoa(String.fromCharCode(...binary))})});
+        const response = await fetch(url, {
+          method: 'POST',
+          mode: 'same-origin',
+          redirect: 'error',
+          signal: AbortSignal.timeout(16000),
+          body: new URLSearchParams({
+            csrf: form.elements.namedItem('csrf').value,
+            pictures: picker.querySelector('[data-pictures]')?.checked
+              ? 'yes'
+              : 'no',
+            kind,
+            content: btoa(String.fromCharCode(...binary)),
+          }),
+        });
         if (!response.ok) throw Error();
         value = (await response.json()).text;
       }
-      if (typeof value!=='string' || !value.trim() || value.includes('\0') || bytes(value)>32768) throw Error();
-      source.value=value;
-      source.dataset.mime=Object.hasOwn(types,kind)?types[kind]:'text/plain';
-      status.textContent='Review and shorten the excerpt if needed. Nothing has been saved or sent to a model.';
-      insert.disabled=false;
+      if (
+        typeof value !== 'string' ||
+        !value.trim() ||
+        value.includes('\0') ||
+        bytes(value) > 32768
+      )
+        throw Error();
+      source.value = value;
+      source.dataset.mime = Object.hasOwn(types, kind)
+        ? types[kind]
+        : 'text/plain';
+      status.textContent =
+        'Review and shorten the excerpt if needed. Nothing has been saved or sent to a model.';
+      insert.disabled = false;
     } catch {
-      status.textContent='Text unavailable. Check the file, size and enabled document parsers.';
+      status.textContent =
+        'Text unavailable. Check the file, size and enabled document parsers.';
     } finally {
-      fileInput.disabled=button.disabled=false;
-      fileInput.value='';
+      fileInput.disabled = button.disabled = false;
+      fileInput.value = '';
     }
   });
-  insert.addEventListener('click',()=>{
-    const value = isDocument ? source.value : target.value.trimEnd()+'\n\nAttached text:\n'+source.value;
-    const limit = form.elements.namedItem('mode')?.value==='team'?2000:target.maxLength;
-    if (!source.value.trim() || (!isDocument && !target.value.trim()) || bytes(value)>limit) {
-      status.textContent='Enter a task first and keep the combined text within '+limit+' UTF-8 bytes.';
+  insert.addEventListener('click', () => {
+    const value = isDocument
+      ? source.value
+      : target.value.trimEnd() + '\n\nAttached text:\n' + source.value;
+    const limit =
+      form.elements.namedItem('mode')?.value === 'team'
+        ? 2000
+        : target.maxLength;
+    if (
+      !source.value.trim() ||
+      (!isDocument && !target.value.trim()) ||
+      bytes(value) > limit
+    ) {
+      status.textContent =
+        'Enter a task first and keep the combined text within ' +
+        limit +
+        ' UTF-8 bytes.';
       return;
     }
-    if (isDocument && target.value && !confirm('Replace your current draft?')) return;
-    target.value=value;
-    if(isDocument)form.elements.namedItem('media_type').value=source.dataset.mime;
-    for (const check of form.querySelectorAll('input[type=checkbox][name=confirm]')) check.checked=false;
-    source.value='';
-    insert.disabled=true;
-    status.textContent='Draft updated. Review before submitting.';
+    if (isDocument && target.value && !confirm('Replace your current draft?'))
+      return;
+    target.value = value;
+    if (isDocument)
+      form.elements.namedItem('media_type').value = source.dataset.mime;
+    for (const check of form.querySelectorAll(
+      'input[type=checkbox][name=confirm]',
+    ))
+      check.checked = false;
+    source.value = '';
+    insert.disabled = true;
+    status.textContent = 'Draft updated. Review before submitting.';
     target.focus();
   });
 }

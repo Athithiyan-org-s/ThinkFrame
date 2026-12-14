@@ -53,13 +53,13 @@ supabase status
 
 The local ports follow `supabase/config.toml`:
 
-| Service | Port |
-| --- | ---: |
-| PostgreSQL | 55432 |
-| Supabase API | 55433 |
+| Service         |  Port |
+| --------------- | ----: |
+| PostgreSQL      | 55432 |
+| Supabase API    | 55433 |
 | Supabase Studio | 55434 |
-| Mailpit | 55435 |
-| Local SMTP | 55436 |
+| Mailpit         | 55435 |
+| Local SMTP      | 55436 |
 
 Only local Supabase ports are forwarded, and they are configured as private.
 Do not change them to public visibility.

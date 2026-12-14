@@ -2,14 +2,20 @@ import RouteChooser from '@/components/app-shell/route-chooser';
 import Link from 'next/link';
 import IntegrationsWorkspace from '@/components/app-shell/integrations-workspace';
 import ApprovalWorkspace from '@/components/app-shell/approval-workspace';
-import {approvalsAvailable} from '@/server/ai/python-approvals';
+import { approvalsAvailable } from '@/server/ai/python-approvals';
 import WorkflowWorkspace from '@/components/app-shell/workflow-workspace';
-import {workflowsAvailable,schedulesAvailable} from '@/server/ai/python-workflows';
+import {
+  workflowsAvailable,
+  schedulesAvailable,
+} from '@/server/ai/python-workflows';
 import { cookies } from 'next/headers';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 import { offlineUiEnabled } from '@/server/ai/python-offline';
 import { knowledgeMode } from '@/server/ai/python-knowledge';
-import { geminiChatAvailable, geminiContextAvailable } from '@/server/ai/python-gemini-chat';
+import {
+  geminiChatAvailable,
+  geminiContextAvailable,
+} from '@/server/ai/python-gemini-chat';
 import GeminiContextWorkspace from '@/components/app-shell/gemini-context-workspace';
 import GeminiWorkspace from '@/components/app-shell/gemini-workspace';
 import GeminiAgentWorkspace from '@/components/app-shell/gemini-agent-workspace';
@@ -29,17 +35,37 @@ export default async function ModulePlaceholder({
 }) {
   const { module } = await params;
   const mode = module === 'knowledge' ? knowledgeMode() : null;
-  const gemini = (module === 'chat' || module === 'compare') && geminiChatAvailable();
-  const geminiAgent = ['agents', 'agent-teams', 'gemini-agents'].includes(module) && geminiChatAvailable();
+  const gemini =
+    (module === 'chat' || module === 'compare') && geminiChatAvailable();
+  const geminiAgent =
+    ['agents', 'agent-teams', 'gemini-agents'].includes(module) &&
+    geminiChatAvailable();
   const geminiContext = module === 'gemini-context' && geminiContextAvailable();
-  const task = module === 'research' || module === 'coding' || module === 'documents' || module === 'data' || module === 'creative' ? module : null;
-  const local = (task || ['chat', 'agents', 'agent-teams', 'local-ai'].includes(module))
-    ? localMode() : null;
-  const workflow=(module==='workflows'||module==='media')&&workflowsAvailable();
-  const approvals=module==='approvals'&&approvalsAvailable();
-  const integrations=module==='integrations';
+  const task =
+    module === 'research' ||
+    module === 'coding' ||
+    module === 'documents' ||
+    module === 'data' ||
+    module === 'creative'
+      ? module
+      : null;
+  const local =
+    task || ['chat', 'agents', 'agent-teams', 'local-ai'].includes(module)
+      ? localMode()
+      : null;
+  const workflow =
+    (module === 'workflows' || module === 'media') && workflowsAvailable();
+  const approvals = module === 'approvals' && approvalsAvailable();
+  const integrations = module === 'integrations';
   if (
-    mode || gemini || geminiAgent || geminiContext || workflow || approvals || integrations || local ||
+    mode ||
+    gemini ||
+    geminiAgent ||
+    geminiContext ||
+    workflow ||
+    approvals ||
+    integrations ||
+    local ||
     ((module === 'chat' || module === 'compare' || module === 'agents') &&
       offlineUiEnabled())
   ) {
@@ -51,53 +77,155 @@ export default async function ModulePlaceholder({
     const store = await cookies();
     const active = store.get('active-workspace')?.value;
     const python = await pythonModuleMembership(supabase, user.id, active);
-    const { member, error } = python ?? (await (async () => {
-      const { data: memberships, error } = await supabase
-        .from('workspace_members')
-        .select('workspace_id,role')
-        .eq('user_id', user.id)
-        .eq('status', 'active')
-        .order('workspace_id');
-      return {
-        member: memberships?.find((m) => m.workspace_id === active) ?? memberships?.[0] ?? null,
-        error: Boolean(error),
-      };
-    })());
+    const { member, error } =
+      python ??
+      (await (async () => {
+        const { data: memberships, error } = await supabase
+          .from('workspace_members')
+          .select('workspace_id,role')
+          .eq('user_id', user.id)
+          .eq('status', 'active')
+          .order('workspace_id');
+        return {
+          member:
+            memberships?.find((m) => m.workspace_id === active) ??
+            memberships?.[0] ??
+            null,
+          error: Boolean(error),
+        };
+      })());
     if (
       error ||
       !member ||
       (member.role === 'viewer' && module !== 'knowledge' && !approvals)
     )
       return <p role="alert">An active writable workspace is required.</p>;
-    const chooser = (localMode()?.durable || geminiChatAvailable()) &&
-      <RouteChooser key={member.workspace_id + '-routes'} workspace={member.workspace_id} />;
-    if(integrations)return <IntegrationsWorkspace orcid={process.env.THINKFRAME_ORCID_ENABLED==='true'} github={process.env.THINKFRAME_GITHUB_PROFILE_ENABLED==='true'} key={member.workspace_id} workspaceId={member.workspace_id} local={Boolean(localMode())} gemini={process.env.PYTHON_GEMINI_BYOK_ENABLED==='true'} workflows={workflowsAvailable()} approvals={approvalsAvailable()}/>;
-    if(approvals)return <ApprovalWorkspace key={member.workspace_id} workspaceId={member.workspace_id} actorId={user.id} role={member.role}/>;
-    if(workflow)return <WorkflowWorkspace speech={process.env.THINKFRAME_LOCAL_SPEECH==='true'&&process.env.THINKFRAME_SPEECH_WORKSPACE===member.workspace_id} adaptiveSchedules={process.env.THINKFRAME_SCHEDULED_OBJECTIVES==='true'} storage={process.env.THINKFRAME_MEDIA_STORAGE_ENABLED==='true'} objectives={Boolean(localMode()?.durable)} key={member.workspace_id} workspaceId={member.workspace_id} schedules={module==='workflows'&&schedulesAvailable()} mediaOnly={module==='media'}/>;
+    const chooser = (localMode()?.durable || geminiChatAvailable()) && (
+      <RouteChooser
+        key={member.workspace_id + '-routes'}
+        workspace={member.workspace_id}
+      />
+    );
+    if (integrations)
+      return (
+        <IntegrationsWorkspace
+          orcid={process.env.THINKFRAME_ORCID_ENABLED === 'true'}
+          github={process.env.THINKFRAME_GITHUB_PROFILE_ENABLED === 'true'}
+          key={member.workspace_id}
+          workspaceId={member.workspace_id}
+          local={Boolean(localMode())}
+          gemini={process.env.PYTHON_GEMINI_BYOK_ENABLED === 'true'}
+          workflows={workflowsAvailable()}
+          approvals={approvalsAvailable()}
+        />
+      );
+    if (approvals)
+      return (
+        <ApprovalWorkspace
+          key={member.workspace_id}
+          workspaceId={member.workspace_id}
+          actorId={user.id}
+          role={member.role}
+        />
+      );
+    if (workflow)
+      return (
+        <WorkflowWorkspace
+          speech={
+            process.env.THINKFRAME_LOCAL_SPEECH === 'true' &&
+            process.env.THINKFRAME_SPEECH_WORKSPACE === member.workspace_id
+          }
+          adaptiveSchedules={
+            process.env.THINKFRAME_SCHEDULED_OBJECTIVES === 'true'
+          }
+          storage={process.env.THINKFRAME_MEDIA_STORAGE_ENABLED === 'true'}
+          objectives={Boolean(localMode()?.durable)}
+          key={member.workspace_id}
+          workspaceId={member.workspace_id}
+          schedules={module === 'workflows' && schedulesAvailable()}
+          mediaOnly={module === 'media'}
+        />
+      );
     if (geminiContext)
-      return <GeminiContextWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />;
+      return (
+        <GeminiContextWorkspace
+          key={member.workspace_id}
+          workspaceId={member.workspace_id}
+        />
+      );
     if (geminiAgent)
-      return <>
-        {chooser}
-        <GeminiWorkspace hybrid={process.env.THINKFRAME_HYBRID_RECOVERY==='true'} localEvidence={Boolean(localMode()?.durable)} key={member.workspace_id + '-objectives'} workspaceId={member.workspace_id} compare={false} />
-        <details><summary>Existing staged plans</summary>
-          <GeminiAgentWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />
-        </details>
-        {geminiContextAvailable() && <Link href="/app/gemini-context">Preview private context for an objective</Link>}
-        {local && <Link href="/app/local-ai">Open local AI separately</Link>}
-      </>;
+      return (
+        <>
+          {chooser}
+          <GeminiWorkspace
+            hybrid={process.env.THINKFRAME_HYBRID_RECOVERY === 'true'}
+            localEvidence={Boolean(localMode()?.durable)}
+            key={member.workspace_id + '-objectives'}
+            workspaceId={member.workspace_id}
+            compare={false}
+          />
+          <details>
+            <summary>Existing staged plans</summary>
+            <GeminiAgentWorkspace
+              key={member.workspace_id}
+              workspaceId={member.workspace_id}
+            />
+          </details>
+          {geminiContextAvailable() && (
+            <Link href="/app/gemini-context">
+              Preview private context for an objective
+            </Link>
+          )}
+          {local && <Link href="/app/local-ai">Open local AI separately</Link>}
+        </>
+      );
     if (gemini)
-      return <>
-        {chooser}
-        <GeminiWorkspace hybrid={process.env.THINKFRAME_HYBRID_RECOVERY==='true'} localEvidence={Boolean(localMode()?.durable)} key={member.workspace_id + module} workspaceId={member.workspace_id} compare={module === 'compare'} />
-        {module === 'chat' && geminiContextAvailable() && <Link href="/app/gemini-context">Preview private context for a new request</Link>}
-        {local && <Link href="/app/local-ai">Open local AI separately</Link>}
-      </>;
-    if (task && local) return <>{chooser}<ProductivityWorkspace orcid={process.env.THINKFRAME_ORCID_ENABLED==='true'} key={member.workspace_id+task} workspaceId={member.workspace_id} task={task} semantic={local.semantic}/></>;
+      return (
+        <>
+          {chooser}
+          <GeminiWorkspace
+            hybrid={process.env.THINKFRAME_HYBRID_RECOVERY === 'true'}
+            localEvidence={Boolean(localMode()?.durable)}
+            key={member.workspace_id + module}
+            workspaceId={member.workspace_id}
+            compare={module === 'compare'}
+          />
+          {module === 'chat' && geminiContextAvailable() && (
+            <Link href="/app/gemini-context">
+              Preview private context for a new request
+            </Link>
+          )}
+          {local && <Link href="/app/local-ai">Open local AI separately</Link>}
+        </>
+      );
+    if (task && local)
+      return (
+        <>
+          {chooser}
+          <ProductivityWorkspace
+            orcid={process.env.THINKFRAME_ORCID_ENABLED === 'true'}
+            key={member.workspace_id + task}
+            workspaceId={member.workspace_id}
+            task={task}
+            semantic={local.semantic}
+          />
+        </>
+      );
     if (local && !offlineUiEnabled())
-      return <>{chooser}<LocalWorkspace key={member.workspace_id + module} workspaceId={member.workspace_id}
-        mode={module === 'agents' || module === 'agent-teams' ? 'team' : 'chat'}
-        durable={local.durable} semantic={local.semantic} /></>;
+      return (
+        <>
+          {chooser}
+          <LocalWorkspace
+            key={member.workspace_id + module}
+            workspaceId={member.workspace_id}
+            mode={
+              module === 'agents' || module === 'agent-teams' ? 'team' : 'chat'
+            }
+            durable={local.durable}
+            semantic={local.semantic}
+          />
+        </>
+      );
     if (module === 'agents')
       return (
         <AgentWorkspace

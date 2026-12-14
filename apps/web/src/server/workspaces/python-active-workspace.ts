@@ -74,16 +74,17 @@ export async function pythonActiveWorkspace(
   }
 }
 
-
-const moduleMembershipSchema = z.object({
-  membership: z
-    .object({
-      workspace_id: z.string().uuid(),
-      role: z.enum(['owner', 'admin', 'manager', 'member', 'viewer']),
-    })
-    .strict()
-    .nullable(),
-}).strict();
+const moduleMembershipSchema = z
+  .object({
+    membership: z
+      .object({
+        workspace_id: z.string().uuid(),
+        role: z.enum(['owner', 'admin', 'manager', 'member', 'viewer']),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
 
 export async function pythonModuleMembership(
   client: Client,
@@ -94,7 +95,8 @@ export async function pythonModuleMembership(
   if (process.env.PYTHON_ACTIVE_WORKSPACE_ENABLED !== 'true')
     return pythonPrimary() ? unavailable : null;
   try {
-    if (process.env.PYTHON_WORKSPACE_READS_ENABLED !== 'true') return unavailable;
+    if (process.env.PYTHON_WORKSPACE_READS_ENABLED !== 'true')
+      return unavailable;
     const origin = process.env.PYTHON_CORE_URL;
     if (!origin) return unavailable;
     const {
@@ -103,7 +105,10 @@ export async function pythonModuleMembership(
     } = await client.auth.getSession();
     if (error || !session || session.user.id !== userId) return unavailable;
     const response = await fetch(
-      new URL('/internal/workspaces/module-membership', privateCoreOrigin(origin)),
+      new URL(
+        '/internal/workspaces/module-membership',
+        privateCoreOrigin(origin),
+      ),
       {
         method: 'POST',
         headers: {
@@ -111,7 +116,9 @@ export async function pythonModuleMembership(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          workspaceId: z.string().uuid().safeParse(requested).success ? requested : null,
+          workspaceId: z.string().uuid().safeParse(requested).success
+            ? requested
+            : null,
         }),
         cache: 'no-store',
         redirect: 'error',

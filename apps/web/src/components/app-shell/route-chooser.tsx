@@ -2,99 +2,521 @@
 
 import { useState } from 'react';
 
-type Item = { provider:string; model:string; state:string; reason:string; destination?:string;
-  deployment?:unknown; health?:string; context?:number|null; remaining?:number; slots?:number; profile?:unknown;
-  allocation?:string; prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string;
-  context_state?:string;context_profile?:{engine:string;advertised:number;configured:number;loaded:number;effective:number;slots:number}|null;
-  context_input_bound?:number;context_output_reserved?:number;context_remaining?:number|null;registered_output_ceiling?:number };
-type GraphNode={id:string;action:string;objective:string;after:string[];max_output:number;ready:boolean;state:string;job_id?:string};
-type Report = { id?:string;state?:string;graph_digest?:string;nodes?:GraphNode[]; routes?:Item[]; strategy?:string; reason?:string; recommended?:string;
-  capabilities:{name:string; state:string; reason:string}[];
-  history:{id:string; model:string; kind:string; state:string; budget?:{stopped_at?:string;graph_requested?:boolean}; root_id?:string; revision?:number; source_id?:string; peers?:{id:string}[]; available_at:string; created_at:string}[] };
-type Input = {workspace_id:string; id:string; preference:string; objective:string; source_id?:string;
-  join_released?:boolean; graph_outline?:boolean; graph_root?:string; graph_node?:string; graph_digest?:string; max_output:number; seconds:number; delay?:number; aggregate_total_limit?:number};
+type Item = {
+  provider: string;
+  model: string;
+  state: string;
+  reason: string;
+  destination?: string;
+  deployment?: unknown;
+  health?: string;
+  context?: number | null;
+  remaining?: number;
+  slots?: number;
+  profile?: unknown;
+  allocation?: string;
+  prompt?: string;
+  decision?: string;
+  max_output: number;
+  input_bound?: number;
+  expires?: string;
+  context_state?: string;
+  context_profile?: {
+    engine: string;
+    advertised: number;
+    configured: number;
+    loaded: number;
+    effective: number;
+    slots: number;
+  } | null;
+  context_input_bound?: number;
+  context_output_reserved?: number;
+  context_remaining?: number | null;
+  registered_output_ceiling?: number;
+};
+type GraphNode = {
+  id: string;
+  action: string;
+  objective: string;
+  after: string[];
+  max_output: number;
+  ready: boolean;
+  state: string;
+  job_id?: string;
+};
+type Report = {
+  id?: string;
+  state?: string;
+  graph_digest?: string;
+  nodes?: GraphNode[];
+  routes?: Item[];
+  strategy?: string;
+  reason?: string;
+  recommended?: string;
+  capabilities: { name: string; state: string; reason: string }[];
+  history: {
+    id: string;
+    model: string;
+    kind: string;
+    state: string;
+    budget?: { stopped_at?: string; graph_requested?: boolean };
+    root_id?: string;
+    revision?: number;
+    source_id?: string;
+    peers?: { id: string }[];
+    available_at: string;
+    created_at: string;
+  }[];
+};
+type Input = {
+  workspace_id: string;
+  id: string;
+  preference: string;
+  objective: string;
+  source_id?: string;
+  join_released?: boolean;
+  graph_outline?: boolean;
+  graph_root?: string;
+  graph_node?: string;
+  graph_digest?: string;
+  max_output: number;
+  seconds: number;
+  delay?: number;
+  aggregate_total_limit?: number;
+};
 
-export default function RouteChooser({workspace}:{workspace:string}) {
-  const [input,setInput]=useState<Input>();
-  const [report,setReport]=useState<Report>();
-  const [busy,setBusy]=useState(false);
-  const [status,setStatus]=useState('');
-  async function send(payload:Input, operation:string, decision?:string) {
+export default function RouteChooser({ workspace }: { workspace: string }) {
+  const [input, setInput] = useState<Input>();
+  const [report, setReport] = useState<Report>();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  async function send(payload: Input, operation: string, decision?: string) {
     setBusy(true);
     setStatus('Contacting workspace…');
     setReport(undefined);
     try {
-      const response=await fetch('/api/ai/routes',{method:'POST',cache:'no-store',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,operation,decision,consent:!!decision||operation==='stop'||operation==='bind_graph'})});
+      const response = await fetch('/api/ai/routes', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          operation,
+          decision,
+          consent:
+            !!decision || operation === 'stop' || operation === 'bind_graph',
+        }),
+      });
       if (!response.ok) throw Error();
-      const value=await response.json();
-      if(operation==='stop'){
-        setStatus('Stop requested for '+value.id+'. Already sent requests still require settlement.');
+      const value = await response.json();
+      if (operation === 'stop') {
+        setStatus(
+          'Stop requested for ' +
+            value.id +
+            '. Already sent requests still require settlement.',
+        );
       } else if (decision) {
-        setStatus('Request '+value.id+' · '+value.state+' · eligible from '+value.available_at+'. Open the corresponding run history for activity, cancellation and results.');
+        setStatus(
+          'Request ' +
+            value.id +
+            ' · ' +
+            value.state +
+            ' · eligible from ' +
+            value.available_at +
+            '. Open the corresponding run history for activity, cancellation and results.',
+        );
       } else {
         setInput(payload);
         setReport(value);
-        setStatus(value.nodes ? 'Graph · '+value.state : value.strategy ? 'Proposed strategy · '+value.strategy+' · '+value.reason : 'Current workspace history');
+        setStatus(
+          value.nodes
+            ? 'Graph · ' + value.state
+            : value.strategy
+              ? 'Proposed strategy · ' + value.strategy + ' · ' + value.reason
+              : 'Current workspace history',
+        );
       }
     } catch {
-      setStatus('Route unavailable or changed. Read history before submitting another request.');
-    } finally { setBusy(false); }
+      setStatus(
+        'Route unavailable or changed. Read history before submitting another request.',
+      );
+    } finally {
+      setBusy(false);
+    }
   }
-  return <details id="routes"><summary>Choose an execution route</summary>
-    <p>Previewing uses workspace services only. A local synthesis can include the selected release and up to three recent sibling branches. Review all excerpts before sending. Each handoff needs separate approval and draws from the same root budget.</p>
-    <form onChange={()=>{setReport(undefined);setStatus('');}} onSubmit={event=>{
-      event.preventDefault();
-      const data=new FormData(event.currentTarget);
-      void send({workspace_id:workspace,id:crypto.randomUUID(),objective:String(data.get('objective')),
-        preference:String(data.get('preference')),max_output:Number(data.get('output')),seconds:Number(data.get('seconds')),delay:Number(data.get('delay')),
-        source_id:String(data.get('source')).trim()||undefined,join_released:data.has('join'),graph_outline:data.has('graph_outline'),aggregate_total_limit:Number(data.get('total'))||undefined},'preview');
-    }}>
-      <fieldset disabled={busy}><legend>Objective and limits</legend>
-        <label>Objective<textarea name="objective" required maxLength={2400}/></label>
-        <label>Destination<select name="preference"><option value="local">Local only</option>
-          <option value="auto">Consider both, prefer local</option><option value="gemini">Consider both, prefer Gemini</option></select></label>
-        <label><input type="checkbox" name="graph_outline"/> Draft a private model-generated graph (new objective, 512-token planner output, separate review for each node)</label>
-        <label>Optional routed run or workflow occurrence ID<input name="source" maxLength={36}/></label>
-        <label><input type="checkbox" name="join"/> Include released sibling branches for local synthesis (requires a routed source and Local only)</label>
-        <label>Output tokens<input name="output" type="number" min={1} max={512} defaultValue={256} required/></label>
-        <label>Hosted ceiling for root or next allocation<input name="total" type="number" min={2} max={4001280}/></label>
-        <label>Delay after approval in seconds<input name="delay" type="number" min={0} max={180} defaultValue={0} required/></label>
-        <label>Deadline including delay in seconds<input name="seconds" type="number" min={30} max={300} defaultValue={300} required/></label>
-        <button>Preview routes</button>
-        <button type="button" onClick={()=>void send({workspace_id:workspace,id:crypto.randomUUID(),objective:'',preference:'local',max_output:256,seconds:300},'history')}>Refresh history and capabilities</button>
-      </fieldset>
-    </form>
-    <p role="status">{status}</p>
-    {report?.routes?.map((item,i)=><article key={i}>
-      <h3 style={{overflowWrap:'anywhere'}}>{item.provider} · {item.model}</h3>
-      <p>{item.state} · {item.reason} {item.decision && item.decision===report.recommended && '· Recommended'}</p>
-      {item.allocation && <p>{item.allocation}</p>}
-      {item.provider==='local'&&<p>Context: {item.context_state??'unavailable'}{item.context_profile&&
-        ' · advertised '+item.context_profile.advertised+' · configured '+item.context_profile.configured+
-        ' · loaded '+item.context_profile.loaded+' · usable '+item.context_profile.effective+
-        ' tokens · conservative input bound '+item.context_input_bound+' · reserved output '+item.context_output_reserved+
-        ' · remaining '+item.context_remaining+' · registered output ceiling '+item.registered_output_ceiling}</p>}
-      <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify({destination:item.destination,profile:item.profile,
-        deployment:item.deployment,health:item.health,slots:item.slots,context:item.context,output:item.max_output,
-        remaining:item.remaining,inputBound:item.input_bound,evidenceExpires:item.expires},null,2)}</pre>
-      {item.decision && input && <><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.prompt}</pre>
-        <button type="button" disabled={busy} onClick={()=>void send(input,'submit',item.decision)}>
-          {item.provider==='gemini'?'Authorize this exact transfer to Gemini':'Run this objective locally'}</button></>}
-    </article>)}
-    {report?.nodes && <section><h3>Reviewed objective graph</h3><p>State: {report.state}. Planning never authorizes a provider transfer. Every node requires a current route preview and approval.</p>
-      {report.nodes.map(node=><article key={node.id}><h4>{node.id} · {node.action} · {node.state}</h4><p>{node.objective}</p><p>Dependencies: {node.after.join(", ")||"Planner release"} · Output cap {node.max_output}</p>{node.job_id&&<p>{node.job_id}</p>}
-        {node.ready && report.id && report.graph_digest && <button type="button" disabled={busy} onClick={()=>void send({workspace_id:workspace,id:crypto.randomUUID(),objective:"",preference:"local",max_output:256,seconds:300,graph_root:report.id,graph_node:node.id,graph_digest:report.graph_digest},"preview")}>Preview exact node route</button>}</article>)}
-      {report.state==="review"&&report.id&&report.graph_digest&&<button type="button" disabled={busy} onClick={()=>{if(window.confirm("Bind this exact plan? It authorizes no inference."))void send({workspace_id:workspace,id:report.id!,objective:"",preference:"local",max_output:256,seconds:300,graph_digest:report.graph_digest},"bind_graph");}}>Bind reviewed plan</button>}
-      {report.id&&<button type="button" disabled={busy} onClick={()=>void send({workspace_id:workspace,id:report.id!,objective:"",preference:"local",max_output:256,seconds:300},"graph")}>Refresh graph</button>}</section>}
-    {report && !report.nodes && <><h3>Specialized services</h3><ul>{report.capabilities.map(c=><li key={c.name}>{c.name} · {c.state} · {c.reason}</li>)}</ul>
-      <h3>Recent decisions</h3>{!report.history.length && <p>No retained decisions.</p>}
-      {[...new Set(report.history.flatMap(h=>h.root_id&&!h.budget?.stopped_at?[h.root_id]:[]))].map(root=>
-        <button key={root} type="button" disabled={busy} onClick={()=>{
-          if(window.confirm('Stop every local and hosted branch of '+root+'?'))
-            void send({workspace_id:workspace,id:root,objective:'',preference:'local',max_output:256,seconds:300},'stop');
-        }}>Stop objective {root}</button>)}
-      {[...new Set(report.history.flatMap(h=>h.root_id&&h.budget?.graph_requested?[h.root_id]:[]))].map(root=><button key={root} type="button" disabled={busy} onClick={()=>void send({workspace_id:workspace,id:root,objective:"",preference:"local",max_output:256,seconds:300},"graph")}>Review graph {root}</button>)}
-      <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · eligible from {h.available_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id} {!!h.peers?.length && ' · joined '+h.peers.map(p=>p.id).join(', ')} {h.root_id && ' · root '+h.root_id+' · revision '+h.revision}</li>)}</ol></>}
-  </details>;
+  return (
+    <details id="routes">
+      <summary>Choose an execution route</summary>
+      <p>
+        Previewing uses workspace services only. A local synthesis can include
+        the selected release and up to three recent sibling branches. Review all
+        excerpts before sending. Each handoff needs separate approval and draws
+        from the same root budget.
+      </p>
+      <form
+        onChange={() => {
+          setReport(undefined);
+          setStatus('');
+        }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          void send(
+            {
+              workspace_id: workspace,
+              id: crypto.randomUUID(),
+              objective: String(data.get('objective')),
+              preference: String(data.get('preference')),
+              max_output: Number(data.get('output')),
+              seconds: Number(data.get('seconds')),
+              delay: Number(data.get('delay')),
+              source_id: String(data.get('source')).trim() || undefined,
+              join_released: data.has('join'),
+              graph_outline: data.has('graph_outline'),
+              aggregate_total_limit: Number(data.get('total')) || undefined,
+            },
+            'preview',
+          );
+        }}
+      >
+        <fieldset disabled={busy}>
+          <legend>Objective and limits</legend>
+          <label>
+            Objective
+            <textarea name="objective" required maxLength={2400} />
+          </label>
+          <label>
+            Destination
+            <select name="preference">
+              <option value="local">Local only</option>
+              <option value="auto">Consider both, prefer local</option>
+              <option value="gemini">Consider both, prefer Gemini</option>
+            </select>
+          </label>
+          <label>
+            <input type="checkbox" name="graph_outline" /> Draft a private
+            model-generated graph (new objective, 512-token planner output,
+            separate review for each node)
+          </label>
+          <label>
+            Optional routed run or workflow occurrence ID
+            <input name="source" maxLength={36} />
+          </label>
+          <label>
+            <input type="checkbox" name="join" /> Include released sibling
+            branches for local synthesis (requires a routed source and Local
+            only)
+          </label>
+          <label>
+            Output tokens
+            <input
+              name="output"
+              type="number"
+              min={1}
+              max={512}
+              defaultValue={256}
+              required
+            />
+          </label>
+          <label>
+            Hosted ceiling for root or next allocation
+            <input name="total" type="number" min={2} max={4001280} />
+          </label>
+          <label>
+            Delay after approval in seconds
+            <input
+              name="delay"
+              type="number"
+              min={0}
+              max={180}
+              defaultValue={0}
+              required
+            />
+          </label>
+          <label>
+            Deadline including delay in seconds
+            <input
+              name="seconds"
+              type="number"
+              min={30}
+              max={300}
+              defaultValue={300}
+              required
+            />
+          </label>
+          <button>Preview routes</button>
+          <button
+            type="button"
+            onClick={() =>
+              void send(
+                {
+                  workspace_id: workspace,
+                  id: crypto.randomUUID(),
+                  objective: '',
+                  preference: 'local',
+                  max_output: 256,
+                  seconds: 300,
+                },
+                'history',
+              )
+            }
+          >
+            Refresh history and capabilities
+          </button>
+        </fieldset>
+      </form>
+      <p role="status">{status}</p>
+      {report?.routes?.map((item, i) => (
+        <article key={i}>
+          <h3 style={{ overflowWrap: 'anywhere' }}>
+            {item.provider} · {item.model}
+          </h3>
+          <p>
+            {item.state} · {item.reason}{' '}
+            {item.decision &&
+              item.decision === report.recommended &&
+              '· Recommended'}
+          </p>
+          {item.allocation && <p>{item.allocation}</p>}
+          {item.provider === 'local' && (
+            <p>
+              Context: {item.context_state ?? 'unavailable'}
+              {item.context_profile &&
+                ' · advertised ' +
+                  item.context_profile.advertised +
+                  ' · configured ' +
+                  item.context_profile.configured +
+                  ' · loaded ' +
+                  item.context_profile.loaded +
+                  ' · usable ' +
+                  item.context_profile.effective +
+                  ' tokens · conservative input bound ' +
+                  item.context_input_bound +
+                  ' · reserved output ' +
+                  item.context_output_reserved +
+                  ' · remaining ' +
+                  item.context_remaining +
+                  ' · registered output ceiling ' +
+                  item.registered_output_ceiling}
+            </p>
+          )}
+          <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {JSON.stringify(
+              {
+                destination: item.destination,
+                profile: item.profile,
+                deployment: item.deployment,
+                health: item.health,
+                slots: item.slots,
+                context: item.context,
+                output: item.max_output,
+                remaining: item.remaining,
+                inputBound: item.input_bound,
+                evidenceExpires: item.expires,
+              },
+              null,
+              2,
+            )}
+          </pre>
+          {item.decision && input && (
+            <>
+              <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {item.prompt}
+              </pre>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void send(input, 'submit', item.decision)}
+              >
+                {item.provider === 'gemini'
+                  ? 'Authorize this exact transfer to Gemini'
+                  : 'Run this objective locally'}
+              </button>
+            </>
+          )}
+        </article>
+      ))}
+      {report?.nodes && (
+        <section>
+          <h3>Reviewed objective graph</h3>
+          <p>
+            State: {report.state}. Planning never authorizes a provider
+            transfer. Every node requires a current route preview and approval.
+          </p>
+          {report.nodes.map((node) => (
+            <article key={node.id}>
+              <h4>
+                {node.id} · {node.action} · {node.state}
+              </h4>
+              <p>{node.objective}</p>
+              <p>
+                Dependencies: {node.after.join(', ') || 'Planner release'} ·
+                Output cap {node.max_output}
+              </p>
+              {node.job_id && <p>{node.job_id}</p>}
+              {node.ready && report.id && report.graph_digest && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void send(
+                      {
+                        workspace_id: workspace,
+                        id: crypto.randomUUID(),
+                        objective: '',
+                        preference: 'local',
+                        max_output: 256,
+                        seconds: 300,
+                        graph_root: report.id,
+                        graph_node: node.id,
+                        graph_digest: report.graph_digest,
+                      },
+                      'preview',
+                    )
+                  }
+                >
+                  Preview exact node route
+                </button>
+              )}
+            </article>
+          ))}
+          {report.state === 'review' && report.id && report.graph_digest && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Bind this exact plan? It authorizes no inference.',
+                  )
+                )
+                  void send(
+                    {
+                      workspace_id: workspace,
+                      id: report.id!,
+                      objective: '',
+                      preference: 'local',
+                      max_output: 256,
+                      seconds: 300,
+                      graph_digest: report.graph_digest,
+                    },
+                    'bind_graph',
+                  );
+              }}
+            >
+              Bind reviewed plan
+            </button>
+          )}
+          {report.id && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void send(
+                  {
+                    workspace_id: workspace,
+                    id: report.id!,
+                    objective: '',
+                    preference: 'local',
+                    max_output: 256,
+                    seconds: 300,
+                  },
+                  'graph',
+                )
+              }
+            >
+              Refresh graph
+            </button>
+          )}
+        </section>
+      )}
+      {report && !report.nodes && (
+        <>
+          <h3>Specialized services</h3>
+          <ul>
+            {report.capabilities.map((c) => (
+              <li key={c.name}>
+                {c.name} · {c.state} · {c.reason}
+              </li>
+            ))}
+          </ul>
+          <h3>Recent decisions</h3>
+          {!report.history.length && <p>No retained decisions.</p>}
+          {[
+            ...new Set(
+              report.history.flatMap((h) =>
+                h.root_id && !h.budget?.stopped_at ? [h.root_id] : [],
+              ),
+            ),
+          ].map((root) => (
+            <button
+              key={root}
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    'Stop every local and hosted branch of ' + root + '?',
+                  )
+                )
+                  void send(
+                    {
+                      workspace_id: workspace,
+                      id: root,
+                      objective: '',
+                      preference: 'local',
+                      max_output: 256,
+                      seconds: 300,
+                    },
+                    'stop',
+                  );
+              }}
+            >
+              Stop objective {root}
+            </button>
+          ))}
+          {[
+            ...new Set(
+              report.history.flatMap((h) =>
+                h.root_id && h.budget?.graph_requested ? [h.root_id] : [],
+              ),
+            ),
+          ].map((root) => (
+            <button
+              key={root}
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void send(
+                  {
+                    workspace_id: workspace,
+                    id: root,
+                    objective: '',
+                    preference: 'local',
+                    max_output: 256,
+                    seconds: 300,
+                  },
+                  'graph',
+                )
+              }
+            >
+              Review graph {root}
+            </button>
+          ))}
+          <ol>
+            {report.history.map((h) => (
+              <li key={h.id} style={{ overflowWrap: 'anywhere' }}>
+                {h.created_at} · eligible from {h.available_at} · {h.model} ·{' '}
+                {h.state} · {h.id} {h.source_id && ' from ' + h.source_id}{' '}
+                {!!h.peers?.length &&
+                  ' · joined ' + h.peers.map((p) => p.id).join(', ')}{' '}
+                {h.root_id &&
+                  ' · root ' + h.root_id + ' · revision ' + h.revision}
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </details>
+  );
 }

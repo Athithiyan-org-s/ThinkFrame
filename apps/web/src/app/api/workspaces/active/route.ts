@@ -21,7 +21,12 @@ export async function GET() {
   if (python) {
     if (python.status !== 200)
       return NextResponse.json(
-        { error: python.status === 401 ? 'Unauthorized' : 'Active workspace unavailable' },
+        {
+          error:
+            python.status === 401
+              ? 'Unauthorized'
+              : 'Active workspace unavailable',
+        },
         { status: python.status, headers: { 'Cache-Control': 'no-store' } },
       );
     return NextResponse.json(

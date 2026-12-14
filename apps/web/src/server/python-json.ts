@@ -8,7 +8,10 @@ export class JsonTransportError extends Error {
   }
 }
 
-export async function readTransportJson(message: Request | Response, limit: number): Promise<unknown> {
+export async function readTransportJson(
+  message: Request | Response,
+  limit: number,
+): Promise<unknown> {
   const reader = message.body?.getReader();
   if (!reader) throw new JsonTransportError(400);
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -32,8 +35,11 @@ export async function readTransportJson(message: Request | Response, limit: numb
   }
 }
 
-export async function readMutationBody(request: Request): Promise<
-  { ok: true; body: Record<string, unknown> } | { ok: false; response: NextResponse }
+export async function readMutationBody(
+  request: Request,
+): Promise<
+  | { ok: true; body: Record<string, unknown> }
+  | { ok: false; response: NextResponse }
 > {
   try {
     const body = await readTransportJson(request, 65_536);

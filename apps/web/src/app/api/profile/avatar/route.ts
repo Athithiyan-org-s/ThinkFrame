@@ -1,7 +1,11 @@
 import { pythonPrimary, pythonUnavailable } from '@/server/python-primary';
 import { NextResponse } from 'next/server';
 import { getAvatarFormat } from '@/server/avatar-image';
-import { mutatePythonAvatar, readPythonAvatar, readAvatarMultipart } from '@/server/python-avatar';
+import {
+  mutatePythonAvatar,
+  readPythonAvatar,
+  readAvatarMultipart,
+} from '@/server/python-avatar';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 
 type Client = Awaited<ReturnType<typeof createSupabaseServerClient>>;

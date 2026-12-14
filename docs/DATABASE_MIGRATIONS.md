@@ -30,7 +30,6 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 
 `pnpm db:start`, `pnpm db:reset`, `pnpm db:test`, `pnpm db:lint`, `pnpm db:types`. Never reset hosted DB.
 
-
 ## Prepared source migrations (not applied)
 
 - `20261214012000_orcid_work_cursor.sql` — adds a forced-RLS private ledger for one-use, actor/workspace/identity-revision-bound ORCID continuation digests and a broker-only issue/consume RPC. It depends on `20261214001000_researcher_identity.sql`, the existing `thinkframe_orcid_broker` role and `private.job_actor_allowed`. It follows the prepared `20261214011000_private_context_search.sql` version. This file is committed source only; no local or hosted migration was applied.

@@ -3,11 +3,13 @@
 All runtime flags are default off unless documented. No production hosting is approved.
 
 ## Runtime visibility
+
 The core and Go gateway expose private, token-protected /internal/metrics on their own loopback listener. Mount a distinct operator-owned random token file; never place the token in a browser or public environment variable. Core latency histogram labels are bounded route templates/method/status class, not raw paths, IDs, prompts, tokens, query values or user data. Go tracks request status classes and elapsed time. Worker logs contain job kind, outcome and aggregate duration only. The metric counters reset on process restart and do not constitute durable usage or billing evidence. Authoritative quota/usage/recovery remains PostgreSQL.
 
 Suggested alerts: elevated 5xx or sustained capacity denial; increasing worker failure/reconciliation_required outcomes; health/readiness failure; prolonged unknown provider cost; storage exhaustion. Route-specific latency and alert thresholds depend on an approved environment. Configure external scraper and alert destinations separately; none are deployed.
 
 ## Incident response
+
 1. Disable the affected feature flag; do not route uncertain writes through a fallback.
 2. Preserve PostgreSQL ledger/job fence state; distinguish unknown outcome from a denied call.
 3. Revoke/rotate affected credential bindings through the approved account workflow; never copy raw secrets into incident logs.
@@ -16,6 +18,7 @@ Suggested alerts: elevated 5xx or sustained capacity denial; increasing worker f
 6. Resume only after owner authorization and appropriate acceptance.
 
 ## Local deployment
+
 Use Compose or the Terraform local module, never both for the same host ports. Optional gRPC, coordination, tools, semantic and local AI profiles require their documented dependencies and operator-owned assets. Host networking is local-only; remote production ingress, network policies, certificate issuance, secret-store integration, backups and alert delivery are separate hosting decisions.
 
 ## Redis display observations

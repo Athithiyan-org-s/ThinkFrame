@@ -385,9 +385,11 @@ S2-02/S2-07/S3-03/S5-07: shared bounded Python durable run event delivery for Ge
 S2-02/S2-07/S5-07: retained Gemini and local Chat/Agent Team run views now consume Python durable snapshots via shared same-origin, identity-bound SSE relays. Live answer release remains receipt-gated. No verification performed.
 
 S2-02/S5-03/S5-05/S5-07: reusable caller-bound knowledge visibility service plus default-off Gemini context preview and exact digest confirmation for chat and agent drafts. Private author-owned sources only; no shared workspace content, automatic transfer or new provider permissions. Source implementation only.
+
 - S5-07: local-only research, coding, document drafting and CSV analysis in Python and retained React clients, fixed server task directives, optional caller-visible retrieval and deterministic bounded numeric profiles. No remote research, arbitrary code execution, external publishing or hosted fallback. Source implementation only; acceptance unchanged.
 
 S2-01/S2-02/S2-07/S5-07: Python and retained web private-context preview/confirmation screens for authorized Gemini chat and agent drafts. Exact outgoing payload and scope are visible before consent, and uncertain writes retain the original request identity. No hosted activation or verification.
+
 - S5-02/S5-08: React exact-content document-sharing approval requests, independent review, revoke and explicit publication through the existing Python authorization boundary. No raw document disclosure to reviewers or automatic replay. Acceptance unchecked.
 - S6-04/S8-02/S8-04/S8-06: caller-scoped local-model listener health over Python/Go/gRPC and both web clients; explicit integration settings without arbitrary connectors or provider fallback; encrypted-digest-bound local disposable PostgreSQL restore helper. No generation, restore, hosted change or acceptance performed.
 - S7-01: Tauri bundled launcher now has explicit OS-backed file selection and bounded local text draft editing, selection and clearing, without remote filesystem IPC or automatic upload. Platform packaging, signing, persistent secure settings and runtime acceptance remain open.
@@ -395,16 +397,19 @@ S2-01/S2-02/S2-07/S5-07: Python and retained web private-context preview/confirm
 ## ADR-010 implementation closeout
 
 The existing backend functionality covered by the migration branch is now routed to the Python core and worker implementations in the default launcher. Explicit rollback and browser-specific Auth/session SDK integration remain under ADR-010. Added durable receipt-gated Gemini/local event streams, explicit private-context preview/confirmation, PostgreSQL encrypted distributed web sessions, a unified Python local command dispatcher, independent HTTPS web startup, and PKCE verification resend. Existing CI verification counts are unchanged. Hosted database provisioning, authorization and independent cost evidence, runtime/feature acceptance, broader roadmap implementation, merge and deployment are separate gates. No verification is claimed for this source-only increment.
+
 - S7-02/S7-03/S7-04: native foreground caller/run-bound SSE, bounded reconnect including accounting-pending Gemini answers, separate device-encrypted draft storage, explicit local file import and local prompt handoff. No automatic upload or mutation replay. Platform build, permissions, device and release acceptance remain open.
 - S4-04/S4-05/S8-01/S8-02: transactional durable-job outbox SQL source, per-event and per-claim fencing, Go relay, Redis atomic bounded wake hints, isolated Compose/Terraform profile and CLI-only migration materializer. Supabase CLI unavailable in the execution environment; generated migration file, installation and runtime acceptance remain separate. Existing polling is unchanged. No verification performed.
 
 S2-01/S2-02/S2-07/S5-05/S5-07: close retained Activity page and Python Agent Teams navigation/routing gaps. Reuse caller-bound Python activity and local command contracts in both web clients. Preserve existing authorization, explicit execution modes, local task behavior and versioned external endpoints. No verification performed.
+
 - S4-04/S6-04/S8-04: optional tenant/deployment-scoped five-second Redis display-only health cache, current membership on each request, fresh bypass, expiry and live-probe fallback. No credential/authorization/dispatch/cost decision caching. Source-only; no acceptance checks.
 - S6-01/S8-01: optional safe epoch resume through digest-approved weights, bounded AdamW accumulator and CPU/CUDA RNG safetensors, runtime/layout/configuration binding, deterministic data ordering, cumulative step budget, separate read-only resume mount and atomic final manifest. No training, dependency build or acceptance performed.
 
 S2-01/S2-02/S2-03/S2-07/S8-01: complete hosted Python invitation transport and explicit runtime profile, core-only email credentials, exact HTTPS origin binding, and Python-primary retained runtime default. Local Compose and example configuration align caller-authorized read switches; mutation and live-execution gates remain explicit. Existing local manual links, browser Auth and explicit rollback are preserved. No verification or hosted activation performed.
 
 S2-02/S2-07: preserve hosted invitation expiry, existing-membership conflict, retry throttling and confirmed or uncertain mail cleanup outcomes through the shared Python command transport. Bounded error bodies and allowlisted public messages prevent arbitrary upstream details from reaching the browser. No verification performed.
+
 - S4-01/S4-02: Rust pure-tool listener now enforces canonical invocation UUIDs and a single monotonic deadline across partial reads, computation and writes, while preserving container isolation and the fixed allowlist. Source only; no build or security acceptance.
 
 - S1-06/S2-02/S2-07: reconcile retained-web landing/auth implementation from #78 and #64 (remove the foundation card, responsive viewport layout, retain ThinkFrame branding, preserve browser Auth and prevent submit before hydration). #65 retry and #70 durable health source already present; #68 superseded by the current provider health implementation; #50 catalog source retained and extended by Model Hub. #27 legacy DeepSeek execution remains superseded by the single-Gemini scope. #58 hosted legacy schema grant repair remains separate until the actual legacy credential accessor privileges can be reviewed in the authorized environment. Existing tests and workflows untouched; no acceptance checks or PR merges.
@@ -413,13 +418,16 @@ S2-02/S2-07: preserve hosted invitation expiry, existing-membership conflict, re
 S2-01/S2-02/S2-07: migrate remaining primary-mode account/workspace mutation normalization into Python, retaining bounded JSON transport and existing response identity/error contracts. No verification performed.
 
 S2-01/S2-02/S2-07: consolidate hosted and configured local avatar mutations behind the existing private Python core write gates. Retain loopback-only Python preview and browser multipart parsing; remove primary-mode TypeScript image policy. Preserve bounded error outcomes and lifecycle cleanup semantics. No verification performed.
+
 - S3-03/S3-04/S6-02/S6-04: actual text-delta streaming through the local llama.cpp and Transformers adapters; bounded UTF-8 SSE parser, terminal token accounting, authenticated local-only core POST stream, shared admission/cancellation, HTTP and mTLS gRPC relay. No provider fallback, auto-retry, build or runtime verification.
 
 S2-01/S2-03/S8-01: align Terraform Python web/core read and write gates, including explicitly enabled avatar mutations and local-only invitation preview. Bound retained multipart request parsing and avatar response transport while keeping image validation in Python. No Terraform plan/apply, tests, checks, hosted activation or deployment performed.
+
 - S2-07/S3-04/S6-02: both web clients consume caller-bound local text deltas with byte/frame/sequence bounds, terminal text and token validation, explicit cancellation and no automatic replay. Saved/context/team/Gemini flows remain separate. No manual validation.
 - S6-02/S7-02/S7-03/S7-04: actual native local text stream submission, sequence/workspace/request and terminal-token validation, foreground cancellation, partial-output discard, preserved synchronous and durable modes. No native build or live inference.
 
 ### Implementation-only continuation — S7-04, S8-04
+
 Added permission-gated, generic on-device run alerts in the SwiftUI and
 Compose clients, plus bounded authenticated worker metrics and a local
 operator dashboard with interval-based alerts. These do not authorize
@@ -427,6 +435,7 @@ background push, hosted execution, production monitoring or deployment.
 No builds, tests or manual CI inspection; verified task counts unchanged.
 
 ### Implementation-only continuation — S6-06, S7-06, S8-03
+
 Added a separate, manual-dispatch-only artifact-build definition for all
 server/runtime image families, CPU/CUDA workloads, desktop targets, iOS
 simulator, Android and tracked infrastructure. Existing automatic workflows
@@ -434,6 +443,7 @@ are untouched. No execution, explicit test suite, CI inspection, signing,
 publication, hardware verification or production activation was performed.
 The source/checksum artifacts do not substitute for signed provenance,
 security scanning or platform acceptance.
+
 - S6-01/S6-02/S6-04/S8-01: isolated approved training-to-Transformers inference promotion, digest-bound license/data review, safe artifact copying, serving metadata checks, manifest-last publication and separate no-network container. No training, promotion, activation or acceptance performed.
 
 ### PR 90 source continuation after 03703f7
@@ -474,16 +484,13 @@ S4-05, S5-06 and S5-07 include comparable Gemini evidence, explicit task joins a
 
 [Source after c930df4](INTEGRATION_IMPLEMENTATION.md#continuation-after-c930df4) adds Python approval controls, an opt-in Terraform consumer and private SQL ranking (20261214011000). No acceptance or infrastructure activation is recorded.
 
-
 ### Source continuation — ORCID public works pagination · 2026-12-14
 
 S3-02/S5-08/S7-02/S7-03/S8-01: add ORCID public works pagination across the Python broker, Next.js BFF, SwiftUI and Compose selectors. The one-use HMAC cursor ledger is bound to actor, workspace, identity revision and public snapshot; file-backed signing remains fail-closed. The forward migration is prepared only. No tests, builds, CI inspection, native platform acceptance or hosted migration apply were performed. Existing verified task counts remain unchanged.
 
-
 ### Source continuation — bounded hosted adaptive delegation · 2026-12-14
 
 S5-06/S5-07: hosted Gemini objective plans can now accept one nested dependent specialist and a maximum of three child slots, with explicit caller advancement. Assignment validation rejects duplicate work and constrains model-generated task text to the original objective and permissions. The existing serialized actor/workspace admission, child cap, provider consent and receipt gates remain unchanged. No tests, builds, CI inspection, migration apply or runtime acceptance were performed; verified counts remain unchanged.
-
 
 ### Source continuation — hosted objective plan revisions · 2026-12-14
 
@@ -500,7 +507,6 @@ S5-06/S5-07/S7-02/S7-03: b16be3e prepares 20261214016000 and 20261214017000, rep
 ### Source continuation — independent hosted effect policy · 2026-12-14
 
 S3/S5/S7: c12228c adds 20261214018000, operator-only time-limited capacity policy over provider, model, workspace, user and account, exact consent binding at submit, serialized quota-claim and fenced dispatch checks, and caller-scoped policy/uncertain-effect counters via the existing Go/gRPC route in Python, Next, SwiftUI and Compose. Capacity policy defaults off; current single-flight admission remains in force. No migration apply, operator activation, deployment, testing or acceptance was performed.
-
 
 ### Hosted effect consent and bounded sibling admission · 2026-12-14
 
@@ -574,16 +580,13 @@ Phases 06, 09, 13, 17 and 20, AAI-03/04/05/06/07/08 and S2/S5/S6/S7 now include 
 
 Phases 12, 16, 17 and 20, AAI-06/07/08 and S2/S6/S7 include scoped offline processing, source receipts and retained visual answer search in five clients. [Source records and open work](INTEGRATION_IMPLEMENTATION.md#private-processing-checkpoint). No runtime acceptance recorded.
 
-
 ## Registered loaded-context binding · 2026-12-14
 
 Source commits `70f394e65e859d59349e7ad1b50cdfd28a8c04db` and `419816f078cddd2efcd8638647b165eef3cbadac`. AAI-03/04/05/07/08/09. Runtime profiles and exact input reservations extend the existing 49000 registry. Forward migration 20261214055000_context_profile_binding.sql is prepared. Updated local_run_worker.py, specialist_worker.py, hybrid_routes.py and all five route previews, including Next.js, Python web, desktop, SwiftUI and Compose. No validation or activation performed. The original remote head did not contain migration 54000 or the documented composite-media code; the missing media source is not complete. Existing 4,096 platform ceiling remains.
 
-
 ## Private media restoration and timed captions · 2026-12-14
 
 Source commits `6f26e1b3fd13d24f61368e4868a1fc3295f06b19` and `d18e09275fa6303865586cc6bf1e28f1e622662b` supersede the earlier missing-media checkpoint. The existing 54000 migration name is now present on the remote integration branch; 56000 extends its source-bound ledger with SRT/VTT artifacts. Approved workspace-bound BLIP plus CPU speech routes combine bounded sampled-frame evidence, local transcription and optional private subtitle sidecars. Independent source versions and digests fence publication. Supported private media now includes FLAC, Ogg, M4A and Matroska, in addition to the earlier formats. Fixed offline audio presets add denoise, speech filtering, leading-silence removal and a three-second clip. The existing imageio-ffmpeg 0.6.0 pin is retained for the neural image and added to speech inference; no unapproved models were downloaded. Caption-only routes use a registered CPU recognizer's emitted CTC word offsets and actual convolutional stride, group bounded monotonic cues, and fail closed when offsets are unavailable. These are decoded-audio-relative timings, not verified dialogue or a guarantee of alignment to every container's video timeline. The five clients can select caption sidecars and preview/export receipt-verified SRT/VTT artifacts; source and output remain private with the existing expiry and erasure controls. Phases 16, 17 and 20, AAI-06/07/08 and S2/S6/S7 remain In Progress. No runtime validation, tests, CI inspection, hosted migration, deployment or activation performed. Next: automatic reviewed mixed-model graph scheduling; full timeline/long-file media processing and hardware/runtime acceptance remain open.
-
 
 ## Reviewed mixed-model objective graph · 2026-12-14
 

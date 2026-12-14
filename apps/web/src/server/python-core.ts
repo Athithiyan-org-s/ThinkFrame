@@ -61,7 +61,11 @@ export function privateReadOrigin(origin: string) {
   const selected = process.env.THINKFRAME_WORKSPACE_READ_GATEWAY;
   if (selected === undefined) return privateCoreOrigin(origin);
   const url = privateCoreOrigin(selected);
-  if (url.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(url.hostname) || !url.port) {
+  if (
+    url.protocol !== 'http:' ||
+    !['127.0.0.1', '[::1]'].includes(url.hostname) ||
+    !url.port
+  ) {
     throw new Error('Invalid loopback gateway address');
   }
   return url;
@@ -99,14 +103,22 @@ async function requestPython<T>(
     });
     if (!response.ok) {
       if (write && response.status === 400) {
-        const upstream = z.object({ detail: z.string() })
+        const upstream = z
+          .object({ detail: z.string() })
           .safeParse(await readTransportJson(response, 4096));
-        const allowed = write.method === 'POST'
-          ? ['Invalid input', 'Invalid body', 'Slug already exists.']
-          : ['Invalid body', 'Display name must be 1–120 characters.',
-             'Preferences must be an object.', 'No editable fields.'];
-        const message = upstream.success && allowed.includes(upstream.data.detail)
-          ? upstream.data.detail : error;
+        const allowed =
+          write.method === 'POST'
+            ? ['Invalid input', 'Invalid body', 'Slug already exists.']
+            : [
+                'Invalid body',
+                'Display name must be 1–120 characters.',
+                'Preferences must be an object.',
+                'No editable fields.',
+              ];
+        const message =
+          upstream.success && allowed.includes(upstream.data.detail)
+            ? upstream.data.detail
+            : error;
         return NextResponse.json(
           { error: message },
           { status: 400, headers: { 'Cache-Control': 'no-store' } },
@@ -117,7 +129,9 @@ async function requestPython<T>(
     }
     if (write && response.status !== (write.method === 'POST' ? 201 : 200))
       return fail(502);
-    const data = schema.safeParse(await readTransportJson(response, 2 * 1024 * 1024));
+    const data = schema.safeParse(
+      await readTransportJson(response, 2 * 1024 * 1024),
+    );
     if (!data.success || !valid(data.data)) return fail(502);
     return NextResponse.json(data.data, {
       status: write?.method === 'POST' ? 201 : 200,
