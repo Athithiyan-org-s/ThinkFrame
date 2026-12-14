@@ -37,7 +37,7 @@ private fun thumbnail(bytes:ByteArray,mime:String,side:Int,gray:Boolean):Render{
     BitmapFactory.decodeByteArray(bytes,0,bytes.size,options)
     val w=options.outWidth
     val h=options.outHeight
-    require(options.outMimeType==mime&&w in 1..8192&&h in 1..8192&&w*h<=24000000)
+    require((options.outMimeType==mime||(mime=="image/bmp"&&options.outMimeType=="image/x-ms-bmp"))&&w in 1..8192&&h in 1..8192&&w*h<=24000000)
     val orientation=if(mime=="image/jpeg")bytes.inputStream().use{
         ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION,1)
     }else 1
@@ -163,7 +163,7 @@ internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,
     val scope=rememberCoroutineScope()
     val resolver=LocalContext.current.contentResolver
     val audio=path.endsWith(".wav")
-    val movie=path.endsWith(".mp4")||path.endsWith(".webm")
+    val movie=path.endsWith(".mp4")||path.endsWith(".webm")||path.endsWith(".mov")
     val filename=if(audio)"thinkframe-clip.wav" else if(movie)"thinkframe-frame.png" else "thinkframe-image.png"
     var side by remember{mutableIntStateOf(960)}
     var gray by remember{mutableStateOf(false)}
@@ -217,7 +217,7 @@ internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,
                 val bytes=api.mediaObject(workspace,actor,path,"download")
                 val rendered=withContext(Dispatchers.Default){
                     if(audio)speechClip(bytes,start.toInt(),seconds.toInt(),normalize)
-                    else if(movie)captureFrame(bytes,path.endsWith(".mp4"),start.toLong(),side,gray)
+                    else if(movie)captureFrame(bytes,!path.endsWith(".webm"),start.toLong(),side,gray)
                     else thumbnail(bytes,mediaType(workspace,actor,path),side,gray)
                 }
                 require(api.approvalIdentity()==actor)

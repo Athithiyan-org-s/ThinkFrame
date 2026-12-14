@@ -18,7 +18,7 @@ import tempfile
 MAGIC = b"ThinkFrame private media snapshot v1\n"
 HEADER = struct.Struct("!HI")
 UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
-KEY = re.compile(rf"{UUID}/{UUID}/{UUID}\.(?:png|jpg|webp|wav|mp3|mp4|webm)")
+KEY = re.compile(rf"{UUID}/{UUID}/{UUID}\.(?:png|jpg|webp|bmp|wav|mp3|aiff|mp4|webm|mov)")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 MAX_OBJECTS = 20000
 MAX_FILE = 32 * 1024**2

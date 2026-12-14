@@ -16,7 +16,7 @@ export default function SpeechJobs({items,workspaceId}:{items:Source[];workspace
     if(pending.current)return;
     const consent=action==='submit'||action==='erase';
     if(consent&&!confirm(action==='submit'
-      ?'Allow the configured local speech worker to process this private WAV and save the transcript for up to 24 hours?'
+      ?'Allow the configured local speech worker to process this private PCM audio and save the transcript for up to 24 hours?'
       :'Permanently erase this transcript? The source file remains.'))return;
     pending.current=true;setBusy(true);setStatus('');
     try{
@@ -37,16 +37,16 @@ export default function SpeechJobs({items,workspaceId}:{items:Source[];workspace
     const timer=setTimeout(()=>void send('list'),5000);
     return ()=>clearTimeout(timer);
   },[active,busy,send]);
-  const sources=items.filter(item=>item.path.endsWith('.wav'));
+  const sources=items.filter(item=>/\.(wav|aiff)$/.test(item.path));
   return <fieldset disabled={busy}>
     <legend>Local speech recognition</legend>
-    <p>Refresh private files to select a PCM 16-bit WAV, 8–48 kHz, one or two channels, 0.25–20 seconds, up to 4 MiB. Review exported text for recognition errors.</p>
+    <p>Refresh private files to select a uncompressed 8/16/24/32-bit PCM WAV or AIFF, 8–48 kHz, one or two channels, 0.25–20 seconds, up to 4 MiB. Review exported text for recognition errors.</p>
     <label>Recording<select value={path} onChange={event=>setPath(event.target.value)}>
-      <option value="">Select private WAV</option>
+      <option value="">Select private PCM audio</option>
       {sources.map(item=><option key={item.path} value={item.path}>{item.title}</option>)}
     </select></label>
     <button type="button" disabled={active||!sources.some(item=>item.path===path)}
-      onClick={()=>void send('submit',crypto.randomUUID(),path)}>Transcribe WAV</button>
+      onClick={()=>void send('submit',crypto.randomUUID(),path)}>Transcribe audio</button>
     <button type="button" onClick={()=>void send('list')}>Refresh speech jobs</button>
     <p role="status">{status}</p>
     {rows.map(job=><article key={job.id}>

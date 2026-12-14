@@ -22,8 +22,9 @@ import java.io.InputStream
 import java.util.UUID
 
 private val formats=mapOf("png" to "image/png","jpg" to "image/jpeg","webp" to "image/webp","wav" to "audio/wav",
-    "mp3" to "audio/mpeg","mp4" to "video/mp4","webm" to "video/webm")
-private val pathRegex=Regex("[a-f0-9-]{36}[.](png|jpg|webp|wav|mp3|mp4|webm)")
+    "mp3" to "audio/mpeg","mp4" to "video/mp4","webm" to "video/webm",
+    "aiff" to "audio/aiff","bmp" to "image/bmp","mov" to "video/quicktime")
+private val pathRegex=Regex("[a-f0-9-]{36}[.](png|jpg|webp|bmp|wav|mp3|aiff|mp4|webm|mov)")
 internal fun mediaType(workspace:String,user:String,path:String):String{
     val prefix=workspace+"/"+user+"/"
     require(path.startsWith(prefix)&&pathRegex.matches(path.removePrefix(prefix)))
@@ -82,7 +83,7 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
                     if(action!="list")cmd.put("id",id?:UUID.randomUUID().toString())
                     jobs=records(cmd).onEach{job->
                         UUID.fromString(job.getString("id"))
-                        require(job.getString("path").endsWith(".wav")&&(job.isNull("text")||job.getString("state")=="succeeded"))
+                        require((job.getString("path").endsWith(".wav")||job.getString("path").endsWith(".aiff"))&&(job.isNull("text")||job.getString("state")=="succeeded"))
                         job.getString("expires_at");job.getString("state")
                     }
                     notice=jobs.size.toString()+" speech jobs."
@@ -101,6 +102,8 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
                     require(uri!=null&&uri.scheme=="content")
                     val mime=when(val value=resolver.getType(uri)){
                         "audio/x-wav","audio/wave"->"audio/wav"
+                         "audio/x-aiff"->"audio/aiff"
+                         "image/x-ms-bmp"->"image/bmp"
                         else->checkNotNull(value)
                     }
                     require(mime in formats.values)
@@ -145,7 +148,7 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
             Text("Private media",style=MaterialTheme.typography.titleLarge)
             Text("Up to 32 MiB. Exported files remain outside ThinkFrame.")
             OutlinedTextField(title,{if(it.length<=120)title=it},enabled=!busy,label={Text("Upload title")})
-            OutlinedButton({picker.launch((formats.values+"audio/x-wav").toTypedArray())},enabled=!busy&&title.isNotBlank()){Text("Choose file")}
+            OutlinedButton({picker.launch((formats.values+listOf("audio/x-wav","audio/x-aiff","image/x-ms-bmp")).toTypedArray())},enabled=!busy&&title.isNotBlank()){Text("Choose file")}
             Button({load()},enabled=!busy){Text("Refresh files")}
             if(busy)LinearProgressIndicator()
             if(notice.isNotEmpty())Text(notice)
@@ -154,7 +157,7 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
             val path=row.getString("path")
             Text(row.getString("title")+" · "+path.substringAfterLast('.'))
             TextButton({selected=path;save.launch("thinkframe."+path.substringAfterLast('.'))},enabled=!busy){Text("Save to device")}
-            if(path.substringAfterLast('.') in listOf("png","jpg","webp","wav","mp4","webm")){
+            if(path.substringAfterLast('.') in listOf("png","jpg","webp","bmp","wav","mp4","webm","mov")){
                 TextButton({editing=if(editing==path)null else path},enabled=!busy){
                     Text(if(editing==path)"Close editor" else "Edit on device")
                 }
@@ -164,13 +167,13 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
                     }
                 }
             }
-            if(path.endsWith(".wav"))TextButton({pending=ConfirmMedia("Process this private WAV locally and retain the transcript for up to 24 hours?"){
+            if(path.endsWith(".wav")||path.endsWith(".aiff"))TextButton({pending=ConfirmMedia("Process this private PCM audio locally and retain the transcript for up to 24 hours?"){
                 load("submit",path)
             }},enabled=!busy){Text("Transcribe locally")}
             TextButton({pending=ConfirmMedia("Delete "+row.getString("title")+" from storage?"){load("delete",path)}},enabled=!busy){Text("Delete file")}
         }
         item{
-            Text("16-bit PCM WAV, mono or stereo, 8–48 kHz, 0.25–20 seconds, up to 4 MiB.")
+            Text("Uncompressed 8/16/24/32-bit PCM WAV or AIFF, mono or stereo, 8–48 kHz, 0.25–20 seconds, up to 4 MiB.")
             Button({load("list")},enabled=!busy){Text("Refresh speech jobs")}
         }
         items(jobs){ row->

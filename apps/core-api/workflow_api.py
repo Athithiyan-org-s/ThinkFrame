@@ -80,7 +80,7 @@ class MediaReserve(BaseModel):
     operation: Literal["media_reserve"]
     workspace_id: UUID
     title: str = Field(min_length=1, max_length=120)
-    mime: Literal["image/png","image/jpeg","image/webp","audio/wav","audio/mpeg","video/mp4","video/webm"]
+    mime: Literal["image/png","image/jpeg","image/webp","image/bmp","audio/wav","audio/mpeg","audio/aiff","video/mp4","video/webm","video/quicktime"]
 
 
 class MediaItem(BaseModel):
@@ -89,7 +89,7 @@ class MediaItem(BaseModel):
     actor_id: UUID
     title: str = Field(min_length=1, max_length=120)
     created_at: datetime
-    path: str = Field(pattern=r"^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|mp4|webm|wav|mp3)$")
+    path: str = Field(pattern=r"^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|bmp|mp4|webm|mov|wav|mp3|aiff)$")
 
 
 class SpeechCommand(BaseModel):
@@ -98,7 +98,7 @@ class SpeechCommand(BaseModel):
     workspace_id: UUID
     action: Literal["submit","list","cancel","erase"]
     id: UUID | None = None
-    path: str | None = Field(default=None,pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.wav$")
+    path: str | None = Field(default=None,pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.(wav|aiff)$")
     consent: bool = Field(default=False,strict=True)
 
 
@@ -107,7 +107,7 @@ class SpeechJob(BaseModel):
     id: UUID
     workspace_id: UUID
     actor_id: UUID
-    path: str = Field(pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.wav$")
+    path: str = Field(pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.(wav|aiff)$")
     model: str = Field(pattern=r"^[a-f0-9]{64}$")
     state: Literal["queued","running","succeeded","failed","cancelled","reconciliation_required"]
     expires_at: datetime
@@ -199,7 +199,7 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                     title = extension = None
                     if isinstance(body, MediaReserve):
                         title = body.title.strip()
-                        extension = {"image/jpeg":"jpg","audio/mpeg":"mp3"}.get(body.mime,body.mime.split("/")[1])
+                        extension = {"image/jpeg":"jpg","audio/mpeg":"mp3","video/quicktime":"mov"}.get(body.mime,body.mime.split("/")[1])
                     items = await rpc(upstream, headers, "media_library",
                                       {**params, "p_title":title, "p_extension":extension}, list[MediaItem])
                     if (len(items)>20 or (extension and len(items)!=1) or any(

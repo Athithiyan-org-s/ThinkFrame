@@ -12,6 +12,78 @@ SOCKET = Path("/run/thinkframe/speech/recognizer.sock")
 LIMIT = 4 * 1024 * 1024
 
 
+def pcm_frames(raw):
+    """Read only bounded, uncompressed PCM WAVE or AIFF; no codec/network fallback."""
+    if not 44 <= len(raw) <= LIMIT:
+        raise ValueError("Audio size")
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+        if int.from_bytes(raw[4:8],"little")+8 != len(raw):
+            raise ValueError("WAV length")
+        with wave.open(io.BytesIO(raw), "rb") as wav:
+            count, rate, channels = wav.getnframes(), wav.getframerate(), wav.getnchannels()
+            width = wav.getsampwidth()
+            if wav.getcomptype() != "NONE":
+                raise ValueError("Unsupported recording")
+            check_pcm(count, rate, channels, width)
+            samples = bytearray(wav.readframes(count))
+        little = True
+    elif raw[:4] == b"FORM" and raw[8:12] == b"AIFF":
+        if int.from_bytes(raw[4:8],"big")+8 != len(raw):
+            raise ValueError("AIFF length")
+        offset, chunks, common, samples = 12, 0, None, None
+        while offset < len(raw):
+            chunks += 1
+            if chunks > 256 or offset+8 > len(raw):
+                raise ValueError("Invalid chunk")
+            tag = raw[offset:offset+4]
+            size = int.from_bytes(raw[offset+4:offset+8],"big")
+            start = offset+8
+            end = start+size
+            if end+(size&1) > len(raw):
+                raise ValueError("Truncated chunk")
+            if tag == b"COMM":
+                if common is not None or size != 18:
+                    raise ValueError("Invalid common chunk")
+                channels = int.from_bytes(raw[start:start+2],"big")
+                count = int.from_bytes(raw[start+2:start+6],"big")
+                bits = int.from_bytes(raw[start+6:start+8],"big")
+                if bits not in (8,16,24,32):
+                    raise ValueError("Unsupported sample width")
+                width = bits//8
+                exponent = int.from_bytes(raw[start+8:start+10],"big")
+                mantissa = int.from_bytes(raw[start+10:end],"big")
+                # Positive, normalized 80-bit extended integer sample rate.
+                if not 0x400B <= exponent <= 0x400E or mantissa < 1<<63:
+                    raise ValueError("Invalid sample rate")
+                shift = 63-(exponent-16383)
+                rate, fraction = divmod(mantissa,1<<shift)
+                if fraction:
+                    raise ValueError("Noninteger sample rate")
+                check_pcm(count, rate, channels, width)
+                common = (count,rate,channels,width)
+            elif tag == b"SSND":
+                if samples is not None or size < 8 or raw[start:start+8] != bytes(8):
+                    raise ValueError("Unsupported sound chunk")
+                samples = bytearray(raw[start+8:end])
+            offset = end+(size&1)
+        if common is None or samples is None:
+            raise ValueError("Missing audio")
+        count,rate,channels,width = common
+        little = False
+    else:
+        raise ValueError("Unsupported audio container")
+    if len(samples) != width*channels*count:
+        raise ValueError("Incomplete audio")
+    return samples,count,rate,channels,width,little
+
+
+def check_pcm(count, rate, channels, width):
+    if (channels not in (1,2) or width not in (1,2,3,4)
+            or not 8000 <= rate <= 48000 or not (rate+3)//4 <= count <= 20*rate
+            or count*channels*width > LIMIT):
+        raise ValueError("Unsupported recording")
+
+
 def recognizer():
     root = Path("/models/approved")
     digest = os.environ["THINKFRAME_SPEECH_DIGEST"]
@@ -35,15 +107,17 @@ def recognizer():
 
     @torch.inference_mode()
     def decode(raw):
-        with wave.open(io.BytesIO(raw), "rb") as wav:
-            count, rate, channels = wav.getnframes(), wav.getframerate(), wav.getnchannels()
-            if (channels not in (1, 2) or wav.getsampwidth() != 2 or wav.getcomptype() != "NONE"
-                    or not 8000 <= rate <= 48000 or not rate//4 <= count <= 20*rate):
-                raise ValueError("Unsupported recording")
-            samples = bytearray(wav.readframes(count))
-            if len(samples) != 2*channels*count:
-                raise ValueError("Incomplete audio")
-        signal = torch.frombuffer(samples,dtype=torch.int16).float().view(count,channels).mean(1)/32768
+        samples,count,rate,channels,width,little = pcm_frames(raw)
+        octets = torch.frombuffer(samples,dtype=torch.uint8).reshape(-1,width)
+        value = torch.zeros(octets.shape[0],dtype=torch.int64)
+        for index in range(width):
+            value |= octets[:,index].to(torch.int64) << (8*(index if little else width-1-index))
+        half = 1 << (8*width-1)
+        if width==1 and little:  # RIFF's 8-bit PCM is unsigned; AIFF is signed.
+            value -= half
+        else:
+            value = torch.where(value>=half,value-2*half,value)
+        signal = value.float().view(count,channels).mean(1)/half
         if signal.abs().max().item() < 0.001:
             raise ValueError("Silent recording")
         if rate != 16000:

@@ -1,4 +1,4 @@
-"""Fenced private WAV processing. Only raw WAV bytes cross the model socket."""
+"""Fenced private PCM processing. Only bounded audio bytes cross the model socket."""
 import asyncio
 import json
 import os
@@ -43,7 +43,7 @@ def handler(client,rpc,worker,workspace,digest):
             row = json.loads(await rpc("speech_context",WorkerStore.binding(job,worker)))
             if (row["workspace_id"]!=str(workspace) or row["actor_id"]!=str(job.actor_id)
                     or row["model"]!=digest or not re.fullmatch(
-                        str(workspace)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.wav",row["path"])):
+                        str(workspace)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(wav|aiff)",row["path"])):
                 raise JobFailure("SPEECH_SCOPE_DENIED")
             return row
         try:
@@ -51,7 +51,8 @@ def handler(client,rpc,worker,workspace,digest):
             data = bytearray()
             url = "/storage/v1/object/authenticated/thinkframe-media/"+source["path"]
             async with client.stream("GET",url,headers={"Accept-Encoding":"identity"}) as response:
-                if response.status_code!=200 or response.headers.get("content-type","").split(";")[0]!="audio/wav":
+                mime = "audio/aiff" if source["path"].endswith(".aiff") else "audio/wav"
+                if response.status_code!=200 or response.headers.get("content-type","").split(";")[0]!=mime or response.headers.get("content-encoding","identity")!="identity":
                     raise JobFailure("SPEECH_SOURCE_UNAVAILABLE")
                 async for chunk in response.aiter_raw():
                     if len(data)+len(chunk)>4194304:
@@ -59,6 +60,11 @@ def handler(client,rpc,worker,workspace,digest):
                     data.extend(chunk)
             if len(data)<44 or await context()!=source:
                 raise JobFailure("SPEECH_SOURCE_CHANGED")
+            if source["path"].endswith(".aiff"):
+                if data[:4]!=b"FORM" or data[8:12]!=b"AIFF":
+                    raise JobFailure("SPEECH_SOURCE_UNAVAILABLE")
+            elif data[:4]!=b"RIFF" or data[8:12]!=b"WAVE":
+                raise JobFailure("SPEECH_SOURCE_UNAVAILABLE")
             text = await recognize(data,digest)
             if await context()!=source:
                 raise JobFailure("SPEECH_SOURCE_CHANGED")

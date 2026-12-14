@@ -14,7 +14,8 @@ from web_ai import (bad_core, choice, confirm, e, enabled, exact, invalid, link,
 from web_auth import CSRF_COOKIE, valid_id, web_origin
 
 TYPES = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp",
-         "video/mp4":"mp4","video/webm":"webm","audio/wav":"wav","audio/mpeg":"mp3"}
+         "video/mp4":"mp4","video/webm":"webm","video/quicktime":"mov","image/bmp":"bmp",
+         "audio/wav":"wav","audio/mpeg":"mp3","audio/aiff":"aiff"}
 MAX_FILE = 32 * 1024 * 1024
 BUCKET = "thinkframe-media"
 
@@ -47,7 +48,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 bad_core()
             if operation == "speech":
                 uid(item.get("id"),upstream=True)
-                if extension != "wav" or item.get("state") not in STATES:
+                if extension not in ("wav","aiff") or item.get("state") not in STATES:
                     bad_core()
         return result
 
@@ -75,10 +76,10 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             reference = hidden("name",name)
             content += "<article><h2>"+e(item["title"])+"</h2><p>"+e(item["created_at"])+" · "+e(name.split(".")[1])+"</p>"
             content += action(request,path+"/download",reference,"Download private copy")
-            if speech(workspace) and name.endswith(".wav"):
-                content += "<p>PCM 16-bit mono or stereo, 8–48 kHz, 0.25–20 seconds, up to 4 MiB.</p>"
+            if speech(workspace) and name.endswith((".wav",".aiff")):
+                content += "<p>Uncompressed PCM WAV or AIFF, 8/16/24/32-bit, mono or stereo, 8–48 kHz, 0.25–20 seconds, up to 4 MiB.</p>"
                 content += action(request,path+"/submit",reference+hidden("id",str(uuid4()))+
-                    confirm("Let the local speech worker read this WAV and retain its transcript for up to 24 hours"),"Transcribe")
+                    confirm("Let the local speech worker read this audio and retain its transcript for up to 24 hours"),"Transcribe")
             content += action(request,path+"/delete",reference+confirm("Permanently delete this file"),"Delete file")+"</article>"
         content += "<h2>Transcripts</h2>"+link(path+"/speech","Open private speech history")
         return ui(request,"Private media",content,row=row)
@@ -160,7 +161,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         if not any(item["path"]==key for item in await call(session,workspace,"media_list")):
             raise HTTPException(404,"Private file not found")
         if operation=="submit":
-            if not speech(workspace) or not key.endswith(".wav"):
+            if not speech(workspace) or not key.endswith((".wav",".aiff")):
                 invalid()
             await call(session,workspace,"speech",action="submit",id=uid(values["id"]),path=key,consent=True)
             return redirect(path+"/speech")

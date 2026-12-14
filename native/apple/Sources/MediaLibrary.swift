@@ -6,13 +6,14 @@ struct PrivateMedia:Decodable,Identifiable {
     let path,title:String
     var id:String{path}
     static let types=["png":"image/png","jpg":"image/jpeg","jpeg":"image/jpeg","webp":"image/webp",
-                      "wav":"audio/wav","mp3":"audio/mpeg","mp4":"video/mp4","webm":"video/webm"]
+                      "wav":"audio/wav","mp3":"audio/mpeg","mp4":"video/mp4","webm":"video/webm",
+                      "aiff":"audio/aiff","aif":"audio/aiff","bmp":"image/bmp","mov":"video/quicktime"]
     var suffix:String{String(path.split(separator:".").last ?? "")}
     func valid(_ workspace:UUID,_ actor:UUID)->Bool{
         let prefix=workspace.uuidString.lowercased()+"/"+actor.uuidString.lowercased()+"/"
         let name=String(path.dropFirst(prefix.count))
         return workspace_id==workspace && actor_id==actor && path.hasPrefix(prefix) &&
-            name.range(of:"^[a-f0-9-]{36}[.](jpg|png|webp|wav|mp3|mp4|webm)$",options:.regularExpression) != nil
+            name.range(of:"^[a-f0-9-]{36}[.](jpg|png|webp|bmp|wav|mp3|aiff|mp4|webm|mov)$",options:.regularExpression) != nil
     }
 }
 
@@ -64,7 +65,7 @@ struct MediaLibrary:View {
                     DisclosureGroup(item.title){
                         Text(item.path).font(.caption)
                         Button("Save to device"){load("download",item)}
-                        if ["wav","jpg","png","webp","mp4"].contains(item.suffix) {
+                        if ["wav","jpg","png","webp","bmp","mp4","mov"].contains(item.suffix) {
                             Button(editing==item.path ? "Close editor":"Edit on device"){
                                 editing=editing==item.path ? nil:item.path
                             }
@@ -76,9 +77,9 @@ struct MediaLibrary:View {
                                 }
                             }) }
                         }
-                        if item.suffix=="wav" {
+                        if ["wav","aiff"].contains(item.suffix) {
                             Button("Transcribe locally"){
-                                decision=Decision(text:"Process this WAV with the local speech worker and retain the transcript for up to 24 hours?"){
+                                decision=Decision(text:"Process this PCM audio with the local speech worker and retain the transcript for up to 24 hours?"){
                                     load("submit",item)
                                 }
                             }
@@ -90,7 +91,7 @@ struct MediaLibrary:View {
                 }
             }
             Section("Speech jobs"){
-                Text("Use a 16-bit PCM WAV, mono or stereo, 8–48 kHz, 0.25–20 seconds and up to 4 MiB.")
+                Text("Use an uncompressed 8/16/24/32-bit PCM WAV or AIFF, mono or stereo, 8–48 kHz, 0.25–20 seconds and up to 4 MiB.")
                 Button("Refresh speech jobs"){load("list")}
                 ForEach(jobs){ job in
                     DisclosureGroup(job.state+" · "+(entries.first{$0.path==job.path}?.title ?? job.path)){
@@ -147,7 +148,7 @@ struct MediaLibrary:View {
                     guard list.count<=20,list.allSatisfy({ row in
                         row.actor_id==user && row.workspace_id==workspace &&
                         row.path.hasPrefix(workspace.uuidString.lowercased()+"/"+user.uuidString.lowercased()+"/") &&
-                        row.path.hasSuffix(".wav") && (row.text==nil || row.state=="succeeded")
+                        (row.path.hasSuffix(".wav") || row.path.hasSuffix(".aiff")) && (row.text==nil || row.state=="succeeded")
                     }) else{throw APIError.invalidResponse}
                     jobs=list;message=String(jobs.count)+" speech jobs.";return
                 }

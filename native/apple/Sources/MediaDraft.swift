@@ -6,7 +6,7 @@ import AVFoundation
 private func thumbnail(_ bytes:Data, suffix:String, side:Int, grayscale:Bool) throws -> Data {
     guard let source=CGImageSourceCreateWithData(bytes as CFData,nil),
           CGImageSourceGetCount(source)==1,let type=CGImageSourceGetType(source),
-          UTType(type as String)?.preferredMIMEType==PrivateMedia.types[suffix],
+          (UTType(type as String)?.preferredMIMEType==PrivateMedia.types[suffix] || (suffix=="bmp" && UTType(type as String)==UTType.bmp)),
           let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
           let width=props[kCGImagePropertyPixelWidth] as? Int,
           let height=props[kCGImagePropertyPixelHeight] as? Int,
@@ -38,13 +38,14 @@ private func renderPixels(_ frame:CGImage,grayscale:Bool)throws->Data{
 private final class MovieSource:NSObject,AVAssetResourceLoaderDelegate {
     let url:URL
     let bytes:Data
-    init(_ url:URL,_ bytes:Data){self.url=url;self.bytes=bytes;super.init()}
+    let suffix:String
+    init(_ url:URL,_ bytes:Data,_ suffix:String){self.url=url;self.bytes=bytes;self.suffix=suffix;super.init()}
 
     func resourceLoader(_ resourceLoader:AVAssetResourceLoader,
                         shouldWaitForLoadingOfRequestedResource request:AVAssetResourceLoadingRequest)->Bool{
         guard request.request.url==url else{return false}
         if let info=request.contentInformationRequest {
-            info.contentType=UTType.mpeg4Movie.identifier
+            info.contentType=(suffix=="mov" ? UTType.quickTimeMovie:UTType.mpeg4Movie).identifier
             info.contentLength=Int64(bytes.count)
             info.isByteRangeAccessSupported=true
         }
@@ -62,11 +63,11 @@ private final class MovieSource:NSObject,AVAssetResourceLoaderDelegate {
     }
 }
 
-private func captureFrame(_ raw:Data,offset:Int,side:Int,gray:Bool) async throws -> Data {
+private func captureFrame(_ raw:Data,suffix:String,offset:Int,side:Int,gray:Bool) async throws -> Data {
     guard (12...33554432).contains(raw.count),raw[4..<8]==Data("ftyp".utf8),
-          (0..<600000).contains(offset),let url=URL(string:"tfmovie://memory/clip.mp4")
+          (0..<600000).contains(offset),let url=URL(string:"tfmovie://memory/clip."+suffix)
     else {throw APIError.invalidResponse}
-    let source=MovieSource(url,raw)
+    let source=MovieSource(url,raw,suffix)
     let asset=AVURLAsset(url:url,options:[AVURLAssetReferenceRestrictionsKey:AVAssetReferenceRestrictions.forbidAll.rawValue])
     asset.resourceLoader.setDelegate(source,queue:DispatchQueue(label:"org.thinkframe.frame"))
     defer {asset.resourceLoader.setDelegate(nil,queue:nil);withExtendedLifetime(source){}}
@@ -149,7 +150,7 @@ struct MediaDraft:View {
     @State private var message=""
     @State private var active:Task<Void,Never>?
     private var audio:Bool {row.suffix=="wav"}
-    private var movie:Bool {row.suffix=="mp4"}
+    private var movie:Bool {["mp4","mov"].contains(row.suffix)}
     private var filename:String {audio ? "thinkframe-clip.wav":movie ? "thinkframe-frame.png":"thinkframe-image.png"}
     private func clear(){player?.stop();player=nil;preview=nil;message=""}
 
@@ -162,7 +163,7 @@ struct MediaDraft:View {
                 Toggle("Normalize peak to 95%",isOn:$normalize)
             }else{
                 if movie {
-                    Text("Select a nearby frame in an MP4 up to ten minutes. Codec support depends on your device.")
+                    Text("Select a nearby frame in an MP4 or compatible MOV up to ten minutes. Codec support depends on your device.")
                     TextField("Time in milliseconds",text:$start).keyboardType(.numberPad)
                 }
                 Picker("Longest side",selection:$side){
@@ -202,7 +203,7 @@ struct MediaDraft:View {
                 try Task.checkCancellation()
                 let bytes=try await Task.detached {
                     if file.suffix=="wav"{return try speechClip(raw,start:offset,seconds:duration,normalize:boost)}
-                    if file.suffix=="mp4"{return try await captureFrame(raw,offset:offset,side:size,gray:mono)}
+                    if ["mp4","mov"].contains(file.suffix){return try await captureFrame(raw,suffix:file.suffix,offset:offset,side:size,gray:mono)}
                     return try thumbnail(raw,suffix:file.suffix,side:size,grayscale:mono)
                 }.value
                 guard try await api.approvalIdentity()==file.actor_id,!Task.isCancelled else{return}

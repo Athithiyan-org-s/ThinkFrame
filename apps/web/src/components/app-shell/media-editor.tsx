@@ -73,14 +73,14 @@ export default function MediaEditor({workspaceId, storage, transcription}: {work
     }}/>
     <h3>Image and video frames</h3>
     <p>Choose an image or pause a video at the frame you want. Files stay in this tab unless you explicitly save or download them.</p>
-    <label>Local file up to 32 MiB<input type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm"
+    <label>Local file up to 32 MiB<input type="file" accept="image/png,image/jpeg,image/webp,image/bmp,video/mp4,video/webm,video/quicktime"
       onChange={event => {
         const file=event.target.files?.[0]; event.target.value='';
         if (!file) return;
         reset();
         if (!file.size || file.size > 32*1024*1024 ||
-            !['image/png','image/jpeg','image/webp','video/mp4','video/webm'].includes(file.type)) {
-          setNotice('Choose a PNG, JPEG, WebP, MP4 or WebM within the size limit.'); return;
+            !['image/png','image/jpeg','image/webp','image/bmp','video/mp4','video/webm','video/quicktime'].includes(file.type)) {
+          setNotice('Choose a PNG, JPEG, WebP, BMP, MP4, WebM or compatible MOV within the size limit.'); return;
         }
         setSource({url:URL.createObjectURL(file), video:file.type.startsWith('video/')});
       }}/></label>
@@ -157,7 +157,7 @@ function MediaLibrary({workspaceId, output,clip,movie,edit,transcription}:{trans
         if (result.error) throw Error();
         if(operation==='edit'){
           const mime=result.data.type;
-          if(!['audio/wav','audio/mpeg','image/png','image/jpeg','image/webp','video/mp4','video/webm'].includes(mime)
+          if(!['audio/wav','audio/mpeg','image/png','image/jpeg','image/webp','image/bmp','video/mp4','video/webm','video/quicktime'].includes(mime)
               || result.data.size>33554432)throw Error();
           edit(new File([result.data],'source',{type:mime}));setStatus('Opened a private copy for local editing.');return;
         }
@@ -177,10 +177,13 @@ function MediaLibrary({workspaceId, output,clip,movie,edit,transcription}:{trans
   }
   return <fieldset disabled={busy}><legend>Private workspace media</legend>
     <p>Upload to your account in this workspace. Up to 20 files of 32 MiB each. Unused upload slots expire after 15 minutes.</p>
-    <label>Upload file<input type="file" accept="image/png,image/jpeg,image/webp,audio/wav,audio/mpeg,video/mp4,video/webm"
+    <label>Upload file<input type="file" accept="image/png,image/jpeg,image/webp,image/bmp,audio/wav,audio/mpeg,audio/aiff,audio/x-aiff,video/mp4,video/webm,video/quicktime"
       onChange={event=>{
         const file=event.target.files?.[0];event.target.value='';
-        if(file && confirm('Upload this file to private workspace storage?'))void act('upload',undefined,file);
+        if(file && confirm('Upload this file to private workspace storage?')){
+          const mime=file.type==='audio/x-aiff'?'audio/aiff':file.type==='image/x-ms-bmp'?'image/bmp':file.type;
+          void act('upload',undefined,mime===file.type?file:new File([file],file.name,{type:mime}));
+        }
       }}/></label>
     {movie && <button type="button" onClick={()=>void act('movie')}>Upload exported WebM</button>}
     {clip && <button type="button" onClick={()=>void act('audio')}>Upload exported WAV</button>}
@@ -190,7 +193,7 @@ function MediaLibrary({workspaceId, output,clip,movie,edit,transcription}:{trans
     {transcription&&<SpeechJobs key={items.map(item=>item.path).join(',')} items={items} workspaceId={workspaceId}/>}
     {items.map(item=><article key={item.path}>
       <p>{item.title} · {new Date(item.created_at).toLocaleString()}</p>
-      <button type="button" onClick={()=>void act('edit',item.path)}>Open in editor</button>
+      {!item.path.endsWith('.aiff')&&<button type="button" onClick={()=>void act('edit',item.path)}>Open in editor</button>}
       <button type="button" onClick={()=>void act('download',item.path)}>Download</button>
       <button type="button" onClick={()=>{if(confirm('Permanently delete this stored file?'))void act('delete',item.path);}}>Delete</button>
     </article>)}
