@@ -51,9 +51,12 @@ class RouteCommand(BaseModel):
     graph_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     skipped_dependencies: list[str] = Field(default_factory=list, max_length=14)
     unavailable_dependencies: list[str] = Field(default_factory=list, max_length=14)
+    media_route: dict[str, object] | None = None
+    media_source_token: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    media_caption_source_token: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
 
 
-def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge):
+def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge, allow_media):
     actions=["local"]
     if allow_cloud:
         actions.append("gemini")
@@ -61,6 +64,8 @@ def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge):
         actions.append("tool")
     if allow_knowledge:
         actions.append("knowledge")
+    if allow_media:
+        actions.append("media")
     policy=", ".join(actions)
     return ("THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: "+policy+".\n"
         "Decompose the objective into a bounded team graph with at most fourteen specialist tasks and one final local synthesis. "
@@ -68,7 +73,8 @@ def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge):
         "Build a topologically ordered DAG. Each specialist may depend on zero or more earlier tasks, including multi-parent joins. "
         "If tool is allowed, pure tool nodes use action tool, a tool name from text_stats, sha256, json_keys, line_diff or media_info, an exact input string and max_output 0. "
         "If knowledge is allowed, read-only knowledge nodes use action knowledge, tool knowledge_search, an input JSON object with one bounded query property and max_output 0. "
-        "Every tool and knowledge node needs its own explicit user approval before execution. "
+        "If media is allowed, media nodes use action media with a supported family, exact prompt and integer seed, and max_output 0; the user selects the private source and registered route during separate approval. "
+        "Every tool, knowledge and media node needs its own explicit user approval before execution. "
         "Each objective must be self-contained and at most 240 UTF-8 bytes. "
         "Return only JSON, no markdown: {\"version\":1,\"tasks\":["
         "{\"id\":\"a\",\"action\":\"local\",\"after\":[],\"objective\":\"specific task\",\"max_output\":128},"
@@ -387,6 +393,40 @@ def install_hybrid(app, credentials, authenticated_user, client):
                             or any(not isinstance(item,dict) or not item.get("id")
                                    or not item.get("digest") for item in dependency_sources)):
                         raise HTTPException(409,"Released graph dependencies unavailable")
+                    if graph_node["action"]=="media":
+                        if not local:
+                            raise HTTPException(403,"Private media execution is unavailable")
+                        from neural_media import ready_deployments
+                        try:
+                            routes=ready_deployments(workspace,1)
+                            routes=[item.model_dump(mode="json") if hasattr(item,"model_dump") else item for item in routes]
+                            routes=[item for item in routes if isinstance(item,dict)
+                                    and item.get("family")==graph_node.get("family")]
+                        except (ValueError,OSError,KeyError,RuntimeError):
+                            routes=[]
+                        if body.operation=="preview":
+                            return {**scope,"id":str(body.id),"graph_root":str(body.graph_root),
+                                "graph_node":body.graph_node,"graph_digest":body.graph_digest,
+                                "state":"ready" if routes else "unavailable","strategy":"media",
+                                "node":graph_node,"media_routes":routes,
+                                "signal":"Select a currently registered media route and private source, then approve this exact processing request."}
+                        if body.operation!="submit" or body.consent is not True:
+                            raise HTTPException(403,"Explicit media approval required")
+                        if not body.media_route or body.media_route not in routes or not body.media_source_token:
+                            raise HTTPException(409,"Choose a ready route and a current private media source")
+                        result=await rpc(upstream,headers,"submit_graph_media_node",{
+                            "p_workspace":workspace,"p_id":str(body.id),"p_root":str(body.graph_root),
+                            "p_node":body.graph_node,"p_graph_digest":body.graph_digest,"p_consent":True,
+                            "p_route":body.media_route,"p_source":body.media_source_token,
+                            "p_caption_source":body.media_caption_source_token},dict)
+                        if (result.get("actor_id"),result.get("workspace_id"),result.get("id"),
+                            result.get("graph_root"),result.get("graph_node"))!=(
+                                str(actor),workspace,str(body.id),str(body.graph_root),body.graph_node):
+                            raise HTTPException(502,"Invalid graph media acknowledgement")
+                        from redis_coordination import signal_job
+                        await signal_job()
+                        return {**result,"strategy":"media",
+                            "signal":"Approved private neural media job queued with a registered route."}
                     if graph_node["action"] in ("tool","knowledge"):
                         if graph_node["action"]=="tool" and not (tools_enabled() and workflows_enabled()):
                             raise HTTPException(403,"Pure tool workflow is disabled")
@@ -473,8 +513,15 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         raise HTTPException(403,"Gemini evidence access required")
                     snapshot["peers"]=peers
                 if body.graph_outline:
+                    media_available=False
+                    if local:
+                        try:
+                            from neural_media import ready_deployments
+                            media_available=bool(ready_deployments(workspace,1))
+                        except (ValueError,OSError,KeyError,RuntimeError):
+                            media_available=False
                     task=graph_prompt(body.objective,hosted and body.preference!="local",
-                        tools_enabled() and workflows_enabled(),workflows_enabled())
+                        tools_enabled() and workflows_enabled(),workflows_enabled(),media_available)
                 elif graph_node:
                     if not snapshot["source"]:
                         raise HTTPException(409,"Graph dependency release unavailable")
