@@ -17,7 +17,8 @@ import org.json.JSONObject
 import java.util.UUID
 
 @Composable
-fun Schedules(api:NativeApi,workspace:String){
+fun Schedules(api:NativeApi,workspace:String,version:JSONObject?=null){
+    var submitted by remember{mutableStateOf(false)}
     val scope=rememberCoroutineScope()
     var draft by remember{mutableStateOf("")}
     var items by remember{mutableStateOf(emptyList<JSONObject>())}
@@ -33,6 +34,10 @@ fun Schedules(api:NativeApi,workspace:String){
             try{
                 val user=api.approvalIdentity()
                 require(actor==null||actor==user)
+                if(version!=null){
+                    require(version.getString("actor_id")==user && version.getString("workspace_id")==workspace)
+                    if(body.getString("operation")=="create")submitted=true
+                }
                 actor=user
                 val raw=api.templateCommand(workspace,user,"schedules",body)
                 val action=body.getString("operation")
@@ -70,6 +75,16 @@ fun Schedules(api:NativeApi,workspace:String){
         decision=values
     }
 
+    fun review(draft:String){
+                try{
+                    val cmd=JSONObject(draft)
+                    val allowed=setOf("title","plan","trigger_kind","interval_minutes","max_runs","objective_node","objective","branches","answer_tool")
+                    require(cmd.keys().asSequence().all{it in allowed}&&cmd.has("plan"))
+                    decision=cmd.put("id",UUID.randomUUID().toString()).put("operation","create").put("consent",true)
+                        .put("objective_consent",cmd.has("objective"))
+                }catch(_:Exception){notice="Use a definition without identity, consent or receipt fields."}
+    }
+
     decision?.let{ cmd ->
         AlertDialog(onDismissRequest={decision=null},title={Text(if(cmd.optBoolean("objective_consent"))
             "Authorize recurring tools and local objectives" else "Confirm schedule action")},
@@ -83,17 +98,16 @@ fun Schedules(api:NativeApi,workspace:String){
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
         item{
             Text("Local workflow schedules",style=MaterialTheme.typography.titleMedium)
+            if(version!=null){
+                if(submitted)Text("Check schedules below for this version before creating another schedule.")
+                else ScheduleEditor(version,!busy){review(it)}
+            }else{
             Text("Paste a JSON object with title, plan, trigger_kind (interval or webhook), max_runs (1–100) and interval_minutes (15–1440 for intervals). Optional objective_node and objective authorize local inference. Branches may copy earlier outputs. Schedules expire after seven days.")
             OutlinedTextField(draft,{draft=it},minLines=5,maxLines=20,enabled=!busy,label={Text("Schedule JSON")})
             Button({
-                try{
-                    val cmd=JSONObject(draft)
-                    val allowed=setOf("title","plan","trigger_kind","interval_minutes","max_runs","objective_node","objective","branches","answer_tool")
-                    require(cmd.keys().asSequence().all{it in allowed}&&cmd.has("plan"))
-                    decision=cmd.put("id",UUID.randomUUID().toString()).put("operation","create").put("consent",true)
-                        .put("objective_consent",cmd.has("objective"))
-                }catch(_:Exception){notice="Use a definition without identity, consent or receipt fields."}
+                review(draft)
             },enabled=!busy&&draft.toByteArray().size in 1..48000){Text("Review recurring authorization")}
+            }
             OutlinedButton({send(JSONObject().put("operation","list"))},enabled=!busy){Text("Refresh schedules")}
             if(busy)LinearProgressIndicator()
             if(notice.isNotEmpty())SelectionContainer{Text(notice)}
@@ -113,4 +127,59 @@ fun Schedules(api:NativeApi,workspace:String){
             }
         }
     }
+}
+
+@Composable
+private fun ScheduleEditor(version:JSONObject,enabled:Boolean,review:(String)->Unit){
+    val plan=version.optJSONObject("content")?.optJSONArray("plan")
+    if(plan==null || plan.length() !in 1..8){Text("Invalid plan.");return}
+    val nodes=List(plan.length()){i->plan.optJSONObject(i)?.optString("id").orEmpty()}
+    if(nodes.any{it.isBlank()}||nodes.toSet().size!=nodes.size){Text("Invalid nodes.");return}
+    var title by remember{mutableStateOf(version.getString("title"))}
+    var interval by remember{mutableStateOf(true)}
+    var minutes by remember{mutableStateOf("60")}
+    var runs by remember{mutableStateOf("1")}
+    var selected by remember{mutableStateOf("")}
+    var goal by remember{mutableStateOf("")}
+    var tool by remember{mutableStateOf("")}
+    var notice by remember{mutableStateOf("")}
+    Text(version.getString("title")+" · v"+version.getInt("revision"))
+    Text("A separate copy of this plan expires after seven days. Editing or deleting the template does not stop it.")
+    OutlinedTextField(title,{title=it},label={Text("Schedule title")},enabled=enabled)
+    Row{
+        FilterChip(interval,{interval=true},{Text("Interval")},enabled=enabled)
+        FilterChip(!interval,{interval=false},{Text("Webhook")},enabled=enabled)
+    }
+    if(interval)OutlinedTextField(minutes,{minutes=it},label={Text("Minutes between runs (15–1440)")},enabled=enabled)
+    else Text("An authenticated trigger is required for each run.")
+    OutlinedTextField(runs,{runs=it},label={Text("Maximum runs (1–100)")},enabled=enabled)
+    Text("Use a successful result for local AI")
+    (listOf("")+nodes).forEach{ id->
+        FilterChip(selected==id,{selected=id},{Text(id.ifEmpty{"No local AI"})},enabled=enabled)
+    }
+    if(selected.isNotEmpty()){
+        OutlinedTextField(goal,{goal=it},label={Text("Recurring local objective")},enabled=enabled)
+        Text("Use up to 600 characters and 1,000 UTF-8 bytes.")
+        if(nodes.size<=7){
+            Text("Process the answer")
+            listOf("","text_stats","sha256").forEach{ value->
+                FilterChip(tool==value,{tool=value},{Text(value.ifEmpty{"No further tool"})},enabled=enabled)
+            }
+        }
+    }
+    val valid=title.isNotBlank()&&title.length<=120 && (runs.toIntOrNull()?:0) in 1..100 &&
+        (!interval || (minutes.toIntOrNull()?:0) in 15..1440) &&
+        (selected.isEmpty() || (goal.isNotBlank()&&goal.length<=600&&goal.toByteArray().size<=1000))
+    Button({
+        val cmd=JSONObject().put("title",title).put("plan",plan).put("max_runs",runs.toInt())
+            .put("trigger_kind",if(interval)"interval" else "webhook")
+        if(interval)cmd.put("interval_minutes",minutes.toInt())
+        if(selected.isNotEmpty()){
+            cmd.put("objective_node",selected).put("objective",goal)
+            if(tool.isNotEmpty()&&nodes.size<=7)cmd.put("answer_tool",tool)
+        }
+        if(cmd.toString().toByteArray().size<=48000)review(cmd.toString())
+        else notice="This plan exceeds the mobile schedule limit."
+    },enabled=valid&&enabled){Text("Review recurring authorization")}
+    if(notice.isNotEmpty()) Text(notice)
 }

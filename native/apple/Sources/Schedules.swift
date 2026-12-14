@@ -3,6 +3,8 @@ import SwiftUI
 struct Schedules: View {
     let api: NativeAPI
     let workspace: UUID
+    var version:TemplateRow?=nil
+    @State private var submitted=false
     @State private var draft=""
     @State private var notice=""
     @State private var actor:UUID?
@@ -22,10 +24,21 @@ struct Schedules: View {
     var body:some View {
         Form {
             Section("Schedule a local workflow") {
+                if let version {
+                    if submitted {
+                        Text("Check schedules below for the submitted version before creating another schedule.")
+                    } else {
+                        ScheduleEditor(version:version){ json in
+                            draft=json
+                            review()
+                        }
+                    }
+                } else {
                 Text("Paste a JSON object with title, plan, trigger_kind (interval or webhook), max_runs (1–100) and interval_minutes (15–1440 for intervals). Optional objective_node and objective authorize local inference. Branches may copy earlier outputs. Schedules expire after seven days.")
                 TextField("Schedule JSON",text:$draft,axis:.vertical).lineLimit(5...20)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Review recurring authorization"){ review() }.disabled(draft.isEmpty || draft.utf8.count>48000)
+                }
                 if busy { ProgressView() }
                 if !notice.isEmpty { Text(notice).textSelection(.enabled) }
             }
@@ -91,8 +104,9 @@ struct Schedules: View {
             defer{busy=false}
             do {
                 let user=try await api.approvalIdentity()
-                guard actor==nil || actor==user else{throw APIError.denied}
+                guard actor==nil || actor==user, version==nil || version?.actor==user else{throw APIError.denied}
                 actor=user
+                if version != nil && values["operation"] as? String=="create" {submitted=true}
                 let data=try await api.templateCommand(workspace,user,"schedules",values)
                 let raw=try JSONSerialization.jsonObject(with:data)
                 let action=values["operation"] as? String
@@ -120,5 +134,66 @@ struct Schedules: View {
                 if found.isEmpty{notice="No schedules."}
             } catch { notice="Unconfirmed. Refresh schedules and jobs before retrying. "+(values["id"] as? String ?? "") }
         }
+    }
+}
+
+
+private struct ScheduleEditor:View {
+    let version:TemplateRow
+    let review:(String)->Void
+    @State private var title=""
+    @State private var interval=true
+    @State private var minutes=60
+    @State private var count=1
+    @State private var selected=""
+    @State private var goal=""
+    @State private var tool=""
+    @State private var notice=""
+
+    var body:some View {
+        let content=(try? JSONSerialization.jsonObject(with:Data(version.content.utf8))) as? [String:Any]
+        let nodes=content?["plan"] as? [[String:Any]] ?? []
+        let ids=nodes.compactMap{$0["id"] as? String}
+        let validGoal=selected.isEmpty || (!goal.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+            goal.utf8.count<=1000 && goal.unicodeScalars.count<=600)
+        Text("\(version.title) · v\(version.revision)")
+        Text("A separate copy of this exact plan will expire after seven days. Editing or deleting the template does not stop it.")
+        TextField("Schedule title",text:$title).onAppear{if title.isEmpty{title=version.title}}
+        Picker("Trigger",selection:$interval){
+            Text("Interval").tag(true)
+            Text("Authenticated webhook").tag(false)
+        }
+        if interval { Stepper("Every \(minutes) minutes",value:$minutes,in:15...1440,step:15) }
+        Stepper("Maximum runs \(count)",value:$count,in:1...100)
+        Picker("Use a result for local AI",selection:$selected){
+            Text("No local AI").tag("")
+            ForEach(ids,id:\.self){ id in Text(id).tag(id) }
+        }
+        if !selected.isEmpty {
+            TextField("Recurring local objective",text:$goal,axis:.vertical)
+            Text("Only successful output from \(selected) is included. Use up to 600 characters and 1,000 UTF-8 bytes.")
+            if nodes.count<=7 {
+                Picker("Process the answer",selection:$tool) {
+                    Text("No further tool").tag("")
+                    Text("Text statistics").tag("text_stats")
+                    Text("SHA-256").tag("sha256")
+                }
+            }
+        }
+        Button("Review recurring authorization"){
+            var command:[String:Any]=["plan":nodes,"title":title,"trigger_kind":interval ? "interval":"webhook","max_runs":count]
+            if interval {command["interval_minutes"]=minutes}
+            if !selected.isEmpty {
+                command["objective_node"]=selected
+                command["objective"]=goal
+                if !tool.isEmpty && nodes.count<=7 {command["answer_tool"]=tool}
+            }
+            guard let data=try? JSONSerialization.data(withJSONObject:command),data.count<=48000 else {
+                notice="This plan exceeds the mobile schedule limit.";return
+            }
+            review(String(decoding:data,as:UTF8.self))
+        }.disabled(!validGoal || title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ||
+            title.unicodeScalars.count>120 || !(1...8).contains(nodes.count) || ids.count != nodes.count)
+        if !notice.isEmpty {Text(notice)}
     }
 }

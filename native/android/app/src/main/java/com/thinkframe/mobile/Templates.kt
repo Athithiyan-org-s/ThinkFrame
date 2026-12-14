@@ -52,6 +52,7 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
     var project by remember{mutableStateOf("")}
     var draft by remember{mutableStateOf("")}
     var base by remember{mutableStateOf<JSONObject?>(null)}
+    var scheduled by remember{mutableStateOf<JSONObject?>(null)}
     var confirmation by remember{mutableStateOf<TemplateAction?>(null)}
     val valid=!busy&&title.isNotBlank()&&project.isNotBlank()&&draft.toByteArray().size in 1..65536
 
@@ -151,6 +152,13 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
         }
     }
 
+    scheduled?.let { version ->
+        TextButton({scheduled=null}){Text("Return to workflow versions")}
+        key(version.getString("id"),version.getInt("revision")) {
+            Schedules(api,workspace,version)
+        }
+        return
+    }
     confirmation?.let{ change ->
         AlertDialog(onDismissRequest={confirmation=null},title={Text("Confirm template action")},text={Text(change.text)},
             confirmButton={TextButton({confirmation=null;change.apply()},enabled=!busy){Text("Confirm")}},
@@ -189,6 +197,7 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
                 }
             },enabled=!busy){Text(if(tab=="market")"Install into editor" else "Open in editor")}
             if(tab!="market"){
+                if(kind=="workflow")TextButton({scheduled=row},enabled=!busy){Text("Schedule this version")}
                 TextButton({request("history",row)},enabled=!busy){Text("Show history")}
                 TextButton({confirmation=TemplateAction("Queue this version locally? The job uses workspace capacity and retains its inputs."){
                     job("submit",row)

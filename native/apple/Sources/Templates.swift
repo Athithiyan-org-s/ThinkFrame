@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct TemplateRow: Identifiable {
+struct TemplateRow: Identifiable {
     let id, actor: UUID
     let title, project, content: String
     let revision:Int
@@ -106,6 +106,11 @@ private struct TemplateLibrary: View {
                             }
                         }
                         if tab != "market" {
+                            if kind=="workflow" {
+                                NavigationLink("Schedule this version") {
+                                    Schedules(api:api,workspace:workspace,version:row).id(row.key)
+                                }
+                            }
                             Button("Show history"){ fetch("history",row) }
                             Button("Run saved version locally"){
                                 confirm("Queue this exact saved version? The run consumes workspace capacity and retains its inputs."){
