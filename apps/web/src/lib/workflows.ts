@@ -68,12 +68,13 @@ export const neuralView=z.object({...scope,actor_id:id,
   jobs:z.array(z.object({...target,actor_id:id,route:neuralRoute,seed:z.number().int(),state:z.enum(['queued','running','failed','cancelled','succeeded','reconciliation_required']),
     error:z.string().nullable(),attempt:z.number().int(),expires_at:z.string(),data:z.string().max(699052).nullable(),
     receipt:z.object({mime:z.enum(['audio/wav','image/png','video/mp4','text/plain']),sha256:z.string().regex(/^[a-f0-9]{64}$/),
-      bytes:z.number().int().min(44).max(524288),model_digest:z.string(),revision:z.string(),device:z.string(),seed:z.number().int()}).strict().nullable()
+      source_token:z.string().regex(/^[a-f0-9]{64}$/).nullish(),source_sha256:z.string().regex(/^[a-f0-9]{64}$/).nullish(),
+      operation:z.string().max(64).nullish(),bytes:z.number().int().min(44).max(524288),model_digest:z.string(),revision:z.string(),device:z.string(),seed:z.number().int()}).strict().nullable()
   }).strict()).max(20)}).strict();
 export type NeuralView=z.infer<typeof neuralView>;
 export const workflowCommand = z.discriminatedUnion('operation', [
   z.object({...scope,operation:z.literal('neural_media'),action:z.enum(['submit','list','read','cancel','erase']),
-    id:id.optional(),route:neuralRoute.optional(),source:z.string().regex(/^[0-9a-f]{64}$/).optional(),seed:z.number().int().min(0).max(2147483647).optional(),
+    query:z.string().trim().min(1).max(100).optional(),id:id.optional(),route:neuralRoute.optional(),source:z.string().regex(/^[0-9a-f]{64}$/).optional(),seed:z.number().int().min(0).max(2147483647).optional(),
     prompt:z.string().min(1).max(512).optional(),consent:z.boolean().optional()}).strict(),
   z.object({...scope,operation:z.literal('media_render'),action:z.enum(['submit','list','read','cancel','erase']),
     id:id.optional(),design:renderDesign.optional(),consent:z.literal(true).optional()}).strict(),

@@ -5,6 +5,7 @@ import {neuralView,type NeuralView} from '@/lib/workflows';
 
 export default function NeuralPanel({workspace}:{workspace:string}){
   const [view,setView]=useState<NeuralView>();
+  const [query,setQuery]=useState('');
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
   const [preview,setPreview]=useState<{url:string;mime:string;name:string;text?:string}>();
@@ -41,8 +42,12 @@ export default function NeuralPanel({workspace}:{workspace:string}){
   return <section><h3>Private generation and processing</h3>
     <p>Offline generation produces images at 320 × 320, video is two seconds at 192 × 192, speech is limited to eight seconds and music to 100 generation steps. Private results expire within 24 hours.</p>
     <button type="button" disabled={busy} onClick={()=>void run('list')}>Refresh models and jobs</button>
+    <form onSubmit={e=>{e.preventDefault();void run('list',undefined,{query:query.trim()})}}>
+      <label>Search retained prompts, filenames and visual answers<input type="search" value={query} required maxLength={100} onChange={e=>setQuery(e.target.value)}/></label>
+      <button disabled={busy||!query.trim()}>Find private results</button>
+    </form>
     <p role="status">{notice} {pending}</p>
-    {view&&!view.deployments.length&&<p>No approved model is configured for this workspace.</p>}
+    {view&&!view.jobs.length&&<p>No matching retained jobs.</p>}
     {view?.deployments.map(route=><details key={route.family+route.digest}><summary>{route.family} · {route.model} · {route.revision}</summary>
       <p style={{overflowWrap:'anywhere'}}>{route.device} · {route.memory_mib} MiB · {route.digest}</p>
       <form onSubmit={e=>{
@@ -67,7 +72,8 @@ export default function NeuralPanel({workspace}:{workspace:string}){
     {view?.jobs.map(job=><article key={job.id} style={{overflowWrap:'anywhere'}}>
       <h4>{job.route.model} · {job.state} · attempt {job.attempt}</h4>
       <p>{job.id} · Seed {job.seed} · Expires {job.expires_at} {job.error}</p>
-      {job.receipt&&<><p>{job.receipt.mime} · {job.receipt.bytes} bytes · {job.receipt.sha256}</p>
+      {job.receipt&&<><p>{job.receipt.operation} · {job.receipt.mime} · {job.receipt.bytes} bytes · {job.receipt.sha256}</p>
+        {job.receipt.source_sha256&&<details><summary>Source version</summary><p>{job.receipt.source_token}</p><p>SHA-256 {job.receipt.source_sha256}</p></details>}
         <button type="button" disabled={busy} onClick={()=>void run('read',job.id)}>Preview and export</button></>}
       {['queued','running'].includes(job.state)?
         <button type="button" disabled={busy} onClick={()=>void run('cancel',job.id)}>Cancel job</button>:

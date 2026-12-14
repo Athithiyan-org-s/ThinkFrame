@@ -108,9 +108,25 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             raise HTTPException(404,"Private media unavailable")
         workspace=str(workspace_id)
         path=f"/app/workspaces/{workspace}/media/neural"
-        result=await neural_call(session,workspace,"list")
-        content=link(path,"Refresh models and jobs")+"<p>Offline generation. Private storage for up to 24 hours.</p>"
-        if not result["deployments"]:
+        return await media_results(request,session,row,workspace,path,None)
+
+    @app.post("/app/workspaces/{workspace_id}/media/neural/search")
+    async def search_media(request:Request,workspace_id:UUID):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private media unavailable")
+        values=await read_form(request)
+        exact(values,"query")
+        return await media_results(request,session,row,str(workspace_id),
+            f"/app/workspaces/{workspace_id}/media/neural",text(values["query"],100))
+
+    async def media_results(request,session,row,workspace,path,query):
+        result=await neural_call(session,workspace,"list",query=query)
+        content=link(path,"Refresh models and jobs")+"<p>Private storage for up to 24 hours.</p>"
+        content+=action(request,path+"/search",'<label>Prompts, filenames or visual answers<input required maxlength="100" name="query"></label>',"Find private results")
+        if query and not result["jobs"]:
+            content+="<p>No retained results match.</p>"
+        if not query and not result["deployments"]:
             content+="<p>No approved model is configured for this workspace.</p>"
         for route in result["deployments"]:
             content+="<h2>"+e(route["family"])+" · "+e(route["model"])+"</h2><pre>"+e(json.dumps(route,indent=2))+"</pre>"

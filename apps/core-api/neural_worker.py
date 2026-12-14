@@ -120,6 +120,7 @@ def handler(rpc,worker,client):
             raise JobFailure("GENERATOR_INTERRUPTED",retryable=True) from None
         try:
             status=json.loads(await rpc("publish_neural",{**binding,"p_route":cmd.route.model_dump(),
+                "p_input":payload["vision"]["sha256"] if media else None,
                 "p_bytes":base64.b64encode(raw).decode(),"p_sha":sha256(raw).hexdigest()}))
         except (WorkerUnavailable,ValueError):
             raise JobOutcomeUnknown() from None

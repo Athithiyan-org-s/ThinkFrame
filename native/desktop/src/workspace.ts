@@ -184,11 +184,15 @@ function market(){
 
 function media(){
   const prompt=field("Question, prompt or speech text"),seed=field("Seed","0");
-  button(page,"Refresh private media jobs",async()=>{
+  const terms=field("Find retained prompts, files and visual answers");
+  button(page,"Search private results",()=>refresh(terms.value.trim()));
+  button(page,"Refresh private media jobs",()=>refresh());
+  async function refresh(query?:string){
     const base={operation:"neural_media"};
-    const view=await call("workflow",{...base,action:"list"});
+    const view=await call("workflow",{...base,action:"list",query});
     output.replaceChildren();
-    if(!view.deployments.length)text(output,"No available deployments.");
+    if(!view.deployments.length&&!query)text(output,"No available deployments.");
+    if(query&&!view.jobs.length)text(output,"No matching private results.");
     for(const route of view.deployments){
       const node=card(route.family+" · "+route.model);text(node,JSON.stringify(route,null,2),"pre");
       const vision=view.inputs[route.family];
@@ -228,7 +232,7 @@ function media(){
         if(window.confirm(op+" this media job?"))show(await call("workflow",{...base,action:op,id:job.id,consent:op==="erase"}));
       });
     }
-  });
+  }
 }
 
 const watch=byId<HTMLInputElement>("watch");

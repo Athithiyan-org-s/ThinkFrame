@@ -74,6 +74,7 @@ def deployments(workspace):
 class NeuralCommand(BaseModel):
     model_config=ConfigDict(extra="forbid")
     operation: Literal["neural_media"]
+    query: str | None = Field(default=None,min_length=1,max_length=100,repr=False)
     action: Literal["submit","list","read","erase","cancel"]
     workspace_id: UUID
     id: UUID | None = None
@@ -85,6 +86,8 @@ class NeuralCommand(BaseModel):
 
     @model_validator(mode="after")
     def exact(self):
+        if self.query is not None and (self.action!="list" or not self.query.strip() or not self.query.isprintable()):
+            raise ValueError("Invalid private search")
         if ((self.action=="list")!=(self.id is None) or self.consent!=(self.action in ("submit","erase"))
             or any((x is not None)!=(self.action=="submit") for x in (self.route,self.prompt,self.seed))):
             raise ValueError("Invalid media action")
@@ -103,6 +106,9 @@ class Receipt(BaseModel):
     bytes: int = Field(ge=44,le=524288)
     sha256: str = Field(pattern="^[0-9a-f]{64}$")
     mime: Literal["text/plain","image/png","audio/wav","video/mp4"]
+    source_token: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
+    source_sha256: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
+    operation: str | None = Field(default=None,max_length=64)
     model_digest: str
     seed: int
     revision: str
@@ -172,7 +178,7 @@ def ready_deployments(workspace,status):
 async def execute_neural(body,upstream,headers,actor):
     routes=[]
     sources=[]
-    if body.action in ("list","submit"):
+    if body.action in ("list","submit") and not body.query:
         status=await capacity_view(upstream,headers,body.workspace_id,actor)
         routes=ready_deployments(body.workspace_id,status)
     if any(r.family in SOURCES for r in routes):
@@ -183,7 +189,11 @@ async def execute_neural(body,upstream,headers,actor):
         raise HTTPException(409,"Select a current private upload")
     if body.route and body.route not in routes:
         raise HTTPException(409,"Neural deployment changed")
-    jobs=await rpc(upstream,headers,"neural_jobs",{
+    if body.query:
+        jobs=await rpc(upstream,headers,"search_private_outputs",{
+            "p_workspace":str(body.workspace_id),"p_query":body.query},list[NeuralJob])
+    else:
+        jobs=await rpc(upstream,headers,"neural_jobs",{
         "p_workspace":str(body.workspace_id),"p_id":str(body.id) if body.id else None,
         "p_action":body.action,"p_source":body.source,"p_prompt":body.prompt,"p_seed":body.seed,"p_consent":body.consent,
         "p_route":body.route.model_dump() if body.route else None},list[NeuralJob])
