@@ -11,6 +11,26 @@ struct Schedules: View {
     @State private var busy=false
     @State private var items:[Schedule]=[]
     @State private var pending:Command?
+    @State private var history:RunPage?
+
+    private struct RunPage:Decodable {
+        struct Event:Decodable {
+            struct Step:Decodable {
+                let ordinal:Int
+                let kind,outcome:String
+                let state:String?
+                let cancel_requested:Bool
+                let job_id:UUID?
+            }
+            let job_id:UUID
+            let created_at:String
+            let steps:[Step]
+        }
+        let id,workspace_id,actor_id:UUID
+        let before:UUID?
+        let more:Bool
+        let events:[Event]
+    }
     private struct Command:Identifiable {
         let id=UUID()
         let label:String
@@ -47,6 +67,21 @@ struct Schedules: View {
                 ForEach(items){ row in
                     DisclosureGroup(row.title+" · "+row.state){
                         Text(verbatim:row.json).textSelection(.enabled)
+                        Button("Show latest runs"){load(row)}
+                        if let history, history.id==row.id {
+                            if history.events.isEmpty {Text("No retained runs.")}
+                            ForEach(history.events,id:\.job_id){ event in
+                                Text(event.created_at).bold()
+                                ForEach(event.steps,id:\.ordinal){ step in
+                                    let name=step.kind=="branch" ? "Branch \(step.ordinal-1)":step.kind
+                                    Text(name+" · "+(step.state ?? step.outcome)+(step.cancel_requested ? " · cancellation requested":""))
+                                    if let job=step.job_id {Text(job.uuidString).font(.caption).textSelection(.enabled)}
+                                }
+                            }
+                            if history.more, let last=history.events.last {
+                                Button("Older runs"){load(row,last.job_id)}
+                            }
+                        }
                         Button("Stop schedule and outstanding jobs",role:.destructive){ change(row,"halt") }
                         if ["active","paused"].contains(row.state){
                             Button(row.state=="active" ? "Pause":"Resume"){ change(row,row.state=="active" ? "pause":"resume") }
@@ -97,9 +132,29 @@ struct Schedules: View {
         pending=Command(label:action.capitalized+" · "+row.title,values:values)
     }
 
+    private func load(_ row:Schedule,_ before:UUID?=nil){
+        guard let user=actor,!busy else{return}
+        busy=true;notice="";history=nil
+        Task { @MainActor in
+            defer{busy=false}
+            do {
+                var command:[String:Any]=["operation":"history","id":row.id.uuidString.lowercased()]
+                command["before"]=before?.uuidString.lowercased()
+                let data=try await api.templateCommand(workspace,user,"schedules",command)
+                let page=try JSONDecoder().decode(RunPage.self,from:data)
+                guard page.workspace_id==workspace,page.actor_id==user,page.id==row.id,page.before==before,
+                      page.events.count<=10,!page.more || page.events.count==10,
+                      Set(page.events.map(\.job_id)).count==page.events.count,
+                      page.events.allSatisfy({$0.job_id != before && (1...8).contains($0.steps.count) && $0.steps.first?.job_id==$0.job_id})
+                    else{throw APIError.invalidResponse}
+                history=page
+            } catch { notice="Run history unavailable. Reload the latest page." }
+        }
+    }
+
     private func send(_ values:[String:Any]){
         guard !busy else{return}
-        busy=true;notice="";items=[]
+        busy=true;notice="";items=[];history=nil
         Task { @MainActor in
             defer{busy=false}
             do {

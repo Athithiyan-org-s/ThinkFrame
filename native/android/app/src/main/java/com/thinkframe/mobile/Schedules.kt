@@ -25,11 +25,45 @@ fun Schedules(api:NativeApi,workspace:String,version:JSONObject?=null){
     var actor by remember{mutableStateOf<String?>(null)}
     var busy by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf("")}
+    var history by remember{mutableStateOf<JSONObject?>(null)}
     var decision by remember{mutableStateOf<JSONObject?>(null)}
+
+    fun load(row:JSONObject,before:String?=null){
+        val user=actor?:return
+        if(busy)return
+        busy=true;history=null;notice=""
+        scope.launch{
+            try{
+                val id=row.getString("id")
+                val cmd=JSONObject().put("operation","history").put("id",id).put("before",before)
+                val page=JSONObject(api.templateCommand(workspace,user,"schedules",cmd))
+                val events=page.getJSONArray("events")
+                require(page.getString("actor_id")==user && page.getString("workspace_id")==workspace &&
+                    page.getString("id")==id && (if(page.isNull("before"))null else page.getString("before"))==before &&
+                    events.length()<=10 && (!page.getBoolean("more")||events.length()==10))
+                val seen=mutableSetOf<String>()
+                repeat(events.length()){index->
+                    val event=events.getJSONObject(index)
+                    val job=UUID.fromString(event.getString("job_id")).toString()
+                    event.getString("created_at")
+                    val steps=event.getJSONArray("steps")
+                    require(job!=before&&seen.add(job)&&steps.length() in 1..8&&steps.getJSONObject(0).getString("job_id")==job)
+                    repeat(steps.length()){position->
+                        val step=steps.getJSONObject(position)
+                        step.getString("kind");step.getString("outcome");step.getInt("ordinal");step.getBoolean("cancel_requested")
+                        if(!step.isNull("job_id"))UUID.fromString(step.getString("job_id"))
+                    }
+                }
+                history=page
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){notice="Run history unavailable. Reload the latest page."}
+            finally{busy=false}
+        }
+    }
 
     fun send(body:JSONObject){
         if(busy)return
-        busy=true;items=emptyList();notice=""
+        busy=true;items=emptyList();notice="";history=null
         scope.launch{
             try{
                 val user=api.approvalIdentity()
@@ -116,6 +150,26 @@ fun Schedules(api:NativeApi,workspace:String,version:JSONObject?=null){
             val state=row.getString("state")
             Text(row.getString("title")+" · "+state)
             SelectionContainer{Text(row.toString(2))}
+            TextButton({load(row)},enabled=!busy){Text("Show latest runs")}
+            history?.takeIf{it.getString("id")==row.getString("id")}?.let{ page->
+                val events=page.getJSONArray("events")
+                if(events.length()==0)Text("No retained runs.")
+                repeat(events.length()){index->
+                    val event=events.getJSONObject(index)
+                    Text(event.getString("created_at"),style=MaterialTheme.typography.titleSmall)
+                    val steps=event.getJSONArray("steps")
+                    repeat(steps.length()){position->
+                        val step=steps.getJSONObject(position)
+                        val name=if(step.getString("kind")=="branch")"Branch "+(step.getInt("ordinal")-1) else step.getString("kind")
+                        val status=if(step.isNull("state"))step.getString("outcome") else step.optString("state")
+                        Text(name+" · "+status+(if(step.getBoolean("cancel_requested"))" · cancellation requested" else ""))
+                        if(!step.isNull("job_id"))SelectionContainer{Text(step.getString("job_id"))}
+                    }
+                }
+                if(page.getBoolean("more"))TextButton({
+                    load(row,events.getJSONObject(events.length()-1).getString("job_id"))
+                },enabled=!busy){Text("Older runs")}
+            }
             TextButton({change(row,"halt")},enabled=!busy){Text("Stop schedule and outstanding jobs")}
             if(state=="active"||state=="paused"){
                 val next=if(state=="active")"pause" else "resume"
