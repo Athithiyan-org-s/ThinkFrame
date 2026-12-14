@@ -51,11 +51,14 @@ class RouteCommand(BaseModel):
 
 
 def graph_prompt(task, allow_cloud):
-    policy="local, gemini" if allow_cloud else "local"
+    policy="local, gemini, tool, knowledge" if allow_cloud else "local, tool, knowledge"
     return ("THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: "+policy+".\n"
         "Decompose the objective into a bounded team graph with at most fourteen specialist tasks and one final local synthesis. "
         "Choose the smallest useful team; independent tasks may run concurrently and dependent tasks must wait for every prerequisite. "
         "Build a topologically ordered DAG. Each specialist may depend on zero or more earlier tasks, including multi-parent joins. "
+        "Pure tool nodes use action tool, a tool name from text_stats, sha256, json_keys, line_diff or media_info, an exact input string and max_output 0. "
+        "Read-only knowledge nodes use action knowledge, tool knowledge_search, input as JSON {\\\"query\\\":\\\"bounded search text\\\"}, and max_output 0. "
+        "Every tool and knowledge node needs its own explicit user approval before execution. "
         "Each objective must be self-contained and at most 240 UTF-8 bytes. "
         "Return only JSON, no markdown: {\"version\":1,\"tasks\":["
         "{\"id\":\"a\",\"action\":\"local\",\"after\":[],\"objective\":\"specific task\",\"max_output\":128},"
@@ -369,6 +372,24 @@ def install_hybrid(app, credentials, authenticated_user, client):
                             or any(not isinstance(item,dict) or not item.get("id")
                                    or not item.get("digest") for item in dependency_sources)):
                         raise HTTPException(409,"Released graph dependencies unavailable")
+                    if graph_node["action"] in ("tool","knowledge"):
+                        if body.operation=="preview":
+                            return {**scope,"id":str(body.id),"graph_root":str(body.graph_root),
+                                "graph_node":body.graph_node,"graph_digest":body.graph_digest,
+                                "state":"ready","strategy":"tool","node":graph_node,
+                                "signal":"Review the exact pure-tool or knowledge query. A separate explicit approval is required; no model or external effect is authorized."}
+                        if body.operation!="submit" or body.consent is not True:
+                            raise HTTPException(403,"Explicit approval required for this graph node")
+                        result=await rpc(upstream,headers,"submit_graph_tool_node",{
+                            "p_workspace":workspace,"p_id":str(body.id),"p_root":str(body.graph_root),
+                            "p_node":body.graph_node,"p_graph_digest":body.graph_digest,"p_consent":True},dict)
+                        if (result.get("actor_id"),result.get("workspace_id"),result.get("id"),
+                            result.get("graph_root"),result.get("graph_node"))!=(
+                                str(actor),workspace,str(body.id),str(body.graph_root),body.graph_node):
+                            raise HTTPException(502,"Invalid graph node acknowledgement")
+                        from redis_coordination import signal_job
+                        await signal_job()
+                        return {**result,"strategy":"tool","signal":"Approved tool or knowledge node queued in the durable workflow worker."}
                     body=body.model_copy(update={"objective":graph_node["objective"],
                         "preference":graph_node["action"],"max_output":graph_node["max_output"],
                         "source_id":UUID(dependency_sources[0]["id"]),
