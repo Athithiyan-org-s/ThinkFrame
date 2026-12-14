@@ -1853,3 +1853,40 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `apps/web/src/components/app-shell/route-chooser.tsx`
 - `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
 - `native/apple/Sources/ObjectiveRouting.swift`
+
+## 43f2c30 Repair the retained WAV and AIFF admission expression in the offline migration chain
+- `scripts/stage_migrations.py`
+- `supabase/migrations/20261214042000_private_formats_repair.sql`
+
+## 1cdc38c Run scoped BLIP visual questions over private uploads and sampled MP4 frames in the offline worker
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/neural_media.py`
+- `apps/core-api/neural_worker.py`
+- `services/model-training/neural.py`
+- `supabase/migrations/20261214043000_private_vision.sql`
+
+## 0aa21ad Select private media versions and read or export visual evidence across clients
+- `apps/core-api/offline_api.py`
+- `apps/core-api/web_media.py`
+- `apps/web/src/components/app-shell/neural-panel.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NeuralMedia.kt`
+- `native/apple/Sources/NeuralMedia.swift`
+
+## 9816a93 Stop linked route branches and reauthorize retained evidence at specialist dispatch
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/route-chooser.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
+- `native/apple/Sources/ObjectiveRouting.swift`
+- `supabase/migrations/20261214044000_route_stop.sql`
+
+## e7badf8 Bind optional Terraform GPU services and training resumes to approved physical devices
+- `compose.neural-cuda.yaml`
+- `infra/terraform/local/README.md`
+- `infra/terraform/local/accelerators.tf`
+- `infra/terraform/local/main.tf`
+- `services/model-training/neural.py`
+- `services/model-training/speech.py`
+- `services/model-training/train.py`

@@ -167,3 +167,7 @@ AAI-01 reconciliation is unchanged. AAI-02–05 now include governed route intak
 ### Shared route decisions
 
 AAI-02–07 use one root for reviewed model handoffs, admission counters and retained-source checks. Each engine retains its own worker and receipt requirements. AAI-08 exposes the revision, budget and transfer details. AAI-09 includes [migration staging guidance](migration/INTEGRATION_IMPLEMENTATION.md#migration-replay-prerequisite). Automatic cross-engine assignment remains open.
+
+### Private vision and route cancellation
+
+AAI-04–08 include linked stop propagation, specialist reauthorization and reviewed private image questions. See the [checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#private-vision-checkpoint). No acceptance changes.

@@ -607,6 +607,18 @@ GitHub confirmed PR #90 through `343e95b70b9eeb695e7b67bb295d9cc9f8091139` on th
 
 ### Migration replay prerequisite
 
-The preserved 20261214029000 file contains two truncated regex literals and repeated function fragments. A direct first replay of that file cannot reach a later repair. For a database that has yet to record that version, prepare a separate offline workdir with `python3 scripts/stage_migrations.py /absolute/new/workdir`. Review and use that workdir as the migration source after approval. It substitutes the corrected budget function at the original version only for the known historical blob. All other SQL files are copied verbatim including the later idempotent 20261214040000 repair. The function depends on the 20261214023000 anchors and existing quota ledger. For a database that already recorded 20261214029000, retain the existing history and include 20261214040000 in normal order. Never skip a version or edit applied history. No database operations were performed.
+The preserved 20261214028000 and 20261214029000 files contain truncated regex literals and repeated function fragments. Direct first replay cannot reach the later repairs. For a database that has yet to record either version, prepare a separate offline workdir with `python3 scripts/stage_migrations.py /absolute/new/workdir`. Review and use that workdir as the migration source after approval. The script recognizes two specific historical Git blobs. It stages corrected private formats and budget SQL under the original filenames in a separate directory. Other migrations are copied verbatim, including the forward repairs 20261214040000 and 20261214042000. The function depends on the 20261214023000 anchors and existing quota ledger. If both versions are already recorded, retain the existing history and include both forward repairs in normal order. Never skip a version or edit applied history. No database operations were performed.
 
 Runtime acceptance is pending. No validation commands were executed. External activation still requires approved identities, provider evidence and receipts, models, hardware, secrets and platform tooling. Production deployment is pending.
+
+## Private vision checkpoint
+
+GitHub confirmed `e7badf8c8f7755dadeb2dd3e3f6d9d825fd76f05` on draft PR #90. See the [file ledger](CONTINUATION_FILES.md) and [offline staging requirement](#migration-replay-prerequisite).
+
+- [x] `43f2c30` adds 20261214042000 after the original private media and speech functions. First replay requires staging both affected historical versions.
+- [x] `1cdc38c` and `0aa21ad` add 20261214043000, offline BLIP inference, and private source and export controls. Requires private storage, neural jobs, capacity and current versions. Source deletion suppresses future reads of derived answers. Reuse the neural retention and receipt lifecycle.
+- [x] `9816a93` adds 20261214044000 after shared routes and objective control. Stop seals a route tree and requests cancellation across local and Gemini branches. It leaves effects in flight subject to reconciliation.
+- [x] `e7badf8` binds optional local Terraform CPU/CUDA placements and training device identity. Requires approved existing hardware, licenses, matching images, shared leases and a compatible NVIDIA runtime.
+- [ ] Next extend `private.compute_allocations` with lease occupancy accounting across replacement fences and expose the resulting summary on the workspace capacity timeline and clients. Continue outstanding roadmap and mixed placement work.
+
+No automated verification, hosted writes, GPU provisioning, model downloads or deployment. Runtime acceptance, external activation and production release remain pending.

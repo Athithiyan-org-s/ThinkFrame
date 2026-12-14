@@ -547,3 +547,7 @@ S1 preserves the existing PR. S2–S5 extend Python policy, Go and gRPC ingress,
 ### Shared route and administration changes
 
 S2–S5 include the Python policy, gateway, Rust parser and shared PostgreSQL route allocations. S6–S7 include local deployment handoffs and native review. S8 includes billing gates and [offline migration staging](INTEGRATION_IMPLEMENTATION.md#shared-route-checkpoint). Prior sprint acceptance remains unchanged.
+
+### Private vision and route cancellation
+
+S2 and S5–S8 add shared stop, offline BLIP sampling, approved GPU routing and native private results. See the [checkpoint](INTEGRATION_IMPLEMENTATION.md#private-vision-checkpoint). No acceptance changes.

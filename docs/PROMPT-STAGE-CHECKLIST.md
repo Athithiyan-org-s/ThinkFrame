@@ -122,3 +122,7 @@ Phases 06, 08–10, 13, 16, 17 and 19–21 remain in progress. [Source increment
 
 - [x] Retained transfer allocations, template lifecycle, internal subscription records and mixed ingestion on API and clients.
 - [ ] Remaining phase work and [first replay prerequisite](migration/INTEGRATION_IMPLEMENTATION.md#shared-route-checkpoint). No acceptance or activation recorded.
+
+### Private vision and route cancellation
+
+Phases 13, 16, 17 and 20–21 add source-bound vision, cancellation controls and GPU placement. See the [checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#private-vision-checkpoint). No acceptance changes.
