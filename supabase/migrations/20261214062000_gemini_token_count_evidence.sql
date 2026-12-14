@@ -174,4 +174,105 @@ revoke all on function public.record_gemini_token_count_evidence(uuid,uuid,bigin
 grant execute on function public.record_gemini_token_count_evidence(uuid,uuid,bigint,jsonb)
   to service_role;
 
+alter table public.ai_free_quota_reservations
+  add column provider_token_count_usage_match boolean,
+  add column provider_token_count_usage_delta bigint,
+  add column provider_token_count_usage_reconciled_at timestamptz,
+  add constraint ai_free_provider_token_usage_reconciliation check(
+    (provider_token_count_usage_match is null
+      and provider_token_count_usage_delta is null
+      and provider_token_count_usage_reconciled_at is null)
+    or
+    (provider_token_count_status='exact'
+      and provider_token_count_usage_match is not null
+      and provider_token_count_usage_delta is not null
+      and provider_token_count_usage_reconciled_at is not null
+      and input_tokens is not null
+      and provider_token_count_usage_delta=input_tokens-
+        (provider_token_count_evidence->>'counted_tokens')::bigint
+      and provider_token_count_usage_match=(provider_token_count_usage_delta=0))
+  );
+
+alter function public.transition_ai_free_execution(
+  uuid,uuid,uuid,text,uuid,uuid,text,bigint,bigint,bigint,text,uuid
+) rename to transition_ai_free_execution_before_token_count;
+alter function public.transition_ai_free_execution_before_token_count(
+  uuid,uuid,uuid,text,uuid,uuid,text,bigint,bigint,bigint,text,uuid
+) set schema private;
+revoke all on function private.transition_ai_free_execution_before_token_count(
+  uuid,uuid,uuid,text,uuid,uuid,text,bigint,bigint,bigint,text,uuid
+) from public,anon,authenticated,service_role;
+
+create or replace function private.guard_provider_token_count_immutability()
+returns trigger language plpgsql set search_path='' as $
+begin
+  if (old.provider_token_count_status,old.provider_token_count_evidence,
+      old.provider_token_count_evidence_digest,old.provider_token_count_recorded_at)
+     is distinct from
+     (new.provider_token_count_status,new.provider_token_count_evidence,
+      new.provider_token_count_evidence_digest,new.provider_token_count_recorded_at)
+     and old.provider_token_count_status<>'not_attempted' then
+    raise exception 'Provider token-count evidence is immutable' using errcode='23505';
+  end if;
+  if old.provider_token_count_usage_reconciled_at is not null
+    and (old.provider_token_count_usage_match,old.provider_token_count_usage_delta,
+         old.provider_token_count_usage_reconciled_at)
+      is distinct from
+      (new.provider_token_count_usage_match,new.provider_token_count_usage_delta,
+       new.provider_token_count_usage_reconciled_at) then
+    raise exception 'Provider token usage reconciliation is immutable' using errcode='23505';
+  end if;
+  return new;
+end
+$;
+
+create function public.transition_ai_free_execution(
+  p_request_id uuid,p_account_id uuid,p_credential_id uuid,p_model_id text,
+  p_workspace_id uuid,p_user_id uuid,p_action text,
+  p_input_tokens bigint default null,p_output_tokens bigint default null,
+  p_total_tokens bigint default null,p_cost_status text default 'unknown',
+  p_reconciliation_id uuid default null
+) returns text language plpgsql security definer set search_path='' as $
+declare
+  result text;
+  q public.ai_free_quota_reservations%rowtype;
+  actual_delta bigint;
+begin
+  result:=private.transition_ai_free_execution_before_token_count(
+    p_request_id,p_account_id,p_credential_id,p_model_id,p_workspace_id,p_user_id,p_action,
+    p_input_tokens,p_output_tokens,p_total_tokens,p_cost_status,p_reconciliation_id);
+  if p_action not in ('settle','reconcile') or p_input_tokens is null then
+    return result;
+  end if;
+  select * into strict q from public.ai_free_quota_reservations
+    where request_id=p_request_id for update;
+  if q.provider_token_count_status<>'exact' then
+    return result;
+  end if;
+  actual_delta:=p_input_tokens-(q.provider_token_count_evidence->>'counted_tokens')::bigint;
+  if q.provider_token_count_usage_reconciled_at is not null then
+    if (q.provider_token_count_usage_match,q.provider_token_count_usage_delta)
+      is distinct from (actual_delta=0,actual_delta) then
+      return 'IDEMPOTENCY_CONFLICT';
+    end if;
+  else
+    update public.ai_free_quota_reservations set
+      provider_token_count_usage_match=(actual_delta=0),
+      provider_token_count_usage_delta=actual_delta,
+      provider_token_count_usage_reconciled_at=clock_timestamp()
+      where request_id=p_request_id and provider_token_count_status='exact'
+        and provider_token_count_usage_reconciled_at is null;
+    if not found then raise exception 'Provider token usage reconciliation fence changed' using errcode='40001'; end if;
+  end if;
+  if actual_delta<>0 then return 'TOKEN_COUNT_USAGE_MISMATCH'; end if;
+  return result;
+end
+$;
+revoke all on function public.transition_ai_free_execution(
+  uuid,uuid,uuid,text,uuid,uuid,text,bigint,bigint,bigint,text,uuid
+) from public,anon,authenticated,service_role;
+grant execute on function public.transition_ai_free_execution(
+  uuid,uuid,uuid,text,uuid,uuid,text,bigint,bigint,bigint,text,uuid
+) to service_role;
+
 commit;
