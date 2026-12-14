@@ -60,7 +60,7 @@ export const renderHistory=z.array(z.object({...target,actor_id:id,
 export type RenderRow=z.infer<typeof renderHistory>[number];
 const neuralRoute=z.object({workspace:id,model:z.string().max(96),revision:z.string().max(80),
   digest:z.string().regex(/^[a-f0-9]{64}$/),device:z.string().max(40),memory_mib:z.number().int().min(512).max(32768),
-  family:z.enum(['image-filter','audio-filter','video-clip','video-frame','stable-edit','blip-vqa','video-understanding','vits','musicgen','stable-diffusion','text-to-video']),
+  family:z.enum(['image-filter','audio-filter','video-clip','video-frame','stable-edit','blip-vqa','video-understanding','speech-caption-srt','speech-caption-vtt','vits','musicgen','stable-diffusion','text-to-video']),
   speech_model:z.string().max(96).nullish(),speech_revision:z.string().max(80).nullish(),
   speech_digest:z.string().regex(/^[a-f0-9]{64}$/).nullish(),speech_device:z.literal('cpu').nullish()}).strict();
 export const neuralView=z.object({...scope,actor_id:id,
@@ -69,7 +69,7 @@ export const neuralView=z.object({...scope,actor_id:id,
     token:z.string().regex(/^[0-9a-f]{64}$/)}).strict()).max(20),deployments:z.array(neuralRoute).max(16),
   jobs:z.array(z.object({...target,actor_id:id,route:neuralRoute,seed:z.number().int(),state:z.enum(['queued','running','failed','cancelled','succeeded','reconciliation_required']),
     error:z.string().nullable(),attempt:z.number().int(),expires_at:z.string(),data:z.string().max(699052).nullable(),
-    receipt:z.object({mime:z.enum(['audio/wav','image/png','video/mp4','text/plain']),sha256:z.string().regex(/^[a-f0-9]{64}$/),
+    receipt:z.object({mime:z.enum(['audio/wav','image/png','video/mp4','text/plain','application/x-subrip','text/vtt']),sha256:z.string().regex(/^[a-f0-9]{64}$/),
       source_token:z.string().regex(/^[a-f0-9]{64}$/).nullish(),source_sha256:z.string().regex(/^[a-f0-9]{64}$/).nullish(),
       caption_source_token:z.string().regex(/^[a-f0-9]{64}$/).nullish(),caption_sha256:z.string().regex(/^[a-f0-9]{64}$/).nullish(),
       operation:z.string().max(64).nullish(),bytes:z.number().int().min(44).max(524288),model_digest:z.string(),revision:z.string(),device:z.string(),seed:z.number().int()}).strict().nullable()

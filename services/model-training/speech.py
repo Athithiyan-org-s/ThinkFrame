@@ -13,6 +13,8 @@ from provenance import approved_model
 SOCKET = Path("/run/thinkframe/speech/recognizer.sock")
 LIMIT = 4 * 1024 * 1024
 STATUS = b"STATUS".ljust(64,b"\0")
+TIMED = 1<<31
+CAPTION_LIMIT = 16384
 
 
 class NoAudioError(ValueError):
@@ -154,8 +156,12 @@ def recognizer():
     if features.sampling_rate != 16000 or model.config.vocab_size != len(tokenizer):
         raise ValueError("Incompatible speech profile")
 
+    stride=getattr(model.config,"inputs_to_logits_ratio",None)
+    timed_supported=(type(stride) is int and 1<=stride<=16000
+                     and type(tokenizer.word_delimiter_token_id) is int)
+
     @torch.inference_mode()
-    def decode(raw):
+    def decode(raw,timed=False):
         samples,count,rate,channels,width,little = pcm_frames(raw)
         octets = torch.frombuffer(samples,dtype=torch.uint8).reshape(-1,width)
         value = torch.zeros(octets.shape[0],dtype=torch.int64)
@@ -176,15 +182,45 @@ def recognizer():
         logits = model(**{name:tensor.to(device) for name,tensor in inputs.items()}).logits
         if not torch.isfinite(logits).all():
             raise ValueError("Nonfinite output")
-        text = tokenizer.batch_decode(logits.argmax(-1).cpu(), skip_special_tokens=True)[0].strip()
+        predicted=logits.argmax(-1).cpu()[0]
+        if timed:
+            if not timed_supported:
+                raise ValueError("Caption offsets unavailable")
+            decoded=tokenizer.decode(predicted,skip_special_tokens=True,output_word_offsets=True)
+            offsets=decoded.word_offsets
+            if not isinstance(offsets,list) or not 1<=len(offsets)<=512:
+                raise ValueError("No usable timed transcript")
+            duration=signal.numel()*1000//16000
+            words=[]
+            previous=0
+            for word in offsets:
+                start,end=word.get("start_offset"),word.get("end_offset")
+                value=word.get("word")
+                if (type(start) is not int or type(end) is not int
+                    or not previous<=start<end<=predicted.numel()
+                    or not isinstance(value,str) or not value.strip() or not value.isprintable()
+                    or len(value.encode())>240 or any(c in value for c in "<>&") or "-->" in value):
+                    raise ValueError("Invalid model offsets")
+                first=start*stride*1000//16000
+                last=min(duration,end*stride*1000//16000)
+                if first>=last:
+                    raise ValueError("Offset outside decoded audio")
+                words.append([first,last,value])
+                previous=end
+            result=json.dumps({"duration_ms":duration,"timing":"ctc-word-offsets","words":words},
+                              ensure_ascii=False,separators=(",",":")).encode()
+            if len(result)>CAPTION_LIMIT:
+                raise ValueError("Caption size")
+            return result
+        text = tokenizer.decode(predicted,skip_special_tokens=True).strip()
         if not text or len(text.encode())>4096 or not text.isprintable():
             raise ValueError("No usable transcript")
         return text.encode()
-    return digest.encode("ascii"), decode, manifest["model_id"], manifest["revision"], device
+    return digest.encode("ascii"), decode, manifest["model_id"], manifest["revision"], device, timed_supported
 
 
 def main():
-    digest, decode, model_id, revision, device = recognizer()
+    digest, decode, model_id, revision, device, timed_supported = recognizer()
     workspace=os.getenv("THINKFRAME_SPEECH_WORKSPACE","")
     if SOCKET.exists():
         if not stat.S_ISSOCK(SOCKET.lstat().st_mode):
@@ -204,15 +240,17 @@ def main():
                         size=int.from_bytes(stream.read(4),"big")
                         if identity==STATUS and size==0:
                             status=json.dumps({"model":model_id,"revision":revision,
-                                "digest":digest.decode("ascii"),"device":device,"workspace":workspace},separators=(",",":")).encode()
+                                "digest":digest.decode("ascii"),"device":device,"workspace":workspace,"caption_offsets":timed_supported},separators=(",",":")).encode()
                             conn.sendall((0xffffffff).to_bytes(4,"big")+len(status).to_bytes(4,"big")+status)
                             continue
-                        if identity!=digest or not 44<=size<=LIMIT:
+                        timed=bool(size&TIMED)
+                        size=size&~TIMED
+                        if identity!=digest or not 44<=size<=LIMIT or (timed and not timed_supported):
                             continue
                         raw = stream.read(size)
                         if len(raw) != size:
                             continue
-                        result=decode(raw)
+                        result=decode(raw,timed=timed)
                         conn.sendall(len(result).to_bytes(4,"big")+result)
                 except NoAudioError:
                     with __import__("contextlib").suppress(OSError):

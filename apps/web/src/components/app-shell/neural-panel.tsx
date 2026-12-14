@@ -28,8 +28,8 @@ export default function NeuralPanel({workspace}:{workspace:string}){
         if(!job?.data||!job.receipt||job.id!==id)throw Error();
         const {mime}=job.receipt;
         const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(job.data),c=>c.charCodeAt(0))],{type:mime}));
-        setPreview({url,mime,name:id+'.'+(mime==='text/plain'?'txt':mime.split('/')[1]),
-          text:mime==='text/plain'?new TextDecoder().decode(Uint8Array.from(atob(job.data),c=>c.charCodeAt(0))):undefined});
+        setPreview({url,mime,name:id+'.'+(mime==='text/plain'?'txt':mime==='application/x-subrip'?'srt':mime.split('/')[1]),
+          text:['text/plain','application/x-subrip','text/vtt'].includes(mime)?new TextDecoder().decode(Uint8Array.from(atob(job.data),c=>c.charCodeAt(0))):undefined});
         setNotice('Digest checked against the private receipt.');
       }else{
         if(action==='submit'||action==='list')setPending(undefined);
@@ -40,7 +40,7 @@ export default function NeuralPanel({workspace}:{workspace:string}){
     finally{setBusy(false);}
   }
   return <section><h3>Private generation and processing</h3>
-    <p>Offline generation is capability-gated. Video understanding combines sampled frames, a local audio transcript and optional SRT/VTT captions in one source-bound result when the registered CPU speech model is available. Private results expire within 24 hours.</p>
+    <p>Offline generation is capability-gated. Video understanding combines sampled frames, a local audio transcript and optional SRT/VTT captions in one source-bound result when the registered CPU speech model is available. Timed SRT/VTT captions require an approved CPU speech deployment reporting CTC word offsets. Timings are relative to the decoded audio and are not verified subtitles. Private results expire within 24 hours.</p>
     <button type="button" disabled={busy} onClick={()=>void run('list')}>Refresh models and jobs</button>
     <form onSubmit={e=>{e.preventDefault();void run('list',undefined,{query:query.trim()})}}>
       <label>Search retained prompts, filenames and visual answers<input type="search" value={query} required maxLength={100} onChange={e=>setQuery(e.target.value)}/></label>

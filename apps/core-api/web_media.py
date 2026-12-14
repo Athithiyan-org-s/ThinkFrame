@@ -202,7 +202,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             receipt=job["receipt"]
             data=base64.b64decode(job["data"],validate=True)
             mime=receipt["mime"]
-            if (not 44<=len(data)<=524288 or mime not in ("image/png","audio/wav","video/mp4","text/plain")
+            if (not 44<=len(data)<=524288 or mime not in ("image/png","audio/wav","video/mp4","text/plain","application/x-subrip","text/vtt")
                 or len(data)!=receipt["bytes"] or hashlib.sha256(data).hexdigest()!=receipt["sha256"]):
                 bad_core()
             display="inline" if op=="preview" else "attachment"

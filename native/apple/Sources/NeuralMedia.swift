@@ -116,7 +116,7 @@ struct NeuralMedia:View {
             }
             if let (row,bytes)=preview {
                 Button("Export original"){export(bytes,"thinkframe."+row.suffix)}
-                if row.suffix=="txt" {
+                if ["txt","vtt","srt"].contains(row.suffix) {
                     Text(String(decoding:bytes,as:UTF8.self)).textSelection(.enabled)
                 } else {
                     MediaDraft(api:api,row:row,generated:bytes,export:export,upload:upload).id(row.path)
@@ -158,7 +158,7 @@ struct NeuralMedia:View {
                           r.revision==job.route.revision,let encoded=job.data,let bytes=Data(base64Encoded:encoded),
                           (44...524288).contains(bytes.count),bytes.count==r.bytes,
                           SHA256.hash(data:bytes).map({String(format:"%02x",$0)}).joined()==r.sha256,
-                          let ext=["audio/wav":"wav","image/png":"png","video/mp4":"mp4","text/plain":"txt"][r.mime] else{throw APIError.invalidResponse}
+                          let ext=["audio/wav":"wav","image/png":"png","video/mp4":"mp4","text/plain":"txt","text/vtt":"vtt","application/x-subrip":"srt"][r.mime] else{throw APIError.invalidResponse}
                     let path=[workspace,actor,job.id].map{$0.uuidString.lowercased()}.joined(separator:"/")+"."+ext
                     preview=(PrivateMedia(workspace_id:workspace,actor_id:actor,path:path,title:job.route.model),bytes)
                     notice="Digest checked. Private result available."

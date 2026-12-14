@@ -12,7 +12,7 @@ import httpx
 from durable_worker import (DurableWorker, WorkerStore, WorkerRPC, WorkerUnavailable,
                             JobCommitted, JobFailure, JobOutcomeUnknown)
 from local_run_worker import connection
-from neural_media import NeuralCommand, registry
+from neural_media import CAPTION_FAMILIES, NeuralCommand, registry
 
 SOCKET="/run/thinkframe/neural/generator.sock"
 
@@ -41,6 +41,11 @@ async def healthy_routes():
     for route in routes:
         if route.device!=status["device"] or route.digest not in status["mounted"]:
             continue
+        if route.family in CAPTION_FAMILIES:
+            if (not isinstance(speech,dict) or speech.get("caption_offsets") is not True or
+                (speech.get("model"),speech.get("revision"),speech.get("digest"),speech.get("device"),speech.get("workspace"))!=
+                (route.model,route.revision,route.digest,"cpu",route.workspace)):
+                continue
         if route.family=="video-understanding":
             if not isinstance(speech,dict) or (
                     speech.get("model"),speech.get("revision"),speech.get("digest"),speech.get("device"),speech.get("workspace")) != (

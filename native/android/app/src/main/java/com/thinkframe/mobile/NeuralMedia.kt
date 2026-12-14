@@ -71,7 +71,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                     require(bytes.size in 44..524288 && bytes.size==receipt.getInt("bytes"))
                     val hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)}
                     require(hash==receipt.getString("sha256"))
-                    val ext=mapOf("audio/wav" to "wav","image/png" to "png","video/mp4" to "mp4","text/plain" to "txt").getValue(receipt.getString("mime"))
+                    val ext=mapOf("audio/wav" to "wav","image/png" to "png","video/mp4" to "mp4","text/plain" to "txt","text/vtt" to "vtt","application/x-subrip" to "srt").getValue(receipt.getString("mime"))
                     preview=GeneratedPreview(actor,workspace+"/"+actor+"/"+key+"."+ext,bytes)
                     notice="Digest checked. Private result available."
                 } else {
@@ -170,7 +170,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     }
     preview?.let{ p->
         Button({export(p.path.substringAfterLast('/'),p.bytes)},enabled=ready){Text("Export original")}
-        if(p.path.endsWith(".txt"))Text(p.bytes.decodeToString())
+        if(p.path.substringAfterLast('.') in listOf("txt","vtt","srt"))Text(p.bytes.decodeToString())
         else key(p.path){MediaDraft(api,workspace,p.actor,p.path,ready,p.bytes,upload)}
         TextButton({preview=null}){Text("Close result")}
     }

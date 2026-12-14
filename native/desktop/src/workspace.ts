@@ -240,11 +240,11 @@ function media(){
         if(row.id!==job.id || row.receipt.sha256!==job.receipt.sha256 || row.data.length>699052)throw Error();
         const bytes=Uint8Array.from(atob(row.data),v=>v.charCodeAt(0));
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
-        const suffix=new Map([["image/png","png"],["video/mp4","mp4"],["audio/wav","wav"],["text/plain","txt"]]).get(row.receipt.mime);
+        const suffix=new Map([["image/png","png"],["video/mp4","mp4"],["audio/wav","wav"],["text/plain","txt"],["text/vtt","vtt"],["application/x-subrip","srt"]]).get(row.receipt.mime);
         if(!suffix||hash!==row.receipt.sha256||bytes.length!==row.receipt.bytes)throw Error();
         const panel=document.createElement("div");node.append(panel);
         const blob=new Blob([bytes],{type:row.receipt.mime});
-        if(suffix==="txt")text(panel,new TextDecoder("utf-8",{fatal:true}).decode(bytes),"pre");
+        if(["txt","srt","vtt"].includes(suffix))text(panel,new TextDecoder("utf-8",{fatal:true}).decode(bytes),"pre");
         if(suffix==="mp4"){
           const player=document.createElement("video");
           player.controls=true;player.playsInline=true;player.preload="metadata";

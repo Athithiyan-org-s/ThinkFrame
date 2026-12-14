@@ -182,39 +182,101 @@ def speech_status():
             if not 1<=length<=1024:
                 return None
             value=json.loads(_socket_read(client,length))
-            if (not isinstance(value,dict) or set(value)!={"model","revision","digest","device","workspace"}
+            if (not isinstance(value,dict) or set(value)!={"model","revision","digest","device","workspace","caption_offsets"}
                     or not re.fullmatch(r"[a-f0-9]{64}",value["digest"])
-                    or value["device"] not in ("cpu","cuda")):
+                    or value["device"] not in ("cpu","cuda") or type(value["caption_offsets"]) is not bool):
                 return None
             return value
     except (OSError,ValueError,TimeoutError,UnicodeError,RecursionError,TypeError):
         return None
 
 
-def transcribe_video(route,source):
+CAPTION_FAMILIES={"speech-caption-srt","speech-caption-vtt"}
+
+
+def speech_matches(route,status,*,timed=False):
+    if not isinstance(status,dict):
+        return False
+    if route["family"] in CAPTION_FAMILIES:
+        expected=(route["model"],route["revision"],route["digest"],"cpu",route["workspace"])
+    else:
+        expected=(route["speech_model"],route["speech_revision"],route["speech_digest"],route["speech_device"],route["workspace"])
+    return ((status["model"],status["revision"],status["digest"],status["device"],status["workspace"])==expected
+            and (not timed or status["caption_offsets"] is True))
+
+
+def transcribe_video(route,source,timed=False):
     import base64
     import hashlib
     raw=base64.b64decode(source["data"],validate=True)
     if (not 44<=len(raw)<=4194304 or hashlib.sha256(raw).hexdigest()!=source["sha256"]
             or not re.fullmatch("[a-f0-9]{64}",source["token"])):
         raise ValueError()
-    expected=(route["speech_model"],route["speech_revision"],route["speech_digest"],route["speech_device"],route["workspace"])
-    status=speech_status()
-    if status is None or (status["model"],status["revision"],status["digest"],status["device"],status["workspace"])!=expected:
-        raise ValueError()
+    if not speech_matches(route,speech_status(),timed=timed):
+        raise ValueError("Speech identity or timing capability changed")
+    identity=route["digest"] if route["family"] in CAPTION_FAMILIES else route["speech_digest"]
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
         client.settimeout(90)
         client.connect("/run/thinkframe/speech/recognizer.sock")
-        client.sendall(route["speech_digest"].encode("ascii")+len(raw).to_bytes(4,"big")+raw)
+        client.sendall(identity.encode("ascii")+(len(raw)|(1<<31 if timed else 0)).to_bytes(4,"big")+raw)
         size=int.from_bytes(_socket_read(client,4),"big")
         if size==0:
             return None
-        if not 1<=size<=4096:
+        if not 1<=size<=(16384 if timed else 4096):
             raise ValueError()
         result=_socket_read(client,size).decode("utf-8")
+    if timed:
+        return json.loads(result,object_pairs_hook=object_pairs)
     result=" ".join(result.split())
     if not bounded_text(result,4096):
         raise ValueError()
+    return result
+
+
+def caption_artifact(timing,family):
+    """Group real CTC word offsets into non-overlapping cues, never invent times."""
+    if (not isinstance(timing,dict) or set(timing)!={"duration_ms","timing","words"}
+        or timing["timing"]!="ctc-word-offsets" or type(timing["duration_ms"]) is not int
+        or not 1<=timing["duration_ms"]<=20000 or not isinstance(timing["words"],list)
+        or not 1<=len(timing["words"])<=512):
+        raise ValueError("Invalid caption timing")
+    cues=[]
+    previous=0
+    for item in timing["words"]:
+        if not isinstance(item,list) or len(item)!=3:
+            raise ValueError()
+        start,end,word=item
+        if (type(start) is not int or type(end) is not int
+            or not previous<=start<end<=timing["duration_ms"]
+            or not bounded_text(word,240) or any(c in word for c in "<>&") or "-->" in word):
+            raise ValueError("Invalid caption offset")
+        if (cues and start-cues[-1][1]<=1500 and end-cues[-1][0]<=6000
+            and len(cues[-1][2]+" "+word)<=96):
+            cues[-1][1]=end
+            cues[-1][2]+=" "+word
+        else:
+            cues.append([start,end,word])
+        previous=end
+    if not 1<=len(cues)<=128:
+        raise ValueError("Too many cues")
+    vtt=family=="speech-caption-vtt"
+    def stamp(ms):
+        seconds,millis=divmod(ms,1000)
+        minutes,seconds=divmod(seconds,60)
+        hours,minutes=divmod(minutes,60)
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}{'.' if vtt else ','}{millis:03d}"
+    lines=["WEBVTT","","NOTE CTC-derived offsets relative to decoded audio; not verified subtitles.",""] if vtt else []
+    for index,(start,end,words) in enumerate(cues,1):
+        if not vtt:
+            lines.append(str(index))
+        lines.extend([stamp(start)+" --> "+stamp(end),words,""])
+    result="\n".join(lines).encode("utf-8")
+    # The existing artifact envelope has a 44-byte minimum. Trailing blank
+    # lines are valid caption whitespace and do not alter any cue or timestamp.
+    if len(result)<44:
+        result+=b"\n"*(44-len(result))
+    if len(result)>16384:
+        raise ValueError("Caption size")
     return result
 
 
@@ -288,6 +350,11 @@ def compute():
     model=route["digest"]
     if len(model)!=64 or any(c not in "0123456789abcdef" for c in model):
         raise ValueError()
+    if family in CAPTION_FAMILIES:
+        if device!="cpu" or prompt!="captions" or seed!=0:
+            raise ValueError("Invalid caption operation")
+        sys.stdout.buffer.write(caption_artifact(transcribe_video(route,payload["vision"],timed=True),family))
+        return
     if family in media_codec.FAMILIES:
         if not media_codec.mounted(route) or seed!=0:
             raise ValueError()
@@ -349,6 +416,10 @@ async def serve():
                         key=item["digest"]
                         if item["family"] in media_codec.FAMILIES:
                             if device=="cpu" and media_codec.mounted(item):
+                                mounted.append(key)
+                            continue
+                        if item["family"] in CAPTION_FAMILIES:
+                            if device=="cpu" and item["device"]=="cpu" and speech_matches(item,speech,timed=True):
                                 mounted.append(key)
                             continue
                         if item["family"]=="video-understanding" and (

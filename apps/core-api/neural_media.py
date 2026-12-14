@@ -19,16 +19,20 @@ IMAGES=["image/png","image/jpeg","image/bmp","image/webp"]
 VIDEOS=["video/mp4","video/quicktime","video/webm","video/x-matroska"]
 AUDIO=["audio/wav","audio/mpeg","audio/aiff","audio/flac","audio/ogg","audio/mp4"]
 SUBTITLES=["text/vtt","application/x-subrip"]
+CAPTION_FAMILIES={"speech-caption-srt","speech-caption-vtt"}
 SOURCES={"blip-vqa":IMAGES+VIDEOS,"video-understanding":VIDEOS,"stable-edit":IMAGES,"image-filter":IMAGES,
-         "audio-filter":AUDIO+VIDEOS,"video-frame":VIDEOS,"video-clip":VIDEOS}
+         "audio-filter":AUDIO+VIDEOS,"video-frame":VIDEOS,"video-clip":VIDEOS,
+         **{family:AUDIO+VIDEOS for family in CAPTION_FAMILIES}}
 PRESETS={"image-filter":["resize-png","square-crop","rotate-right","mirror","grayscale","contrast"],
          "audio-filter":["mono-16khz","normalize","fade-in","denoise","speech-enhance","trim-silence","clip-0-3s","extract-soundtrack"],
          "video-clip":["clip-0-3s","clip-3-6s","clip-0-6s"],
-         "video-frame":["frame-0s","frame-1s","frame-3s"]}
+         "video-frame":["frame-0s","frame-1s","frame-3s"],
+         **{family:["captions"] for family in CAPTION_FAMILIES}}
 MIME={"image-filter":"image/png","audio-filter":"audio/wav","video-clip":"video/mp4",
       "video-frame":"image/png","stable-edit":"image/png","blip-vqa":"text/plain",
       "video-understanding":"text/plain","stable-diffusion":"image/png","vits":"audio/wav",
-      "musicgen":"audio/wav","text-to-video":"video/mp4"}
+      "musicgen":"audio/wav","text-to-video":"video/mp4",
+      "speech-caption-srt":"application/x-subrip","speech-caption-vtt":"text/vtt"}
 
 
 class Deployment(BaseModel):
@@ -37,7 +41,7 @@ class Deployment(BaseModel):
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
     revision: str = Field(pattern=r"^[A-Za-z0-9._-]{1,80}$")
     digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    family: Literal["stable-edit","image-filter","audio-filter","video-frame","video-clip","blip-vqa","video-understanding","stable-diffusion","vits","musicgen","text-to-video"]
+    family: Literal["stable-edit","image-filter","audio-filter","video-frame","video-clip","blip-vqa","video-understanding","speech-caption-srt","speech-caption-vtt","stable-diffusion","vits","musicgen","text-to-video"]
     device: str
     memory_mib: int = Field(ge=512,le=32768)
     speech_model: str | None = Field(default=None,pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
@@ -47,11 +51,13 @@ class Deployment(BaseModel):
 
     @model_validator(mode="after")
     def identity(self):
-        if self.family in PRESETS and (self.model!="thinkframe-codec" or self.device!="cpu"):
+        if self.family in PRESETS and self.family not in CAPTION_FAMILIES and (self.model!="thinkframe-codec" or self.device!="cpu"):
             raise ValueError("Disconnected codec required")
         if str(UUID(self.workspace))!=self.workspace or (self.device!="cpu" and (
                 not GPU_ID.fullmatch(self.device) or UUID(self.device[4:]).int==0)):
             raise ValueError("Invalid model scope")
+        if self.family in CAPTION_FAMILIES and (self.device!="cpu" or self.model=="thinkframe-codec"):
+            raise ValueError("Pinned CPU speech model required")
         speech=(self.speech_model,self.speech_revision,self.speech_digest,self.speech_device)
         if self.family=="video-understanding":
             if any(value is None for value in speech) or self.speech_device!="cpu":
@@ -123,7 +129,7 @@ class Receipt(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True,protected_namespaces=())
     bytes: int = Field(ge=44,le=524288)
     sha256: str = Field(pattern="^[0-9a-f]{64}$")
-    mime: Literal["text/plain","image/png","audio/wav","video/mp4"]
+    mime: Literal["text/plain","image/png","audio/wav","video/mp4","application/x-subrip","text/vtt"]
     source_token: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
     source_sha256: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
     operation: str | None = Field(default=None,max_length=64)
