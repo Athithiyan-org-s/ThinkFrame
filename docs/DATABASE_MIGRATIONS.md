@@ -40,3 +40,7 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 - `20261214014000_bound_local_tool_grants.sql` — prepared only. Bind existing local inspection grants and activity to the concrete assignment, exact input digest and worker fence. Atomic dispatch boundary, revocation and no replay; drain previous local workers before the replacement RPC is enabled. No migration apply performed.
 
 - `20261214015000_objective_action_approvals.sql` — prepared only. Extend the existing artifact approval and delivery ledger with retained local objective/task identity, exact action binding and unique receiver receipt evidence. Reconciliation never authorizes retry. No migration apply performed.
+
+- `20261214016000_hosted_plan_integrity.sql` — prepared only. Repair caller/root scope of optional 13000 plan ledger, use SHA-256 manifest/plan digests, require live independently released root evidence and append-only revisions. Default-off activation retained.
+
+- `20261214017000_hosted_objective_lineage.sql` — prepared only. Extends the existing child dispatch ledger with deterministic root/node, exact consent/dependencies and atomic output reservations; adds pre-effect retained-source checks, metadata-only retained lineage and explicit exact-group deletion. Remove the legacy authenticated child submission grant; drain older workers and use compatible readers/writers. No change to single-flight hosted admission. Neither migration applied.

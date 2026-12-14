@@ -1444,3 +1444,28 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 
 - `apps/core-api/orcid_profile.py`
 - `supabase/migrations/20261214012000_orcid_work_cursor.sql`
+
+## 26ea709 Repair objective-bound external action approval and receipt migration
+
+- `supabase/migrations/20261214015000_objective_action_approvals.sql`
+
+## 1598475 Make one-use tool grant claim safe for parallel same-role tasks
+
+- `supabase/migrations/20261214014000_bound_local_tool_grants.sql`
+
+## b16be3e Bind hosted objective budgets, consent and retained lineage to durable jobs
+
+- `supabase/migrations/20261214016000_hosted_plan_integrity.sql`
+- `supabase/migrations/20261214017000_hosted_objective_lineage.sql`
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/lib/gemini-chat.ts`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/core-api/web_ai.py`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/GeminiView.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
