@@ -183,6 +183,24 @@ class LocalInference:
         profile=await self.listener_profile()
         return profile.effective if profile else None
 
+    async def measure_input(self, request, route, profile):
+        """Count the exact runtime chat template without dispatching inference."""
+        if not enabled() or active_route(request.workspace_id,request.max_output_tokens)!=route:
+            raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
+        key=model_token()
+        try:
+            async with asyncio.timeout(8),httpx.AsyncClient(
+                base_url=ORIGIN,trust_env=False,follow_redirects=False,timeout=4) as client:
+                observed=await require_listener_profile(client,route.alias,key)
+                if observed!=profile:
+                    raise LocalUnavailable("LOCAL_CONTEXT_CHANGED")
+                count=await reserve_input(client,route.alias,key,request,profile)
+                if (active_route(request.workspace_id,request.max_output_tokens)!=route
+                        or await require_listener_profile(client,route.alias,key)!=profile):
+                    raise LocalUnavailable("LOCAL_CONTEXT_CHANGED")
+                return count
+        except (TimeoutError,httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError,RecursionError):
+            raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE") from None
     async def planning_context(self, request):
         try:
             route=active_route(request.workspace_id,request.max_output_tokens)
