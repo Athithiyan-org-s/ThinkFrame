@@ -71,8 +71,8 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     report=result
                     notice=result.optString("strategy")+" "+result.optString("reason")
                 } else {
-                    require(result.getString("decision")==digest)
-                    notice=id+" · "+result.getString("state")+". Open run history for activity and cancellation."
+                    require(result.optString("decision")==digest || result.optString("strategy")=="tool")
+                    notice=id+" · "+result.optString("state")+". Open run history for activity and cancellation."
                 }
             }catch(e:CancellationException){throw e}
             catch(_:Exception){notice="Route unavailable or changed. Read history before resubmitting."}
@@ -114,11 +114,24 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     Text(n.getString("id")+" · "+n.getString("action")+" · "+n.getString("state"))
                     SelectionContainer { Text(n.getString("objective")) }
                     Text("Dependencies: "+n.getJSONArray("after").toString()+" · output cap "+n.getInt("max_output"))
+                    if(!n.isNull("when"))Text("Condition · "+n.getJSONObject("when").toString())
+                    if(!n.isNull("tool"))Text("Tool · "+n.getString("tool"))
+                    if(!n.isNull("input"))SelectionContainer { Text(n.getString("input")) }
                     if(!n.isNull("job_id"))Text(n.getString("job_id"))
-                    if(n.getBoolean("ready"))Button({send("preview",graphRoot=view.getString("id"),node=n.getString("id"),planDigest=view.getString("graph_digest"))}){Text("Preview exact node route")}
+                    if(n.getBoolean("ready"))Button({send("preview",graphRoot=view.getString("id"),node=n.getString("id"),planDigest=view.getString("graph_digest"))}){Text(if(n.getString("action")=="tool"||n.getString("action")=="knowledge")"Review exact tool node" else "Preview exact node route")}
                 }
                 if(view.getString("state")=="review")Button({send("bind_graph",root=view.getString("id"),planDigest=view.getString("graph_digest"))}){Text("Bind this reviewed plan (no inference)")}
                 OutlinedButton({send("graph",root=view.getString("id"))}){Text("Refresh graph")}
+            }
+            if(view.optString("strategy")=="tool" && !view.isNull("node")){
+                val node=view.getJSONObject("node")
+                Text("Review exact graph tool or knowledge node")
+                Text(view.optString("signal"))
+                SelectionContainer { Text(node.getString("objective")) }
+                Text("Action · "+node.getString("action")+" · "+node.optString("tool"))
+                if(!node.isNull("input"))SelectionContainer { Text(node.getString("input")) }
+                Text("Dependencies · "+node.getJSONArray("after").toString())
+                Button({send("submit",view.getString("graph_digest"))}){Text("Approve and run this exact node")}
             }
             view.optJSONArray("routes")?.let { routes->
                 repeat(routes.length()){ i->
