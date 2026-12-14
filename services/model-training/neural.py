@@ -224,7 +224,7 @@ def compute():
         return
     root=Path("/models")/model
     manifest=Path("/manifests")/(model+".json")
-    if family in ("vits","musicgen","blip-vqa"):
+    if family in ("vits","musicgen","blip-vqa","video-understanding"):
         proof=approved_model(root,manifest,model)
     elif family in ("stable-diffusion","stable-edit","text-to-video"):
         proof=approved_pipeline(root,manifest,model,family)
