@@ -1574,3 +1574,29 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
 
 This checkpoint also preserves individual-child admission when a sibling pair does not fit, Apple stop controls when budget-blocked, and identity-encoded delivery receipts.
+
+## cb8d667 Mixed distributed specialists
+
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_run_worker.py`
+- `supabase/migrations/20261214024000_mixed_distributed_specialists.sql`
+
+## 572a70c Retained receipt recovery
+
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/lib/local-ai.ts`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `supabase/migrations/20261214025000_retained_local_recovery.sql`
+
+## 2ff2dc8 Recovery client parity
+
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/LocalSynthesis.swift`
+- `native/apple/Sources/GeminiView.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/LocalSynthesis.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `apps/core-api/web_ai.py`
