@@ -1618,3 +1618,36 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `apps/core-api/web_ai.py`
 - `native/apple/Sources/Schedules.swift`
 - `native/android/app/src/main/java/com/thinkframe/mobile/Schedules.kt`
+
+## 7f7d14a Phase 16 private formats and offline PCM
+
+- `services/model-training/speech.py`
+- `apps/core-api/speech_worker.py`
+- `apps/core-api/workflow_api.py`
+- `apps/core-api/web_media.py`
+- `apps/web/src/lib/workflows.ts`
+- `apps/web/src/components/app-shell/media-editor.tsx`
+- `apps/web/src/components/app-shell/speech-jobs.tsx`
+- `native/apple/Sources/MediaLibrary.swift`
+- `native/apple/Sources/MediaDraft.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/PrivateMedia.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MediaDraft.kt`
+- `infra/backup/media_snapshot.py`
+- `supabase/migrations/20261214028000_private_media_formats.sql`
+
+## 15a358a / 6a4bff8 Phase 17 shared hosted ceilings
+
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/public_web_assets/media-upload.js`
+- `apps/core-api/web_media.py`
+- `supabase/migrations/20261214029000_objective_aggregate_caps.sql`
+- `apps/web/src/lib/gemini-chat.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/core-api/web_ai.py`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`

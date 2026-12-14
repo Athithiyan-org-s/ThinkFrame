@@ -62,3 +62,6 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 - `20261214026000_hosted_sibling_headroom.sql` — prepared only. Restrictive five-scope headroom check for optional paired admission. Depends on the prepared sibling and capacity policies. Source repair to 20000 fixes its SQL dollar delimiter before any application. No migration applied.
 
 - `20261214027000_scheduled_outcome_conditions.sql` — prepared only. Adds typed conditions and explicit skipped receipts to existing bounded branch scheduling. Depends on 163000 and the retained local result contract. No application.
+
+- `20261214028000_private_media_formats.sql` — prepared only. Adds private BMP, AIFF and MOV slots and version-bound AIFF speech submission to the existing media library and durable speech functions, preserving original access and retention.
+- `20261214029000_objective_aggregate_caps.sql` — prepared only. Restricts the existing shared hosted budget to optional immutable caller input/total ceilings, without increasing any independently reserved quota. No migrations applied.
