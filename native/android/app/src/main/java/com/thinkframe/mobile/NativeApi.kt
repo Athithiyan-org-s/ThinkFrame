@@ -50,7 +50,9 @@ data class LocalToolGrant(val agent:String,val tool:String){
 }
 
 data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList(), val citations: List<String> = emptyList(),
-    val grant:LocalToolGrant?=null,val toolState:String?=null,val invocation:String?=null) {
+    val grant:LocalToolGrant?=null,val toolState:String?=null,val invocation:String?=null,
+    val toolTask:String?=null,val toolDigest:String?=null,val toolDispatched:String?=null,val toolRevoked:String?=null) {
+    val canRevokeTool:Boolean get()=active && grant!=null && toolRevoked==null && toolDispatched==null && (invocation==null || (toolTask!=null && toolState=="requested"))
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -275,10 +277,17 @@ class NativeApi(context: Context) {
         val invocation=if(row.isNull("tool_invocation"))null else UUID.fromString(row.getString("tool_invocation")).toString()
         require((toolState==null)==(invocation==null) && (grant==null || mode=="team") &&
             (toolState==null || grant!=null && toolState in listOf("requested","returned","rejected")))
+        fun optionalToolField(key:String)=if(row.isNull(key))null else row.getString(key)
+        val toolTask=optionalToolField("tool_task_id")
+        val toolDigest=optionalToolField("tool_payload_digest")
+        val toolDispatched=optionalToolField("tool_dispatched_at")
+        val toolRevoked=optionalToolField("tool_revoked_at")
+        require((toolTask==null)==(toolDigest==null) && (toolTask==null||toolTask.matches(Regex("[a-z][a-z0-9_-]{0,23}"))) &&
+            (toolDigest==null||toolDigest.matches(Regex("[a-f0-9]{64}"))) && (toolDispatched==null||toolTask!=null) && (toolRevoked==null||grant!=null))
         return LocalRun(
             id, mode, state, prompt, answer,
             row.optString("error_code").takeUnless { it == "null" || it.isEmpty() },
-            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation
+            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation, toolTask, toolDigest, toolDispatched, toolRevoked
         )
     }
     suspend fun localRuns(workspace: String): List<LocalRun> = withContext(Dispatchers.IO) {
@@ -327,6 +336,16 @@ class NativeApi(context: Context) {
         mutex.withLock {
             val data=JSONObject(localRunRequest(workspace,JSONObject().put("operation","cancel").put("id",UUID.fromString(id).toString())))
             require(data.getString("status") in setOf("CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"))
+        }
+    }
+    suspend fun revokeLocalTool(workspace:String,run:LocalRun)=withContext(Dispatchers.IO){
+        mutex.withLock {
+            require(run.canRevokeTool)
+            val bearer=access()
+            val actor=JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),bearer=bearer,key=publicKey())).getString("id")
+            require(actor==run.actor)
+            val row=decodeLocalRun(JSONObject(localRunRequest(workspace,JSONObject().put("operation","revoke_tool").put("id",run.id).put("consent",true))),workspace)
+            require(row.id==run.id && row.actor==actor && row.grant==run.grant && row.prompt==run.prompt && row.toolRevoked!=null)
         }
     }
     suspend fun forgetLocalRun(workspace: String,id: String) = withContext(Dispatchers.IO) {

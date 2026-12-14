@@ -202,6 +202,7 @@ struct LocalRunsView: View {
     @State private var busy = false
     @State private var notice = ""
     @State private var remove: LocalRun?
+    @State private var revoke: LocalRun?
     @State private var available = false
     @State private var streamNotice = ""
     @State private var runAlerts = false
@@ -280,8 +281,10 @@ struct LocalRunsView: View {
                 Section(run.mode.capitalized + " · " + run.state) {
                     Text(run.prompt)
                     if let grant=run.grant {
-                        Text(grant.agent+" · "+grant.tool+" · "+(run.tool_state ?? (run.active ? "available":"unused")))
+                        Text(grant.agent+" · "+grant.tool+" · "+(run.tool_revoked_at != nil ? "revoked" : (run.tool_state ?? (run.active ? "available":"unused"))))
+                        if let task=run.tool_task_id {Text("Assignment: "+task).font(.caption)}
                         if let invocation=run.tool_invocation {Text(invocation.uuidString).font(.caption)}
+                        if run.canRevokeTool { Button("Revoke unused permission", role:.destructive) { revoke = run }.disabled(busy) }
                     }
                     ForEach(Array((run.knowledge_refs ?? []).enumerated()), id: \.offset) { _, ref in
                         Text(ref.kind + " · " + ref.id.uuidString).font(.caption)
@@ -329,6 +332,10 @@ struct LocalRunsView: View {
                 if let run = remove { remove = nil; Task { await change(run, forget: true) } }
             }
         } message: { Text("The saved prompt and result will be removed if the run has no active dependent work.") }
+        .confirmationDialog("Revoke this unused tool permission?", isPresented: Binding(get:{revoke != nil},set:{if !$0 {revoke=nil}}), titleVisibility:.visible) {
+            Button("Revoke",role:.destructive) { if let run=revoke { revoke=nil; Task { await revokeTool(run) } } }
+            Button("Cancel",role:.cancel) { revoke=nil }
+        }
     }
 
     @MainActor private func followRun() async {
@@ -378,6 +385,11 @@ struct LocalRunsView: View {
             prompt = ""; parent = nil; pendingID = UUID()
             await reload()
         } catch { notice = "Run outcome unavailable. Refresh before changing or retrying the request." }
+    }
+    @MainActor private func revokeTool(_ run:LocalRun) async {
+        busy=true; defer {busy=false}
+        do {try await api.revokeLocalTool(workspace:membership.id,run:run); await reload()}
+        catch {notice="Revocation outcome unavailable. Refresh before retrying."}
     }
     @MainActor private func change(_ run: LocalRun, forget: Bool) async {
         busy = true

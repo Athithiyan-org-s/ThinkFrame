@@ -93,6 +93,11 @@ struct LocalRun: Decodable, Identifiable {
     let grant:LocalToolGrant?
     let tool_state:String?
     let tool_invocation:UUID?
+    let tool_task_id:String?
+    let tool_payload_digest:String?
+    let tool_dispatched_at:String?
+    let tool_revoked_at:String?
+    var canRevokeTool: Bool { active && grant != nil && tool_revoked_at == nil && tool_dispatched_at == nil && (tool_invocation == nil || (tool_task_id != nil && tool_state == "requested")) }
     let policy: LocalPolicy?
     let knowledge_refs: [LocalCitation]?
     let activity: [ObjectiveActivity]?
@@ -111,6 +116,11 @@ struct LocalRun: Decodable, Identifiable {
     func validate(workspace: UUID) throws {
         guard grant?.allowed(policy) ?? true, (tool_invocation==nil)==(tool_state==nil),
               tool_state.map({grant != nil && ["requested","returned","rejected"].contains($0)}) ?? true,
+              (tool_task_id == nil) == (tool_payload_digest == nil),
+              tool_task_id.map({ $0.range(of:"^[a-z][a-z0-9_-]{0,23}$",options:.regularExpression) != nil }) ?? true,
+              tool_payload_digest.map({ $0.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil }) ?? true,
+              tool_dispatched_at == nil || tool_task_id != nil,
+              tool_revoked_at == nil || grant != nil,
               policy.map({ $0.valid && mode == "team" }) ?? true,
               id == resource_id, workspace_id == workspace, kind == "local_chat",
               (knowledge_refs?.count ?? 0) <= 6,
@@ -521,6 +531,13 @@ actor NativeAPI {
         let data = try await localRunRequest(workspace: workspace, values: ["operation":"cancel","id":id.uuidString.lowercased()])
         let status = try JSONDecoder().decode(CancelReply.self, from: data).status
         guard ["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"].contains(status) else { throw APIError.invalidResponse }
+    }
+    func revokeLocalTool(workspace: UUID, run: LocalRun) async throws {
+        guard run.canRevokeTool, try await approvalIdentity() == run.actor_id else { throw APIError.invalidResponse }
+        let data = try await localRunRequest(workspace: workspace, values: ["operation":"revoke_tool","id":run.id.uuidString.lowercased(),"consent":true])
+        let row = try JSONDecoder().decode(LocalRun.self, from:data)
+        try row.validate(workspace:workspace)
+        guard row.id == run.id, row.actor_id == run.actor_id, row.prompt == run.prompt, row.grant == run.grant, row.tool_revoked_at != nil else { throw APIError.invalidResponse }
     }
     func forgetLocalRun(workspace: UUID, id: UUID) async throws {
         let data = try await localRunRequest(workspace: workspace, values: ["operation":"forget","id":id.uuidString.lowercased()])

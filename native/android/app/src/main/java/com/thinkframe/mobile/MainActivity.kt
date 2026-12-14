@@ -215,6 +215,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
     var busy by remember(workspace.id) { mutableStateOf(false) }
     var notice by remember(workspace.id) { mutableStateOf("") }
     var remove by remember(workspace.id) { mutableStateOf<LocalRun?>(null) }
+    var revoke by remember(workspace.id) { mutableStateOf<LocalRun?>(null) }
     var streamNotice by remember(workspace.id){mutableStateOf("")}
     var runAlerts by remember(workspace.id){mutableStateOf(false)}
     val notificationContext=LocalContext.current
@@ -340,8 +341,10 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                     Text(run.mode+" · "+run.state,style=MaterialTheme.typography.titleMedium)
                     Text(run.prompt)
                     run.grant?.let { g ->
-                        Text(g.agent+" · "+g.tool+" · "+(run.toolState?:if(run.active)"available" else "unused"))
+                        Text(g.agent+" · "+g.tool+" · "+(if(run.toolRevoked!=null)"revoked" else run.toolState?:if(run.active)"available" else "unused"))
+                        run.toolTask?.let{Text("Assignment: "+it)}
                         run.invocation?.let{Text(it)}
+                        if(run.canRevokeTool) OutlinedButton({revoke=run},enabled=!busy){Text("Revoke unused permission")}
                     }
                     run.answer?.let { SelectionContainer { Text(it) } }
                     run.citations.forEach { Text(it) }
@@ -371,6 +374,16 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                 }
             }
         }
+    }
+    revoke?.let { run ->
+        AlertDialog(onDismissRequest={revoke=null},title={Text("Revoke unused tool permission?")},
+            dismissButton={TextButton({revoke=null}){Text("Cancel")}},
+            confirmButton={TextButton({revoke=null;scope.launch {busy=true
+                try{api.revokeLocalTool(workspace.id,run);reload()}
+                catch(e:kotlinx.coroutines.CancellationException){throw e}
+                catch(_:Exception){notice="Revocation outcome unavailable; refresh."}
+                finally{busy=false}
+            }}){Text("Revoke")}})
     }
     remove?.let { run ->
         AlertDialog(onDismissRequest={remove=null},title={Text("Forget this local run?")},
