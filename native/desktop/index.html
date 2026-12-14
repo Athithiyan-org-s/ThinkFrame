@@ -5,6 +5,31 @@
 <main>
   <h1>ThinkFrame</h1>
   <p>Your AI workspace</p>
+  <details id="desk">
+    <summary>Native workspace</summary>
+    <p id="desk-host" class="hint">Checking the desktop API…</p>
+    <p id="desk-status" role="status"></p>
+    <fieldset id="desk-controls" disabled>
+      <div id="desk-signin">
+        <label>Email<input type="email" autocomplete="username" id="desk-email"></label>
+        <label>Password<input type="password" id="desk-password" autocomplete="current-password"></label>
+        <label><input type="checkbox" id="desk-persist"> Store the rotating session in the OS keyring</label>
+        <div class="actions"><button id="desk-login">Sign in</button><button id="desk-resume">Resume saved session</button></div>
+      </div>
+      <button id="desk-logout">Sign out and clear saved session</button>
+      <div id="desk-account" hidden>
+        <label>Workspace<select id="desk-space"></select></label>
+        <button id="desk-refresh">Reload workspaces</button>
+        <label>View<select id="desk-tab">
+          <option>Objectives</option><option>Local chat</option><option>Activity</option><option>Approvals</option>
+          <option>Knowledge</option><option>Workflows</option><option>Studios</option>
+          <option>Marketplace</option><option>Private media</option><option>Administration</option>
+        </select></label>
+        <div id="desk-page"></div>
+        <div id="desk-result" aria-live="polite"></div>
+      </div>
+    </fieldset>
+  </details>
   <p id="status" role="status">Checking workspace configuration…</p>
   <label for="surface">Destination</label>
   <select id="surface"><option value="home">Workspace</option><option value="local">Local AI and runs</option>
@@ -61,7 +86,7 @@
   </section>
   <section aria-labelledby="draft-title">
     <h2 id="draft-title">Local text draft</h2>
-    <p class="hint">Open a text, Markdown or CSV file up to 32 KiB with the system file chooser. Its contents stay in this launcher until you manually copy them. Nothing is uploaded, executed or stored.</p>
+    <p class="hint">Open a text, Markdown or CSV file up to 32 KiB with the system file chooser. Import stays local. You can copy text to the native knowledge editor and explicitly submit it.</p>
     <label for="file">Choose a local file</label>
     <input id="file" type="file" accept=".txt,.md,.markdown,.csv,text/plain,text/markdown,text/csv">
     <p id="file-status" role="status">No file selected.</p>

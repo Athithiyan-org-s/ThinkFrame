@@ -1,0 +1,335 @@
+import {invoke} from "@tauri-apps/api/core";
+
+type Row = Record<string,any>;
+const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
+const controls=byId<HTMLFieldSetElement>("controls"),status=byId("status");
+const space=byId<HTMLSelectElement>("space"),tab=byId<HTMLSelectElement>("tab");
+const page=byId("page"),output=byId("result");
+const uuid=()=>crypto.randomUUID();
+let actor="",busy=false;
+
+function text(parent:HTMLElement,value:string,tag="p"){
+  const el=document.createElement(tag);el.textContent=value;parent.append(el);return el;
+}
+function field(label:string,initial="",multi=false){
+  const input=multi?document.createElement("textarea"):document.createElement("input");
+  input.value=initial;input.autocomplete="off";input.spellcheck=false;
+  text(page,label,"label").append(input);return input;
+}
+function select(label:string,values:string[]){
+  const menu=document.createElement("select");
+  for(const name of values)menu.add(new Option(name,name));
+  text(page,label,"label").append(menu);return menu;
+}
+function details(parent:HTMLElement,label:string,value:unknown){
+  const item=document.createElement("details");parent.append(item);
+  text(item,label,"summary");text(item,JSON.stringify(value,null,2),"pre");
+}
+function card(title:string){
+  const panel=document.createElement("article");output.append(panel);text(panel,title,"h3");return panel;
+}
+function download(node:HTMLElement,name:string,data:Blob){
+  const a=document.createElement("a");a.download=name;a.href=URL.createObjectURL(data);
+  node.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+async function action(fn:()=>Promise<void>){
+  if(busy)return;
+  busy=true;controls.disabled=true;status.textContent="Working…";
+  try{
+    await fn();
+    if(status.textContent==="Working…")status.textContent="Updated";
+  }catch{
+    output.replaceChildren();
+    status.textContent="Request unconfirmed. Check session and activity before repeating any action.";
+  }finally{busy=false;controls.disabled=false;}
+}
+function button(node:HTMLElement,label:string,fn:()=>Promise<void>){
+  const b=document.createElement("button");b.type="button";b.textContent=label;
+  b.onclick=()=>void action(fn);node.append(b);
+}
+async function call(resource:string,payload:Row={}):Promise<any>{
+  if(!actor || (!space.value && resource!=="workspaces"))throw Error();
+  return invoke("desktop_request",{actor,resource,workspace:space.value||null,payload});
+}
+function show(data:any){
+  output.replaceChildren();
+  const items=Array.isArray(data)?data:[data];
+  if(!items.length)text(output,"No retained items.");
+  for(const row of items){
+    const panel=card(String(row?.title??row?.name??row?.state??row?.operation??"Workspace record"));
+    text(panel,JSON.stringify(row,null,2),"pre");
+  }
+  button(output,"Export displayed JSON",async()=>download(output,"thinkframe.json",new Blob([JSON.stringify(data,null,2)],{type:"application/json"})));
+}
+function command(label:string,endpoint:string,value:()=>Row){
+  button(page,label,async()=>show(await call(endpoint,value())));
+}
+function runs(rows:Row[],resource:string){
+  output.replaceChildren();
+  if(!rows.length)text(output,"No retained runs.");
+  for(const row of rows){
+    const node=card(row.state+" · "+row.id);
+    if(row.prompt)text(node,row.prompt);
+    const answer=row.answer??row.result?.text;
+    if(answer)text(node,answer,"pre");
+    details(node,"Activity, evidence and usage",row);
+    button(node,"Refresh run",async()=>runs([await call(resource,{operation:"read",id:row.id})],resource));
+    if(["queued","running"].includes(row.state)){
+      button(node,"Cancel run",async()=>show(await call(resource,{operation:"cancel",id:row.id})));
+    }
+    if(resource==="local" && row.grant && !row.tool_revoked_at){
+      button(node,"Revoke tool grant",async()=>show(await call(resource,{operation:"revoke_tool",id:row.id,consent:true})));
+    }
+    for(const grant of row.node_tool_activity??[]){
+      if(grant.state==="available")button(node,"Revoke "+grant.tool+" for "+grant.task_id,async()=>{
+        show(await call("local",{operation:"revoke_node_tool",id:row.id,task_id:grant.task_id,consent:true}));
+      });
+    }
+    if(answer)button(node,"Export answer",async()=>download(node,row.id+".txt",new Blob([answer],{type:"text/plain"})));
+  }
+}
+
+function routes(){
+  const prompt=field("Objective","",true);
+  const choice=select("Available services",["Local only","Both, prefer local","Both, prefer Gemini","Gemini only"]);
+  const source=field("Optional routed run or scheduled occurrence ID");
+  const max=field("Maximum output tokens","256"),cap=field("Optional hosted total ceiling");
+  const delay=field("Delay in seconds","0"),seconds=field("Deadline including delay","300");
+  text(page,"Preview uses workspace services. Review the exact destination, evidence and allocation before authorizing.");
+  async function preview(history:boolean){
+    const endpoint=["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
+    const request={id:uuid(),preference:["local","auto","gemini","gemini"][choice.selectedIndex],
+      ...(history?{}:{objective:prompt.value,source_id:source.value.trim()||undefined,max_output:Number(max.value),
+        seconds:Number(seconds.value),delay:Number(delay.value),aggregate_total_limit:cap.value?Number(cap.value):undefined})};
+    const report=await call(endpoint,{...request,operation:history?"history":"preview"});
+    if(report.id!==request.id || report.actor_id!==actor || report.workspace_id!==space.value)throw Error();
+    output.replaceChildren();
+    if(report.strategy)text(output,report.strategy+" · "+report.reason);
+    for(const r of report.routes??[]){
+      const node=card(r.model+" · "+r.state);
+      text(node,r.reason);if(r.allocation)text(node,r.allocation);
+      details(node,"Deployment and limits",r);
+      if(!r.decision)continue;
+      text(node,r.destination);text(node,r.prompt,"pre");
+      button(node,r.provider==="gemini"?"Authorize this exact Gemini request":"Run locally",async()=>{
+        const result=await call(endpoint,{...request,operation:"submit",decision:r.decision,consent:true});
+        if(result.id!==request.id || result.decision!==r.decision)throw Error();
+        show(result);
+      });
+    }
+    details(output,"Capabilities",report.capabilities);
+    for(const h of report.history){
+      const node=card(h.model+" · "+h.state);
+      text(node,h.id);details(node,"Route history",h);
+      button(node,"Open run",async()=>{
+        const service=h.kind==="gemini_chat"?"gemini":"local";
+        runs([await call(service,{operation:"read",id:h.id})],service);
+      });
+      if(h.state==="succeeded"&&!h.budget?.stopped_at)button(node,"Use in new preview",async()=>{
+        source.value=h.id;prompt.value="";output.replaceChildren();prompt.focus();
+      });
+      if(h.root_id&&!h.budget?.stopped_at)button(node,"Stop all branches",async()=>{
+        if(window.confirm("Stop all local and hosted branches of "+h.root_id+"?"))
+          show(await call(endpoint,{operation:"stop",id:h.root_id,consent:true}));
+      });
+    }
+  }
+  button(page,"Preview routes",()=>preview(false));button(page,"History and resources",()=>preview(true));
+}
+
+function approvals(){
+  button(page,"Load document requests",async()=>{
+    const rows:Row[]=await call("approvals",{operation:"list"});
+    output.replaceChildren();
+    if(!rows.length)text(output,"No document requests.");
+    for(const row of rows){
+      if(row.workspace_id!==space.value || row.action!=="share_document")throw Error();
+      const panel=card(row.title+" · "+row.state);
+      text(panel,JSON.stringify(row,null,2),"pre");
+      const mine=row.requester_id===actor;
+      const actions=mine?(row.state==="approved"?["execute","revoke"]:row.state==="pending"?["revoke"]:[]):row.state==="pending"?["approve","reject"]:[];
+      for(const op of actions)button(panel,op,async()=>{
+        if(window.confirm(op+" this exact document revision?"))show(await call("approvals",{
+          operation:op,id:row.id,content_digest:row.content_digest}));
+      });
+    }
+  });
+}
+
+function market(){
+  const kind=select("Template",["agent","workflow"]),query=field("Search"),offset=field("Offset","0");
+  for(const list of ["catalog","installed"])button(page,"Load "+list,async()=>{
+    const request={kind:kind.value,operation:"installations",action:list,offset:Number(offset.value),query:query.value};
+    const report=await call("library",request);
+    output.replaceChildren();details(output,"Installation history",report.history);
+    if(!report.entries.length)text(output,"No matching templates.");
+    for(const entry of report.entries){
+      const node=card(entry.publication?.title??entry.compatibility);
+      text(node,JSON.stringify(entry,null,2),"pre");
+      for(const option of entry.actions)button(node,option.operation,async()=>{
+        if(!window.confirm("Confirm "+option.operation+" of the displayed version?"))return;
+        show(await call("library",{...request,change:{...option,id:uuid(),copy_id:option.copy_id??uuid(),consent:true}}));
+      });
+    }
+  });
+}
+
+function media(){
+  const prompt=field("Question, prompt or speech text"),seed=field("Seed","0");
+  button(page,"Refresh private media jobs",async()=>{
+    const base={operation:"neural_media"};
+    const view=await call("workflow",{...base,action:"list"});
+    output.replaceChildren();
+    if(!view.deployments.length)text(output,"No available deployments.");
+    for(const route of view.deployments){
+      const node=card(route.family+" · "+route.model);text(node,JSON.stringify(route,null,2),"pre");
+      const vision=route.family==="blip-vqa";
+      const menu=document.createElement("select");
+      if(vision){
+        menu.add(new Option("Choose private upload",""));
+        for(const f of view.sources)menu.add(new Option(f.title+" · "+f.object,f.token));
+        text(node,"Image or sampled MP4","label").append(menu);
+      }
+      button(node,vision?"Analyze selected upload":"Generate privately",async()=>{
+        if(!prompt.value||(vision&&!menu.value))throw Error();
+        show(await call("workflow",{...base,action:"submit",id:uuid(),consent:true,route,
+          source:vision?menu.value:undefined,prompt:prompt.value,seed:Number(seed.value)}));
+      });
+    }
+    for(const job of view.jobs){
+      const node=card(job.route.model+" · "+job.state);
+      text(node,job.id+" · expires "+job.expires_at);details(node,"Receipt",job.receipt);
+      if(job.receipt)button(node,"Download private result",async()=>{
+        const row=(await call("workflow",{...base,action:"read",id:job.id})).jobs[0];
+        if(row.id!==job.id || row.receipt.sha256!==job.receipt.sha256 || row.data.length>699052)throw Error();
+        const bytes=Uint8Array.from(atob(row.data),v=>v.charCodeAt(0));
+        const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
+        const suffix=new Map([["image/png","png"],["video/mp4","mp4"],["audio/wav","wav"],["text/plain","txt"]]).get(row.receipt.mime);
+        if(!suffix||hash!==row.receipt.sha256||bytes.length!==row.receipt.bytes)throw Error();
+        download(node,row.id+"."+suffix,new Blob([bytes],{type:row.receipt.mime}));
+      });
+      const op=["queued","running"].includes(job.state)?"cancel":"erase";
+      button(node,op,async()=>{
+        if(window.confirm(op+" this media job?"))show(await call("workflow",{...base,action:op,id:job.id,consent:op==="erase"}));
+      });
+    }
+  });
+}
+
+function render(){
+  page.replaceChildren();output.replaceChildren();status.textContent="";
+  if(!space.value){text(page,"Select an active membership to continue.");return;}
+  switch(tab.value){
+    case "Objectives":routes();break;
+    case "Local chat":{
+      const prompt=field("Private message","",true),parent=field("Optional previous message ID");
+      button(page,"Send locally",async()=>runs([await call("local",{
+        operation:"submit",mode:"chat",id:uuid(),prompt:prompt.value,parent_id:parent.value.trim()||undefined,
+      })],"local"));
+      button(page,"Recent messages",async()=>runs(await call("local",{operation:"list"}),"local"));
+      break;
+    }
+    case "Activity":{
+      for(const provider of ["local","gemini"])button(page,"Recent "+provider+" runs",async()=>{
+        const rows=await call(provider,{operation:"list"});
+        runs(rows,provider);
+        const count=rows.filter((r:Row)=>["queued","running"].includes(r.state)).length;
+        status.textContent=count+" pending in these results.";
+      });
+      const id=field("Run ID");
+      for(const service of ["local","gemini"])button(page,"Recover "+service+" activity",async()=>{
+        runs([await call(service,{id:id.value,operation:"read"})],service);
+      });
+      break;
+    }
+    case "Approvals":approvals();break;
+    case "Knowledge":{
+      for(const operation of ["documents","ingests","filing","memories"])
+        command(operation,"knowledge",()=>({operation}));
+      const query=field("Query"),collection=field("Collection filter"),method=select("Search method",["text","vector"]);
+      command("Search with citations","knowledge",()=>({operation:"search",query:query.value,
+        collection:collection.value||undefined,method:method.value}));
+      const title=field("Document title"),body=field("Private content","",true);
+      button(page,"Copy local draft into editor",async()=>{body.value=(document.getElementById("draft") as HTMLTextAreaElement).value;});
+      command("Ingest private text","knowledge",()=>({operation:"ingest",id:uuid(),title:title.value,
+        content:body.value,media_type:"text/plain",visibility:"private"}));
+      const days=field("Memory lifetime in days","7");
+      command("Save private memory","knowledge",()=>({operation:"remember",content:body.value,visibility:"private",retention_days:Number(days.value)}));
+      const id=field("Document or memory ID");
+      command("Reindex document","knowledge",()=>({operation:"reindex",document_id:id.value,id:uuid()}));
+      for(const item of ["document","memory"])button(page,"Forget "+item,async()=>{
+        if(window.confirm("Delete this "+item+"?"))show(await call("knowledge",{operation:"forget_"+item,id:id.value}));
+      });
+      break;
+    }
+    case "Workflows":{
+      command("Tool catalog","workflow",()=>({operation:"catalog"}));
+      command("Jobs","workflow",()=>({operation:"list"}));
+      command("Schedules","schedules",()=>({operation:"list"}));
+      const id=field("Workflow job ID");
+      for(const operation of ["progress","read","cancel"])command(operation,"workflow",()=>({operation,id:id.value}));
+      const plan=field("Workflow node array (JSON)","[]",true);
+      command("Submit this plan to the isolated tool worker","workflow",()=>({operation:"submit",id:uuid(),plan:JSON.parse(plan.value)}));
+      break;
+    }
+    case "Studios":{
+      const studio=select("Studio",["research","coding","documents","data","creative"]);
+      const project=field("Project"),title=field("Title"),body=field("Objective or draft","",true);
+      button(page,"Run adaptive local objective",async()=>runs([await call("local",{operation:"submit",
+        id:uuid(),mode:"team",prompt:studio.value+" objective\n"+body.value})],"local"));
+      const id=field("Existing asset ID (blank for new)"),rev=field("Current revision","0");
+      for(const kind of ["artifact","agent","workflow"]){
+        command("List "+kind+" versions","library",()=>({operation:"browse",kind}));
+        command("Save "+kind+" version","library",()=>({operation:"save",kind,id:id.value||uuid(),
+          revision:Number(rev.value),title:title.value,project:project.value,content:kind==="agent"?
+            {objective:body.value,max_output:256}:kind==="workflow"?{plan:JSON.parse(body.value)}:{studio:studio.value,text:body.value}}));
+      }
+      command("Project boards","library",()=>({operation:"board",kind:"artifact",action:"list"}));
+      break;
+    }
+    case "Marketplace":market();break;
+    case "Private media":media();break;
+    case "Administration":{
+      command("Daily activity","capacity",()=>({}));
+      command("Usage and reserved resources","capacity",()=>({scope:"capacity",timeline:true}));
+      command("Internal subscription and invoices","billing",()=>({}));
+      break;
+    }
+  }
+}
+
+async function memberships(){
+  const previous=space.value;
+  space.replaceChildren();render();
+  const reply=await call("workspaces");
+  for(const row of reply.workspaces){
+    space.add(new Option((row.workspaces?.name??row.workspace_id)+" · "+row.role,row.workspace_id));
+  }
+  if(reply.workspaces.some((r:Row)=>r.workspace_id===previous))space.value=previous;
+  render();
+}
+space.onchange=render;tab.onchange=render;
+page.oninput=()=>{if(tab.value!=="Private media")output.replaceChildren();};
+byId("refresh").onclick=()=>void action(memberships);
+for(const mode of ["login","resume"])byId(mode).onclick=()=>void action(async()=>{
+  const password=byId<HTMLInputElement>("password");
+  const payload=mode==="login"?{email:byId<HTMLInputElement>("email").value.trim(),password:password.value,
+    remember:byId<HTMLInputElement>("persist").checked}:{};
+  password.value="";
+  const result=await invoke<{actor:string}>("desktop_auth",{action:mode,...payload});
+  actor=result.actor;
+  byId("account").hidden=false;byId("signin").hidden=true;
+  await memberships();
+});
+byId("logout").onclick=()=>void action(async()=>{
+  actor="";space.replaceChildren();page.replaceChildren();output.replaceChildren();
+  byId("account").hidden=true;byId("signin").hidden=false;
+  byId<HTMLInputElement>("email").value="";byId<HTMLInputElement>("password").value="";
+  const result=await invoke<{cleared:boolean;revoked:boolean}>("desktop_auth",{action:"logout"});
+  status.textContent=(result.revoked?"Session revoked.":"Server revocation unconfirmed.")+
+    (result.cleared?" Saved desktop session cleared.":" Keyring removal unconfirmed.");
+});
+invoke<{auth:string;api:string}>("desktop_auth",{action:"configuration"}).then(origins=>{
+  byId("host").textContent="Auth · "+origins.auth+" · API · "+origins.api;
+  controls.disabled=false;
+}).catch(()=>{byId("host").textContent="Configure the desktop HTTPS API, Supabase origin and public Auth key to use native controls.";});
