@@ -49,3 +49,5 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 
 - `20261214019000_gemini_consent_boundary.sql` — requires explicit, manifest-bound user consent at the final hosted Gemini effect boundary even when operator capacity controls are disabled; revokes legacy direct write RPCs and restricts the old turn RPC to read-only thread pagination.
 - `20261214020000_hosted_sibling_admission.sql` — prepares a default-off, operator-only two-sibling batch policy with exact per-child consent, transaction-bound enqueue authorization, shared root output budget, per-scope effect capacity, durable sibling lineage and independent receipts. No migration was applied.
+
+- `20261214021000_local_mixed_objective.sql` — prepared only. Private per-node grants and receipts reuse durable local jobs, scoped activity and the existing worker fence. Requires the preceding bound grant and checkpoint migrations; upgrade all readers and workers together. No migration application performed.

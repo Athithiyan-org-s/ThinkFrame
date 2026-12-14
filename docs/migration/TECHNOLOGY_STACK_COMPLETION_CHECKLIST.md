@@ -503,3 +503,7 @@ S3/S5/S7: c12228c adds 20261214018000, operator-only time-limited capacity polic
 ### Hosted effect consent and bounded sibling admission · 2026-12-14
 
 Source now enforces exact user consent at submission and effect dispatch, independent provider/model/workspace/user quotas, operator-only capacity limits, and a default-off two-sibling batch with separate per-child consent and durable lineage. Normal one-in-flight admission remains unchanged. No migrations, tests, builds, CI or runtime acceptance were performed. Next source unit: append-only per-node pure-tool grants for interleaved local model/tool DAG execution.
+
+### AAI-06/08 explicit local model/tool graph clients · 2026-12-14
+
+S4/S5/S7: Explicit human-authored local model/tool graphs now have up to three prerequisite nodes plus synthesis, per-task one-use pure-tool permissions over the original input, fenced dispatch and durable receipt recovery, and individual revocation in Next.js, Python web, SwiftUI and Compose. Migration 20261214021000 is prepared only; acceptance and broader external effects remain open. Source commits 73c40f1, b7ea4d1, cf216bc, 9170781 and 2696b54. No checks or migration application performed; verified counts unchanged.

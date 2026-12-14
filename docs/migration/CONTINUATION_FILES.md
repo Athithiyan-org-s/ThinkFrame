@@ -1496,3 +1496,36 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## 412fd0d Add default-off hosted sibling admission
 
 - `supabase/migrations/20261214020000_hosted_sibling_admission.sql`
+
+## 73c40f1 Explicit local graphs and per-node grants
+
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/tool_registry.py`
+- `supabase/migrations/20261214021000_local_mixed_objective.sql`
+
+## b7ea4d1 Web graph and durable receipt recovery
+
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/local_run_worker.py`
+- `supabase/migrations/20261214021000_local_mixed_objective.sql`
+- `apps/web/src/lib/local-ai.ts`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/local-workspace.tsx`
+
+## cf216bc SwiftUI
+
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## 9170781 Compose
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+
+## 2696b54 Python web
+
+- `apps/core-api/web_ai.py`
