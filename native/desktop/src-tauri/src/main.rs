@@ -61,6 +61,11 @@ async fn open_workspace(window: WebviewWindow, app: AppHandle, surface: Option<S
         Some("activity") => "/app/activity",
         Some("models") => "/app/models",
         Some("team") => "/app/team",
+        Some("agent-teams") => "/app/agent-teams",
+        Some("workspaces") => "/app/workspaces",
+        Some("ai-settings") => "/app/ai-settings",
+        Some("profile") => "/app/profile",
+        Some("account-settings") => "/app/account-settings",
         Some("settings") => "/app/settings",
         _ => return Err("Unsupported workspace surface".into()),
     };

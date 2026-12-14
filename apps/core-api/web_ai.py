@@ -22,7 +22,7 @@ TERMINAL = {"succeeded", "failed", "cancelled", "reconciliation_required"}
 STATES = TERMINAL | {"queued", "running"}
 PROVIDERS = ("gemini", "openrouter", "groq", "deepseek")
 MODALITIES = ("text", "image", "audio", "video", "file", "embeddings", "rerank", "speech", "transcription", "decisions")
-FEATURES = {"creative": "Creative", "integrations": "Integrations", "research": "Research", "coding": "Coding", "documents": "Documents", "data": "Data analysis", "chat": "Chat", "compare": "Compare", "agents": "Agent Studio", "agent-teams": "Agent teams", "workflows": "Workflows", "approvals": "Approvals", "local-ai": "Local AI", "gemini-chat": "Gemini chat", "gemini-compare": "Gemini comparison", "gemini-agents": "Gemini Agent Studio", "gemini-context": "Gemini private context", "knowledge": "Knowledge and memory", "ai-settings": "Gemini connection", "activity": "Workspace activity", "usage": "Workspace usage", "team": "Workspace team", "settings": "Workspace settings"}
+FEATURES = {"media":"Private media", "creative": "Creative", "integrations": "Integrations", "research": "Research", "coding": "Coding", "documents": "Documents", "data": "Data analysis", "chat": "Chat", "compare": "Compare", "agents": "Agent Studio", "agent-teams": "Agent teams", "workflows": "Workflows", "approvals": "Approvals", "local-ai": "Local AI", "gemini-chat": "Gemini chat", "gemini-compare": "Gemini comparison", "gemini-agents": "Gemini Agent Studio", "gemini-context": "Gemini private context", "knowledge": "Knowledge and memory", "ai-settings": "Gemini connection", "activity": "Workspace activity", "usage": "Workspace usage", "team": "Workspace team", "settings": "Workspace settings"}
 
 
 def e(value: object) -> str:
@@ -146,7 +146,7 @@ def gemini_status(value):
     return row
 
 
-def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_value, read_form, redirect, invoke_local_stream=None):
+def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_value, read_form, redirect, invoke_local_stream=None, storage_transport=None):
     streams = RunStreams()
 
     async def access(request, workspace_id, *, admin=False):
@@ -728,6 +728,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     # are not accepted by this UI or the underlying registry.
     def workflows_enabled():
         return enabled('THINKFRAME_WORKFLOWS_ENABLED') and enabled('THINKFRAME_RUST_TOOLS_ENABLED')
+
+    from web_media import install_media
+    install_media(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
+                  read_form=read_form,redirect=redirect,csrf_value=csrf_value,
+                  workflows_enabled=workflows_enabled,transport=storage_transport)
 
     async def workflow_read(session, workspace, identifier):
         result = bound(await invoke(session, 'POST', '/v1/workflows',
