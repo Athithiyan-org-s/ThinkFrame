@@ -407,10 +407,21 @@ def make_handler(rpc,store,worker_id):
                 settle_prompt=settle_prompt if saved.mode=="registered" else None,
                 uncertain_prompt=uncertain_prompt if saved.mode=="registered" else None,
                 explicit_plan=explicit, execute_tool_node=execute_node if explicit else None)
-            if (saved.mode=="registered"
-                    and (result.total_prompt_tokens>reserved_input_tokens
-                         or result.total_completion_tokens>reserved_output_tokens)):
-                raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
+            if saved.mode=="registered":
+                if (result.total_prompt_tokens>reserved_input_tokens
+                        or result.total_completion_tokens>reserved_output_tokens):
+                    raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
+                final_budget=json.loads(await rpc("read_local_prompt_budget",binding))
+                if (not isinstance(final_budget,dict) or final_budget.get("available") is not True
+                        or final_budget.get("run_input_reserved")!=reserved_input_tokens
+                        or final_budget.get("run_output_reserved")!=reserved_output_tokens
+                        or type(final_budget.get("root_input_remaining")) is not int
+                        or type(final_budget.get("root_output_remaining")) is not int
+                        or final_budget["root_input_remaining"]<0
+                        or final_budget["root_output_remaining"]<0
+                        or result.total_prompt_tokens>final_budget.get("run_input_reserved",0)
+                        or result.total_completion_tokens>final_budget.get("run_output_reserved",0)):
+                    raise JobFailure("LOCAL_ROOT_BUDGET_RECONCILIATION_FAILED")
         except WorkerUnavailable:
             # The fenced checkpoint may have committed before transport failed.
             # Leave the existing lease eligible for bounded recovery.
