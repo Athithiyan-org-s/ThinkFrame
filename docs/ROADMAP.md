@@ -192,3 +192,12 @@ See [durable provider health](PHASE06_DURABLE_PROVIDER_HEALTH.md) for the
 revision-checked store, concurrency and restart evidence. The combined
 candidate preserves the #73 single-read reconciliation of ambiguous writes;
 no replay or live probing is enabled.
+
+
+## Exact loaded-tokenizer route preview · 2026-12-14
+
+Source commits `741dc86f14f7c2209048e508d930540b8af69130` and `4992ed1444c3acd7e4e8dc3c646ceba4904e90b4`.
+
+Registered route preview now uses the authenticated non-generative `/v1/chat/completions/input_tokens` endpoint with the exact reviewed user-message shape. It rechecks the exact active route and complete loaded `ContextProfile` before and after tokenization. Missing counts block eligibility; no UTF-8 byte estimate fallback is used. The exact count participates in the route decision digest and effective-context/output comparison. Existing migrations 49000 and 55000 remain authoritative; no migration was added. Existing clients already display context state and input/output/remaining capacity.
+
+This closes route-preview byte estimation only. Later planner, knowledge, tool and specialist prompt compositions still require exact dispatch-time accounting. Broader adaptive graph expansion and cross-engine recovery remain open. No tests, builds, lint, type checks, manual CI inspection or validation were run.
