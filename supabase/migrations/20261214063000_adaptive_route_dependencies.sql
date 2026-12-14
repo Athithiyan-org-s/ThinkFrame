@@ -11,6 +11,8 @@ declare
   ids text[]:='{}';
   node_id text;
   dependency text;
+  referenced text[]:='{}';
+  expected_sinks text[];
   n integer;
   i integer:=0;
   cap integer;
@@ -45,12 +47,15 @@ begin
       if jsonb_array_length(node->'after')=1 then
         dependency:=node->'after'->>0;
         if dependency is null or not dependency=any(ids) then return null; end if;
+        referenced:=array_append(referenced,dependency);
       end if;
       ids:=array_append(ids,node_id);
       if node->>'action'='local' then branch_local:=branch_local+768+cap; end if;
     else
+      expected_sinks:=array(select value from unnest(ids) with ordinality x(value,ordinal)
+        where not value=any(referenced) order by ordinal);
       if node_id<>'finish' or node->>'action' is distinct from 'local' or cap>256
-        or node->'after'<>to_jsonb(ids) or branch_local+768+cap>5120 then return null; end if;
+        or node->'after'<>to_jsonb(expected_sinks) or branch_local+768+cap>5120 then return null; end if;
     end if;
   end loop;
   return plan;
@@ -137,7 +142,12 @@ begin
       dependency_id:=p_root;
       if final_node then
         dependencies_ready:=branches_ready;
-        dependency_id:=first_leg;
+        dependency_name:=node->'after'->>0;
+        select l.id into dependency_id from private.route_legs l
+          where l.root_id=p_root and l.graph_node=dependency_name;
+        if dependency_id is null or private.route_source(p_workspace,actor,dependency_id) is null then
+          dependencies_ready:=false;
+        end if;
       elsif jsonb_array_length(node->'after')=1 then
         dependency_name:=node->'after'->>0;
         select l.id into dependency_id from private.route_legs l
@@ -159,8 +169,8 @@ begin
       nodes:=nodes||jsonb_build_array(node||jsonb_build_object(
         'job_id',leg,'state',node_state,'ready',node_ready,
         'source_id',dependency_id,
-        'dependency_node',case when final_node then null else node->'after'->>0 end,
-        'join_released',final_node and jsonb_array_length(plan->'tasks')>2));
+        'dependency_node',node->'after'->>0,
+        'join_released',final_node and jsonb_array_length(node->'after')>1));
     end loop;
   end if;
   return jsonb_build_object('workspace_id',p_workspace,'actor_id',actor,'id',p_root,
