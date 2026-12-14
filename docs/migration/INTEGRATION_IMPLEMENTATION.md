@@ -666,3 +666,13 @@ GitHub confirmed PR #90 at `5449a963746388e959fb25cf1f7cc39a2efe37bf`. The [file
 - [ ] Next extend bounded private media transformations through the private job and receipt path. Continue adaptive placement, safe fallback, enterprise controls, specialist scheduling, native parity and the remaining roadmap. Live model and hardware availability, credential activation and signed external evidence are separate.
 
 No validation commands or hosted migrations run. Acceptance, activation and deployment pending.
+
+## Private processing checkpoint
+
+GitHub confirmed PR #90 at `d1f0d198b2e456ba61bb594e164a120bad2afcd8`. See the [file ledger](CONTINUATION_FILES.md), [first replay prerequisite](#migration-replay-prerequisite) and [processing limits](../architecture/COMPUTE_ROUTING.md#private-file-processing).
+
+- [x] `473eb3b` adds fixed offline transformations and Stable Diffusion image editing. Prepare 20261214051000 after 50000 for the broader private file selection and source lock. `c896eef` makes accepted input types and operations available to the five clients.
+- [x] `634a518` prepares 52000 after 51000 and adds private input digests and authorized full-text search. `d1f0d19` completes mobile search and adds desktop text, PNG and WAV review. Deploy the updated worker and API together. Receipts issued before migration have no newly attested input digest.
+- [ ] Continue the operational exporter in apps/core-api/worker_observability.py and ops_dashboard.py for queue and accelerator lease visibility. Continue caption handling, richer adaptive placement, governance and the remaining parity gaps. Desktop video export is available. Inline Tauri video playback remains open.
+
+No validation commands or hosted migrations run. Runtime acceptance pending. Activation requires local Storage and media workers, an approved immutable processor or model registry and hardware within the selected limits. No deployment, hosted generation or paid service activation.

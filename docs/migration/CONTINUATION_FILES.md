@@ -1992,3 +1992,36 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `services/model-training/Dockerfile.promotion`
 - `services/model-training/change_registry.py`
 - `services/model-training/select_bundle.py`
+
+## 473eb3b Process private images, audio and clips offline and support reviewed image-to-image diffusion
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/neural_media.py`
+- `apps/core-api/neural_worker.py`
+- `services/model-training/Dockerfile.neural`
+- `services/model-training/media_codec.py`
+- `services/model-training/neural.py`
+- `supabase/migrations/20261214051000_private_media_transforms.sql`
+
+## c896eef Select compatible private media and offline operations in web and native clients
+- `apps/core-api/web_media.py`
+- `apps/web/src/components/app-shell/neural-panel.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NeuralMedia.kt`
+- `native/apple/Sources/NeuralMedia.swift`
+- `native/desktop/src/workspace.ts`
+
+## 634a518 Bind input digests to private media receipts and search retained visual answers without a shadow index
+- `apps/core-api/neural_media.py`
+- `apps/core-api/neural_worker.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/web_media.py`
+- `apps/web/src/components/app-shell/neural-panel.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `native/desktop/src/workspace.ts`
+- `supabase/migrations/20261214052000_media_provenance.sql`
+
+## d1f0d19 Expose reviewed input provenance, media search and local playback in native workspaces
+- `apps/core-api/neural_media.py`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NeuralMedia.kt`
+- `native/apple/Sources/NeuralMedia.swift`
+- `native/desktop/src/workspace.ts`

@@ -61,3 +61,18 @@ Use 20261214048000–50000 in sequence after reviewed turns. Apply the documente
 With access to both services, choose a completed routed branch, set preference to local and set `join_released` to true on both preview and submission. Only retained, successful releases under the same parent and root qualify. The newest three eligible siblings are included. The preview displays the actual excerpts and IDs. A changed set requires a new decision. Joined excerpts are never sent directly to Gemini. A subsequent transfer of the local answer needs independent review. No replay when an input becomes unavailable.
 
 See the [inventory handoff](../../services/model-training/README.md#inventory-changes) for non-activating registration, scope restriction and retirement.
+
+## Private file processing
+
+Migrations 20261214051000 and 52000 extend the existing local media job and its service-only publication boundary. Keep the neural generator disconnected. Use matching registry digests on the API, broker and generator. Input is a caller-owned current Storage version up to 4 MiB. Output is a private artifact up to 512 KiB for up to 24 hours. Results include a digest of the input bytes, the version token, operation and output digest. The broker checks the upload around execution and publication locks the source object. Searching uses PostgreSQL simple full-text matching on titles, operations, prompts and released BLIP answers. It only considers current successful private results, without a second index of erased text.
+
+For an isolated CPU codec deployment, register each desired family under model `thinkframe-codec` with device `cpu`, an operator revision, workspace, memory budget and the SHA-256 of the packaged `services/model-training/media_codec.py`. Pin and approve the container image separately. The broker advertises a deployment only after the disconnected service recognizes it. These operations take seed zero and a fixed preset obtained from the API.
+
+| Family | Supported output |
+| --- | --- |
+| image-filter | PNG up to 384 pixels per side, crop, resize, rotation, grayscale, contrast or reflection |
+| audio-filter | First ten seconds at most, mono 16 kHz WAV, normalization, fade or soundtrack extraction |
+| video-frame | 192 pixel square PNG from 0, 1 or 3 seconds |
+| video-clip | Silent 192 pixel square MP4, 8 fps, first or second three seconds or first six seconds |
+
+Only streamable supported containers can be decoded. A missing stream, incompatible file or oversized output fails without substitution. To enable `stable-edit`, separately approve a compatible StableDiffusionPipeline deployment with its safety checker, pinned manifest and workspace grant. It conditions on a private still image fitted to 320 by 320 and the approved text with strength 0.55. It requires a seed and remains separate from ordinary filters. No hosted media destination is enabled.
