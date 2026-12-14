@@ -173,7 +173,7 @@ async def consume(workspace, host, address, key, effect=None, receipt_key=None):
         timestamp = str(int(time.time()))
         signed = (timestamp + "." + str(identifier) + ".").encode() + data
         headers = {
-            "Host": host, "Content-Type":"application/json", "Idempotency-Key":str(identifier),
+            "Host": host, "Content-Type":"application/json", "Accept-Encoding":"identity", "Idempotency-Key":str(identifier),
             "X-ThinkFrame-Time":timestamp, "X-ThinkFrame-Signature":hmac.digest(key, signed, "sha256").hex(),
         }
         binding = job.get("binding_digest")

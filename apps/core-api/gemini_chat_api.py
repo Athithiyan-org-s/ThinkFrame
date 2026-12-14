@@ -141,10 +141,14 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                                 # charges the actual worker profile at claim and dispatch.
                                 try:
                                     profile=profile_for(root.model_id)
-                                    pending=view.get("siblings",{}).get("children") or [view["next"]]
-                                    bound=profile.input_tokens_upper_bound*len(pending)
-                                    available=(token_budget.input_charged+bound<=token_budget.input_limit
-                                        and token_budget.total_charged+bound+sum(p["max_output"] for p in pending)<=token_budget.total_limit)
+                                    def fits(pending):
+                                        bound=profile.input_tokens_upper_bound*len(pending)
+                                        return (token_budget.input_charged+bound<=token_budget.input_limit
+                                            and token_budget.total_charged+bound+sum(p["max_output"] for p in pending)<=token_budget.total_limit)
+                                    available=fits([view["next"]])
+                                    siblings=view.get("siblings")
+                                    if siblings and not fits(siblings["children"]):
+                                        view.pop("siblings",None)
                                 except (OSError,ValueError,KeyError,TypeError):
                                     available=False
                             if not available:

@@ -1555,3 +1555,22 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `compose.external-actions.yaml`
 - `infra/terraform/local/delivery.tf`
 - `docs/architecture/EXTERNAL_ACTION_RECEIVERS.md`
+
+## 38e5bf4 Shared hosted token accounting
+
+- `supabase/migrations/20261214023000_hosted_objective_token_budget.sql`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/offline_api.py`
+
+## 0c82601 Hosted token budget clients
+
+- `apps/web/src/lib/gemini-chat.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/core-api/web_ai.py`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/GeminiView.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+
+This checkpoint also preserves individual-child admission when a sibling pair does not fit, Apple stop controls when budget-blocked, and identity-encoded delivery receipts.

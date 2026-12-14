@@ -221,7 +221,7 @@ struct GeminiView: View {
                         }.disabled(busy)
                     }
                     if (view.reason == nil || view.reason == "budget_unavailable") && (["ready", "waiting"].contains(view.status) ||
-                        view.local_outcome == "pending" || view.local_job != nil) {
+                        view.reason == "budget_unavailable" || view.local_outcome == "pending" || view.local_job != nil) {
                         Button("Stop objective permanently", role:.destructive) {
                             Task { await openObjective(view.root_id, stop:true) }
                         }.disabled(busy)
