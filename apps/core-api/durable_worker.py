@@ -14,10 +14,10 @@ import httpx
 from worker_observability import WorkerMetrics, metrics_listener
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-JobKind = Literal["chat_response", "comparison", "agent_run", "knowledge_ingest", "team_run", "workflow_run", "local_chat", "gemini_chat", "local_speech"]
+JobKind = Literal["chat_response", "comparison", "agent_run", "knowledge_ingest", "team_run", "workflow_run", "local_chat", "gemini_chat", "local_speech","neural_media"]
 JobState = Literal["queued", "running", "succeeded", "failed", "cancelled", "reconciliation_required"]
 Rpc = Callable[[str, dict[str, object]], Awaitable[bytes]]
-KINDS = {"chat_response", "comparison", "agent_run", "knowledge_ingest", "team_run", "workflow_run", "local_chat", "gemini_chat", "local_speech"}
+KINDS = {"chat_response", "comparison", "agent_run", "knowledge_ingest", "team_run", "workflow_run", "local_chat", "gemini_chat", "local_speech","neural_media"}
 
 
 class WorkerUnavailable(Exception):

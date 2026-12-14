@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 private val roles=listOf("admin","manager","member")
 private val kinds=listOf("chat_response","comparison","agent_run","knowledge_ingest","team_run",
-    "workflow_run","local_chat","gemini_chat","local_speech")
+    "workflow_run","local_chat","gemini_chat","local_speech","neural_media")
 internal data class Rule(val role:String,val kind:String)
 
 internal fun restrictions(rows:List<JSONObject>):Set<Rule>{

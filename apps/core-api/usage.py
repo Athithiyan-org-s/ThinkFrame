@@ -262,7 +262,7 @@ class Restriction(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["admin","manager","member"]
     kind: Literal["chat_response","comparison","agent_run","knowledge_ingest","team_run",
-                  "workflow_run","local_chat","gemini_chat","local_speech"]
+                  "workflow_run","local_chat","gemini_chat","local_speech","neural_media"]
 
 
 class RolePolicyRequest(BaseModel):
@@ -270,13 +270,13 @@ class RolePolicyRequest(BaseModel):
     workspace_id: UUID
     scope: Literal["roles"]
     revision: int | None = Field(strict=True,default=None,ge=0,le=2147483646)
-    restrictions: list[Restriction] | None = Field(default=None,max_length=27)
+    restrictions: list[Restriction] | None = Field(default=None,max_length=30)
 
 
 class RoleChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int
-    restrictions: list[Restriction] = Field(max_length=27)
+    restrictions: list[Restriction] = Field(max_length=30)
     changed_at: str
     changed_by: UUID | None
 
@@ -286,7 +286,7 @@ class RolePolicy(BaseModel):
     workspace_id: UUID
     revision: int
     can_edit: bool
-    restrictions: list[Restriction] = Field(max_length=27)
+    restrictions: list[Restriction] = Field(max_length=30)
     history: list[RoleChange] = Field(max_length=10)
 
 

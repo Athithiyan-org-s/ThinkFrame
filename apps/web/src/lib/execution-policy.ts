@@ -14,10 +14,10 @@ export const capacityReport=read.extend({
   history:z.array(z.object({...ceilings,changed_at:z.string(),changed_by:id.nullable()}).strict()).max(10),
 }).strict();
 export type CapacityReport=z.infer<typeof capacityReport>;
-export const jobKinds=['gemini_chat','local_chat','knowledge_ingest','workflow_run','local_speech',
+export const jobKinds=['gemini_chat','local_chat','knowledge_ingest','workflow_run','local_speech','neural_media',
   'chat_response','comparison','agent_run','team_run'] as const;
 export const governedRoles=['admin','manager','member'] as const;
-const restrictions=z.array(z.object({role:z.enum(governedRoles),kind:z.enum(jobKinds)}).strict()).max(27);
+const restrictions=z.array(z.object({role:z.enum(governedRoles),kind:z.enum(jobKinds)}).strict()).max(30);
 const roles=read.extend({scope:z.literal('roles')});
 export const roleReport=read.extend({
   revision:count,restrictions,can_edit:z.boolean(),

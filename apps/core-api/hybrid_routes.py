@@ -53,6 +53,13 @@ def media_capabilities(workspace, local):
         ("Semantic search", "text", "embedding", local and semantic_enabled()),
         ("Sandbox tools", "typed input", "receipt", local and tools_enabled()),
     ]
+    from neural_media import deployments, MIME
+    neural = deployments(workspace) if storage else []
+    for family,mime in MIME.items():
+        matches=[r for r in neural if r.family==family]
+        features.extend((family+" · "+r.model+" "+r.revision+" on "+r.device,"text",mime,True) for r in matches)
+        if not matches:
+            features.append((family,"text",mime,False))
     return [dict(name=name, input=i, output=o, state="configured" if ready else "unavailable",
                  reason="Separate job and permission required" if ready else "Required local service disabled")
             for name, i, o, ready in features] + [
