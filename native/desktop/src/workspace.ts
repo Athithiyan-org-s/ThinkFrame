@@ -228,6 +228,20 @@ function media(){
         const panel=document.createElement("div");node.append(panel);
         const blob=new Blob([bytes],{type:row.receipt.mime});
         if(suffix==="txt")text(panel,new TextDecoder("utf-8",{fatal:true}).decode(bytes),"pre");
+        if(suffix==="mp4"){
+          const player=document.createElement("video");
+          player.controls=true;player.playsInline=true;player.preload="metadata";
+          player.setAttribute("aria-label","Verified private video result");
+          player.style.maxWidth="100%";player.style.maxHeight="420px";
+          const objectUrl=URL.createObjectURL(blob);player.src=objectUrl;
+          panel.append(player);
+          const cleanup=()=>{player.pause();player.removeAttribute("src");player.load();URL.revokeObjectURL(objectUrl);};
+          const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();cleanup();}});
+          observer.observe(output,{childList:true,subtree:true});
+          player.addEventListener("emptied",()=>observer.disconnect(),{once:true});
+          panel.addEventListener("remove",cleanup,{once:true});
+          (panel as HTMLElement & {disposeVideo?:()=>void}).disposeVideo=()=>{observer.disconnect();cleanup();};
+        }
         if(suffix==="png"){
           const image=new Image();image.alt="Private result";
           image.src="data:image/png;base64,"+row.data;panel.append(image);
@@ -248,7 +262,10 @@ function media(){
           });
         }
         button(panel,"Download private result",async()=>download(panel,row.id+"."+suffix,blob));
-        button(panel,"Close result",async()=>panel.remove());
+        button(panel,"Close result",async()=>{
+          (panel as HTMLElement & {disposeVideo?:()=>void}).disposeVideo?.();
+          panel.remove();
+        });
       });
       const op=["queued","running"].includes(job.state)?"cancel":"erase";
       button(node,op,async()=>{

@@ -2031,3 +2031,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - apps/core-api/ops_dashboard.py — severity-bearing queue, lease, specialist, Gemini ambiguity and exporter alerts; explicit operator actions; deduplicated lifecycle transitions; bounded 64-event history; five-minute per-alert local journal cooldown with immediate clear notifications; authenticated severity/action API projection; reserved-versus-occupied resource labels.
 - supabase/migrations/20261214053000_worker_pressure.sql — existing aggregate pressure contract consumed by the dashboard; no migration change in this increment.
 - Runtime provider credential/quota readiness and physical utilization are deliberately not inferred where the source contract does not provide those measurements.
+
+
+## Tauri inline playback of verified private video results
+- `native/desktop/src/workspace.ts` — renders verified MP4 receipts with an inline controls-enabled video player using a temporary object URL; revokes media resources when the result panel closes or is removed.
