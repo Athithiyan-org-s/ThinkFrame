@@ -44,7 +44,7 @@ begin
   end if;
   if p_action='submit' then
     if p_consent is distinct from true or p_model is null or p_model !~ '^[a-f0-9]{64}$'
-      or p_path is null or p_path !~ '[.](wav|aiff)' then raise exception 'Invalid speech request' using errcode='22023'; end if;
+      or p_path is null or p_path !~ '[.](wav|aiff)$' then raise exception 'Invalid speech request' using errcode='22023'; end if;
     perform pg_advisory_xact_lock(hashtextextended(p_workspace::text||actor::text,313));
     select b.id,b.version into o from storage.objects b join private.media_slots s on s.path=b.name
       where s.workspace_id=p_workspace and s.actor_id=actor and b.owner_id=actor::text

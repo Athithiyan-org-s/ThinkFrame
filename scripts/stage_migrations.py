@@ -5,11 +5,15 @@ from pathlib import Path
 import shutil
 
 SOURCE = Path(__file__).resolve().parents[1] / "supabase"
-REPAIRS = {
+HISTORICAL_REPAIRS = {
     "20261214028000_private_media_formats.sql": (
         "e36f4e3913f827457b0db03fb1dff86ba4fbfe74", "20261214042000_private_formats_repair.sql"),
     "20261214029000_objective_aggregate_caps.sql": (
         "1784b1ef15882a4d1f6d0e3e44cf9c8f31dc9ba8", "20261214040000_hosted_budget_repair.sql"),
+}
+REPAIRED_BLOBS = {
+    "20261214028000_private_media_formats.sql": "4e6eba59f228a2f2559e58abe1c45b14c8069d81",
+    "20261214029000_objective_aggregate_caps.sql": "23e63ee943f49b23617776d1c1806e13828e289f",
 }
 
 
@@ -20,10 +24,14 @@ def main():
     if target.is_relative_to(SOURCE.parent):
         parser.error("Use a new workdir outside the checkout.")
     migrations = SOURCE / "migrations"
-    for name, (expected, _) in REPAIRS.items():
+    replacements = {}
+    for name, (historical, repair) in HISTORICAL_REPAIRS.items():
         data = (migrations / name).read_bytes().replace(b"\r\n", b"\n")
         blob = b"blob %d\0" % len(data) + data
-        if hashlib.sha1(blob, usedforsecurity=False).hexdigest() != expected:
+        digest = hashlib.sha1(blob, usedforsecurity=False).hexdigest()
+        if digest == historical:
+            replacements[name] = repair
+        elif digest != REPAIRED_BLOBS[name]:
             parser.error(f"Unrecognized {name}. Reconcile its contents before replay.")
     target.mkdir(mode=0o700, exist_ok=False)
     dest = target / "supabase"
@@ -31,7 +39,7 @@ def main():
     for name in ("config.toml", "seed.sql"):
         shutil.copyfile(SOURCE / name, dest / name)
     for source in sorted(migrations.glob("*.sql")):
-        replacement = migrations / REPAIRS[source.name][1] if source.name in REPAIRS else source
+        replacement = migrations / replacements.get(source.name, source.name)
         shutil.copyfile(replacement, dest / "migrations" / source.name)
     print("Prepared offline migration sources in", dest)
 

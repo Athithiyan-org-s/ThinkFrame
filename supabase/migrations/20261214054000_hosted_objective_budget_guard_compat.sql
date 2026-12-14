@@ -1,5 +1,5 @@
--- Preserve ordinary scoped Gemini claims when no objective run is recorded.
--- A dangling objective dispatch remains fail-closed.
+-- Ordinary consent-bound chats need no objective budget. Never infer an
+-- ordinary chat from a missing run or a detached objective dispatch.
 begin;
 
 create or replace function private.hosted_objective_budget_guard(i uuid)
@@ -12,20 +12,20 @@ declare
   snapshot jsonb;
 begin
   select * into j from private.durable_jobs where id=i;
-  if not found or j.kind<>'gemini_chat' then return true; end if;
+  if not found then return false; end if;
+  if j.kind<>'gemini_chat' then return true; end if;
 
   select * into r from private.gemini_chat_runs where id=i;
-  if not found then
-    return not exists(
-      select 1 from private.objective_dispatches where child=i
-    );
-  end if;
+  if not found then return false; end if;
 
   root_id:=r.objective_root_id;
   if root_id is null then
     if exists(select 1 from private.objective_dispatches where child=i) then return false; end if;
     manifest:=private.hosted_objective_payload(r.prompt);
-    if manifest is null then return true; end if;
+    if manifest is null then
+      return not exists(select 1 from private.objective_dispatches where root=i)
+        and not exists(select 1 from private.hosted_objective_budget_anchors x where x.root_id=i);
+    end if;
     if manifest->>'root' is distinct from i::text then return false; end if;
     root_id:=i;
   end if;
