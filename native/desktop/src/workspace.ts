@@ -114,6 +114,20 @@ function routes(){
     if(report.id!==request.id || report.actor_id!==actor || report.workspace_id!==space.value)throw Error();
     output.replaceChildren();
     if(report.strategy)text(output,report.strategy+" · "+report.reason);
+    if(report.strategy==="tool" && report.node){
+      const n=report.node;
+      const panel=card("Review exact "+n.action+" node · "+(n.tool??""));
+      text(panel,n.objective);
+      if(n.input)text(panel,n.input,"pre");
+      text(panel,"Dependencies · "+(n.after??[]).join(", "));
+      text(panel,"This node performs a read-only knowledge query or bounded pure tool operation. It does not grant external-action permissions.");
+      button(panel,"Approve and run this exact node",async()=>{
+        if(!window.confirm("Approve this exact tool or knowledge node and its reviewed dependencies?"))return;
+        const result=await call("routes",{...request,operation:"submit",consent:true});
+        if(result.id!==request.id || result.graph_node!==request.graph_node)throw Error();
+        show(result);
+      });
+    }
     for(const r of report.routes??[]){
       const node=card(r.model+" · "+r.state);
       text(node,r.reason);if(r.allocation)text(node,r.allocation);
@@ -163,8 +177,13 @@ function routes(){
     for(const n of report.nodes??[]){
       const panel=card(n.id+" · "+n.action+" · "+n.state);text(panel,n.objective);
       text(panel,"Dependencies: "+(n.after.join(", ")||"Planner release")+" · output cap "+n.max_output);
+      if(n.when)text(panel,"Condition: "+n.when.field+" "+n.when.op+" "+(n.when.value??"")+" from "+n.when.node);
+      if(n.tool)text(panel,"Tool: "+n.tool);
+      if(n.input)text(panel,n.input,"pre");
+      if(n.skipped_dependencies?.length)text(panel,"Skipped: "+n.skipped_dependencies.join(", "));
+      if(n.unavailable_dependencies?.length)text(panel,"Unavailable: "+n.unavailable_dependencies.join(", "));
       if(n.job_id)text(panel,n.job_id);
-      if(n.ready)button(panel,"Preview exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
+      if(n.ready)button(panel,n.action==="tool"||n.action==="knowledge"?"Review exact tool node":"Preview exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
     }
     button(output,"Refresh graph",()=>openGraph(root));
   }
