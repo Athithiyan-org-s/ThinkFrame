@@ -225,8 +225,6 @@ async def _execute_claimed_gemini(
                             provider_input_tokens=measured.input_tokens
                             provider_input_digest=measured.payload_digest
                             provider_input_exact=True
-                            if measured.input_tokens>bound:
-                                raise RuntimeErrorCode("TOKEN_CEILING_EXCEEDED")
                         account=candidate.account
                         model_evidence=candidate.evidence
                         if account is None or model_evidence is None:
@@ -259,6 +257,8 @@ async def _execute_claimed_gemini(
                         if record_token_count is None:
                             raise RuntimeErrorCode("TOKEN_EVIDENCE_UNAVAILABLE")
                         await record_token_count(evidence)
+                        if measured is not None and measured.input_tokens>bound:
+                            raise RuntimeErrorCode("TOKEN_CEILING_EXCEEDED")
                         check_cancel()
                         if live and before_dispatch is not None:
                             await before_dispatch()
