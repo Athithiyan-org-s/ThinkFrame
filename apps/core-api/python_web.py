@@ -61,6 +61,8 @@ def page(title: str, content: str, *, csrf: str | None = None, private=False, st
         nav = '<nav aria-label="Application navigation">' + " ".join(f'<a class="button secondary" href="{path}">{label}</a>' for path, label in LINKS) + '</nav>'
         nav += form("/auth/signout", csrf or "", "", "Sign out")
     script = '<script defer src="/assets/run-stream.js"></script>' if "data-run-stream=" in content and private else ""
+    if private and "data-import-document=" in content:
+        script += '<script defer src="/assets/import-document.js"></script>'
     if private and "data-media-upload=" in content:
         script += '<script defer src="/assets/media-upload.js"></script>'
     if private and "data-local-token-stream=" in content:
@@ -329,6 +331,10 @@ def create_app(auth_transport=None, core_transport=None) -> FastAPI:
     @app.get("/health")
     async def health():
         return {"status": "ok", "service": "python-web-preview"}
+
+    @app.get("/assets/import-document.js")
+    async def import_document_script():
+        return FileResponse(ASSETS / "import-document.js",media_type="text/javascript")
 
     @app.get("/assets/media-upload.js")
     async def media_upload_script():
