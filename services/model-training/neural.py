@@ -142,21 +142,14 @@ def visual_frames(mime,raw):
             raise ValueError()
         if mime in ("video/webm","video/x-matroska") and not raw.startswith(b"\x1aE\xdf\xa3"):
             raise ValueError()
-        filters=("trim=start=0:duration=6,setpts=PTS-STARTPTS,fps=1:start_time=0:round=up,"
-                 "scale=384:384:force_original_aspect_ratio=decrease,"
-                 "pad=384:384:(ow-iw)/2:(oh-ih)/2")
-        frames=media_codec.decode(raw,mime,True,filters)
-        size=384*384*3
-        if not size<=len(frames)<=6*size or len(frames)%size:
-            raise ValueError()
-        for offset in range(0,len(frames),size):
-            yield Image.frombytes("RGB",(384,384),frames[offset:offset+size])
+        for stamp,pixels in media_codec.timestamped_video(raw,mime):
+            yield stamp,Image.frombytes("RGB",(384,384),pixels)
     else:
         fmt={"image/png":"PNG","image/jpeg":"JPEG","image/bmp":"BMP","image/webp":"WEBP"}[mime]
         with Image.open(io.BytesIO(raw),formats=[fmt]) as source:
             if source.width*source.height>4194304 or getattr(source,"n_frames",1)!=1:
                 raise ValueError()
-            yield source.convert("RGB")
+            yield None,source.convert("RGB")
 
 
 def _socket_read(sock,size):
@@ -233,13 +226,20 @@ def transcribe_video(route,source,timed=False):
     return result
 
 
-def caption_artifact(timing,family):
+def caption_cues(timing):
     """Group real CTC word offsets into non-overlapping cues, never invent times."""
-    if (not isinstance(timing,dict) or set(timing)!={"duration_ms","timing","words"}
+    if (not isinstance(timing,dict) or not {"duration_ms","timing","words"}<=set(timing)
+        or set(timing)-{"duration_ms","timing","words","timeline_start_ms","language"}
         or timing["timing"]!="ctc-word-offsets" or type(timing["duration_ms"]) is not int
         or not 1<=timing["duration_ms"]<=20000 or not isinstance(timing["words"],list)
         or not 1<=len(timing["words"])<=512):
         raise ValueError("Invalid caption timing")
+    language=timing.get("language")
+    if language is not None and (not isinstance(language,str) or not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}",language)):
+        raise ValueError("Invalid speech language metadata")
+    origin=timing.get("timeline_start_ms")
+    if origin is not None and (type(origin) is not int or abs(origin)>86400000):
+        raise ValueError("Invalid audio clock")
     cues=[]
     previous=0
     for item in timing["words"]:
@@ -259,6 +259,11 @@ def caption_artifact(timing,family):
         previous=end
     if not 1<=len(cues)<=128:
         raise ValueError("Too many cues")
+    return cues
+
+
+def caption_artifact(timing,family):
+    cues=caption_cues(timing)
     vtt=family=="speech-caption-vtt"
     def stamp(ms):
         seconds,millis=divmod(ms,1000)
@@ -266,6 +271,8 @@ def caption_artifact(timing,family):
         hours,minutes=divmod(minutes,60)
         return f"{hours:02d}:{minutes:02d}:{seconds:02d}{'.' if vtt else ','}{millis:03d}"
     lines=["WEBVTT","","NOTE CTC-derived offsets relative to decoded audio; not verified subtitles.",""] if vtt else []
+    if vtt and timing.get("language"):
+        lines.extend(["NOTE Model tokenizer language: "+timing["language"],""])
     for index,(start,end,words) in enumerate(cues,1):
         if not vtt:
             lines.append(str(index))
@@ -292,7 +299,17 @@ def understand(root,device,question,source,captions=None,transcript=None,speech_
     model=BlipForQuestionAnswering.from_pretrained(root,local_files_only=True,use_safetensors=True).eval().to(device)
     lines=["Source "+source["token"],"SHA-256 "+source["sha256"],"Question "+question]
     frame_answers=[]
-    for index,frame in enumerate(visual_frames(source["mime"],raw)):
+    is_video=source["mime"].startswith("video/")
+    first_stamp=None
+    timed=transcript if isinstance(transcript,dict) else None
+    speech_cues=caption_cues(timed) if timed is not None else []
+    origin=timed.get("timeline_start_ms") if timed is not None else None
+    sidecar_cues=media_codec.subtitle_cues(captions) if captions is not None else []
+    def excerpt(value,maximum):
+        if len(value.encode())<=maximum:
+            return value
+        return value.encode()[:maximum-3].decode("utf-8",errors="ignore")+"..."
+    for index,(stamp,frame) in enumerate(visual_frames(source["mime"],raw)):
         batch=processor(images=frame,text=question,return_tensors="pt")
         if batch.input_ids.shape[-1]>128:
             raise ValueError()
@@ -301,20 +318,49 @@ def understand(root,device,question,source,captions=None,transcript=None,speech_
         answer=" ".join(processor.decode(ids[0],skip_special_tokens=True).split())
         if not bounded_text(answer,384):
             raise ValueError()
-        label=f"Sample {index+1} (relative sampling grid {index}s)" if source["mime"].startswith("video/") else "Image"
-        lines.append(label+" · "+answer)
-        frame_answers.append(answer)
-    if source["mime"].startswith("video/") and frame_answers:
-        lines.append("Sampled visual evidence summary (not continuous video analysis): "+" ".join(frame_answers))
+        if stamp is None:
+            lines.append("Image · "+answer)
+        else:
+            if first_stamp is None:
+                first_stamp=stamp
+            relative=stamp-first_stamp
+            lines.append(f"Sample {index+1} · decoded video PTS {stamp}ms · +{relative}ms: "+answer)
+            if origin is not None:
+                # Same-container copied timestamps and validated contiguous PCM.
+                # Associate only offsets overlapping a measured +/-500ms window.
+                related=[word for a,b,word in speech_cues if a+origin<=stamp+500 and b+origin>=stamp-500]
+                if related:
+                    lines.append("  CTC cue overlapping sample window: "+excerpt(" ".join(related),120))
+            if sidecar_cues:
+                related=[word for a,b,word in sidecar_cues if a<=relative<b]
+                if related:
+                    lines.append("  Sidecar cue at relative frame time (alignment unverified): "+excerpt(" ".join(related),120))
+        frame_answers.append((stamp,answer))
+    if is_video and frame_answers:
+        intervals=[]
+        for stamp,answer in frame_answers:
+            if intervals and intervals[-1][2]==answer:
+                intervals[-1][1]=stamp
+            else:
+                intervals.append([stamp,stamp,answer])
+        lines.append("Ordered sampled observations; not scene boundaries or continuous comprehension.")
+        lines.append("Sample ranges with repeated answers: "+", ".join(f"{a}-{b}ms" for a,b,_ in intervals if a!=b)
+                     if any(a!=b for a,b,_ in intervals) else "No identical consecutive sampled answers.")
     if len(lines)==3:
         raise ValueError()
-    if transcript is not None:
-        lines.extend(["Audio transcript (local speech model "+str(speech_digest)+"):",transcript])
+    if timed is not None:
+        lines.append("Audio transcript (CTC offsets relative to decoded audio; model "+str(speech_digest)+")")
+        if timed.get("language"):
+            lines.append("Model tokenizer language: "+timed["language"])
+        lines.append("Audio container PTS alignment: "+(str(origin)+"ms origin, contiguous PCM" if origin is not None else "unavailable"))
+        lines.append(excerpt("\n".join(f"[{a}-{b}ms] {word}" for a,b,word in speech_cues),1700))
+    elif transcript is not None:
+        lines.extend(["Audio transcript (untimed; local speech model "+str(speech_digest)+"):",excerpt(transcript,1700)])
     elif speech_digest is not None:
         lines.append("Audio: no decodable audio stream in the bounded source.")
     if captions is not None:
         caption_text=media_codec.parse_subtitles(captions)
-        lines.extend(["Sidecar captions "+captions["token"]+" · SHA-256 "+captions["sha256"],caption_text])
+        lines.extend(["Sidecar captions "+captions["token"]+" · SHA-256 "+captions["sha256"],excerpt(caption_text,800)])
     result="\n".join(lines).encode("utf-8")
     if len(result)>8192:
         raise ValueError()
@@ -385,7 +431,10 @@ def compute():
         if family=="blip-vqa":
             data=understand(root,device,prompt,payload["vision"])
         elif family=="video-understanding":
-            transcript=transcribe_video(route,payload["vision"])
+            status=speech_status()
+            if not speech_matches(route,status):
+                raise ValueError("Speech identity changed")
+            transcript=transcribe_video(route,payload["vision"],timed=status["caption_offsets"])
             data=understand(root,device,prompt,payload["vision"],payload.get("captions"),transcript,route["speech_digest"])
         elif family in ("vits","musicgen"):
             data=synthesize(torch,root,family,device,prompt)

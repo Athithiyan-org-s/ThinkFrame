@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import stat
@@ -21,7 +22,7 @@ class NoAudioError(ValueError):
     pass
 
 
-def compressed_pcm(raw):
+def compressed_pcm(raw,timing=None):
     import imageio_ffmpeg
     if raw[:4]==b"fLaC":
         mux="flac"
@@ -35,12 +36,16 @@ def compressed_pcm(raw):
         mux="matroska"
     else:
         raise ValueError("Unsupported media container")
-    command=[imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-nostdin","-protocol_whitelist","pipe",
+    command=[imageio_ffmpeg.get_ffmpeg_exe(),"-hide_banner","-nostats","-v","info" if timing is not None else "error","-nostdin","-protocol_whitelist","pipe",
              "-threads","1","-filter_threads","1","-max_pixels","4194304","-f",mux]
     if mux=="mov":
         command.extend(["-enable_drefs","0"])
-    command.extend(["-i","pipe:0","-map","0:a:0?","-vn","-sn","-dn","-map_metadata","-1",
-                    "-t","20","-ac","1","-ar","16000","-f","s16le","pipe:1"])
+    if timing is not None:
+        command.append("-copyts")
+    command.extend(["-i","pipe:0","-map","0:a:0?","-vn","-sn","-dn","-map_metadata","-1"])
+    if timing is not None:
+        command.extend(["-af","aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono,atrim=duration=20,asettb=1/16000,ashowinfo"])
+    command.extend(["-t","20","-ac","1","-ar","16000","-f","s16le","pipe:1"])
     try:
         result=subprocess.run(command,input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                               check=True,timeout=20)
@@ -56,10 +61,27 @@ def compressed_pcm(raw):
     check_pcm(count,16000,1,2)
     if len(pcm)!=count*2:
         raise ValueError("Incomplete decoded audio")
+    if timing is not None and len(result.stderr)<=262144:
+        # ashowinfo reports the actual resampled PCM frame timestamps in the
+        # explicit 1/16000 time base. Discontinuities or trimmed output make
+        # cross-stream alignment unavailable, never an invented origin.
+        log=result.stderr.decode("utf-8",errors="replace")
+        rows=re.findall(r"\[Parsed_ashowinfo_[^\]]+\]\s+n:\s*(\d+)\s+pts:\s*(-?\d+)\s+pts_time:[^\r\n]*?rate:16000\s+nb_samples:(\d+)",log)
+        total=0;first=None;valid=bool(rows)
+        for i,(index,pts,samples) in enumerate(rows):
+            pts,samples=int(pts),int(samples)
+            if first is None:
+                first=pts
+            if (int(index)!=i or pts!=first+total or samples<=0 or samples>count):
+                valid=False;break
+            total+=samples
+        if valid and total==count and abs(first)<=86400*16000:
+            # Millisecond rounding is explicitly limited to +/-1ms.
+            timing["timeline_start_ms"]=round(first*1000/16000)
     return bytearray(pcm)
 
 
-def pcm_frames(raw):
+def pcm_frames(raw,timing=None):
     """Read bounded PCM or decode supported offline audio/video containers."""
     if not 44 <= len(raw) <= LIMIT:
         raise ValueError("Audio size")
@@ -118,7 +140,7 @@ def pcm_frames(raw):
         count,rate,channels,width = common
         little = False
     else:
-        samples=compressed_pcm(raw)
+        samples=compressed_pcm(raw,timing=timing)
         count=len(samples)//2
         rate,channels,width,little=16000,1,2,True
     if len(samples) != width*channels*count:
@@ -162,7 +184,8 @@ def recognizer():
 
     @torch.inference_mode()
     def decode(raw,timed=False):
-        samples,count,rate,channels,width,little = pcm_frames(raw)
+        clock={} if timed else None
+        samples,count,rate,channels,width,little = pcm_frames(raw,timing=clock)
         octets = torch.frombuffer(samples,dtype=torch.uint8).reshape(-1,width)
         value = torch.zeros(octets.shape[0],dtype=torch.int64)
         for index in range(width):
@@ -207,7 +230,11 @@ def recognizer():
                     raise ValueError("Offset outside decoded audio")
                 words.append([first,last,value])
                 previous=end
-            result=json.dumps({"duration_ms":duration,"timing":"ctc-word-offsets","words":words},
+            language=getattr(tokenizer,"target_lang",None)
+            if not isinstance(language,str) or not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}",language):
+                language=None
+            result=json.dumps({"duration_ms":duration,"timing":"ctc-word-offsets","words":words,
+                               "timeline_start_ms":clock.get("timeline_start_ms"),"language":language},
                               ensure_ascii=False,separators=(",",":")).encode()
             if len(result)>CAPTION_LIMIT:
                 raise ValueError("Caption size")

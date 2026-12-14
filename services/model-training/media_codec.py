@@ -3,6 +3,7 @@ import base64
 import hashlib
 import html
 import io
+from fractions import Fraction
 import re
 from pathlib import Path
 import subprocess
@@ -57,6 +58,44 @@ def decode(raw,mime,video,filters):
 
 
 
+def timestamped_video(raw,mime):
+    """Return actual selected-frame PTS from the same decode as the pixels."""
+    import imageio_ffmpeg
+    mux={"video/mp4":"mov","video/quicktime":"mov","video/webm":"matroska","video/x-matroska":"matroska"}[mime]
+    cmd=[imageio_ffmpeg.get_ffmpeg_exe(),"-hide_banner","-loglevel","info","-nostats","-nostdin",
+         "-copyts","-protocol_whitelist","pipe","-threads","1","-filter_threads","1","-max_pixels","4194304","-f",mux]
+    if mux=="mov":
+        cmd+=["-enable_drefs","0"]
+    filters=("trim=duration=6,select='isnan(prev_selected_t)+gte(t-prev_selected_t,1)',"
+             "scale=384:384:force_original_aspect_ratio=decrease,"
+             "pad=384:384:(ow-iw)/2:(oh-ih)/2,showinfo")
+    cmd+=["-i","pipe:0","-map","0:v:0","-an","-sn","-dn","-map_metadata","-1",
+          "-vf",filters,"-frames:v","6","-fps_mode","passthrough","-pix_fmt","rgb24","-f","rawvideo","pipe:1"]
+    result=subprocess.run(cmd,input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=25)
+    stride=384*384*3
+    if not stride<=len(result.stdout)<=6*stride or len(result.stdout)%stride or len(result.stderr)>262144:
+        raise ValueError("Invalid timed video decode")
+    log=result.stderr.decode("utf-8",errors="replace")
+    bases=re.findall(r"\[Parsed_showinfo_[^\]]+\] config in time_base:\s*(\d+)/(\d+)",log)
+    rows=re.findall(r"\[Parsed_showinfo_[^\]]+\]\s+n:\s*(\d+)\s+pts:\s*(-?\d+)\s+pts_time:",log)
+    if len(bases)!=1 or len(rows)!=len(result.stdout)//stride:
+        raise ValueError("Frame timestamps unavailable")
+    numerator,denominator=map(int,bases[0])
+    if not 1<=numerator<=1000000000 or not 1<=denominator<=1000000000:
+        raise ValueError("Invalid video time base")
+    prior=None;first=None
+    for i,(index,pts) in enumerate(rows):
+        stamp=Fraction(int(pts)*numerator*1000,denominator)
+        if int(index)!=i or abs(stamp)>86400000 or (prior is not None and stamp<=prior):
+            raise ValueError("Unordered frame timestamps")
+        if first is None:
+            first=stamp
+        if stamp-first>6000:
+            raise ValueError("Frame outside bounded interval")
+        prior=stamp
+        yield int(stamp),result.stdout[i*stride:(i+1)*stride]
+
+
 def _caption_time(value):
     match=re.fullmatch(r"(?:(\d{2}):)?(\d{2}):(\d{2})[,.](\d{3})",value)
     if match:
@@ -71,7 +110,7 @@ def _caption_time(value):
     return ((hours*60+minutes)*60+seconds)*1000+millis
 
 
-def parse_subtitles(source):
+def subtitle_cues(source):
     mime=source["mime"]
     raw=base64.b64decode(source["data"],validate=True)
     if (mime not in ("text/vtt","application/x-subrip") or not 1<=len(raw)<=65536
@@ -117,10 +156,15 @@ def parse_subtitles(source):
         total+=len(line.encode("utf-8"))
         if len(output)>=64 or total>1536:
             raise ValueError("Caption track exceeds limit")
-        output.append(line)
+        output.append((start,end,phrase))
     if not output:
         raise ValueError("No supported caption cues")
-    return "\n".join(output)
+    return sorted(output,key=lambda cue:(cue[0],cue[1]))
+
+
+def parse_subtitles(source):
+    return "\n".join(f"[{a//1000:02d}.{a%1000:03d}-{b//1000:02d}.{b%1000:03d}] {text}"
+                    for a,b,text in subtitle_cues(source))
 
 
 
