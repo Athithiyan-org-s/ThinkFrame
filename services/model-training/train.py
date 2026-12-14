@@ -124,7 +124,9 @@ def main():
     from transformers import AutoTokenizer, AutoModelForSequenceClassification, AutoModelForCausalLM
     if args.device == "cuda":
         from admission import admit_cuda
-        admit_cuda(torch, args.gpu_memory_mib, maximum_mib=32768, headroom_mib=256)
+        if not os.environ.get("THINKFRAME_GPU_UUID"):
+            raise RuntimeError("An approved physical training device is required")
+        admit_cuda(torch, args.gpu_memory_mib, maximum_mib=32768, headroom_mib=256, require_lock=True)
         torch.cuda.manual_seed_all(42)
     elif args.gpu_memory_mib:
         raise ValueError("GPU memory budget requires CUDA")
@@ -135,6 +137,8 @@ def main():
     split = max(1, len(rows) // 10)
     val_rows, train_rows = rows[:split], rows[split:]
     runtime=runtime_identity(torch,transformers,args.device)
+    if args.device=="cuda":
+        runtime.update(device_uuid=os.environ["THINKFRAME_GPU_UUID"],gpu_memory_mib=args.gpu_memory_mib)
     expected={"mode":args.mode,"dataset_sha256":args.dataset_sha256,
               "dataset_manifest_sha256":args.dataset_manifest_sha256,
               "base_model_manifest_sha256":args.model_manifest_sha256,

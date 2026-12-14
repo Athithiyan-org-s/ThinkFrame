@@ -23,7 +23,7 @@ locals {
   listener_env = var.local_registry == null ? {} : {
     THINKFRAME_BIND_ARTIFACT = "true"
     THINKFRAME_REGISTRY_ENGINE = local.local_engine
-    THINKFRAME_REGISTRY_DEVICE = "cpu"
+    THINKFRAME_REGISTRY_DEVICE = local.model_device
     THINKFRAME_REGISTRY_ARTIFACT = try(var.local_model.sha256, "")
   }
   registry_mount = var.local_registry == null ? [] : [
@@ -68,7 +68,8 @@ locals {
   local_token_env = local.local_model_enabled ? merge(local.registry_env, {
     THINKFRAME_LOCAL_MODEL_TOKEN_FILE = "/run/secrets/local-model-token"
     THINKFRAME_LOCAL_ENGINE = local.local_engine
-    THINKFRAME_LOCAL_DEVICE = "cpu"
+    THINKFRAME_LOCAL_DEVICE = local.model_device
+    THINKFRAME_GPU_UUID = try(var.accelerators["local-model"].uuid,"")
     THINKFRAME_LOCAL_ARTIFACT_SHA256 = var.local_model.sha256
   }) : {}
   worker_base = {
@@ -328,7 +329,8 @@ resource "docker_container" "service" {
   network_mode = each.value.network
   user         = "65532:65532"
   command      = length(each.value.command) == 0 ? null : each.value.command
-  env          = [for name, value in each.value.env : "${name}=${value}"]
+  runtime      = contains(keys(var.accelerators),each.key) ? "nvidia" : null
+  env          = [for name, value in merge(each.value.env,try(local.gpu_environment[each.key],{})) : "${name}=${value}"]
   read_only    = true
   privileged   = false
   security_opts = ["no-new-privileges:true"]
@@ -349,7 +351,11 @@ resource "docker_container" "service" {
   }
 
   dynamic "mounts" {
-    for_each = each.value.mounts
+    for_each = concat(each.value.mounts,contains(keys(var.accelerators),each.key) ? [{
+      source = var.accelerators[each.key].lock_file
+      target = "/run/thinkframe/device.lock"
+      ro = true
+    }] : [])
     content {
       type      = "bind"
       source    = mounts.value.source

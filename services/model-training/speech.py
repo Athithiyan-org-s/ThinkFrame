@@ -95,6 +95,8 @@ def recognizer():
     device = os.getenv("THINKFRAME_SPEECH_DEVICE", "cpu")
     if device == "cuda":
         from admission import admit_cuda
+        if not os.environ.get("THINKFRAME_GPU_UUID"):
+            raise RuntimeError("Approved speech GPU identity required")
         admit_cuda(torch, int(os.environ["THINKFRAME_SPEECH_GPU_MEMORY_MIB"]),
                    maximum_mib=32768, headroom_mib=256, require_lock=True)
     elif device != "cpu" or os.getenv("THINKFRAME_SPEECH_GPU_MEMORY_MIB"):

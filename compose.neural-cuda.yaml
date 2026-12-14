@@ -13,6 +13,7 @@ services:
               capabilities: [gpu]
     environment:
       THINKFRAME_GPU_UUID: ${THINKFRAME_NEURAL_GPU_UUID:?Supply the physical device UUID}
+      THINKFRAME_NEURAL_GPU_MAX_MIB: ${THINKFRAME_NEURAL_GPU_MAX_MIB:-32768}
       THINKFRAME_GPU_LOCK_FILE: /run/thinkframe/device.lock
     volumes:
       - type: bind

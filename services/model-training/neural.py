@@ -216,7 +216,7 @@ def compute():
     torch.set_num_threads(2)
     if device=="cuda":
         try:
-            admit_cuda(torch,memory,maximum_mib=32768,headroom_mib=512,require_lock=True)
+            admit_cuda(torch,memory,maximum_mib=min(32768,int(os.getenv("THINKFRAME_NEURAL_GPU_MAX_MIB","32768"))),headroom_mib=512,require_lock=True)
         except RuntimeError:
             sys.exit(75)
     torch.manual_seed(seed)
@@ -249,7 +249,9 @@ async def serve():
                     mounted=[]
                     for item in json.loads(path.read_bytes(),object_pairs_hook=object_pairs):
                         key=item["digest"]
-                        if (item["device"]==device and len(key)==64 and all(c in "0123456789abcdef" for c in key)
+                        if (item["device"]==device and (device=="cpu" or
+                                item["memory_mib"]<=int(os.getenv("THINKFRAME_NEURAL_GPU_MAX_MIB","32768")))
+                            and len(key)==64 and all(c in "0123456789abcdef" for c in key)
                             and (Path("/models")/key).is_dir()
                             and (Path("/manifests")/(key+".json")).is_file()):
                             mounted.append(key)
