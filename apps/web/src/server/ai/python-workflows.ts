@@ -5,7 +5,7 @@ import {createSupabaseServerClient} from '@/server/supabase/server';
 import {privateCoreOrigin} from '@/server/python-core';
 import {configuredSameOrigin} from '@/server/request-origin';
 import {boundedText} from '@/server/ai/python-offline';
-import {scheduleHistory,workflowProgress,speechHistory,renderHistory,mediaItems,workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
+import {neuralView,scheduleHistory,workflowProgress,speechHistory,renderHistory,mediaItems,workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
 
 export function workflowsAvailable(){
   return process.env.THINKFRAME_WORKFLOWS_ENABLED==='true' && process.env.THINKFRAME_RUST_TOOLS_ENABLED==='true';
@@ -54,6 +54,21 @@ export async function workflowProxy(request:Request,schedules:boolean){
       const progress=workflowProgress.parse(raw);
       if(!bound(progress)||progress.id!==command.id.toLowerCase())return fail(502);
       data=progress;
+    }else if(command.operation==='neural_media'){
+      const view=neuralView.parse(raw);
+      if(!bound(view)||view.deployments.some(r=>r.workspace!==view.workspace_id)||
+        (['submit','read'].includes(command.action)&&(view.jobs.length!==1||view.jobs[0]?.id!==command.id?.toLowerCase())))return fail(502);
+      for(const job of view.jobs){
+        const r=job.receipt;
+        if(!bound(job)||job.route.workspace!==view.workspace_id||(job.state==='succeeded')!==!!r||
+          (!!job.data)!==(command.action==='read'&&!!r)||
+          (r&&(r.model_digest!==job.route.digest||r.revision!==job.route.revision||r.device!==job.route.device||r.seed!==job.seed)))return fail(502);
+        if(job.data&&r){
+          const bytes=Buffer.from(job.data,'base64');
+          if(bytes.length!==r.bytes||createHash('sha256').update(bytes).digest('hex')!==r.sha256)return fail(502);
+        }
+      }
+      data=view;
     }else if(command.operation==='media_render'){
       const rows=renderHistory.parse(raw);
       if(!rows.every(bound)||new Set(rows.map(row=>row.id)).size!==rows.length||

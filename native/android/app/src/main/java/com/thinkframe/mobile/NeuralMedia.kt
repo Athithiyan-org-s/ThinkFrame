@@ -1,0 +1,125 @@
+package com.thinkframe.mobile
+
+import android.util.Base64
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.UUID
+
+private data class GeneratedPreview(val actor:String,val path:String,val bytes:ByteArray)
+
+@Composable
+internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
+                        export:(String,ByteArray)->Unit,upload:(String,ByteArray)->Unit){
+    val scope=rememberCoroutineScope()
+    var history by remember(workspace){mutableStateOf<JSONObject?>(null)}
+    var preview by remember(workspace){mutableStateOf<GeneratedPreview?>(null)}
+    var prompt by remember(workspace){mutableStateOf("")}
+    var seed by remember(workspace){mutableStateOf("0")}
+    var busy by remember(workspace){mutableStateOf(false)}
+    var pending by remember(workspace){mutableStateOf<String?>(null)}
+    var erasing by remember(workspace){mutableStateOf<String?>(null)}
+    var notice by remember(workspace){mutableStateOf("")}
+    val ready=!busy && enabled
+    fun send(action:String,id:String?=null,route:JSONObject?=null){
+        if(!ready)return
+        preview=null;busy=true;erasing=null
+        val text=prompt
+        val number=seed.toIntOrNull()
+        scope.launch {
+            try {
+                val actor=api.approvalIdentity()
+                require(history==null || history?.getString("actor_id")==actor)
+                val body=JSONObject().put("operation","neural_media").put("action",action)
+                    .put("consent",action=="submit" || action=="erase")
+                var key=id
+                if(route!=null){
+                    require(number!=null && number>=0 && pending==null)
+                    key=UUID.randomUUID().toString()
+                    pending=key
+                    body.put("prompt",text).put("seed",number).put("route",route)
+                }
+                if(key!=null)body.put("id",key)
+                val data=JSONObject(api.templateCommand(workspace,actor,"workflow",body))
+                require(data.getString("workspace_id")==workspace && data.getString("actor_id")==actor)
+                val models=data.getJSONArray("deployments")
+                val jobs=data.getJSONArray("jobs")
+                require(models.length()<=16 && jobs.length()<=20)
+                repeat(models.length()){require(models.getJSONObject(it).getString("workspace")==workspace)}
+                repeat(jobs.length()){
+                    val j=jobs.getJSONObject(it)
+                    require(j.getString("workspace_id")==workspace && j.getString("actor_id")==actor)
+                    UUID.fromString(j.getString("id"))
+                }
+                if(action=="read"){
+                    val job=jobs.getJSONObject(0)
+                    val model=job.getJSONObject("route")
+                    val receipt=job.getJSONObject("receipt")
+                    require(jobs.length()==1 && job.getString("id")==key && job.getString("state")=="succeeded"
+                        && receipt.getString("model_digest")==model.getString("digest") && receipt.getInt("seed")==job.getInt("seed")
+                        && receipt.getString("revision")==model.getString("revision") && receipt.getString("device")==model.getString("device"))
+                    val bytes=Base64.decode(job.getString("data"),Base64.NO_WRAP)
+                    require(bytes.size in 44..524288 && bytes.size==receipt.getInt("bytes"))
+                    val hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)}
+                    require(hash==receipt.getString("sha256"))
+                    val ext=mapOf("audio/wav" to "wav","image/png" to "png","video/mp4" to "mp4").getValue(receipt.getString("mime"))
+                    preview=GeneratedPreview(actor,workspace+"/"+actor+"/"+key+"."+ext,bytes)
+                    notice="Digest checked. Preview the image, audio or video frame below."
+                } else {
+                    if(route!=null){
+                        val job=jobs.getJSONObject(0)
+                        require(job.getString("id")==key && job.getInt("seed")==number &&
+                            job.getJSONObject("route").getString("digest")==route.getString("digest"))
+                    }
+                    history=data;pending=null
+                    notice=if(action=="submit")"Queued. Refresh for progress." else "Updated private jobs."
+                }
+            } catch(e:CancellationException){throw e}
+            catch(_:Exception){notice="Action unconfirmed. Refresh before submitting another job."}
+            finally{busy=false}
+        }
+    }
+    Text("Neural media",style=MaterialTheme.typography.titleMedium)
+    Text("Offline generation. Results expire within 24 hours.")
+    TextButton({send("list")},enabled=ready){Text("Refresh models and jobs")}
+    Text(notice)
+    history?.let{ view->
+        val models=view.getJSONArray("deployments")
+        if(models.length()==0)Text("No approved deployment configured.")
+        else {
+            OutlinedTextField(prompt,{prompt=it},label={Text("Prompt or speech text")},singleLine=true,enabled=ready)
+            OutlinedTextField(seed,{seed=it},label={Text("Seed")},enabled=ready)
+        }
+        repeat(models.length()){i->
+            val r=models.getJSONObject(i)
+            Text(listOf("family","model","revision","device","digest").joinToString(" · "){r.getString(it)})
+            Text(r.getInt("memory_mib").toString()+" MiB")
+            Button({send("submit",route=r)},enabled=ready&&pending==null&&prompt.isNotBlank()){Text("Authorize generation with this model")}
+        }
+        val jobs=view.getJSONArray("jobs")
+        repeat(jobs.length()){i->
+            val j=jobs.getJSONObject(i)
+            val id=j.getString("id")
+            Text(j.getJSONObject("route").getString("model")+" · "+j.getString("state")+" · Seed "+j.getInt("seed"))
+            Text("Attempt "+j.getInt("attempt")+" · Expires "+j.getString("expires_at"))
+            if(!j.isNull("error"))Text(j.getString("error"))
+            if(!j.isNull("receipt")){
+                Text(j.getJSONObject("receipt").getString("sha256"))
+                TextButton({send("read",id)},enabled=ready){Text("Load private result")}
+            }
+            if(j.getString("state") in listOf("queued","running")){
+                TextButton({send("cancel",id)},enabled=ready){Text("Cancel generation")}
+            } else if(erasing==id){
+                TextButton({send("erase",id)},enabled=ready){Text("Confirm erasing prompt and result")}
+            } else TextButton({erasing=id},enabled=ready){Text("Erase")}
+        }
+    }
+    preview?.let{ p->
+        Button({export(p.path.substringAfterLast('/'),p.bytes)},enabled=ready){Text("Export original")}
+        key(p.path){MediaDraft(api,workspace,p.actor,p.path,ready,p.bytes,upload)}
+        TextButton({preview=null}){Text("Close result")}
+    }
+}

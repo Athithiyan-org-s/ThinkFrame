@@ -1,0 +1,73 @@
+'use client';
+
+import {useEffect,useState} from 'react';
+import {neuralView,type NeuralView} from '@/lib/workflows';
+
+export default function NeuralPanel({workspace}:{workspace:string}){
+  const [view,setView]=useState<NeuralView>();
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState('');
+  const [preview,setPreview]=useState<{url:string;mime:string;name:string}>();
+  const [pending,setPending]=useState<string>();
+  useEffect(()=>()=>{if(preview) URL.revokeObjectURL(preview.url);},[preview]);
+  async function run(action:string,id?:string,settings?:object){
+    if(busy)return;
+    setPreview(undefined);
+    setBusy(true);
+    setNotice('Contacting private media worker…');
+    if(action==='submit')setPending(id);
+    try{
+      const response=await fetch('/api/ai/workflows',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({workspace_id:workspace,operation:'neural_media',action,id,consent:['submit','erase'].includes(action),...settings})});
+      if(!response.ok)throw Error();
+      const data=neuralView.parse((await response.json()).data);
+      if(data.workspace_id!==workspace)throw Error();
+      if(action==='read'){
+        const job=data.jobs[0];
+        if(!job?.data||!job.receipt||job.id!==id)throw Error();
+        const {mime}=job.receipt;
+        const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(job.data),c=>c.charCodeAt(0))],{type:mime}));
+        setPreview({url,mime,name:id+'.'+mime.split('/')[1]});
+        setNotice('Digest checked against the private receipt.');
+      }else{
+        if(action==='submit'||action==='list')setPending(undefined);
+        setView(action==='submit'&&view?{...data,jobs:[...data.jobs,...view.jobs.filter(j=>j.id!==id)]}:data);
+        setNotice(action==='submit'?'Queued. Refresh to see the result.':'Current private jobs');
+      }
+    }catch{setNotice('Action unconfirmed. Refresh before submitting another request.');}
+    finally{setBusy(false);}
+  }
+  return <section><h3>Neural media</h3>
+    <p>Offline models only. Images are 320 × 320, video is two seconds at 192 × 192, speech is limited to eight seconds and music to 100 generation steps. Private results expire within 24 hours.</p>
+    <button type="button" disabled={busy} onClick={()=>void run('list')}>Refresh models and jobs</button>
+    <p role="status">{notice} {pending}</p>
+    {view&&!view.deployments.length&&<p>No approved model is configured for this workspace.</p>}
+    {view?.deployments.map(route=><details key={route.digest}><summary>{route.family} · {route.model} · {route.revision}</summary>
+      <p style={{overflowWrap:'anywhere'}}>{route.device} · {route.memory_mib} MiB · {route.digest}</p>
+      <form onSubmit={e=>{
+        e.preventDefault();
+        const fields=new FormData(e.currentTarget);
+        void run('submit',crypto.randomUUID(),{route,prompt:fields.get('prompt'),seed:Number(fields.get('seed'))});
+      }}>
+        <label>Prompt or speech text<input name="prompt" required maxLength={512}/></label>
+        <label>Seed<input name="seed" type="number" min={0} max={2147483647} required defaultValue={0}/></label>
+        <button disabled={busy||!!pending}>Authorize private generation with this model</button>
+      </form>
+    </details>)}
+    {view?.jobs.map(job=><article key={job.id} style={{overflowWrap:'anywhere'}}>
+      <h4>{job.route.model} · {job.state} · attempt {job.attempt}</h4>
+      <p>{job.id} · Seed {job.seed} · Expires {job.expires_at} {job.error}</p>
+      {job.receipt&&<><p>{job.receipt.mime} · {job.receipt.bytes} bytes · {job.receipt.sha256}</p>
+        <button type="button" disabled={busy} onClick={()=>void run('read',job.id)}>Preview and export</button></>}
+      {['queued','running'].includes(job.state)?
+        <button type="button" disabled={busy} onClick={()=>void run('cancel',job.id)}>Cancel job</button>:
+        <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Erase this private prompt and result?'))void run('erase',job.id);}}>Erase</button>}
+    </article>)}
+    {preview&&<div>
+      {preview.mime==='image/png'?<img src={preview.url} alt="Generated private preview"/>:
+       preview.mime==='audio/wav'?<audio controls src={preview.url}/>:<video controls src={preview.url}/>}
+      <a href={preview.url} download={preview.name}>Download private copy</a>
+      <button type="button" onClick={()=>setPreview(undefined)}>Close preview</button>
+    </div>}
+  </section>;
+}

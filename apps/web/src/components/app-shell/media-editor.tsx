@@ -4,6 +4,7 @@ import { createSupabaseBrowserClient } from '@/server/supabase/browser';
 import MediaComposer from './media-composer';
 import SpeechJobs from './speech-jobs';
 import MediaRenderPanel from './media-render-panel';
+import NeuralPanel from './neural-panel';
 import VideoExport from './video-export';
 import { mediaItems } from '@/lib/workflows';
 import { useEffect, useRef, useState } from 'react';
@@ -68,6 +69,7 @@ export default function MediaEditor({workspaceId, storage, transcription}: {work
     } catch { setNotice('This browser could not process the selected frame.'); }
   }
   return <section aria-label="On-device media">
+    {storage&&<NeuralPanel key={"neural-"+workspaceId} workspace={workspaceId}/>}
     {storage&&<MediaRenderPanel key={workspaceId} workspaceId={workspaceId}/>}
     <MediaComposer key={workspaceId} workspaceId={workspaceId} publish={file=>{
       if(file.type==='audio/wav'||file.type==='audio/mpeg')setAudio(file);

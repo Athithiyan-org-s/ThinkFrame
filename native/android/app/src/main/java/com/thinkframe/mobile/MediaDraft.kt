@@ -158,7 +158,7 @@ private fun speechClip(bytes:ByteArray,start:Int,seconds:Int,normalize:Boolean):
 }
 
 @Composable
-internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,enabled:Boolean,
+internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,enabled:Boolean,generated:ByteArray?=null,
                         upload:(String,ByteArray)->Unit){
     val scope=rememberCoroutineScope()
     val resolver=LocalContext.current.contentResolver
@@ -214,7 +214,7 @@ internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,
         busy=true;clear()
         scope.launch{
             try{
-                val bytes=api.mediaObject(workspace,actor,path,"download")
+                val bytes=generated ?: api.mediaObject(workspace,actor,path,"download")
                 val rendered=withContext(Dispatchers.Default){
                     if(audio)speechClip(bytes,start.toInt(),seconds.toInt(),normalize)
                     else if(movie)captureFrame(bytes,!path.endsWith(".webm"),start.toLong(),side,gray)
@@ -226,7 +226,7 @@ internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,
             catch(_:Exception){notice="Check file, dimensions, time range and workspace access."}
             finally{busy=false}
         }
-    },enabled=ready){Text("Download and process on device")}
+    },enabled=ready){Text(if(generated==null)"Download and process on device" else "Preview on device")}
     if(busy)LinearProgressIndicator()
     if(notice.isNotEmpty())Text(notice)
     result?.let{draft->

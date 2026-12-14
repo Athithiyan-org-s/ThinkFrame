@@ -137,6 +137,7 @@ private func speechClip(_ data:Data, start:Int, seconds:Int, normalize:Bool)thro
 struct MediaDraft:View {
     let api:NativeAPI
     let row:PrivateMedia
+    var generated:Data? = nil
     let export:(Data,String)->Void
     let upload:(Data,String)->Void
     @State private var side=960
@@ -171,7 +172,7 @@ struct MediaDraft:View {
                 }
                 Toggle("Grayscale",isOn:$gray)
             }
-            Button("Download and process on device"){render()}
+            Button(generated==nil ? "Download and process on device":"Preview on device"){render()}
             if busy{ProgressView()}
             if !message.isEmpty{Text(message)}
             if let preview{
@@ -199,7 +200,9 @@ struct MediaDraft:View {
         active=Task { @MainActor in
             defer{busy=false;active=nil}
             do{
-                let raw=try await api.mediaObject(file.workspace_id,file.actor_id,file,"download",nil)
+                let raw:Data
+                if let generated { raw=generated }
+                else { raw=try await api.mediaObject(file.workspace_id,file.actor_id,file,"download",nil) }
                 try Task.checkCancellation()
                 let bytes=try await Task.detached {
                     if file.suffix=="wav"{return try speechClip(raw,start:offset,seconds:duration,normalize:boost)}

@@ -3,6 +3,8 @@ import asyncio
 import base64
 import binascii
 import hmac
+import json
+import hashlib
 import os
 from uuid import UUID, uuid4
 
@@ -83,9 +85,87 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 content += action(request,path+"/submit",reference+hidden("id",str(uuid4()))+
                     confirm("Let the local speech worker read this audio and retain its transcript for up to 24 hours"),"Transcribe")
             content += action(request,path+"/delete",reference+confirm("Permanently delete this file"),"Delete file")+"</article>"
+        content += "<h2>Neural media</h2>"+link(path+"/neural","Open approved models and generation jobs")
         content += "<h2>Background renders</h2>"+link(path+"/renders","Open private background renders")
         content += "<h2>Transcripts</h2>"+link(path+"/speech","Open private speech history")
         return ui(request,"Private media",content,row=row)
+
+    async def neural_call(session, workspace, op, **params):
+        result=await invoke(session,"POST","/v1/workflows",{"workspace_id":workspace,
+            "operation":"neural_media","action":op,**params})
+        if (not isinstance(result,dict) or result.get("actor_id")!=str(session.user_id)
+                or result.get("workspace_id")!=workspace
+                or any(job.get("actor_id")!=str(session.user_id) or job.get("workspace_id")!=workspace
+                       for job in rows(result.get("jobs"),20))
+                or any(r.get("workspace")!=workspace for r in rows(result.get("deployments"),16))):
+            bad_core()
+        return result
+
+    @app.get("/app/workspaces/{workspace_id}/media/neural")
+    async def models(request: Request,workspace_id: UUID):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private media unavailable")
+        workspace=str(workspace_id)
+        path=f"/app/workspaces/{workspace}/media/neural"
+        result=await neural_call(session,workspace,"list")
+        content=link(path,"Refresh models and jobs")+"<p>Offline generation. Private storage for up to 24 hours.</p>"
+        if not result["deployments"]:
+            content+="<p>No approved model is configured for this workspace.</p>"
+        for route in result["deployments"]:
+            content+="<h2>"+e(route["family"])+" · "+e(route["model"])+"</h2><pre>"+e(json.dumps(route,indent=2))+"</pre>"
+            content+=action(request,path+"/submit",hidden("id",str(uuid4()))+hidden("route",json.dumps(route))
+                +'<label>Prompt or speech text<input name="prompt" maxlength="512" required></label>'
+                 '<label>Seed<input name="seed" type="number" min="0" max="2147483647" required value="0"></label>'
+                +confirm("Use this exact deployment and retain the result privately"),"Generate locally")
+        for job in result["jobs"]:
+            ref=hidden("id",uid(job["id"],upstream=True))
+            content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"
+            if job["state"] in ("queued","running"):
+                content+=action(request,path+"/cancel",ref+confirm(),"Cancel generation")
+            else:
+                if job["state"]=="succeeded":
+                    content+=action(request,path+"/preview",ref,"Preview private result")
+                    content+=action(request,path+"/download",ref,"Download verified bytes")
+                content+=action(request,path+"/erase",ref+confirm("Erase prompt and private result"),"Erase")
+        return ui(request,"Neural media",content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/media/neural/{operation}")
+    async def neural_action(request:Request,workspace_id:UUID,operation:str):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private media unavailable")
+        op=choice(operation,("submit","cancel","erase","preview","download"))
+        read=op in ("preview","download")
+        values=await read_form(request)
+        if not read and values.pop("confirm",None)!="yes":
+            invalid()
+        exact(values,"id",*(["route","prompt","seed"] if op=="submit" else []))
+        workspace=str(workspace_id)
+        params={"id":uid(values["id"]),"consent":op in ("submit","erase")}
+        if op=="submit":
+            try:
+                params.update(route=json.loads(values["route"]),prompt=values["prompt"],seed=int(values["seed"]))
+            except (ValueError,RecursionError):
+                invalid()
+        result=await neural_call(session,workspace,"read" if read else op,**params)
+        if read:
+            if len(result["jobs"])!=1 or result["jobs"][0]["id"]!=params["id"]:
+                bad_core()
+            job=result["jobs"][0]
+            if job["state"]!="succeeded" or not job.get("data"):
+                raise HTTPException(409,"Generation not ready")
+            receipt=job["receipt"]
+            data=base64.b64decode(job["data"],validate=True)
+            mime=receipt["mime"]
+            if (not 44<=len(data)<=524288 or mime not in ("image/png","audio/wav","video/mp4")
+                or len(data)!=receipt["bytes"] or hashlib.sha256(data).hexdigest()!=receipt["sha256"]):
+                bad_core()
+            display="inline" if op=="preview" else "attachment"
+            return Response(data,media_type=mime,headers={"X-Content-Type-Options":"nosniff",
+                "Cache-Control":"private, no-store","Content-Security-Policy":"default-src 'none'; media-src 'self'; img-src 'self'; sandbox",
+                "Content-Disposition":display+'; filename="'+params["id"]+"."+TYPES[mime]+'"'})
+        return redirect(f"/app/workspaces/{workspace}/media/neural")
 
     async def render_call(session, workspace, operation, **body):
         if not available():

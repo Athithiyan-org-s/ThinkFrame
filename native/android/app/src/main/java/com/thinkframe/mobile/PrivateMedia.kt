@@ -213,6 +213,9 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
     }
     LaunchedEffect(workspace){load()}
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        item{NeuralMedia(api,workspace,!busy&&renderExport==null,export={name,data->renderExport=data;exportRender.launch(name)}){name,data->
+            pending=ConfirmMedia("Save a separate private file?"){load("copy",copy=name to data)}
+        }}
         item{
             TextButton(back,enabled=!busy){Text("Back")}
             Text("Private media",style=MaterialTheme.typography.titleLarge)

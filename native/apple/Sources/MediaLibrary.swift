@@ -115,6 +115,11 @@ struct MediaLibrary:View {
                     }.buttonStyle(.borderless)
                 }
             }
+            NeuralMedia(api:api,workspace:workspace,export:{ data,name in
+                output=MediaFile(data);filename=name;exporting=true
+            },upload:{ bytes,name in
+                decision=Decision(text:"Save a separate private file?"){load("copy",copy:(bytes,name))}
+            })
             Section("Background renders"){
                 Text("Private local procedural BMP graphics and short WAV melodies. Designs and artifacts expire after 24 hours.")
                 Button("Graphic preset"){design = #"{"kind":"graphic","palette":[[20,25,40],[240,170,60]],"shapes":[{"kind":"oval","x":24,"y":24,"w":80,"h":80,"color":1}]}"#}

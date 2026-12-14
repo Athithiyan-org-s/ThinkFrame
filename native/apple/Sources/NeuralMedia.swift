@@ -1,0 +1,126 @@
+import SwiftUI
+import CryptoKit
+
+private struct NeuralSnapshot:Decodable {
+    struct Route:Codable,Hashable {
+        let workspace,model,revision,digest,family,device:String
+        let memory_mib:Int
+    }
+    struct Receipt:Decodable {
+        let bytes,seed:Int
+        let mime,sha256,model_digest,revision,device:String
+    }
+    struct Job:Decodable,Identifiable {
+        let id,workspace_id,actor_id:UUID
+        let state,expires_at:String
+        let seed,attempt:Int
+        let route:Route
+        let data,error:String?
+        let receipt:Receipt?
+    }
+    let workspace_id,actor_id:UUID
+    let deployments:[Route]
+    let jobs:[Job]
+}
+
+struct NeuralMedia:View {
+    let api:NativeAPI
+    let workspace:UUID
+    let export:(Data,String)->Void
+    let upload:(Data,String)->Void
+    @State private var history:NeuralSnapshot?
+    @State private var prompt=""
+    @State private var seed="0"
+    @State private var busy=false
+    @State private var pending:UUID?
+    @State private var notice=""
+    @State private var erase:UUID?
+    @State private var preview:(PrivateMedia,Data)?
+
+    var body:some View {
+        Section("Neural media"){
+            Text("Offline generation. Results expire within 24 hours.")
+            Button("Refresh models and jobs"){send("list")}
+            Text(notice)
+            if let current=history {
+                if current.deployments.isEmpty { Text("No authorized deployment configured.") }
+                else {
+                    TextField("Prompt or speech text",text:$prompt)
+                    TextField("Seed",text:$seed)
+                    ForEach(current.deployments,id:\.digest){ route in
+                        DisclosureGroup(route.family+" · "+route.model){
+                            Text(route.revision+" · "+route.device+" · "+String(route.memory_mib)+" MiB")
+                            Text(route.digest).font(.caption)
+                            Button("Authorize this private generation"){send("submit",route:route)}
+                                .disabled(pending != nil || prompt.isEmpty)
+                        }
+                    }
+                }
+                ForEach(current.jobs){ job in
+                    DisclosureGroup(job.route.model+" · "+job.state){
+                        Text("Seed \(job.seed) · Attempt \(job.attempt) · Expires \(job.expires_at)")
+                        if let error=job.error { Text(error) }
+                        if let r=job.receipt {
+                            Text(r.sha256).font(.caption)
+                            Button("Load private result"){send("read",id:job.id)}
+                        }
+                        if ["queued","running"].contains(job.state){
+                            Button("Cancel generation"){send("cancel",id:job.id)}
+                        }else if erase==job.id {
+                            Button("Confirm erasing prompt and result",role:.destructive){send("erase",id:job.id)}
+                        }else{ Button("Erase"){erase=job.id} }
+                    }
+                }
+            }
+            if let (row,bytes)=preview {
+                Button("Export original"){export(bytes,"thinkframe."+row.suffix)}
+                MediaDraft(api:api,row:row,generated:bytes,export:export,upload:upload).id(row.path)
+                Button("Close result"){preview=nil}
+            }
+        }.disabled(busy).onDisappear{preview=nil}
+    }
+
+    private func send(_ action:String,id:UUID?=nil,route:NeuralSnapshot.Route?=nil){
+        guard !busy else{return}
+        busy=true;preview=nil;erase=nil
+        let value=prompt,number=Int(seed)
+        Task { @MainActor in
+            defer{busy=false}
+            do{
+                let actor=try await api.approvalIdentity()
+                guard history==nil || history?.actor_id==actor else{throw APIError.denied}
+                var command:[String:Any]=["operation":"neural_media","action":action,"consent":["submit","erase"].contains(action)]
+                var key=id
+                if let route {
+                    guard let number,(0...2147483647).contains(number),pending==nil else{throw APIError.invalidResponse}
+                    key=UUID();pending=key
+                    command["prompt"]=value;command["seed"]=number
+                    command["route"]=try JSONSerialization.jsonObject(with:JSONEncoder().encode(route))
+                }
+                if let key{command["id"]=key.uuidString.lowercased()}
+                let data=try await api.templateCommand(workspace,actor,"workflow",command)
+                let result=try JSONDecoder().decode(NeuralSnapshot.self,from:data)
+                guard result.workspace_id==workspace,result.actor_id==actor,result.jobs.count<=20,
+                      result.deployments.allSatisfy({UUID(uuidString:$0.workspace)==workspace}),
+                      result.jobs.allSatisfy({$0.workspace_id==workspace && $0.actor_id==actor}) else{throw APIError.denied}
+                if action=="read" {
+                    guard let job=result.jobs.first,result.jobs.count==1,job.id==key,job.state=="succeeded",
+                          let r=job.receipt,r.model_digest==job.route.digest,r.seed==job.seed,r.device==job.route.device,
+                          r.revision==job.route.revision,let encoded=job.data,let bytes=Data(base64Encoded:encoded),
+                          (44...524288).contains(bytes.count),bytes.count==r.bytes,
+                          SHA256.hash(data:bytes).map({String(format:"%02x",$0)}).joined()==r.sha256,
+                          let ext=["audio/wav":"wav","image/png":"png","video/mp4":"mp4"][r.mime] else{throw APIError.invalidResponse}
+                    let path=[workspace,actor,job.id].map{$0.uuidString.lowercased()}.joined(separator:"/")+"."+ext
+                    preview=(PrivateMedia(workspace_id:workspace,actor_id:actor,path:path,title:job.route.model),bytes)
+                    notice="Digest checked. Use the editor for a frame, image or audio preview."
+                }else{
+                    if let route {
+                        guard result.jobs.first?.id==key,result.jobs.first?.route==route,result.jobs.first?.seed==number else{throw APIError.invalidResponse}
+                    }
+                    history=result;pending=nil
+                    notice=action=="submit" ? "Queued. Refresh for progress." : "History refreshed."
+                }
+            }catch{ notice="Action unconfirmed. Refresh before retrying." }
+        }
+    }
+}
