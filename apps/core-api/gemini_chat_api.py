@@ -103,7 +103,7 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     if not caller_allowed(actor, body.workspace_id):
                         raise HTTPException(403, "Gemini execution not authorized")
                     if isinstance(body, ObjectiveStart):
-                        prompt, limit = root_request(body.id, body.task, body.max_output)
+                        prompt, limit = root_request(body.id, body.task, body.max_output, adaptive="auto")
                         if body.allow_local_recovery:
                             from local_run_contracts import enabled as local_enabled, local_database
                             if (not local_database(origin) or not local_enabled()
@@ -127,7 +127,9 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     child = bind(await rpc(upstream, headers, "submit_gemini_child", {
                         **params, "p_root": str(root.id), "p_id": pending["id"],
                         "p_prompt": pending["prompt"], "p_max_output": pending["max_output"],
-                        "p_sources": pending["sources"],
+                        # The RPC locks and checks the root independently. A structural
+                        # root is also evidence, so list only the other two sources.
+                        "p_sources": [key for key in pending["sources"] if key!=str(root.id)],
                     }, GeminiRun), UUID(pending["id"]))
                     if (child.prompt, child.max_output, child.model_id) != (
                             pending["prompt"], pending["max_output"], root.model_id):

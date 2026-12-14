@@ -182,7 +182,7 @@ export const objectiveView = z.object({
   }).strict()).min(1).max(4),
   next: z.object({
     id, model_id: z.string().max(200), prompt: z.string().min(1).max(4000),
-    max_output: z.number().int().min(1).max(512), sources: z.array(id).max(2),
+    max_output: z.number().int().min(1).max(512), sources: z.array(id).max(3),
     role: z.string().max(24), digest: z.string().regex(/^[a-f0-9]{64}$/),
   }).strict().nullable(),
 }).strict().refine((v) => {
@@ -190,7 +190,9 @@ export const objectiveView = z.object({
   return root?.id === v.root_id && v.steps.every(({ run }) =>
     run.workspace_id === v.workspace_id && run.actor_id === v.actor_id && run.model_id === root.model_id) &&
     (v.status === 'ready') === !!v.next &&
-    (!v.next || (v.next.model_id === root.model_id && v.steps.every(({ run }) => run.answer_state === 'available')));
+    (!v.next || (new Set(v.next.sources).size===v.next.sources.length &&
+      v.next.sources.every(id=>v.steps.some(step=>step.run.id===id)) &&
+      v.next.model_id === root.model_id && v.steps.every(({ run }) => run.answer_state === 'available')));
 });
 export type ObjectiveView = z.infer<typeof objectiveView>;
 

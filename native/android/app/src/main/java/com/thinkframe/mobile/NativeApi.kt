@@ -52,7 +52,7 @@ data class LocalRun(val id: String,val mode: String,val state: String,val prompt
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
-data class PendingRequest(val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String)
+data class PendingRequest(val sources:List<String>,val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String)
 data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?,
     val localJob:String?,val localOutcome:String?,val reason:String?)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
@@ -533,7 +533,14 @@ class NativeApi(context: Context) {
             val max=row.getInt("max_output")
             require(steps.all { it.second.answerState=="available" } && row.getString("model_id")==root.model)
             require(digest.matches(Regex("[a-f0-9]{64}")) && prompt.encodeToByteArray().size in 1..4000 && max in 1..512)
-            PendingRequest(row.getString("role"),root.model,prompt,max,digest)
+            val refs=row.getJSONArray("sources")
+            require(refs.length()<=3)
+            val sources=List(refs.length()){index->
+                val source=refs.getString(index)
+                steps.single{it.second.id==source}.first
+            }
+            require(sources.distinct().size==sources.size)
+            PendingRequest(sources,row.getString("role"),root.model,prompt,max,digest)
         }
         require((state=="ready")==(next!=null))
         val localJob=if(data.isNull("local_job")) null else UUID.fromString(data.getString("local_job")).toString()

@@ -1539,11 +1539,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     workspace,str(session.user_id),identifier):
                 bad_core()
             content+='<h2>Objective · '+e(view['status'])+'</h2><p>'+e(view['task'])+'</p>'
+            released={}
             for step in rows(view['steps'],4):
                 child=check_gemini_run(step.get('run'),workspace,session)
                 if child['model_id']!=result['model_id']:
                     bad_core()
                 content+='<p>'+link(workspace_path(workspace,'gemini-chat/'+child['id']),step['role'])+' · '+e(child['answer_state'])+'</p>'
+                if child['answer_state']=='available':
+                    released[child['id']]=step['node']
                 if child['id']!=identifier and step['node']=='answer' and child['answer_state']=='available':
                     content+='<pre>'+e(child['answer'])+'</pre>'
             if row['role']!='viewer' and view['status'] in ('waiting','ready'):
@@ -1553,6 +1556,13 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 if (proposal.get('model_id')!=result['model_id'] or not re.fullmatch('[a-f0-9]{64}',proposal['digest'])
                         or len(proposal['prompt'].encode())>4000):
                     bad_core()
+                references=proposal.get('sources',[])
+                if (not isinstance(references,list) or len(references)>3 or
+                    any(not isinstance(ref,str) or ref not in released for ref in references) or
+                    len(references)!=len(set(references))):
+                    bad_core()
+                if references:
+                    content+='<p>Uses released excerpts from '+e(', '.join(released[k] for k in references))+'</p>'
                 content+='<h3>Proposed request · '+e(proposal['role'])+'</h3><pre>'+e(proposal['prompt'])+'</pre>'
                 content+=action(request,path+'/advance',hidden('digest',proposal['digest'])
                     +confirm('Authorize this Gemini request up to '+str(proposal['max_output'])+' tokens'),'Queue next request')
@@ -1783,7 +1793,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         path=workspace_path(workspace,'gemini-agents')
         records=rows(await invoke(session,'POST','/v1/gemini/chats',
             {'operation':'agent_list','workspace_id':workspace},array=True),10)
-        content='<p>Simple objectives go directly to the authorized model. Complex objectives can start with a planning call. Review and authorize each additional request after zero-cost release.</p>'
+        content='<p>Simple objectives go directly to the authorized model. Explicit task lists can begin with a specialist assignment. Other complex objectives can start with a planning call. Review and authorize each additional request after zero-cost release.</p>'
         if row['role']!='viewer':
             content+=action(request,path,hidden('id',str(uuid4()))+area('Objective','task',2400)
                 +input_box('Final output tokens','max_output',256,kind='number',min_value=1,max_value=512)

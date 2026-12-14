@@ -160,6 +160,7 @@ struct GeminiObjective: Decodable {
         let run: GeminiRun
     }
     struct Proposal: Decodable {
+        let sources:[UUID]
         let prompt: String
         let digest: String
         let model_id: String
@@ -188,7 +189,9 @@ struct GeminiObjective: Decodable {
                   next == nil || step.run.answer_state == "available" else { throw APIError.invalidResponse }
         }
         if let next {
-            guard (1...4000).contains(next.prompt.utf8.count), (1...512).contains(next.max_output),
+            guard next.sources.count<=3,Set(next.sources).count==next.sources.count,
+                  next.sources.allSatisfy({id in steps.contains{$0.run.id==id}}),
+                  (1...4000).contains(next.prompt.utf8.count), (1...512).contains(next.max_output),
                   next.model_id == steps.first?.run.model_id,
                   next.digest.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil
             else { throw APIError.invalidResponse }

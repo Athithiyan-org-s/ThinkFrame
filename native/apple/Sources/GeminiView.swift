@@ -154,7 +154,7 @@ struct GeminiView: View {
                             draft.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
                         Button("Discard excerpt") { excerpt = "" }
                     }
-                    Text("Objectives up to 2,400 bytes may start with planning. Each follow-up needs separate consent.").font(.caption)
+                    Text("Objectives up to 2,400 bytes can start directly, with a specialist assignment or with planning. Each follow-up needs separate consent.").font(.caption)
                     if Bundle.main.object(forInfoDictionaryKey:"ThinkFrameHybridRecovery") as? String == "true",
                        source == nil, prompt.utf8.count <= 1200 {
                         Toggle("Allow one saved run on the server’s local model if eligibility evidence fails before dispatch", isOn:$recovery)
@@ -182,6 +182,7 @@ struct GeminiView: View {
                         if step.node == "answer", let answer = step.run.answer { Text(answer).textSelection(.enabled) }
                     }
                     if let next = view.next, membership.role != "viewer" {
+                        if !next.sources.isEmpty {Text("Released source turns · "+String(next.sources.count))}
                         Text(next.model_id + " · " + next.role + " · up to \(next.max_output) tokens")
                         Text(next.prompt).textSelection(.enabled)
                         Button("Authorize this Gemini request") {

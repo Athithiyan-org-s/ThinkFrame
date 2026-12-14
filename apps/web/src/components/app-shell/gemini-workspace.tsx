@@ -259,7 +259,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
               } catch { setNotice('Choose a smaller document within the message limit. PDF, DOCX, PPTX, XLSX, ODT and PNG need local Knowledge. Optional English OCR supports PNG and pages without text in PDFs up to three pages long.'); }
             }} />
           </label>
-          <p>New objectives up to 2,400 bytes may begin with a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>
+          <p>Objectives up to 2,400 bytes may start with a direct answer, an assignment from an explicit task list or a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>
           <label>Maximum output tokens<input type="number" required min={1} max={512} value={maximum} onChange={(event) => { setMaximum(Number(event.target.value)); setConsent(false); }} /></label>
           {hybrid && localEvidence && !source && !editing && new TextEncoder().encode(prompt).length<=1200 &&
             <label><input type="checkbox" checked={recover} disabled={busy}
@@ -286,6 +286,8 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         </div>)}
         {objective.next && <>
           <h4>Proposed request · {objective.next.role}</h4>
+          {objective.next.sources.length>0 && <p>Uses released excerpts from {objective.next.sources.map(
+            id=>objective.steps.find(step=>step.run.id===id)?.node).join(', ')}</p>}
           <pre style={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{objective.next.prompt}</pre>
           <button type="button" disabled={busy} onClick={() => {
             if (objective.next) void send({operation:'objective_advance', root_id:objective.root_id,

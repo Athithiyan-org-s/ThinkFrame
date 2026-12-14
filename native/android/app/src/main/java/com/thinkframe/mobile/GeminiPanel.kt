@@ -217,7 +217,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     }
                     TextButton({excerpt=""}){Text("Discard excerpt")}
                 }
-                Text("Objectives up to 2,400 bytes may start with planning. Each follow-up needs separate consent.")
+                Text("Objectives up to 2,400 bytes can start directly, with a specialist assignment or with planning. Each follow-up needs separate consent.")
                 if(source!=null){
                     Text(if(action=="continue") "Include prior prompt and answer excerpts." else "New turn · "+action)
                     OutlinedButton({source=null;consent=false;prompt=""},enabled=!busy&&pending==null){Text("Start new chat")}
@@ -288,6 +288,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     }
                     view.next?.let { proposal ->
                         Text(proposal.model+" · "+proposal.role+" · up to "+proposal.maximum+" tokens")
+                        if(proposal.sources.isNotEmpty())Text("Uses released excerpts from "+proposal.sources.joinToString())
                         SelectionContainer { Text(proposal.prompt) }
                         Button({openObjective(view.root,proposal.digest)},enabled=!busy && workspace.role!="viewer"){
                             Text("Authorize this Gemini request")

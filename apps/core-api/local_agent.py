@@ -179,10 +179,17 @@ def expand_structured(checkpoint, policy: AgentPolicy) -> LocalGraph | None:
     for task in tasks:
         if task.id in checkpoint.unusable and set(task.after)<=set(checkpoint.outputs):
             return LocalGraph(tasks=[*tasks,recovery_task(task,policy)])
+    return expand_released_pair(tasks,checkpoint.outputs,policy)
+
+
+def expand_released_pair(tasks, outputs, policy):
+    """At most one dependency from a pair of observed specialist outputs."""
+    if len(tasks)!=2:
+        return None
     for task in reversed(tasks):
         if any(task.id in other.after for other in tasks):
             continue
-        result = checkpoint.outputs.get(task.id)
+        result = outputs.get(task.id)
         if not result:
             continue
         # Parse the leaf's delegation in isolation, then validate the new
