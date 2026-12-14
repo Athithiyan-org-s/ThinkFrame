@@ -1,19 +1,64 @@
 """Isolated, serial, offline speech recognition. No database or network access."""
 import io
+import json
 import os
 from pathlib import Path
 import socket
 import stat
+import subprocess
 import wave
 
 from provenance import approved_model
 
 SOCKET = Path("/run/thinkframe/speech/recognizer.sock")
 LIMIT = 4 * 1024 * 1024
+STATUS = b"STATUS".ljust(64,b"\0")
+
+
+class NoAudioError(ValueError):
+    pass
+
+
+def compressed_pcm(raw):
+    import imageio_ffmpeg
+    if raw[:4]==b"fLaC":
+        mux="flac"
+    elif raw[:4]==b"OggS":
+        mux="ogg"
+    elif raw[:3]==b"ID3" or (len(raw)>2 and raw[0]==0xff and raw[1]&0xe0==0xe0):
+        mux="mp3"
+    elif raw[4:8]==b"ftyp":
+        mux="mov"
+    elif raw[:4]==b"\x1aE\xdf\xa3":
+        mux="matroska"
+    else:
+        raise ValueError("Unsupported media container")
+    command=[imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-nostdin","-protocol_whitelist","pipe",
+             "-threads","1","-filter_threads","1","-max_pixels","4194304","-f",mux]
+    if mux=="mov":
+        command.extend(["-enable_drefs","0"])
+    command.extend(["-i","pipe:0","-map","0:a:0?","-vn","-sn","-dn","-map_metadata","-1",
+                    "-t","20","-ac","1","-ar","16000","-f","s16le","pipe:1"])
+    try:
+        result=subprocess.run(command,input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                              check=True,timeout=20)
+    except subprocess.CalledProcessError as error:
+        detail=error.stderr[-2048:].lower() if error.stderr else b""
+        if b"does not contain any stream" in detail or b"matches no streams" in detail:
+            raise NoAudioError("No audio stream") from None
+        raise ValueError("Media decode failed") from None
+    pcm=result.stdout
+    if not pcm:
+        raise NoAudioError("No audio stream")
+    count=len(pcm)//2
+    check_pcm(count,16000,1,2)
+    if len(pcm)!=count*2:
+        raise ValueError("Incomplete decoded audio")
+    return bytearray(pcm)
 
 
 def pcm_frames(raw):
-    """Read only bounded, uncompressed PCM WAVE or AIFF; no codec/network fallback."""
+    """Read bounded PCM or decode supported offline audio/video containers."""
     if not 44 <= len(raw) <= LIMIT:
         raise ValueError("Audio size")
     if raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
@@ -71,7 +116,9 @@ def pcm_frames(raw):
         count,rate,channels,width = common
         little = False
     else:
-        raise ValueError("Unsupported audio container")
+        samples=compressed_pcm(raw)
+        count=len(samples)//2
+        rate,channels,width,little=16000,1,2,True
     if len(samples) != width*channels*count:
         raise ValueError("Incomplete audio")
     return samples,count,rate,channels,width,little
@@ -87,7 +134,7 @@ def check_pcm(count, rate, channels, width):
 def recognizer():
     root = Path("/models/approved")
     digest = os.environ["THINKFRAME_SPEECH_DIGEST"]
-    approved_model(root, Path("/models/manifest.json"), digest)
+    manifest=approved_model(root, Path("/models/manifest.json"), digest)
     import torch
     from transformers import Wav2Vec2CTCTokenizer, Wav2Vec2FeatureExtractor, Wav2Vec2ForCTC
 
@@ -133,11 +180,12 @@ def recognizer():
         if not text or len(text.encode())>4096 or not text.isprintable():
             raise ValueError("No usable transcript")
         return text.encode()
-    return digest.encode("ascii"), decode
+    return digest.encode("ascii"), decode, manifest["model_id"], manifest["revision"], device
 
 
 def main():
-    digest, decode = recognizer()
+    digest, decode, model_id, revision, device = recognizer()
+    workspace=os.getenv("THINKFRAME_SPEECH_WORKSPACE","")
     if SOCKET.exists():
         if not stat.S_ISSOCK(SOCKET.lstat().st_mode):
             raise RuntimeError("Unexpected socket path")
@@ -149,21 +197,30 @@ def main():
         while True:
             conn,_ = server.accept()
             with conn:
-                conn.settimeout(8)
+                conn.settimeout(90)
                 try:
                     with conn.makefile("rb") as stream:
-                        if stream.read(64) != digest:
+                        identity=stream.read(64)
+                        size=int.from_bytes(stream.read(4),"big")
+                        if identity==STATUS and size==0:
+                            status=json.dumps({"model":model_id,"revision":revision,
+                                "digest":digest.decode("ascii"),"device":device,"workspace":workspace},separators=(",",":")).encode()
+                            conn.sendall((0xffffffff).to_bytes(4,"big")+len(status).to_bytes(4,"big")+status)
                             continue
-                        size = int.from_bytes(stream.read(4),"big")
-                        if not 44 <= size <= LIMIT:
+                        if identity!=digest or not 44<=size<=LIMIT:
                             continue
                         raw = stream.read(size)
                         if len(raw) != size:
                             continue
-                        result = decode(raw)
+                        result=decode(raw)
                         conn.sendall(len(result).to_bytes(4,"big")+result)
+                except NoAudioError:
+                    with __import__("contextlib").suppress(OSError):
+                        conn.sendall(bytes(4))
                 except Exception:
                     # No audio, transcript or model exception details in service logs.
+                    with __import__("contextlib").suppress(OSError):
+                        conn.sendall((0xffffffff).to_bytes(4,"big"))
                     continue
 
 

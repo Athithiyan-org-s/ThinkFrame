@@ -181,11 +181,13 @@ function MediaLibrary({workspaceId, output,clip,movie,edit,transcription}:{trans
   }
   return <fieldset disabled={busy}><legend>Private workspace media</legend>
     <p>Upload to your account in this workspace. Up to 20 files of 32 MiB each. Unused upload slots expire after 15 minutes.</p>
-    <label>Upload file<input type="file" accept="image/png,image/jpeg,image/webp,image/bmp,audio/wav,audio/mpeg,audio/aiff,audio/x-aiff,video/mp4,video/webm,video/quicktime"
+    <label>Upload file<input type="file" accept="image/png,image/jpeg,image/webp,image/bmp,audio/wav,audio/mpeg,audio/aiff,audio/flac,audio/ogg,audio/mp4,audio/x-aiff,video/mp4,video/webm,video/quicktime,video/x-matroska,text/vtt,application/x-subrip,.srt,.vtt"
       onChange={event=>{
         const file=event.target.files?.[0];event.target.value='';
         if(file && confirm('Upload this file to private workspace storage?')){
-          const mime=file.type==='audio/x-aiff'?'audio/aiff':file.type==='image/x-ms-bmp'?'image/bmp':file.type;
+          const extension=file.name.split('.').pop()?.toLowerCase();
+          const mime=extension==='srt'?'application/x-subrip':extension==='vtt'?'text/vtt':
+            file.type==='audio/x-aiff'?'audio/aiff':file.type==='image/x-ms-bmp'?'image/bmp':file.type;
           void act('upload',undefined,mime===file.type?file:new File([file],file.name,{type:mime}));
         }
       }}/></label>
@@ -197,7 +199,8 @@ function MediaLibrary({workspaceId, output,clip,movie,edit,transcription}:{trans
     {transcription&&<SpeechJobs key={items.map(item=>item.path).join(',')} items={items} workspaceId={workspaceId}/>}
     {items.map(item=><article key={item.path}>
       <p>{item.title} · {new Date(item.created_at).toLocaleString()}</p>
-      {!item.path.endsWith('.aiff')&&<button type="button" onClick={()=>void act('edit',item.path)}>Open in editor</button>}
+      {['.wav','.mp3','.png','.jpg','.webp','.bmp','.mp4','.webm','.mov'].some(ext=>item.path.endsWith(ext))&&
+        <button type="button" onClick={()=>void act('edit',item.path)}>Open in editor</button>}
       <button type="button" onClick={()=>void act('download',item.path)}>Download</button>
       <button type="button" onClick={()=>{if(confirm('Permanently delete this stored file?'))void act('delete',item.path);}}>Delete</button>
     </article>)}

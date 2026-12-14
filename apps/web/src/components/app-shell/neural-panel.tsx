@@ -40,7 +40,7 @@ export default function NeuralPanel({workspace}:{workspace:string}){
     finally{setBusy(false);}
   }
   return <section><h3>Private generation and processing</h3>
-    <p>Offline generation produces images at 320 × 320, video is two seconds at 192 × 192, speech is limited to eight seconds and music to 100 generation steps. Private results expire within 24 hours.</p>
+    <p>Offline generation is capability-gated. Video understanding combines sampled frames, a local audio transcript and optional SRT/VTT captions in one source-bound result when the registered CPU speech model is available. Private results expire within 24 hours.</p>
     <button type="button" disabled={busy} onClick={()=>void run('list')}>Refresh models and jobs</button>
     <form onSubmit={e=>{e.preventDefault();void run('list',undefined,{query:query.trim()})}}>
       <label>Search retained prompts, filenames and visual answers<input type="search" value={query} required maxLength={100} onChange={e=>setQuery(e.target.value)}/></label>
@@ -53,13 +53,20 @@ export default function NeuralPanel({workspace}:{workspace:string}){
       <form onSubmit={e=>{
         e.preventDefault();
         const fields=new FormData(e.currentTarget);
-        void run('submit',crypto.randomUUID(),{route,source:fields.get('source')||undefined,prompt:fields.get('prompt'),seed:Number(fields.get('seed'))});
+        void run('submit',crypto.randomUUID(),{route,source:fields.get('source')||undefined,
+          caption_source:fields.get('caption_source')||undefined,prompt:fields.get('prompt'),seed:Number(fields.get('seed'))});
       }}>
         {view.inputs[route.family]&&<>
-          <p>Choose a private upload up to 4 MiB. Clips are silent. For video audio use extract-soundtrack.</p>
+          <p>Choose a private upload up to 4 MiB. Video understanding samples frames and transcribes supported audio locally.</p>
           <label>Private source<select required name="source"><option value="">Choose a file</option>
             {view.sources.filter(s=>view.inputs[route.family]?.includes(s.mime)).map(source=><option key={source.token} value={source.token}>{source.title} · {source.mime} · {source.object}</option>)}
-          </select></label></>}
+          </select></label>
+          {route.family==='video-understanding'&&<label>Optional subtitle or caption file<select name="caption_source">
+            <option value="">No sidecar captions</option>
+            {view.sources.filter(s=>['text/vtt','application/x-subrip'].includes(s.mime)).map(source=>
+              <option key={source.token} value={source.token}>{source.title} · {source.mime}</option>)}
+          </select></label>}
+          </>}
         {view.presets[route.family]?<label>Offline operation<select required name="prompt">
           <option value="">Select an operation</option>
           {view.presets[route.family]?.map(name=><option key={name} value={name}>{name}</option>)}
@@ -74,6 +81,7 @@ export default function NeuralPanel({workspace}:{workspace:string}){
       <p>{job.id} · Seed {job.seed} · Expires {job.expires_at} {job.error}</p>
       {job.receipt&&<><p>{job.receipt.operation} · {job.receipt.mime} · {job.receipt.bytes} bytes · {job.receipt.sha256}</p>
         {job.receipt.source_sha256&&<details><summary>Source version</summary><p>{job.receipt.source_token}</p><p>SHA-256 {job.receipt.source_sha256}</p></details>}
+        {job.receipt.caption_sha256&&<details><summary>Caption sidecar version</summary><p>{job.receipt.caption_source_token}</p><p>SHA-256 {job.receipt.caption_sha256}</p></details>}
         <button type="button" disabled={busy} onClick={()=>void run('read',job.id)}>Preview and export</button></>}
       {['queued','running'].includes(job.state)?
         <button type="button" disabled={busy} onClick={()=>void run('cancel',job.id)}>Cancel job</button>:

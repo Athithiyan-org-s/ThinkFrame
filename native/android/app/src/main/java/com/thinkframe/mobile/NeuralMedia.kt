@@ -20,6 +20,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     var query by remember(workspace){mutableStateOf("")}
     var prompt by remember(workspace){mutableStateOf("")}
     var source by remember(workspace){mutableStateOf("")}
+    var captionSource by remember(workspace){mutableStateOf("")}
     var seed by remember(workspace){mutableStateOf("0")}
     var busy by remember(workspace){mutableStateOf(false)}
     var pending by remember(workspace){mutableStateOf<String?>(null)}
@@ -44,6 +45,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                     key=UUID.randomUUID().toString()
                     pending=key
                     if(history?.getJSONObject("inputs")?.has(route.getString("family"))==true)body.put("source",source)
+                    if(route.getString("family")=="video-understanding"&&captionSource.isNotBlank())body.put("caption_source",captionSource)
                     body.put("prompt",text).put("seed",number).put("route",route)
                 }
                 if(key!=null)body.put("id",key)
@@ -87,7 +89,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
         }
     }
     Text("Private generation and processing",style=MaterialTheme.typography.titleMedium)
-    Text("Offline generation. Results expire within 24 hours.")
+    Text("Video understanding combines sampled frames, a local audio transcript and optional SRT/VTT sidecar captions in one source-bound result. Results expire within 24 hours.")
     TextButton({send("list")},enabled=ready){Text("Refresh models and jobs")}
     OutlinedTextField(query,{query=it},enabled=ready,singleLine=true,label={Text("Find prompts, filenames or visual answers")})
     TextButton({send("list",terms=query.trim())},enabled=ready&&query.isNotBlank()&&query.length<=100){Text("Search retained results")}
@@ -110,11 +112,24 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                 accepted!=null && (0 until accepted.length()).any{accepted.getString(it)==item.getString("mime")}
             }
             if(accepted!=null){
-                Text("Private files up to 4 MiB. Clips are silent. Use extract-soundtrack for video audio.")
+                Text("Private files up to 4 MiB. Video understanding samples frames and transcribes supported audio locally.")
                 choices.forEach{item->
                     val token=item.getString("token")
                     FilterChip(selected=source==token,onClick={source=token},enabled=ready,
                         label={Text(item.getString("title")+" · "+item.getString("mime")+" · "+item.getString("object"))})
+                }
+                if(r.getString("family")=="video-understanding"){
+                    val captionChoices=(0 until sources.length()).map{sources.getJSONObject(it)}.filter{
+                        it.getString("mime") in listOf("text/vtt","application/x-subrip")
+                    }
+                    Text("Optional subtitle or caption file")
+                    FilterChip(selected=captionSource.isBlank(),onClick={captionSource=""},enabled=ready,
+                        label={Text("No sidecar captions")})
+                    captionChoices.forEach{item->
+                        val token=item.getString("token")
+                        FilterChip(selected=captionSource==token,onClick={captionSource=token},enabled=ready,
+                            label={Text(item.getString("title")+" · "+item.getString("mime"))})
+                    }
                 }
             }
             val allowed=ready&&pending==null&&(accepted==null||choices.any{it.getString("token")==source})
@@ -142,6 +157,8 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                 Text("Output "+receipt.getString("sha256"))
                 if(!receipt.isNull("source_sha256"))Text("Input "+receipt.getString("source_sha256"))
                 if(!receipt.isNull("source_token"))Text("Source version "+receipt.getString("source_token"))
+                if(!receipt.isNull("caption_sha256"))Text("Caption sidecar SHA-256 "+receipt.getString("caption_sha256"))
+                if(!receipt.isNull("caption_source_token"))Text("Caption sidecar version "+receipt.getString("caption_source_token"))
                 TextButton({send("read",id)},enabled=ready){Text("Load private result")}
             }
             if(j.getString("state") in listOf("queued","running")){

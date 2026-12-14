@@ -25,7 +25,7 @@ async def healthy_routes():
     # The disconnected generator must independently acknowledge its pinned
     # device and inventory before the broker advertises any availability.
     routes=registry()
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(4):
         reader,writer=await asyncio.open_unix_connection(SOCKET)
         try:
             writer.write(bytes(4))
@@ -36,7 +36,18 @@ async def healthy_routes():
     import os
     if status["registry"]!=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]:
         return []
-    return [r for r in routes if r.device==status["device"] and r.digest in status["mounted"]]
+    speech=status.get("speech")
+    available=[]
+    for route in routes:
+        if route.device!=status["device"] or route.digest not in status["mounted"]:
+            continue
+        if route.family=="video-understanding":
+            if not isinstance(speech,dict) or (
+                    speech.get("model"),speech.get("revision"),speech.get("digest"),speech.get("device"),speech.get("workspace")) != (
+                    route.speech_model,route.speech_revision,route.speech_digest,route.speech_device,route.workspace):
+                continue
+        available.append(route)
+    return available
 
 
 class Store(WorkerStore):
@@ -48,7 +59,7 @@ class Store(WorkerStore):
         except (ValueError,OSError,RecursionError,KeyError,TypeError):
             raise WorkerUnavailable("No authorized deployments") from None
         job=await self._job("claim_neural_job",{"p_worker":str(worker),"p_lease_seconds":lease_seconds,
-                                                "p_routes":[r.model_dump() for r in routes]})
+                                                "p_routes":[r.model_dump(exclude_none=True) for r in routes]})
         if job and (job.kind!="neural_media" or job.state!="running" or job.id!=job.resource_id
                 or job.fence<1 or job.cancel_requested or job.effect_started or not job.lease_until
                 or job.lease_until>job.deadline or job.result is not None or not 1<=job.attempt<=job.max_attempts
@@ -75,7 +86,7 @@ async def generate(payload):
 
 async def vision_input(client, job, source):
     path=source["path"]
-    if not re.fullmatch(str(job.workspace_id)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(png|jpg|webp|bmp|mp4|webm|mov|wav|mp3|aiff)",path):
+    if not re.fullmatch(str(job.workspace_id)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(png|jpg|webp|bmp|mp4|webm|mov|mkv|wav|mp3|aiff|flac|ogg|m4a)",path):
         raise JobFailure("MEDIA_SCOPE_CHANGED")
     data=bytearray()
     async with asyncio.timeout(15),client.stream("GET","/storage/v1/object/authenticated/thinkframe-media/"+path,
@@ -93,6 +104,28 @@ async def vision_input(client, job, source):
             "data":base64.b64encode(data).decode("ascii")}
 
 
+async def caption_input(client,job,source):
+    path=source["path"]
+    if not re.fullmatch(str(job.workspace_id)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(srt|vtt)",path):
+        raise JobFailure("CAPTION_SCOPE_CHANGED")
+    if source["mime"] not in ("text/vtt","application/x-subrip") or source["size"]>65536:
+        raise JobFailure("CAPTION_FILE_LIMIT")
+    data=bytearray()
+    async with asyncio.timeout(10),client.stream("GET","/storage/v1/object/authenticated/thinkframe-media/"+path,
+            headers={"Accept-Encoding":"identity","Cache-Control":"no-cache"}) as response:
+        if (response.status_code!=200 or response.headers.get("content-type","").split(";")[0]!=source["mime"]
+                or response.headers.get("content-encoding","identity")!="identity"):
+            raise JobFailure("CAPTION_SOURCE_UNAVAILABLE")
+        async for chunk in response.aiter_raw():
+            if len(data)+len(chunk)>65536:
+                raise JobFailure("CAPTION_FILE_LIMIT")
+            data.extend(chunk)
+    if len(data)!=source["size"]:
+        raise JobFailure("CAPTION_SCOPE_CHANGED")
+    return {"token":source["token"],"mime":source["mime"],"sha256":sha256(data).hexdigest(),
+            "data":base64.b64encode(data).decode("ascii")}
+
+
 def handler(rpc,worker,client):
     async def run(job):
         binding=Store.binding(job,worker)
@@ -101,26 +134,31 @@ def handler(rpc,worker,client):
             if not source or source.pop("actor_id")!=str(job.actor_id):
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
             media=source.pop("source",None)
+            captions=source.pop("caption_source",None)
             source["source"]=media["token"] if media else None
+            source["caption_source"]=captions["token"] if captions else None
             cmd=NeuralCommand(operation="neural_media",action="submit",consent=True,**source)
             if cmd.id!=job.id or cmd.workspace_id!=job.workspace_id or cmd.route not in registry():
                 raise JobFailure("MODEL_SCOPE_CHANGED")
-            return cmd,media
+            return cmd,media,captions
         try:
-            cmd,media=await current()
-            payload=cmd.model_dump(include={"prompt","seed","route"})
+            cmd,media,captions=await current()
+            payload=cmd.model_dump(include={"prompt","seed","route"},exclude_none=True)
             if media:
                 payload["vision"]=await vision_input(client,job,media)
-                if (cmd,media)!=await current():
-                    raise JobFailure("MEDIA_SCOPE_CHANGED")
+            if captions:
+                payload["captions"]=await caption_input(client,job,captions)
+            if (cmd,media,captions)!=await current():
+                raise JobFailure("MEDIA_SCOPE_CHANGED")
             raw=await generate(json.dumps(payload,ensure_ascii=False).encode())
-            if (cmd,media)!=await current():
+            if (cmd,media,captions)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
         except (OSError,httpx.HTTPError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable):
             raise JobFailure("GENERATOR_INTERRUPTED",retryable=True) from None
         try:
-            status=json.loads(await rpc("publish_neural",{**binding,"p_route":cmd.route.model_dump(),
+            status=json.loads(await rpc("publish_neural",{**binding,"p_route":cmd.route.model_dump(exclude_none=True),
                 "p_input":payload["vision"]["sha256"] if media else None,
+                "p_caption_input":payload["captions"]["sha256"] if captions else None,
                 "p_bytes":base64.b64encode(raw).decode(),"p_sha":sha256(raw).hexdigest()}))
         except (WorkerUnavailable,ValueError):
             raise JobOutcomeUnknown() from None

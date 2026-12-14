@@ -16,16 +16,19 @@ from offline_api import rpc
 from redis_coordination import signal_job
 
 IMAGES=["image/png","image/jpeg","image/bmp","image/webp"]
-VIDEOS=["video/mp4","video/quicktime","video/webm"]
-SOURCES={"blip-vqa":IMAGES+["video/mp4"],"stable-edit":IMAGES,"image-filter":IMAGES,
-         "audio-filter":["audio/wav","audio/mpeg","audio/aiff"]+VIDEOS,
-         "video-frame":VIDEOS,"video-clip":VIDEOS}
+VIDEOS=["video/mp4","video/quicktime","video/webm","video/x-matroska"]
+AUDIO=["audio/wav","audio/mpeg","audio/aiff","audio/flac","audio/ogg","audio/mp4"]
+SUBTITLES=["text/vtt","application/x-subrip"]
+SOURCES={"blip-vqa":IMAGES+VIDEOS,"video-understanding":VIDEOS,"stable-edit":IMAGES,"image-filter":IMAGES,
+         "audio-filter":AUDIO+VIDEOS,"video-frame":VIDEOS,"video-clip":VIDEOS}
 PRESETS={"image-filter":["resize-png","square-crop","rotate-right","mirror","grayscale","contrast"],
-         "audio-filter":["mono-16khz","normalize","fade-in","extract-soundtrack"],
+         "audio-filter":["mono-16khz","normalize","fade-in","denoise","speech-enhance","trim-silence","clip-0-3s","extract-soundtrack"],
          "video-clip":["clip-0-3s","clip-3-6s","clip-0-6s"],
          "video-frame":["frame-0s","frame-1s","frame-3s"]}
 MIME={"image-filter":"image/png","audio-filter":"audio/wav","video-clip":"video/mp4",
-      "video-frame":"image/png","stable-edit":"image/png","blip-vqa":"text/plain","stable-diffusion":"image/png","vits":"audio/wav","musicgen":"audio/wav","text-to-video":"video/mp4"}
+      "video-frame":"image/png","stable-edit":"image/png","blip-vqa":"text/plain",
+      "video-understanding":"text/plain","stable-diffusion":"image/png","vits":"audio/wav",
+      "musicgen":"audio/wav","text-to-video":"video/mp4"}
 
 
 class Deployment(BaseModel):
@@ -34,9 +37,13 @@ class Deployment(BaseModel):
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
     revision: str = Field(pattern=r"^[A-Za-z0-9._-]{1,80}$")
     digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    family: Literal["stable-edit","image-filter","audio-filter","video-frame","video-clip","blip-vqa","stable-diffusion","vits","musicgen","text-to-video"]
+    family: Literal["stable-edit","image-filter","audio-filter","video-frame","video-clip","blip-vqa","video-understanding","stable-diffusion","vits","musicgen","text-to-video"]
     device: str
     memory_mib: int = Field(ge=512,le=32768)
+    speech_model: str | None = Field(default=None,pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
+    speech_revision: str | None = Field(default=None,pattern=r"^[A-Za-z0-9._-]{1,80}$")
+    speech_digest: str | None = Field(default=None,pattern=r"^[0-9a-f]{64}$")
+    speech_device: Literal["cpu"] | None = None
 
     @model_validator(mode="after")
     def identity(self):
@@ -45,6 +52,12 @@ class Deployment(BaseModel):
         if str(UUID(self.workspace))!=self.workspace or (self.device!="cpu" and (
                 not GPU_ID.fullmatch(self.device) or UUID(self.device[4:]).int==0)):
             raise ValueError("Invalid model scope")
+        speech=(self.speech_model,self.speech_revision,self.speech_digest,self.speech_device)
+        if self.family=="video-understanding":
+            if any(value is None for value in speech) or self.speech_device!="cpu":
+                raise ValueError("Video understanding requires a pinned CPU speech deployment")
+        elif any(value is not None for value in speech):
+            raise ValueError("Unexpected speech deployment")
         return self
 
 
@@ -80,6 +93,7 @@ class NeuralCommand(BaseModel):
     id: UUID | None = None
     route: Deployment | None = None
     source: str | None = Field(default=None,pattern="^[0-9a-f]{64}$")
+    caption_source: str | None = Field(default=None,pattern="^[0-9a-f]{64}$")
     prompt: str | None = Field(default=None,max_length=512,repr=False)
     seed: int | None = Field(default=None,strict=True,ge=0,le=2147483647)
     consent: bool = Field(default=False,strict=True)
@@ -95,6 +109,10 @@ class NeuralCommand(BaseModel):
             raise ValueError("Choose a fixed codec operation")
         if bool(self.route and self.route.family in SOURCES)!=(self.source is not None):
             raise ValueError("Select the exact private media version")
+        if self.caption_source is not None and (
+                self.action!="submit" or self.route is None or self.route.family!="video-understanding"
+                or self.source is None):
+            raise ValueError("Caption sidecars require a video-understanding job")
         if self.prompt is not None and (not self.prompt.strip() or len(self.prompt.encode())>512
                                         or not self.prompt.isprintable()):
             raise ValueError("Single-line prompt required")
@@ -109,6 +127,8 @@ class Receipt(BaseModel):
     source_token: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
     source_sha256: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
     operation: str | None = Field(default=None,max_length=64)
+    caption_source_token: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
+    caption_sha256: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
     model_digest: str
     seed: int
     revision: str
@@ -136,6 +156,8 @@ class NeuralJob(BaseModel):
             or (r and (r.model_digest,r.revision,r.device,r.seed,r.mime)!=(
                 self.route.digest,self.route.revision,self.route.device,self.seed,MIME[self.route.family]))):
             raise ValueError("Invalid generation receipt")
+        if r and (r.caption_source_token is None)!=(r.caption_sha256 is None):
+            raise ValueError("Incomplete source provenance")
         if self.data is not None:
             raw=base64.b64decode(self.data,validate=True)
             if not r or r.bytes!=len(raw) or sha256(raw).hexdigest()!=r.sha256:
@@ -145,10 +167,19 @@ class NeuralJob(BaseModel):
 
 class VisionSource(BaseModel):
     title: str
-    mime: Literal["image/png","image/jpeg","image/webp","image/bmp","video/mp4","video/quicktime","video/webm","audio/wav","audio/mpeg","audio/aiff"]
-    size: int = Field(ge=44,le=4194304)
+    mime: Literal["image/png","image/jpeg","image/webp","image/bmp","video/mp4","video/quicktime","video/webm","video/x-matroska","audio/wav","audio/mpeg","audio/aiff","audio/flac","audio/ogg","audio/mp4","text/vtt","application/x-subrip"]
+    size: int = Field(ge=1,le=4194304)
     token: str = Field(pattern="^[0-9a-f]{64}$")
     object: UUID
+
+    @model_validator(mode="after")
+    def media_size(self):
+        if self.mime in SUBTITLES:
+            if self.size>65536:
+                raise ValueError("Caption source exceeds limit")
+        elif self.size<44:
+            raise ValueError("Media source is too small")
+        return self
 
 
 class NeuralView(BaseModel):
@@ -171,7 +202,7 @@ async def capacity_view(upstream,headers,workspace,actor):
 def ready_deployments(workspace,status):
     if "neural_media" in status["denied"]:
         return []
-    return [r for r in deployments(workspace) if any(listener["route"]==r.model_dump()
+    return [r for r in deployments(workspace) if any(listener["route"]==r.model_dump(exclude_none=True)
             and listener["available"] is True for listener in status["listeners"])]
 
 
@@ -183,10 +214,14 @@ async def execute_neural(body,upstream,headers,actor):
         routes=ready_deployments(body.workspace_id,status)
     if any(r.family in SOURCES for r in routes):
         sources=await rpc(upstream,headers,"vision_library",{"p_workspace":str(body.workspace_id)},list[VisionSource])
-    if body.source and not any(s.token==body.source and s.mime in SOURCES[body.route.family]
+    if body.source and (body.route is None or not any(s.token==body.source and s.mime in SOURCES[body.route.family]
             and (body.route.family!="audio-filter" or (body.prompt=="extract-soundtrack")==s.mime.startswith("video/"))
-            for s in sources):
+            for s in sources)):
         raise HTTPException(409,"Select a current private upload")
+    if body.caption_source and not any(s.token==body.caption_source and s.mime in SUBTITLES for s in sources):
+        raise HTTPException(409,"Select a current private caption file")
+    if body.route and body.route.family!="video-understanding" and body.caption_source is not None:
+        raise HTTPException(422,"Caption sidecars require video understanding")
     if body.route and body.route not in routes:
         raise HTTPException(409,"Neural deployment changed")
     if body.query:
@@ -196,7 +231,8 @@ async def execute_neural(body,upstream,headers,actor):
         jobs=await rpc(upstream,headers,"neural_jobs",{
             "p_workspace":str(body.workspace_id),"p_id":str(body.id) if body.id else None,
             "p_action":body.action,"p_source":body.source,"p_prompt":body.prompt,"p_seed":body.seed,"p_consent":body.consent,
-            "p_route":body.route.model_dump() if body.route else None},list[NeuralJob])
+            "p_route":body.route.model_dump(exclude_none=True) if body.route else None,
+            "p_caption_source":body.caption_source},list[NeuralJob])
     if (len(jobs)>20 or any(row.workspace_id!=body.workspace_id or row.actor_id!=actor or
         (row.data is not None)!=(body.action=="read" and row.state=="succeeded") for row in jobs)
         or (body.action in ("read","submit") and (len(jobs)!=1 or jobs[0].id!=body.id))):

@@ -18,8 +18,9 @@ from web_ai import (bad_core, choice, confirm, e, enabled, exact, invalid, link,
 from web_auth import CSRF_COOKIE, valid_id, web_origin
 
 TYPES = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp",
-         "video/mp4":"mp4","video/webm":"webm","video/quicktime":"mov","image/bmp":"bmp",
-         "audio/wav":"wav","audio/mpeg":"mp3","audio/aiff":"aiff"}
+         "video/mp4":"mp4","video/webm":"webm","video/quicktime":"mov","video/x-matroska":"mkv","image/bmp":"bmp",
+         "audio/wav":"wav","audio/mpeg":"mp3","audio/aiff":"aiff","audio/flac":"flac","audio/ogg":"ogg","audio/mp4":"m4a",
+         "text/vtt":"vtt","application/x-subrip":"srt"}
 MAX_FILE = 32 * 1024 * 1024
 BUCKET = "thinkframe-media"
 
@@ -52,7 +53,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 bad_core()
             if operation == "speech":
                 uid(item.get("id"),upstream=True)
-                if extension not in ("wav","aiff") or item.get("state") not in STATES:
+                if extension not in ("wav","aiff","mp3","flac","ogg","m4a","mp4","mov","webm","mkv") or item.get("state") not in STATES:
                     bad_core()
         return result
 
@@ -69,7 +70,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             '<form class="web-form" data-media-upload="true" method="post" action="'+path+'/upload">'
             + hidden("csrf",csrf_value(request)) +
             '<label>Private title (120 UTF-8 bytes)<input required name="title" maxlength="120"></label>'
-            '<label>Image, audio or video<input type="file" required name="source" accept="'+','.join((*TYPES,'audio/x-aiff','image/x-ms-bmp'))+'"></label>'
+            '<label>Image, audio, video or subtitle<input type="file" required name="source" accept="'+','.join((*TYPES,'audio/x-aiff','image/x-ms-bmp','.srt','.vtt'))+'"></label>'
             + confirm("Upload a new private copy to this workspace") +
             '<button disabled type="submit">Upload file</button><output role="status"></output></form>'
             '<noscript>File uploads require JavaScript.</noscript>'+link(path,"Refresh private files"))
@@ -80,7 +81,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             reference = hidden("name",name)
             content += "<article><h2>"+e(item["title"])+"</h2><p>"+e(item["created_at"])+" · "+e(name.split(".")[1])+"</p>"
             content += action(request,path+"/download",reference,"Download private copy")
-            if speech(workspace) and name.endswith((".wav",".aiff")):
+            if speech(workspace) and name.endswith((".wav",".aiff",".mp3",".flac",".ogg",".m4a",".mp4",".mov",".webm",".mkv")):
                 content += "<p>Uncompressed PCM WAV or AIFF, 8/16/24/32-bit, mono or stereo, 8–48 kHz, 0.25–20 seconds, up to 4 MiB.</p>"
                 content += action(request,path+"/submit",reference+hidden("id",str(uuid4()))+
                     confirm("Let the local speech worker read this audio and retain its transcript for up to 24 hours"),"Transcribe")
@@ -134,6 +135,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             presets=result["presets"].get(route["family"],[])
             vision=bool(accepted)
             source=hidden("source","")
+            caption=hidden("caption_source","")
             if vision:
                 compatible=[x for x in rows(result["sources"],20) if x["mime"] in accepted]
                 if not compatible:
@@ -141,7 +143,17 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                     continue
                 source='<label>Private upload<select required name="source">'+''.join(
                     '<option value="'+e(x["token"])+'">'+e(x["title"]+" · "+x["mime"]+" · "+x["object"])+'</option>'
-                    for x in compatible)+'</select></label><p>Clips are silent. Use extract-soundtrack for video audio.</p>'
+                    for x in compatible)+'</select></label>'
+                if route["family"]=="video-understanding":
+                    caption_rows=[x for x in rows(result["sources"],20) if x["mime"] in ("text/vtt","application/x-subrip")]
+                    caption='<label>Optional subtitle or caption file<select name="caption_source"><option value="">No sidecar captions</option>'+''.join(
+                        '<option value="'+e(x["token"])+'">'+e(x["title"]+" · "+x["mime"])+'</option>'
+                        for x in caption_rows)+'</select></label>'
+                    source+=caption+'<p>Sampled frames, local audio transcript and optional sidecar captions share one source-bound job.</p>'
+                else:
+                    source+=caption
+            else:
+                source+=caption
             fields=('<label>Question, prompt or speech text<input name="prompt" maxlength="512" required></label>'
                     '<label>Seed<input name="seed" type="number" min="0" max="2147483647" required value="0"></label>')
             if presets:
@@ -171,12 +183,13 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         values=await read_form(request)
         if not read and values.pop("confirm",None)!="yes":
             invalid()
-        exact(values,"id",*(["route","prompt","seed","source"] if op=="submit" else []))
+        exact(values,"id",*(["route","prompt","seed","source","caption_source"] if op=="submit" else []))
         workspace=str(workspace_id)
         params={"id":uid(values["id"]),"consent":op in ("submit","erase")}
         if op=="submit":
             try:
-                params.update(route=json.loads(values["route"]),source=values["source"] or None,prompt=values["prompt"],seed=int(values["seed"]))
+                params.update(route=json.loads(values["route"]),source=values["source"] or None,
+                    caption_source=values["caption_source"] or None,prompt=values["prompt"],seed=int(values["seed"]))
             except (ValueError,RecursionError):
                 invalid()
         result=await neural_call(session,workspace,"read" if read else op,**params)
@@ -348,7 +361,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         if not any(item["path"]==key for item in await call(session,workspace,"media_list")):
             raise HTTPException(404,"Private file not found")
         if operation=="submit":
-            if not speech(workspace) or not key.endswith((".wav",".aiff")):
+            if not speech(workspace) or not key.endswith((".wav",".aiff",".mp3",".flac",".ogg",".m4a",".mp4",".mov",".webm",".mkv")):
                 invalid()
             await call(session,workspace,"speech",action="submit",id=uid(values["id"]),path=key,consent=True)
             return redirect(path+"/speech")

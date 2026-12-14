@@ -212,15 +212,24 @@ function media(){
         text(node,"Clips are silent. Use extract-soundtrack for video audio.");
       }
       const menu=document.createElement("select");
+      const captionMenu=document.createElement("select");
       if(vision){
         menu.add(new Option("Choose private upload",""));
         for(const f of view.sources)if(vision.includes(f.mime))menu.add(new Option(f.title+" · "+f.mime+" · "+f.object,f.token));
         text(node,"Private file","label").append(menu);
       }
+      if(route.family==="video-understanding"){
+        captionMenu.add(new Option("No sidecar captions",""));
+        for(const f of view.sources)if(["text/vtt","application/x-subrip"].includes(f.mime))
+          captionMenu.add(new Option(f.title+" · "+f.mime,f.token));
+        text(node,"Optional subtitle or caption file","label").append(captionMenu);
+        text(node,"Video frames, local audio transcript and optional sidecar captions share one source-bound job.");
+      }
       button(node,vision?"Process selected upload":"Generate privately",async()=>{
         if((!operations&&!prompt.value)||(vision&&!menu.value))throw Error();
         show(await call("workflow",{...base,action:"submit",id:uuid(),consent:true,route,
-          source:vision?menu.value:undefined,prompt:operations?preset.value:prompt.value,seed:operations?0:Number(seed.value)}));
+          source:vision?menu.value:undefined,caption_source:route.family==="video-understanding"&&captionMenu.value?captionMenu.value:undefined,
+          prompt:operations?preset.value:prompt.value,seed:operations?0:Number(seed.value)}));
       });
     }
     for(const job of view.jobs){

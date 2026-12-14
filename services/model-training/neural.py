@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import resource
 import signal
+import re
+import socket
 import sys
 import tempfile
 import wave
@@ -135,19 +137,15 @@ def write_video(frames,fps):
 
 def visual_frames(mime,raw):
     from PIL import Image
-    if mime=="video/mp4":
-        import imageio_ffmpeg
-        import subprocess
-        if raw[4:8]!=b"ftyp":
+    if mime in ("video/mp4","video/quicktime","video/webm","video/x-matroska"):
+        if mime in ("video/mp4","video/quicktime") and raw[4:8]!=b"ftyp":
             raise ValueError()
-        # Decode only from stdin. No URL, external media references or audio.
-        cmd=[imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-nostdin","-protocol_whitelist","pipe",
-             "-threads","1","-max_pixels","4194304","-f","mov","-enable_drefs","0","-i","pipe:0",
-             "-map","0:v:0","-an","-sn","-dn","-t","6","-vf",
-             "fps=1:start_time=0:round=up,scale=384:384:force_original_aspect_ratio=decrease,pad=384:384:(ow-iw)/2:(oh-ih)/2",
-             "-frames:v","6","-pix_fmt","rgb24","-f","rawvideo","pipe:1"]
-        frames=subprocess.run(cmd,input=raw,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                              check=True,timeout=15).stdout
+        if mime in ("video/webm","video/x-matroska") and not raw.startswith(b"\x1aE\xdf\xa3"):
+            raise ValueError()
+        filters=("trim=start=0:duration=6,setpts=PTS-STARTPTS,fps=1:start_time=0:round=up,"
+                 "scale=384:384:force_original_aspect_ratio=decrease,"
+                 "pad=384:384:(ow-iw)/2:(oh-ih)/2")
+        frames=media_codec.decode(raw,mime,True,filters)
         size=384*384*3
         if not size<=len(frames)<=6*size or len(frames)%size:
             raise ValueError()
@@ -161,10 +159,68 @@ def visual_frames(mime,raw):
             yield source.convert("RGB")
 
 
-def understand(root,device,question,source):
+def _socket_read(sock,size):
+    data=bytearray()
+    while len(data)<size:
+        chunk=sock.recv(size-len(data))
+        if not chunk:
+            raise ValueError("Speech service closed")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def speech_status():
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+            client.settimeout(2)
+            client.connect("/run/thinkframe/speech/recognizer.sock")
+            client.sendall(b"STATUS".ljust(64,b"\0")+bytes(4))
+            marker=_socket_read(client,4)
+            if marker!=b"\xff\xff\xff\xff":
+                return None
+            length=int.from_bytes(_socket_read(client,4),"big")
+            if not 1<=length<=1024:
+                return None
+            value=json.loads(_socket_read(client,length))
+            if (not isinstance(value,dict) or set(value)!={"model","revision","digest","device","workspace"}
+                    or not re.fullmatch(r"[a-f0-9]{64}",value["digest"])
+                    or value["device"] not in ("cpu","cuda")):
+                return None
+            return value
+    except (OSError,ValueError,TimeoutError,UnicodeError,RecursionError,TypeError):
+        return None
+
+
+def transcribe_video(route,source):
     import base64
     import hashlib
-    import re
+    raw=base64.b64decode(source["data"],validate=True)
+    if (not 44<=len(raw)<=4194304 or hashlib.sha256(raw).hexdigest()!=source["sha256"]
+            or not re.fullmatch("[a-f0-9]{64}",source["token"])):
+        raise ValueError()
+    expected=(route["speech_model"],route["speech_revision"],route["speech_digest"],route["speech_device"],route["workspace"])
+    status=speech_status()
+    if status is None or (status["model"],status["revision"],status["digest"],status["device"],status["workspace"])!=expected:
+        raise ValueError()
+    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+        client.settimeout(90)
+        client.connect("/run/thinkframe/speech/recognizer.sock")
+        client.sendall(route["speech_digest"].encode("ascii")+len(raw).to_bytes(4,"big")+raw)
+        size=int.from_bytes(_socket_read(client,4),"big")
+        if size==0:
+            return None
+        if not 1<=size<=4096:
+            raise ValueError()
+        result=_socket_read(client,size).decode("utf-8")
+    result=" ".join(result.split())
+    if not bounded_text(result,4096):
+        raise ValueError()
+    return result
+
+
+def understand(root,device,question,source,captions=None,transcript=None,speech_digest=None):
+    import base64
+    import hashlib
     from transformers import BlipForQuestionAnswering, BlipProcessor
     raw=base64.b64decode(source["data"],validate=True)
     if (not 44<=len(raw)<=4194304 or hashlib.sha256(raw).hexdigest()!=source["sha256"]
@@ -183,21 +239,35 @@ def understand(root,device,question,source):
         answer=" ".join(processor.decode(ids[0],skip_special_tokens=True).split())
         if not bounded_text(answer,384):
             raise ValueError()
-        label=f"Sample {index+1}" if source["mime"]=="video/mp4" else "Image"
+        label=f"Sample {index+1} (relative sampling grid {index}s)" if source["mime"].startswith("video/") else "Image"
         lines.append(label+" · "+answer)
         frame_answers.append(answer)
     if source["mime"].startswith("video/") and frame_answers:
-        lines.append("Sampled visual evidence summary: "+" ".join(frame_answers))
+        lines.append("Sampled visual evidence summary (not continuous video analysis): "+" ".join(frame_answers))
     if len(lines)==3:
         raise ValueError()
-    return "\n".join(lines).encode()
+    if transcript is not None:
+        lines.extend(["Audio transcript (local speech model "+str(speech_digest)+"):",transcript])
+    elif speech_digest is not None:
+        lines.append("Audio: no decodable audio stream in the bounded source.")
+    if captions is not None:
+        caption_text=media_codec.parse_subtitles(captions)
+        lines.extend(["Sidecar captions "+captions["token"]+" · SHA-256 "+captions["sha256"],caption_text])
+    result="\n".join(lines).encode("utf-8")
+    if len(result)>8192:
+        raise ValueError()
+    return result
 
 
 def compute():
     resource.setrlimit(resource.RLIMIT_FSIZE,(LIMIT,LIMIT))
     resource.setrlimit(resource.RLIMIT_CPU,(420,440))
-    payload=json.loads(sys.stdin.buffer.read(5600001),object_pairs_hook=object_pairs)
+    payload=json.loads(sys.stdin.buffer.read(5700001),object_pairs_hook=object_pairs)
+    if not isinstance(payload,dict) or not {"route","seed","prompt"}<=set(payload) or set(payload)-{"route","seed","prompt","vision","captions"}:
+        raise ValueError()
     route,seed,prompt=payload["route"],payload["seed"],payload["prompt"]
+    if "captions" in payload and route["family"]!="video-understanding":
+        raise ValueError()
     path=Path("/run/thinkframe/neural.json")
     expected=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]
     if (digest(path,32768)[0]!=expected or route not in json.loads(path.read_bytes(),object_pairs_hook=object_pairs)
@@ -247,6 +317,9 @@ def compute():
     with torch.inference_mode():
         if family=="blip-vqa":
             data=understand(root,device,prompt,payload["vision"])
+        elif family=="video-understanding":
+            transcript=transcribe_video(route,payload["vision"])
+            data=understand(root,device,prompt,payload["vision"],payload.get("captions"),transcript,route["speech_digest"])
         elif family in ("vits","musicgen"):
             data=synthesize(torch,root,family,device,prompt)
         else:
@@ -270,6 +343,7 @@ async def serve():
                     if checksum!=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]:
                         return
                     device=os.getenv("THINKFRAME_GPU_UUID","cpu")
+                    speech=await asyncio.to_thread(speech_status)
                     mounted=[]
                     for item in json.loads(path.read_bytes(),object_pairs_hook=object_pairs):
                         key=item["digest"]
@@ -277,16 +351,20 @@ async def serve():
                             if device=="cpu" and media_codec.mounted(item):
                                 mounted.append(key)
                             continue
+                        if item["family"]=="video-understanding" and (
+                                speech is None or (speech["model"],speech["revision"],speech["digest"],speech["device"],speech["workspace"]) !=
+                                (item.get("speech_model"),item.get("speech_revision"),item.get("speech_digest"),item.get("speech_device"),item.get("workspace"))):
+                            continue
                         if (item["device"]==device and (device=="cpu" or
                                 item["memory_mib"]<=int(os.getenv("THINKFRAME_NEURAL_GPU_MAX_MIB","32768")))
                             and len(key)==64 and all(c in "0123456789abcdef" for c in key)
                             and (Path("/models")/key).is_dir()
                             and (Path("/manifests")/(key+".json")).is_file()):
                             mounted.append(key)
-                    writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted)).encode()+b"\n")
+                    writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted,speech=speech)).encode()+b"\n")
                     await writer.drain()
                     return
-                if not 1<=length<=5600000:
+                if not 1<=length<=5700000:
                     return
                 raw=await reader.readexactly(length)
             if slot.locked():
