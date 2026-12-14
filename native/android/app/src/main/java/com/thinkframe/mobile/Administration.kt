@@ -49,6 +49,7 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
                 require(actor==null||actor==user)
                 actor=user
                 val cmd=record?:JSONObject()
+                if(panel=="Capacity")cmd.put("timeline",true)
                 if(panel=="Roles"||panel=="Capacity")cmd.put("scope",panel.lowercase())
                 if(edit){
                     cmd.put("revision",checkNotNull(revision))
@@ -81,7 +82,15 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
                     }
                     "Capacity"->{
                         first=number("monthly");second=number("member_daily")
-                        listOf("Month admissions · "+data.getInt("month_admitted"),"Peak member · "+data.getInt("peak_member"))+
+                        val counts=data.getJSONArray("daily_counts")
+                        require(counts.length() in 1..31)
+                        fun quota(key:String)=if(data.isNull(key))"uncapped" else data.getLong(key).toString()
+                        listOf("Month admissions · "+data.getLong("month_admitted"),"Peak member · "+data.getLong("peak_member"),
+                            "Capacity · "+data.getString("status").replace('_',' '),
+                            "Remaining today · "+quota("remaining_today")+" · This month · "+quota("remaining_month"),
+                            "Even daily share through month end · "+quota("even_daily_share"),
+                            "Workspace ceilings warn at 90%. Member, role and provider limits still apply.")+
+                            (0 until counts.length()).reversed().take(7).map{i->"Day "+(i+1)+" UTC · "+counts.getLong(i)+" admissions"}+
                             values("roles").map{it.getString("role")+" · "+it.getLong("calls")+" calls · "+it.getLong("outputs")+" output tokens"}
                     }
                     "Roles"->{

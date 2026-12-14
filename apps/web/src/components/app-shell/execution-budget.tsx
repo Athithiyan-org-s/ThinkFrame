@@ -124,7 +124,7 @@ function CapacityPanel({workspaceId}:{workspaceId:string}){
     setBusy(true);setMessage('');
     const number=(key:string)=>form?.get(key)===''?null:Number(form?.get(key));
     try {
-      const command={workspace_id:workspaceId,scope:'capacity',...(form&&report?
+      const command={workspace_id:workspaceId,scope:'capacity',timeline:true,...(form&&report?
         {revision:report.revision,monthly:number('monthly'),member_daily:number('member_daily')}:{})};
       const response=await fetch('/api/ai/execution-policy',{method:'POST',cache:'no-store',redirect:'error',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(command),signal:AbortSignal.timeout(17000)});
@@ -142,6 +142,21 @@ function CapacityPanel({workspaceId}:{workspaceId:string}){
     <p role="status">{message}</p>
     {report&&<>
       <p>{report.day} UTC · {report.month_admitted} admissions this month · highest daily admissions by one member today {report.peak_member}</p>
+      {report.daily_counts && <section aria-label="Month to date admissions">
+        <p role="status">Workspace capacity · {report.status?.replaceAll('_',' ')} · {report.remaining_today??'uncapped'} remaining today · {report.remaining_month??'uncapped'} remaining this month</p>
+        {report.even_daily_share!=null && <p>Splitting the remaining monthly allowance evenly from now through month end gives {report.even_daily_share} jobs per day, rounded down.</p>}
+        <p>UTC ledger of durable jobs. A warning starts at 90% of either workspace ceiling. Member, role and provider limits still apply.</p>
+        <details><summary>Daily admissions</summary>
+          <table><thead><tr><th>Date</th><th>Jobs</th><th>Relative to busiest day</th></tr></thead>
+            <tbody>{report.daily_counts.map((jobs,i)=><tr key={i}>
+              <th scope="row">{report.day.slice(0,8)+String(i+1).padStart(2,'0')}</th>
+              <td>{jobs}</td>
+              <td><meter aria-label="Admissions relative to peak" value={jobs}
+                min={0} max={Math.max(1,...(report.daily_counts??[]))}>{jobs}</meter></td>
+            </tr>)}</tbody>
+          </table>
+        </details>
+      </section>}
       <p>Monthly workspace ceiling {report.monthly??'unset'} · daily ceiling for each member {report.member_daily??'unset'}</p>
       {report.can_edit&&<form key={report.revision} onSubmit={event=>{
         event.preventDefault();

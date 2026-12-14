@@ -71,6 +71,7 @@ struct Administration: View {
                 guard actor==nil || actor==user else{throw APIError.denied}
                 actor=user
                 var cmd:[String:Any]=[:]
+                if panel=="Capacity"{cmd["timeline"]=true}
                 if panel=="Capacity" || panel=="Roles"{cmd["scope"]=panel.lowercased()}
                 if edit {
                     guard let revision else{throw APIError.denied}
@@ -112,6 +113,14 @@ struct Administration: View {
                 case "Capacity":
                     first=value(raw,"monthly");second=value(raw,"member_daily")
                     rows=["Month admissions · "+value(raw,"month_admitted"),"Peak member · "+value(raw,"peak_member")]
+                    guard let counts=raw["daily_counts"] as? [Int],(1...31).contains(counts.count),
+                          counts.allSatisfy({$0>=0 && $0<=9007199254740991}) else {throw APIError.invalidResponse}
+                    func quota(_ key:String)->String {raw[key] is Int ? value(raw,key):"uncapped"}
+                    rows.append("Capacity · "+value(raw,"status").replacingOccurrences(of:"_",with:" "))
+                    rows.append("Remaining today · "+quota("remaining_today")+" · This month · "+quota("remaining_month"))
+                    if raw["even_daily_share"] is Int {rows.append("Even daily share through month end · "+quota("even_daily_share"))}
+                    rows.append("Workspace ceilings warn at 90%. Member, role and provider limits still apply.")
+                    for (i,n) in counts.enumerated().reversed().prefix(7){rows.append("Day "+String(i+1)+" UTC · "+String(n)+" admissions")}
                     for item in records("roles"){
                         rows.append(value(item,"role")+" · "+value(item,"calls")+" calls · "+value(item,"outputs")+" output tokens")
                     }

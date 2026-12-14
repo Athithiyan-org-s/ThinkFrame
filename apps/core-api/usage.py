@@ -1,7 +1,8 @@
 """Caller-scoped accounting; a reservation or claim never implies inference."""
 
 from collections import Counter
-from datetime import timedelta
+from datetime import date, timedelta
+from calendar import monthrange
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -186,6 +187,7 @@ class CapacityRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
     scope: Literal["capacity"]
+    timeline: bool = Field(default=False, strict=True)
     revision: int | None = Field(strict=True, default=None, ge=0, le=2147483646)
     monthly: int | None = Field(strict=True, default=None, ge=0, le=3100000)
     member_daily: int | None = Field(strict=True, default=None, ge=0, le=100000)
@@ -220,6 +222,40 @@ class Capacity(BaseModel):
     can_edit: bool
     roles: list[RoleUsage] = Field(max_length=16)
     history: list[CapacityChange] = Field(max_length=10)
+
+
+class LedgerWindow(Capacity):
+    daily_counts: list[Annotated[int,Field(strict=True,ge=0)]] = Field(min_length=1,max_length=31)
+    daily_ceiling: int | None = Field(ge=0,le=100000)
+
+
+class CapacityWindow(LedgerWindow):
+    status: Literal["uncapped","available","near_limit","paused","exhausted"]
+    remaining_today: int | None
+    remaining_month: int | None
+    even_daily_share: int | None
+
+
+def capacity_window(report: LedgerWindow):
+    today=date.fromisoformat(report.day)
+    counts=report.daily_counts
+    if len(counts)!=today.day or sum(counts)!=report.month_admitted:
+        raise HTTPException(502,"Inconsistent capacity ledger")
+    days_left=monthrange(today.year,today.month)[1]-today.day+1
+    monthly=None if report.monthly is None else max(0,report.monthly-report.month_admitted)
+    daily=None if report.daily_ceiling is None else max(0,report.daily_ceiling-counts[-1])
+    limits=[(cap,used) for cap,used in (
+        (report.monthly,report.month_admitted),(report.daily_ceiling,counts[-1])) if cap is not None]
+    status="available" if limits else "uncapped"
+    if any(cap==0 for cap,_ in limits):
+        status="paused"
+    elif any(used>=cap for cap,used in limits):
+        status="exhausted"
+    elif any(used*10>=cap*9 for cap,used in limits):
+        status="near_limit"
+    return CapacityWindow(**report.model_dump(),status=status,remaining_month=monthly,
+        remaining_today=min((cap for cap in (daily,monthly) if cap is not None),default=None),
+        even_daily_share=monthly//days_left if monthly is not None else None)
 
 
 class Restriction(BaseModel):
@@ -368,7 +404,7 @@ def install_execution_policy(app, credentials, authenticated_user, client):
     import os
     from offline_api import Bearer, rpc
 
-    @app.post("/v1/execution-policy", response_model=ExecutionPolicy | Capacity | RolePolicy)
+    @app.post("/v1/execution-policy", response_model=ExecutionPolicy | CapacityWindow | Capacity | RolePolicy)
     async def policy(body: ExecutionPolicyRequest | CapacityRequest | RolePolicyRequest, authorization: Bearer):
         if os.getenv("PYTHON_USAGE_READS_ENABLED") != "true":
             raise HTTPException(404, "Unavailable")
@@ -400,10 +436,12 @@ def install_execution_policy(app, credentials, authenticated_user, client):
                     return result.model_copy(update={"can_edit":result.can_edit and
                         os.getenv("THINKFRAME_WORKSPACE_LIMIT_WRITES")=="true"})
                 if isinstance(body, CapacityRequest):
-                    report = await rpc(upstream, headers, "capacity_report", {
+                    report = await rpc(upstream, headers, "capacity_timeline" if body.timeline else "capacity_report", {
                         "w": str(body.workspace_id), "expected": body.revision,
                         "m": body.monthly, "d": body.member_daily,
-                    }, Capacity)
+                    }, LedgerWindow if body.timeline else Capacity)
+                    if isinstance(report,LedgerWindow):
+                        report=capacity_window(report)
                     if report.workspace_id != body.workspace_id or editing and (
                         report.revision != body.revision+1 or report.monthly != body.monthly
                         or report.member_daily != body.member_daily
