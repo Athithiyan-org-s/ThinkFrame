@@ -29,9 +29,9 @@ const scope = {workspace_id: id};
 const target = {...scope, id};
 export const mediaItems = z.array(z.object({
   ...scope, actor_id:id, created_at:z.string(), title:z.string().min(1).max(240),
-  path:z.string().regex(/^[0-9a-f-]{36}[/][0-9a-f-]{36}[/][0-9a-f-]{36}[.](png|jpg|webp|bmp|mp4|webm|mov|wav|mp3|aiff)$/),
+  path:z.string().regex(/^[0-9a-f-]{36}[/][0-9a-f-]{36}[/][0-9a-f-]{36}[.](png|jpg|webp|bmp|mp4|webm|mov|mkv|wav|mp3|aiff|flac|ogg|m4a|srt|vtt)$/),
 }).strict()).max(20);
-const audioPath=z.string().regex(/^[0-9a-f-]{36}[/][0-9a-f-]{36}[/][0-9a-f-]{36}[.](wav|aiff)$/);
+const audioPath=z.string().regex(/^[0-9a-f-]{36}[/][0-9a-f-]{36}[/][0-9a-f-]{36}[.](wav|aiff|mp3|flac|ogg|m4a|mp4|mov|webm|mkv)$/);
 export const speechHistory=z.array(z.object({
   ...target,actor_id:id,path:audioPath,model:z.string().regex(/^[0-9a-f]{64}$/),
   state:z.enum(['queued','running','succeeded','cancelled','failed','reconciliation_required']),
@@ -60,21 +60,24 @@ export const renderHistory=z.array(z.object({...target,actor_id:id,
 export type RenderRow=z.infer<typeof renderHistory>[number];
 const neuralRoute=z.object({workspace:id,model:z.string().max(96),revision:z.string().max(80),
   digest:z.string().regex(/^[a-f0-9]{64}$/),device:z.string().max(40),memory_mib:z.number().int().min(512).max(32768),
-  family:z.enum(['image-filter','audio-filter','video-clip','video-frame','stable-edit','blip-vqa','vits','musicgen','stable-diffusion','text-to-video'])}).strict();
+  family:z.enum(['image-filter','audio-filter','video-clip','video-frame','stable-edit','blip-vqa','video-understanding','speech-caption-srt','speech-caption-vtt','vits','musicgen','stable-diffusion','text-to-video']),
+  speech_model:z.string().max(96).nullish(),speech_revision:z.string().max(80).nullish(),
+  speech_digest:z.string().regex(/^[a-f0-9]{64}$/).nullish(),speech_device:z.literal('cpu').nullish()}).strict();
 export const neuralView=z.object({...scope,actor_id:id,
   inputs:z.record(z.string(),z.array(z.string()).max(8)),presets:z.record(z.string(),z.array(z.string()).max(12)),
-  sources:z.array(z.object({title:z.string(),mime:z.string(),object:id,size:z.number().int().max(4194304),
+  sources:z.array(z.object({title:z.string(),mime:z.string(),object:id,size:z.number().int().min(1).max(4194304),
     token:z.string().regex(/^[0-9a-f]{64}$/)}).strict()).max(20),deployments:z.array(neuralRoute).max(16),
   jobs:z.array(z.object({...target,actor_id:id,route:neuralRoute,seed:z.number().int(),state:z.enum(['queued','running','failed','cancelled','succeeded','reconciliation_required']),
     error:z.string().nullable(),attempt:z.number().int(),expires_at:z.string(),data:z.string().max(699052).nullable(),
-    receipt:z.object({mime:z.enum(['audio/wav','image/png','video/mp4','text/plain']),sha256:z.string().regex(/^[a-f0-9]{64}$/),
+    receipt:z.object({mime:z.enum(['audio/wav','image/png','video/mp4','text/plain','application/x-subrip','text/vtt']),sha256:z.string().regex(/^[a-f0-9]{64}$/),
       source_token:z.string().regex(/^[a-f0-9]{64}$/).nullish(),source_sha256:z.string().regex(/^[a-f0-9]{64}$/).nullish(),
+      caption_source_token:z.string().regex(/^[a-f0-9]{64}$/).nullish(),caption_sha256:z.string().regex(/^[a-f0-9]{64}$/).nullish(),
       operation:z.string().max(64).nullish(),bytes:z.number().int().min(44).max(524288),model_digest:z.string(),revision:z.string(),device:z.string(),seed:z.number().int()}).strict().nullable()
   }).strict()).max(20)}).strict();
 export type NeuralView=z.infer<typeof neuralView>;
 export const workflowCommand = z.discriminatedUnion('operation', [
   z.object({...scope,operation:z.literal('neural_media'),action:z.enum(['submit','list','read','cancel','erase']),
-    query:z.string().trim().min(1).max(100).optional(),id:id.optional(),route:neuralRoute.optional(),source:z.string().regex(/^[0-9a-f]{64}$/).optional(),seed:z.number().int().min(0).max(2147483647).optional(),
+    query:z.string().trim().min(1).max(100).optional(),id:id.optional(),route:neuralRoute.optional(),source:z.string().regex(/^[0-9a-f]{64}$/).optional(),caption_source:z.string().regex(/^[0-9a-f]{64}$/).optional(),seed:z.number().int().min(0).max(2147483647).optional(),
     prompt:z.string().min(1).max(512).optional(),consent:z.boolean().optional()}).strict(),
   z.object({...scope,operation:z.literal('media_render'),action:z.enum(['submit','list','read','cancel','erase']),
     id:id.optional(),design:renderDesign.optional(),consent:z.literal(true).optional()}).strict(),
@@ -82,7 +85,7 @@ export const workflowCommand = z.discriminatedUnion('operation', [
     id:id.optional(),path:audioPath.optional(),consent:z.literal(true).optional()}).strict(),
   z.object({...scope,operation:z.literal('media_list')}).strict(),
   z.object({...scope,operation:z.literal('media_reserve'), title:z.string().min(1).max(120),
-    mime:z.enum(['image/png','image/jpeg','image/webp','image/bmp','audio/wav','audio/mpeg','audio/aiff','video/mp4','video/webm','video/quicktime'])}).strict(),
+    mime:z.enum(['image/png','image/jpeg','image/webp','image/bmp','audio/wav','audio/mpeg','audio/aiff','audio/flac','audio/ogg','audio/mp4','video/mp4','video/webm','video/quicktime','video/x-matroska','text/vtt','application/x-subrip'])}).strict(),
   z.object({...scope, operation:z.literal('list')}).strict(),
   z.object({...scope, operation:z.literal('catalog')}).strict(),
   z.object({...target, operation:z.literal('submit'),plan:planSchema}).strict(),

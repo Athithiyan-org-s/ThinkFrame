@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from local_registry import ModelRoute, active_route, wire_model
 from provider_contracts import Message
 
@@ -55,36 +55,106 @@ def model_token():
         raise LocalUnavailable("LOCAL_CONFIGURATION_UNAVAILABLE") from None
 
 
-async def require_listener(client, alias, key):
-    """Confirm the registered alias before sending any workspace text."""
-    if alias == MODEL:
-        return 4096
-    engine = os.getenv("THINKFRAME_LOCAL_ENGINE")
-    endpoint = "/v1/models" if engine == "llama.cpp" else "/health"
-    async with asyncio.timeout(3), client.stream("GET",endpoint,headers={
+class ContextProfile(BaseModel):
+    """Local runtime facts, not catalog estimates or a caller-selected limit."""
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    engine: Literal["llama.cpp", "transformers"]
+    advertised: int = Field(ge=128, le=2147483647)
+    configured: int = Field(ge=128, le=4096)
+    loaded: int = Field(ge=128, le=2147483647)
+    effective: int = Field(ge=128, le=4096)
+    slots: int = Field(ge=1, le=2)
+
+    @model_validator(mode="after")
+    def limits(self):
+        if (self.effective != min(self.advertised, self.configured, self.loaded)
+                or self.engine == "transformers" and self.slots != 1):
+            raise ValueError("Invalid loaded context")
+        return self
+
+
+async def listener_json(client, method, path, key, payload=None):
+    """Fixed loopback endpoint, bounded response and no redirected credentials."""
+    async with client.stream(method, path, headers={
         "Authorization":"Bearer "+key,"Accept-Encoding":"identity",
-    }) as response:
-        if response.status_code != 200:
+    }, json=payload) as response:
+        if (response.status_code!=200
+                or response.headers.get("content-encoding","identity")!="identity"):
             raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
-        raw = bytearray()
-        async for chunk in response.aiter_bytes():
-            if len(raw) + len(chunk) > 65536:
+        raw=bytearray()
+        async for chunk in response.aiter_raw():
+            if len(raw)+len(chunk)>65536:
                 raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
             raw.extend(chunk)
-    data = json.loads(raw)
-    if engine == "llama.cpp":
-        entries = data.get("data")
-        matched = isinstance(entries,list) and len(entries)==1 and entries[0].get("id")==alias
-    else:
-        matched = data.get("status")=="ok" and data.get("model")==alias
-    if not matched:
+    value=json.loads(raw)
+    if not isinstance(value,dict):
         raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
-    # llama-server runs with at most 4096 tokens per slot. Limit this by
-    # training context as well. Transformers reports the loaded engine limit.
-    context=entries[0].get("meta",{}).get("n_ctx_train") if engine=="llama.cpp" else data.get("context")
-    if type(context) is not int or context<128:
-        raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
-    return min(context,4096)
+    return value
+
+
+async def require_listener_profile(client, alias, key):
+    """Read actual loaded runtime capacity; even legacy aliases must report it."""
+    engine=os.getenv("THINKFRAME_LOCAL_ENGINE")
+    async with asyncio.timeout(5):
+        health=await listener_json(client,"GET","/health",key)
+        if health.get("status")!="ok":
+            raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
+        if engine is None:
+            # Legacy installations may omit the engine. Identify it from the
+            # authenticated local health response, never from a caller's request.
+            engine="transformers" if "model" in health and "context" in health else "llama.cpp"
+        if engine=="llama.cpp":
+            data=await listener_json(client,"GET","/v1/models",key)
+            entries=data.get("data")
+            if not isinstance(entries,list) or len(entries)!=1 or entries[0].get("id")!=alias:
+                raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
+            props=await listener_json(client,"GET","/props",key)
+            if props.get("is_sleeping") is True:
+                raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
+            advertised=entries[0].get("meta",{}).get("n_ctx_train")
+            loaded=props.get("default_generation_settings",{}).get("n_ctx")
+            slots=props.get("total_slots")
+            configured=4096  # explicit per-slot ceiling in the pinned entrypoint
+        elif engine=="transformers":
+            if health.get("model")!=alias:
+                raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
+            advertised=health.get("advertised_context")
+            configured=health.get("configured_context")
+            loaded=health.get("loaded_context")
+            slots=1
+        else:
+            raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
+        if any(type(x) is not int for x in (advertised,configured,loaded,slots)):
+            raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
+        profile=ContextProfile(engine=engine,advertised=advertised,configured=configured,
+            loaded=loaded,effective=min(advertised,configured,loaded),slots=slots)
+        if engine=="transformers" and health.get("context")!=profile.effective:
+            raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
+        return profile
+
+
+async def require_listener(client, alias, key):
+    return (await require_listener_profile(client,alias,key)).effective
+
+
+def completion_payload(alias, request, *, stream=False):
+    payload={"model":alias,"messages":[m.model_dump() for m in request.messages],
+             "max_tokens":request.max_output_tokens,"stream":stream,"n":1,"cache_prompt":False}
+    if stream:
+        payload["stream_options"]={"include_usage":True}
+    return payload
+
+
+async def reserve_input(client, alias, key, request, profile):
+    # The pinned llama-server and the Transformers adapter count the exact
+    # chat template without inference. Never send an over-capacity generation.
+    value=await listener_json(client,"POST","/v1/chat/completions/input_tokens",key,
+                              completion_payload(alias,request))
+    count=value.get("input_tokens")
+    if (value.get("object")!="response.input_tokens" or type(count) is not int
+            or count<1 or count+request.max_output_tokens>profile.effective):
+        raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
+    return count
 
 
 class LocalInference:
@@ -97,33 +167,33 @@ class LocalInference:
             return "disabled"
         return "ready" if await self.listener_context() else "unavailable"
 
-    async def listener_context(self) -> int | None:
+    async def listener_profile(self, alias=None):
         if not enabled():
             return None
         try:
-            alias=wire_model()
+            alias=alias or wire_model()
             key=model_token()
-            async with asyncio.timeout(3),httpx.AsyncClient(
-                base_url=ORIGIN,trust_env=False,follow_redirects=False,timeout=2) as client:
-                context=await require_listener(client,alias,key)
-                async with client.stream("GET","/health",headers={
-                    "Authorization":"Bearer "+key,"Accept-Encoding":"identity",
-                }) as response:
-                    if response.status_code!=200:
-                        return None
-                    raw=bytearray()
-                    async for chunk in response.aiter_bytes():
-                        if len(raw)+len(chunk)>4096:
-                            return None
-                        raw.extend(chunk)
-                result=json.loads(raw)
-                if isinstance(result,dict) and result.get("status")=="ok" and result.get("model",alias)==alias:
-                    return context
+            async with asyncio.timeout(6),httpx.AsyncClient(
+                base_url=ORIGIN,trust_env=False,follow_redirects=False,timeout=3) as client:
+                return await require_listener_profile(client,alias,key)
         except (LocalUnavailable,TimeoutError,httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError,RecursionError):
-            pass
-        return None
+            return None
 
-    async def execute(self, request: LocalChatRequest, *, expected_route: ModelRoute | None = None, reauthorize=None):
+    async def listener_context(self) -> int | None:
+        profile=await self.listener_profile()
+        return profile.effective if profile else None
+
+    async def planning_context(self, request):
+        try:
+            route=active_route(request.workspace_id,request.max_output_tokens)
+        except (ValueError,OSError,KeyError,RecursionError):
+            raise LocalUnavailable("LOCAL_MODEL_RESTRICTED") from None
+        profile=await self.listener_profile(route.alias)
+        if profile is None:
+            raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
+        return route,profile
+
+    async def execute(self, request: LocalChatRequest, *, expected_route: ModelRoute | None = None, expected_profile: ContextProfile | None = None, reauthorize=None):
         if not enabled():
             raise LocalUnavailable("LOCAL_DISABLED")
         if sum(len(m.content.encode("utf-8")) for m in request.messages) > 8192:
@@ -143,20 +213,21 @@ class LocalInference:
             async with asyncio.timeout(60), self.capacity, httpx.AsyncClient(
                 base_url=ORIGIN, trust_env=False, follow_redirects=False,
                 timeout=httpx.Timeout(60, connect=2)) as client:
-                context=await require_listener(client,alias,key)
-                if request.max_output_tokens>=context:
-                    raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
+                profile=await require_listener_profile(client,alias,key)
+                if expected_profile is not None and profile!=expected_profile:
+                    raise LocalUnavailable("LOCAL_CONTEXT_CHANGED")
+                context=profile.effective
                 if reauthorize is not None:
                     await reauthorize()
-                if active_route(request.workspace_id,request.max_output_tokens)!=route:
-                    raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
+                reserved=await reserve_input(client,alias,key,request,profile)
+                if reauthorize is not None:
+                    await reauthorize()
+                if (active_route(request.workspace_id,request.max_output_tokens)!=route
+                        or await require_listener_profile(client,alias,key)!=profile):
+                    raise LocalUnavailable("LOCAL_CONTEXT_CHANGED")
                 async with client.stream("POST", "/v1/chat/completions", headers={
                     "Authorization": "Bearer " + key, "Accept-Encoding": "identity",
-                }, json={
-                    "model": alias, "messages": [m.model_dump() for m in request.messages],
-                    "max_tokens": request.max_output_tokens, "stream": False, "n": 1,
-                    "cache_prompt": False,
-                }) as response:
+                }, json=completion_payload(alias,request)) as response:
                     if response.status_code != 200:
                         raise LocalUnavailable("LOCAL_MODEL_UNAVAILABLE")
                     raw = bytearray()
@@ -175,7 +246,8 @@ class LocalInference:
                     raise ValueError
                 if type(usage["completion_tokens"]) is not int or not 1 <= usage["completion_tokens"] <= request.max_output_tokens:
                     raise ValueError
-                if type(usage["prompt_tokens"]) is not int or usage["prompt_tokens"] + usage["completion_tokens"] > context:
+                if (type(usage["prompt_tokens"]) is not int or usage["prompt_tokens"]!=reserved
+                        or usage["prompt_tokens"]+request.max_output_tokens>context):
                     raise ValueError
                 return LocalChatResult(text=message["content"], finish_reason=choice["finish_reason"],
                     prompt_tokens=usage["prompt_tokens"], completion_tokens=usage["completion_tokens"])
@@ -185,10 +257,21 @@ class LocalInference:
 
 class BoundLocalInference:
     """Reuse the worker's semaphore while pinning every call to the saved route."""
-    def __init__(self,runtime,route,reauthorize=None):
+    def __init__(self,runtime,route,reauthorize=None,profile=None):
         self.runtime=runtime
         self.route=route
         self.reauthorize=reauthorize
+        self.profile=profile
+
+    async def planning_context(self,request):
+        route,profile=await self.runtime.planning_context(request)
+        if route!=self.route or (self.profile is not None and profile!=self.profile):
+            raise LocalUnavailable("LOCAL_CONTEXT_CHANGED")
+        self.profile=profile
+        return route,profile
 
     async def execute(self,request):
-        return await self.runtime.execute(request,expected_route=self.route,reauthorize=self.reauthorize)
+        if self.profile is None:
+            await self.planning_context(request)
+        return await self.runtime.execute(request,expected_route=self.route,
+            expected_profile=self.profile,reauthorize=self.reauthorize)

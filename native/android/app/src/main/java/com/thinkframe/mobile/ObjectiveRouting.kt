@@ -19,6 +19,9 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     var objective by remember(workspace){mutableStateOf("")}
     var stopping by remember(workspace){mutableStateOf<String?>(null)}
     var joinReleased by remember(workspace){mutableStateOf(false)}
+    var graphOutline by remember(workspace){mutableStateOf(false)}
+    var reviewedBody by remember(workspace){mutableStateOf<String?>(null)}
+    var reviewedEndpoint by remember(workspace){mutableStateOf("routes")}
     var source by remember(workspace){mutableStateOf("")}
     var preference by remember(workspace){mutableStateOf("local")}
     var delay by remember(workspace){mutableStateOf("0")}
@@ -28,7 +31,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     var report by remember(workspace){mutableStateOf<JSONObject?>(null)}
     var notice by remember(workspace){mutableStateOf("")}
     var busy by remember(workspace){mutableStateOf(false)}
-    fun send(action:String,digest:String?=null,root:String?=null){
+    fun send(action:String,digest:String?=null,root:String?=null,graphRoot:String?=null,node:String?=null,planDigest:String?=null){
         stopping=null
         if(busy)return
         busy=true
@@ -43,25 +46,28 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     require(preview.getString("actor_id")==actor)
                     preview.getString("id")
                 }
-                val body=JSONObject().put("operation",action).put("id",id)
-                if(root!=null)body.put("consent",true)
+                var body=JSONObject().put("operation",action).put("id",id)
+                if(root!=null){body.put("consent",action=="stop"||action=="bind_graph");if(planDigest!=null)body.put("graph_digest",planDigest)}
+                else if(graphRoot!=null&&node!=null&&planDigest!=null){body.put("graph_root",graphRoot).put("graph_node",node).put("graph_digest",planDigest)}
                 else if(action!="history"){
                     body.put("objective",objective).put("seconds",seconds.toInt()).put("delay",delay.toInt()).put("max_output",maximum.toInt())
-                        .put("preference",if(preference=="hosted")"gemini" else preference)
+                        .put("preference",if(preference=="hosted")"gemini" else preference).put("graph_outline",graphOutline)
                     if(source.isNotBlank())body.put("source_id",source.trim()).put("join_released",preference=="local"&&joinReleased)
                     if(total.isNotEmpty())body.put("aggregate_total_limit",total.toInt())
                 }
-                if(digest!=null)body.put("decision",digest).put("consent",true)
-                val endpoint=when {
+                var endpoint=when {
+                    root!=null||graphRoot!=null->"routes"
                     preference=="local" && source.isBlank()->"localRoutes"
                     preference=="hosted" && source.isBlank()->"hostedRoutes"
                     else->"routes"
                 }
+                if(digest!=null){body=JSONObject(checkNotNull(reviewedBody)).put("operation","submit").put("decision",digest).put("consent",true);endpoint=reviewedEndpoint}
                 val result=JSONObject(api.templateCommand(workspace,actor,endpoint,body))
                 require(result.getString("id")==id && result.getString("workspace_id")==workspace &&
                     result.getString("actor_id")==actor)
-                if(root!=null)notice="Stop requested. Sent requests still require settlement."
+                if(action=="stop")notice="Stop requested. Sent requests still require settlement."
                 else if(digest==null){
+                    if(action=="preview"){reviewedBody=body.toString();reviewedEndpoint=endpoint}
                     report=result
                     notice=result.optString("strategy")+" "+result.optString("reason")
                 } else {
@@ -80,6 +86,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         val view=report
         if(view==null && !busy){
             OutlinedTextField(objective,{objective=it},label={Text("Objective")})
+            Row { Checkbox(graphOutline,{graphOutline=it});Text("Draft a private model-generated graph") }
             OutlinedTextField(source,{source=it;if(it.isNotBlank() && preference=="hosted")preference="gemini"},label={Text("Routed run or workflow occurrence ID")})
             if(source.isNotBlank() && preference=="local"){
                 Row {
@@ -99,11 +106,34 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         OutlinedButton({send("history")},enabled=!busy){Text("Refresh history and capabilities")}
         if(view!=null){
             OutlinedButton({report=null;notice=""}){Text("Change objective or route")}
+            view.optJSONArray("nodes")?.let { nodes->
+                Text("Reviewed graph · "+view.getString("state"))
+                Text("Binding the plan grants no inference permission. Review each exact node route.")
+                repeat(nodes.length()){i->
+                    val n=nodes.getJSONObject(i)
+                    Text(n.getString("id")+" · "+n.getString("action")+" · "+n.getString("state"))
+                    SelectionContainer { Text(n.getString("objective")) }
+                    Text("Dependencies: "+n.getJSONArray("after").toString()+" · output cap "+n.getInt("max_output"))
+                    if(!n.isNull("job_id"))Text(n.getString("job_id"))
+                    if(n.getBoolean("ready"))Button({send("preview",graphRoot=view.getString("id"),node=n.getString("id"),planDigest=view.getString("graph_digest"))}){Text("Preview exact node route")}
+                }
+                if(view.getString("state")=="review")Button({send("bind_graph",root=view.getString("id"),planDigest=view.getString("graph_digest"))}){Text("Bind this reviewed plan (no inference)")}
+                OutlinedButton({send("graph",root=view.getString("id"))}){Text("Refresh graph")}
+            }
             view.optJSONArray("routes")?.let { routes->
                 repeat(routes.length()){ i->
                     val r=routes.getJSONObject(i)
                     Text(r.getString("model")+" · "+r.getString("state"))
                     Text(r.getString("reason"))
+                    if(r.getString("provider")=="local"){
+                        Text("Context: "+r.optString("context_state","unavailable"))
+                        r.optJSONObject("context_profile")?.let{p->
+                            Text("Advertised "+p.getInt("advertised")+" · configured "+p.getInt("configured")+
+                                " · loaded "+p.getInt("loaded")+" · usable "+p.getInt("effective")+" tokens")
+                            Text("Input bound "+r.getInt("context_input_bound")+" · reserved output "+r.getInt("context_output_reserved")+
+                                " · remaining "+r.getInt("context_remaining")+" · registered output ceiling "+r.getInt("registered_output_ceiling"))
+                        }
+                    }
                     listOf("allocation","destination","health","deployment","context","max_output","slots","remaining","input_bound").forEach { key->
                         if(!r.isNull(key))Text(key+" · "+r.get(key).toString())
                     }
@@ -126,6 +156,9 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(!h.isNull("root_id"))Text("Root "+h.getString("root_id")+" · revision "+h.getInt("revision"))
                     Text("Eligible from "+h.getString("available_at"))
                     val stopped=h.optJSONObject("budget")?.isNull("stopped_at")==false
+                    if(!h.isNull("root_id")&&h.optJSONObject("budget")?.optBoolean("graph_requested")==true){
+                        OutlinedButton({send("graph",root=h.getString("root_id"))}){Text("Review graph")}
+                    }
                     if(!h.isNull("root_id")&&!stopped){
                         val root=h.getString("root_id")
                         if(stopping==root){

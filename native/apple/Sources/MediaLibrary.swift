@@ -8,13 +8,15 @@ struct PrivateMedia:Decodable,Identifiable {
     var id:String{path}
     static let types=["png":"image/png","jpg":"image/jpeg","jpeg":"image/jpeg","webp":"image/webp",
                       "wav":"audio/wav","mp3":"audio/mpeg","mp4":"video/mp4","webm":"video/webm",
-                      "aiff":"audio/aiff","aif":"audio/aiff","bmp":"image/bmp","mov":"video/quicktime"]
+                      "aiff":"audio/aiff","aif":"audio/aiff","bmp":"image/bmp","mov":"video/quicktime",
+                      "flac":"audio/flac","ogg":"audio/ogg","m4a":"audio/mp4","mkv":"video/x-matroska",
+                      "srt":"application/x-subrip","vtt":"text/vtt"]
     var suffix:String{String(path.split(separator:".").last ?? "")}
     func valid(_ workspace:UUID,_ actor:UUID)->Bool{
         let prefix=workspace.uuidString.lowercased()+"/"+actor.uuidString.lowercased()+"/"
         let name=String(path.dropFirst(prefix.count))
         return workspace_id==workspace && actor_id==actor && path.hasPrefix(prefix) &&
-            name.range(of:"^[a-f0-9-]{36}[.](jpg|png|webp|bmp|wav|mp3|aiff|mp4|webm|mov)$",options:.regularExpression) != nil
+            name.range(of:"^[a-f0-9-]{36}[.](jpg|png|webp|bmp|wav|mp3|aiff|mp4|webm|mov|mkv|flac|ogg|m4a|srt|vtt)$",options:.regularExpression) != nil
     }
 }
 
@@ -102,7 +104,7 @@ struct MediaLibrary:View {
                                 }
                             }) }
                         }
-                        if ["wav","aiff"].contains(item.suffix) {
+                        if ["wav","aiff","mp3","flac","ogg","m4a","mp4","mov","webm","mkv"].contains(item.suffix) {
                             Button("Transcribe locally"){
                                 decision=Decision(text:"Process this PCM audio with the local speech worker and retain the transcript for up to 24 hours?"){
                                     load("submit",item)
@@ -149,7 +151,7 @@ struct MediaLibrary:View {
                 }
             }
             Section("Speech jobs"){
-                Text("Use an uncompressed 8/16/24/32-bit PCM WAV or AIFF, mono or stereo, 8–48 kHz, 0.25–20 seconds and up to 4 MiB.")
+                Text("Supported private audio and video are decoded offline to mono 16 kHz PCM, with at most 20 seconds of audio and a 4 MiB source limit.")
                 Button("Refresh speech jobs"){load("list")}
                 ForEach(jobs){ job in
                     DisclosureGroup(job.state+" · "+(entries.first{$0.path==job.path}?.title ?? job.path)){
@@ -249,7 +251,7 @@ struct MediaLibrary:View {
                     guard list.count<=20,list.allSatisfy({ row in
                         row.actor_id==user && row.workspace_id==workspace &&
                         row.path.hasPrefix(workspace.uuidString.lowercased()+"/"+user.uuidString.lowercased()+"/") &&
-                        (row.path.hasSuffix(".wav") || row.path.hasSuffix(".aiff")) && (row.text==nil || row.state=="succeeded")
+                        ([".wav",".aiff",".mp3",".flac",".ogg",".m4a",".mp4",".mov",".webm",".mkv"].contains(where:{row.path.hasSuffix($0)})) && (row.text==nil || row.state=="succeeded")
                     }) else{throw APIError.invalidResponse}
                     jobs=list;message=String(jobs.count)+" speech jobs.";return
                 }

@@ -8449,7 +8449,7 @@
           },
           "path": {
             "type": "string",
-            "pattern": "^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|bmp|mp4|webm|mov|wav|mp3|aiff)$",
+            "pattern": "^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|bmp|mp4|webm|mov|mkv|wav|mp3|aiff|flac|ogg|m4a|srt|vtt)$",
             "title": "Path"
           }
         },
@@ -8504,9 +8504,15 @@
               "audio/wav",
               "audio/mpeg",
               "audio/aiff",
+              "audio/flac",
+              "audio/ogg",
+              "audio/mp4",
               "video/mp4",
               "video/webm",
-              "video/quicktime"
+              "video/quicktime",
+              "video/x-matroska",
+              "text/vtt",
+              "application/x-subrip"
             ],
             "title": "Mime"
           }
@@ -10758,6 +10764,9 @@
               "video-frame",
               "video-clip",
               "blip-vqa",
+              "video-understanding",
+              "speech-caption-srt",
+              "speech-caption-vtt",
               "stable-diffusion",
               "vits",
               "musicgen",
@@ -10774,6 +10783,54 @@
             "maximum": 32768,
             "minimum": 512,
             "title": "Memory Mib"
+          },
+          "speech_model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Model"
+          },
+          "speech_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,80}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Revision"
+          },
+          "speech_digest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Digest"
+          },
+          "speech_device": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "cpu"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speech Device"
           }
         },
         "additionalProperties": false,
@@ -11687,6 +11744,18 @@
             ],
             "title": "Source"
           },
+          "caption_source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption Source"
+          },
           "prompt": {
             "anyOf": [
               {
@@ -12343,7 +12412,14 @@
           },
           "mime": {
             "type": "string",
-            "enum": ["text/plain", "image/png", "audio/wav", "video/mp4"],
+            "enum": [
+              "text/plain",
+              "image/png",
+              "audio/wav",
+              "video/mp4",
+              "application/x-subrip",
+              "text/vtt"
+            ],
             "title": "Mime"
           },
           "source_token": {
@@ -12381,6 +12457,30 @@
               }
             ],
             "title": "Operation"
+          },
+          "caption_source_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption Source Token"
+          },
+          "caption_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption Sha256"
           },
           "model_digest": {
             "type": "string",
@@ -13240,7 +13340,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\\.(wav|aiff)$"
+                "pattern": "^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\\.(wav|aiff|mp3|flac|ogg|m4a|mp4|mov|webm|mkv)$"
               },
               {
                 "type": "null"
@@ -13278,7 +13378,7 @@
           },
           "path": {
             "type": "string",
-            "pattern": "^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\\.(wav|aiff)$",
+            "pattern": "^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\\.(wav|aiff|mp3|flac|ogg|m4a|mp4|mov|webm|mkv)$",
             "title": "Path"
           },
           "model": {
@@ -13526,16 +13626,22 @@
               "video/mp4",
               "video/quicktime",
               "video/webm",
+              "video/x-matroska",
               "audio/wav",
               "audio/mpeg",
-              "audio/aiff"
+              "audio/aiff",
+              "audio/flac",
+              "audio/ogg",
+              "audio/mp4",
+              "text/vtt",
+              "application/x-subrip"
             ],
             "title": "Mime"
           },
           "size": {
             "type": "integer",
             "maximum": 4194304,
-            "minimum": 44,
+            "minimum": 1,
             "title": "Size"
           },
           "token": {

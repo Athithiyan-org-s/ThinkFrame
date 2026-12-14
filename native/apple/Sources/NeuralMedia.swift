@@ -8,11 +8,12 @@ private struct NeuralSnapshot:Decodable {
     struct Route:Codable,Hashable {
         let workspace,model,revision,digest,family,device:String
         let memory_mib:Int
+        let speech_model,speech_revision,speech_digest,speech_device:String?
     }
     struct Receipt:Decodable {
         let bytes,seed:Int
         let mime,sha256,model_digest,revision,device:String
-        let operation,source_sha256,source_token:String?
+        let operation,source_sha256,source_token,caption_sha256,caption_source_token:String?
     }
     struct Job:Decodable,Identifiable {
         let id,workspace_id,actor_id:UUID
@@ -36,6 +37,7 @@ struct NeuralMedia:View {
     @State private var query=""
     @State private var prompt=""
     @State private var source=""
+    @State private var captionSource=""
     @State private var seed="0"
     @State private var busy=false
     @State private var pending:UUID?
@@ -45,7 +47,7 @@ struct NeuralMedia:View {
 
     var body:some View {
         Section("Private generation and processing"){
-            Text("Offline generation. Results expire within 24 hours.")
+            Text("Video understanding combines sampled frames, a local audio transcript and optional SRT/VTT sidecar captions in one source-bound result. Results expire within 24 hours.")
             Button("Refresh models and jobs"){send("list")}
             TextField("Find prompts, filenames or visual answers",text:$query)
             Button("Search retained results"){send("list",query:query)}
@@ -63,11 +65,19 @@ struct NeuralMedia:View {
                             let accepted=current.inputs[route.family]
                             let choices=current.sources.filter{accepted?.contains($0.mime)==true}
                             if accepted != nil {
-                                Text("Private files up to 4 MiB. Clips are silent. Use extract-soundtrack for video audio.")
+                                Text("Private files up to 4 MiB. Video understanding samples frames and transcribes supported audio locally.")
                                 Picker("Private upload",selection:$source){
                                     Text("Select a file").tag("")
                                     ForEach(choices,id:\.token){ item in
                                         Text(item.title+" · "+item.mime+" · "+item.object).tag(item.token)
+                                    }
+                                }
+                                if route.family=="video-understanding" {
+                                    Picker("Optional subtitle or caption file",selection:$captionSource) {
+                                        Text("No sidecar captions").tag("")
+                                        ForEach(current.sources.filter{["text/vtt","application/x-subrip"].contains($0.mime)},id:\.token){ item in
+                                            Text(item.title+" · "+item.mime).tag(item.token)
+                                        }
                                     }
                                 }
                             }
@@ -92,6 +102,8 @@ struct NeuralMedia:View {
                             Text("Output "+r.sha256).font(.caption)
                             if let digest=r.source_sha256 {Text("Input "+digest).font(.caption)}
                             if let token=r.source_token {Text("Source version "+token).font(.caption)}
+                            if let digest=r.caption_sha256 {Text("Caption sidecar SHA-256 "+digest).font(.caption)}
+                            if let token=r.caption_source_token {Text("Caption sidecar version "+token).font(.caption)}
                             Button("Load private result"){send("read",id:job.id)}
                         }
                         if ["queued","running"].contains(job.state){
@@ -104,7 +116,7 @@ struct NeuralMedia:View {
             }
             if let (row,bytes)=preview {
                 Button("Export original"){export(bytes,"thinkframe."+row.suffix)}
-                if row.suffix=="txt" {
+                if ["txt","vtt","srt"].contains(row.suffix) {
                     Text(String(decoding:bytes,as:UTF8.self)).textSelection(.enabled)
                 } else {
                     MediaDraft(api:api,row:row,generated:bytes,export:export,upload:upload).id(row.path)
@@ -130,6 +142,7 @@ struct NeuralMedia:View {
                     guard let number,(0...2147483647).contains(number),pending==nil else{throw APIError.invalidResponse}
                     key=UUID();pending=key
                     if history?.inputs[route.family] != nil {command["source"]=source}
+                    if route.family=="video-understanding" && !captionSource.isEmpty {command["caption_source"]=captionSource}
                     command["prompt"]=value;command["seed"]=number
                     command["route"]=try JSONSerialization.jsonObject(with:JSONEncoder().encode(route))
                 }
@@ -145,7 +158,7 @@ struct NeuralMedia:View {
                           r.revision==job.route.revision,let encoded=job.data,let bytes=Data(base64Encoded:encoded),
                           (44...524288).contains(bytes.count),bytes.count==r.bytes,
                           SHA256.hash(data:bytes).map({String(format:"%02x",$0)}).joined()==r.sha256,
-                          let ext=["audio/wav":"wav","image/png":"png","video/mp4":"mp4","text/plain":"txt"][r.mime] else{throw APIError.invalidResponse}
+                          let ext=["audio/wav":"wav","image/png":"png","video/mp4":"mp4","text/plain":"txt","text/vtt":"vtt","application/x-subrip":"srt"][r.mime] else{throw APIError.invalidResponse}
                     let path=[workspace,actor,job.id].map{$0.uuidString.lowercased()}.joined(separator:"/")+"."+ext
                     preview=(PrivateMedia(workspace_id:workspace,actor_id:actor,path:path,title:job.route.model),bytes)
                     notice="Digest checked. Private result available."

@@ -11,6 +11,28 @@ from durable_worker import DurableWorker, WorkerRPC, WorkerStore, WorkerUnavaila
 from local_run_worker import connection
 
 SOCKET = "/run/thinkframe/speech/recognizer.sock"
+MEDIA_MIME={".wav":"audio/wav",".aiff":"audio/aiff",".mp3":"audio/mpeg",".flac":"audio/flac",
+            ".ogg":"audio/ogg",".m4a":"audio/mp4",".mp4":"video/mp4",".mov":"video/quicktime",
+            ".webm":"video/webm",".mkv":"video/x-matroska"}
+
+
+def media_valid(path,data):
+    suffix=path.rsplit(".",1)[-1]
+    if suffix=="wav":
+        return data[:4]==b"RIFF" and data[8:12]==b"WAVE"
+    if suffix=="aiff":
+        return data[:4]==b"FORM" and data[8:12]==b"AIFF"
+    if suffix=="mp3":
+        return data[:3]==b"ID3" or (len(data)>2 and data[0]==0xff and data[1]&0xe0==0xe0)
+    if suffix=="flac":
+        return data[:4]==b"fLaC"
+    if suffix=="ogg":
+        return data[:4]==b"OggS"
+    if suffix in ("m4a","mp4","mov"):
+        return data[4:8]==b"ftyp"
+    if suffix in ("webm","mkv"):
+        return data[:4]==b"\x1aE\xdf\xa3"
+    return False
 
 
 class SpeechRPC(WorkerRPC):
@@ -18,7 +40,7 @@ class SpeechRPC(WorkerRPC):
 
 
 async def recognize(data, digest):
-    async with asyncio.timeout(60):
+    async with asyncio.timeout(90):
         reader, writer = await asyncio.open_unix_connection(SOCKET)
         try:
             writer.write(digest.encode("ascii")+len(data).to_bytes(4,"big"))
@@ -43,7 +65,7 @@ def handler(client,rpc,worker,workspace,digest):
             row = json.loads(await rpc("speech_context",WorkerStore.binding(job,worker)))
             if (row["workspace_id"]!=str(workspace) or row["actor_id"]!=str(job.actor_id)
                     or row["model"]!=digest or not re.fullmatch(
-                        str(workspace)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(wav|aiff)",row["path"])):
+                        str(workspace)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(wav|aiff|mp3|flac|ogg|m4a|mp4|mov|webm|mkv)",row["path"])):
                 raise JobFailure("SPEECH_SCOPE_DENIED")
             return row
         try:
@@ -51,8 +73,10 @@ def handler(client,rpc,worker,workspace,digest):
             data = bytearray()
             url = "/storage/v1/object/authenticated/thinkframe-media/"+source["path"]
             async with client.stream("GET",url,headers={"Accept-Encoding":"identity"}) as response:
-                mime = "audio/aiff" if source["path"].endswith(".aiff") else "audio/wav"
-                if response.status_code!=200 or response.headers.get("content-type","").split(";")[0]!=mime or response.headers.get("content-encoding","identity")!="identity":
+                mime=MEDIA_MIME.get("."+source["path"].rsplit(".",1)[-1])
+                if (mime is None or response.status_code!=200
+                        or response.headers.get("content-type","").split(";")[0]!=mime
+                        or response.headers.get("content-encoding","identity")!="identity"):
                     raise JobFailure("SPEECH_SOURCE_UNAVAILABLE")
                 async for chunk in response.aiter_raw():
                     if len(data)+len(chunk)>4194304:
@@ -60,10 +84,7 @@ def handler(client,rpc,worker,workspace,digest):
                     data.extend(chunk)
             if len(data)<44 or await context()!=source:
                 raise JobFailure("SPEECH_SOURCE_CHANGED")
-            if source["path"].endswith(".aiff"):
-                if data[:4]!=b"FORM" or data[8:12]!=b"AIFF":
-                    raise JobFailure("SPEECH_SOURCE_UNAVAILABLE")
-            elif data[:4]!=b"RIFF" or data[8:12]!=b"WAVE":
+            if not media_valid(source["path"],data):
                 raise JobFailure("SPEECH_SOURCE_UNAVAILABLE")
             text = await recognize(data,digest)
             if await context()!=source:

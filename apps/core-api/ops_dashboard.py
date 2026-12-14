@@ -16,10 +16,10 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 
-from worker_observability import token
+from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, token
 
 TARGETS = {"core": 8000, "gateway": 8080, "knowledge": 8061,
-           "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066}
+           "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066, "hardware": 8067}
 METRIC = re.compile(r"([a-z_][a-z0-9_]*)(?:\{([A-Za-z0-9_=\".,+/{\}:\-]+)\})? ([0-9.eE+\-]+)")
 STATUS = re.compile(r'(?:^|,)status="([1-5]xx)"(?:,|$)')
 OUTCOME = re.compile(r'(?:^|,)outcome="([A-Za-z_]+)"(?:,|$)')
@@ -28,7 +28,7 @@ MAX_BYTES = 512 * 1024
 
 def parse_metrics(raw, name):
     values = {}
-    prefix = f"thinkframe_{'worker' if name not in ('core','gateway') else name}_"
+    prefix = f"thinkframe_{'worker' if name not in ('core','gateway','hardware') else name}_"
     for line in raw.decode("ascii").splitlines():
         if not line or line.startswith("#"):
             continue
@@ -57,6 +57,12 @@ def total(sample, metric, selector=None, allowed=None):
 
 
 def aggregate(name, values):
+    if name=="hardware":
+        fields={"cpu_available","memory_available","gpu_available","cpu_logical_count","cpu_busy_percent",
+            "memory_total_mib","memory_available_mib","gpu_count","gpu_memory_total_mib","gpu_memory_used_mib",
+            "gpu_utilization_mean_percent","gpu_utilization_max_percent"}
+        return {metric.removeprefix("thinkframe_hardware_"):number for (metric,label),number in values.items()
+                if not label and metric.removeprefix("thinkframe_hardware_") in fields}
     if name in ("core", "gateway"):
         count_metric = "thinkframe_core_request_seconds_count" if name == "core" else "thinkframe_gateway_requests_total"
         time_metric = "thinkframe_core_request_seconds_sum" if name == "core" else "thinkframe_gateway_request_milliseconds_total"
@@ -68,7 +74,11 @@ def aggregate(name, values):
                 "duration":total(values,time_metric)/(1 if name=="core" else 1000)}
     gauges={metric.removeprefix("thinkframe_worker_ledger_"):int(number)
             for (metric,label),number in values.items() if not label and metric.startswith("thinkframe_worker_ledger_")}
-    return {"ledger":gauges,"attempts":total(values,"thinkframe_worker_attempts_total"),
+    readiness={metric.removeprefix("thinkframe_worker_readiness_"):int(number)
+            for (metric,label),number in values.items() if not label and metric.startswith("thinkframe_worker_readiness_")
+            and metric.removeprefix("thinkframe_worker_readiness_") in READINESS_FLAGS|READINESS_COUNTS|{"available"}
+            and number.is_integer() and 0<=number<=2**53-1}
+    return {"ledger":gauges,"readiness":readiness,"attempts":total(values,"thinkframe_worker_attempts_total"),
             "attention":total(values,"thinkframe_worker_attempts_total",OUTCOME,
                 {"FAILED","RECONCILIATION_REQUIRED","OUTCOME_UNKNOWN","LOST","lease_lost","interrupted"}),
             "poll_errors":total(values,"thinkframe_worker_polls_total",OUTCOME,{"unavailable"}),
@@ -144,7 +154,7 @@ def ledger_rows(name,current):
         items=[key.replace("_"," ")+ " "+str(gauges[key]) for key in keys if key in gauges]
         if title=="devices":
             items.extend(("CPU/GPU lease counts are reservations, not measured utilization",
-                          "Total physical capacity and utilization are unavailable"))
+                          "Lease samples do not establish physical capacity or utilization; see separate optional hardware measurements"))
         if items:
             warnings=alerts if title=="queue" else []
             if title=="specialists":
@@ -156,9 +166,42 @@ def ledger_rows(name,current):
             yield (name+" "+title,"Attention" if warnings else "Current",", ".join(items),", ".join(warnings))
 
 
+def provider_rows(current):
+    ready=current.get("readiness",{})
+    if ready.get("available")!=1:
+        yield ("gemini readiness","Unavailable","No fresh configured-worker readiness sample",
+               "Restore the scoped readiness RPC; worker liveness is not provider readiness")
+        return
+    labels={"runtime_configured":"Worker runtime configured","binding_current":"Exact owner/credential revision binding",
+        "credential_evidence_current":"Credential verification evidence","account_evidence_current":"Free-account evidence",
+        "billing_evidence_current":"Independent billing attestation","model_evidence_current":"Free-model and policy evidence",
+        "catalog_evidence_current":"Fresh model catalog evidence","health_evidence_current":"Independent account health observation",
+        "worker_binding_current":"Fresh worker profile binding"}
+    for key,label in labels.items():
+        value=ready.get(key)
+        yield ("gemini "+label,"Current" if value==1 else "Attention" if value==0 else "Unavailable",
+               "Current evidence" if value==1 else "Missing, stale or incompatible evidence" if value==0 else "No observation",
+               "" if value==1 else "Review scoped provider evidence before dispatch")
+    for scope in READINESS_SCOPES:
+        requests=ready.get(scope+"_requests_remaining")
+        tokens=ready.get(scope+"_tokens_remaining")
+        available=requests is not None and tokens is not None
+        bound=ready.get("input_upper_bound")
+        sufficient=available and bound is not None and requests>0 and tokens>=bound+1
+        yield ("gemini "+scope+" quota","Current" if sufficient else "Attention" if available else "Unavailable",
+            f"{requests} requests; {tokens} reserved-token headroom" if available else "No unique current quota window",
+            "" if sufficient else "Check quota window and requested input/output allowance")
+    headroom=ready.get("minimum_request_headroom")
+    yield ("gemini minimum headroom","Current" if headroom==1 else "Attention" if headroom==0 else "Unavailable",
+        "One request with one output token only; not authorization or a guarantee of a larger request",
+        "" if headroom==1 else "Review all four quota windows and account remaining requests")
+
+
 def alert_metadata(service,status,detail,issue):
     if status=="Unavailable":
-        return ("critical","restore authenticated telemetry; inspect the exporter, worker and migration 53000")
+        return ("critical","restore authenticated telemetry; inspect the exporter, worker and applicable pressure/readiness migration")
+    if service.startswith("gemini ") and ("scoped provider evidence" in issue or "quota window" in issue):
+        return ("warning","review the exact configured credential, independent attestations and current quota windows; do not dispatch from metrics")
     if "uncertain outcomes" in issue or "Expired work" in issue:
         return ("critical","inspect the durable lease or provider receipt; reconcile uncertain effects before dispatch")
     if "no fresh eligible CPU or GPU listener" in issue:
@@ -174,6 +217,22 @@ def alert_metadata(service,status,detail,issue):
     if issue:
         return ("warning","inspect the named service and its current operational evidence")
     return (None,None)
+
+
+def hardware_rows(current):
+    if current is None:
+        yield ("hardware","Unavailable","No authenticated measurement","Restore the optional local hardware exporter")
+        return
+    groups=(("cpu","CPU (kernel scope)",("cpu_logical_count","cpu_busy_percent")),
+            ("memory","Host memory (kernel scope)",("memory_total_mib","memory_available_mib")),
+            ("gpu","Visible NVIDIA GPU devices",("gpu_count","gpu_memory_total_mib","gpu_memory_used_mib",
+                "gpu_utilization_mean_percent","gpu_utilization_max_percent")))
+    for key,title,fields in groups:
+        if current.get(key+"_available")!=1 or any(field not in current for field in fields):
+            yield ("hardware "+title,"Unavailable","Measurement absent or stale","")
+        else:
+            detail="; ".join(field.replace("_"," ")+" "+format(current[field],".2f") for field in fields)
+            yield ("hardware "+title,"Measured",detail+"; not a reservation or admission guarantee","")
 
 
 def describe(name, current, prior):
@@ -215,11 +274,16 @@ async def collect(app):
         results=await asyncio.gather(*(scrape(client,n,app.state.scrape_key) for n in app.state.names))
     view=[]
     for name,current in zip(app.state.names,results):
+        if name=="hardware":
+            view.extend(hardware_rows(current))
+            continue
         view.append((name,*describe(name,current,app.state.previous.get(name))))
         if name=="core" and current is not None:
             view.extend(timer_rows(current))
         elif name!="gateway" and current is not None:
             view.extend(ledger_rows(name,current))
+            if name=="gemini":
+                view.extend(provider_rows(current))
     app.state.previous={n:r for n,r in zip(app.state.names,results) if r is not None}
     app.state.view=view
     app.state.sampled=monotonic()

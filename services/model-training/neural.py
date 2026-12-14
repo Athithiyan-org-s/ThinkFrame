@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import resource
 import signal
+import re
+import socket
 import sys
 import tempfile
 import wave
@@ -135,36 +137,159 @@ def write_video(frames,fps):
 
 def visual_frames(mime,raw):
     from PIL import Image
-    if mime=="video/mp4":
-        import imageio_ffmpeg
-        import subprocess
-        if raw[4:8]!=b"ftyp":
+    if mime in ("video/mp4","video/quicktime","video/webm","video/x-matroska"):
+        if mime in ("video/mp4","video/quicktime") and raw[4:8]!=b"ftyp":
             raise ValueError()
-        # Decode only from stdin. No URL, external media references or audio.
-        cmd=[imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-nostdin","-protocol_whitelist","pipe",
-             "-threads","1","-max_pixels","4194304","-f","mov","-enable_drefs","0","-i","pipe:0",
-             "-map","0:v:0","-an","-sn","-dn","-t","6","-vf",
-             "fps=1:start_time=0:round=up,scale=384:384:force_original_aspect_ratio=decrease,pad=384:384:(ow-iw)/2:(oh-ih)/2",
-             "-frames:v","6","-pix_fmt","rgb24","-f","rawvideo","pipe:1"]
-        frames=subprocess.run(cmd,input=raw,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-                              check=True,timeout=15).stdout
-        size=384*384*3
-        if not size<=len(frames)<=6*size or len(frames)%size:
+        if mime in ("video/webm","video/x-matroska") and not raw.startswith(b"\x1aE\xdf\xa3"):
             raise ValueError()
-        for offset in range(0,len(frames),size):
-            yield Image.frombytes("RGB",(384,384),frames[offset:offset+size])
+        for stamp,pixels in media_codec.timestamped_video(raw,mime):
+            yield stamp,Image.frombytes("RGB",(384,384),pixels)
     else:
         fmt={"image/png":"PNG","image/jpeg":"JPEG","image/bmp":"BMP","image/webp":"WEBP"}[mime]
         with Image.open(io.BytesIO(raw),formats=[fmt]) as source:
             if source.width*source.height>4194304 or getattr(source,"n_frames",1)!=1:
                 raise ValueError()
-            yield source.convert("RGB")
+            yield None,source.convert("RGB")
 
 
-def understand(root,device,question,source):
+def _socket_read(sock,size):
+    data=bytearray()
+    while len(data)<size:
+        chunk=sock.recv(size-len(data))
+        if not chunk:
+            raise ValueError("Speech service closed")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def speech_status():
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+            client.settimeout(2)
+            client.connect("/run/thinkframe/speech/recognizer.sock")
+            client.sendall(b"STATUS".ljust(64,b"\0")+bytes(4))
+            marker=_socket_read(client,4)
+            if marker!=b"\xff\xff\xff\xff":
+                return None
+            length=int.from_bytes(_socket_read(client,4),"big")
+            if not 1<=length<=1024:
+                return None
+            value=json.loads(_socket_read(client,length))
+            if (not isinstance(value,dict) or set(value)!={"model","revision","digest","device","workspace","caption_offsets"}
+                    or not re.fullmatch(r"[a-f0-9]{64}",value["digest"])
+                    or value["device"] not in ("cpu","cuda") or type(value["caption_offsets"]) is not bool):
+                return None
+            return value
+    except (OSError,ValueError,TimeoutError,UnicodeError,RecursionError,TypeError):
+        return None
+
+
+CAPTION_FAMILIES={"speech-caption-srt","speech-caption-vtt"}
+
+
+def speech_matches(route,status,*,timed=False):
+    if not isinstance(status,dict):
+        return False
+    if route["family"] in CAPTION_FAMILIES:
+        expected=(route["model"],route["revision"],route["digest"],"cpu",route["workspace"])
+    else:
+        expected=(route["speech_model"],route["speech_revision"],route["speech_digest"],route["speech_device"],route["workspace"])
+    return ((status["model"],status["revision"],status["digest"],status["device"],status["workspace"])==expected
+            and (not timed or status["caption_offsets"] is True))
+
+
+def transcribe_video(route,source,timed=False):
     import base64
     import hashlib
-    import re
+    raw=base64.b64decode(source["data"],validate=True)
+    if (not 44<=len(raw)<=4194304 or hashlib.sha256(raw).hexdigest()!=source["sha256"]
+            or not re.fullmatch("[a-f0-9]{64}",source["token"])):
+        raise ValueError()
+    if not speech_matches(route,speech_status(),timed=timed):
+        raise ValueError("Speech identity or timing capability changed")
+    identity=route["digest"] if route["family"] in CAPTION_FAMILIES else route["speech_digest"]
+    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+        client.settimeout(90)
+        client.connect("/run/thinkframe/speech/recognizer.sock")
+        client.sendall(identity.encode("ascii")+(len(raw)|(1<<31 if timed else 0)).to_bytes(4,"big")+raw)
+        size=int.from_bytes(_socket_read(client,4),"big")
+        if size==0:
+            return None
+        if not 1<=size<=(16384 if timed else 4096):
+            raise ValueError()
+        result=_socket_read(client,size).decode("utf-8")
+    if timed:
+        return json.loads(result,object_pairs_hook=object_pairs)
+    result=" ".join(result.split())
+    if not bounded_text(result,4096):
+        raise ValueError()
+    return result
+
+
+def caption_cues(timing):
+    """Group real CTC word offsets into non-overlapping cues, never invent times."""
+    if (not isinstance(timing,dict) or not {"duration_ms","timing","words"}<=set(timing)
+        or set(timing)-{"duration_ms","timing","words","timeline_start_ms","language"}
+        or timing["timing"]!="ctc-word-offsets" or type(timing["duration_ms"]) is not int
+        or not 1<=timing["duration_ms"]<=20000 or not isinstance(timing["words"],list)
+        or not 1<=len(timing["words"])<=512):
+        raise ValueError("Invalid caption timing")
+    language=timing.get("language")
+    if language is not None and (not isinstance(language,str) or not re.fullmatch(r"[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}",language)):
+        raise ValueError("Invalid speech language metadata")
+    origin=timing.get("timeline_start_ms")
+    if origin is not None and (type(origin) is not int or abs(origin)>86400000):
+        raise ValueError("Invalid audio clock")
+    cues=[]
+    previous=0
+    for item in timing["words"]:
+        if not isinstance(item,list) or len(item)!=3:
+            raise ValueError()
+        start,end,word=item
+        if (type(start) is not int or type(end) is not int
+            or not previous<=start<end<=timing["duration_ms"]
+            or not bounded_text(word,240) or any(c in word for c in "<>&") or "-->" in word):
+            raise ValueError("Invalid caption offset")
+        if (cues and start-cues[-1][1]<=1500 and end-cues[-1][0]<=6000
+            and len(cues[-1][2]+" "+word)<=96):
+            cues[-1][1]=end
+            cues[-1][2]+=" "+word
+        else:
+            cues.append([start,end,word])
+        previous=end
+    if not 1<=len(cues)<=128:
+        raise ValueError("Too many cues")
+    return cues
+
+
+def caption_artifact(timing,family):
+    cues=caption_cues(timing)
+    vtt=family=="speech-caption-vtt"
+    def stamp(ms):
+        seconds,millis=divmod(ms,1000)
+        minutes,seconds=divmod(seconds,60)
+        hours,minutes=divmod(minutes,60)
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}{'.' if vtt else ','}{millis:03d}"
+    lines=["WEBVTT","","NOTE CTC-derived offsets relative to decoded audio; not verified subtitles.",""] if vtt else []
+    if vtt and timing.get("language"):
+        lines.extend(["NOTE Model tokenizer language: "+timing["language"],""])
+    for index,(start,end,words) in enumerate(cues,1):
+        if not vtt:
+            lines.append(str(index))
+        lines.extend([stamp(start)+" --> "+stamp(end),words,""])
+    result="\n".join(lines).encode("utf-8")
+    # The existing artifact envelope has a 44-byte minimum. Trailing blank
+    # lines are valid caption whitespace and do not alter any cue or timestamp.
+    if len(result)<44:
+        result+=b"\n"*(44-len(result))
+    if len(result)>16384:
+        raise ValueError("Caption size")
+    return result
+
+
+def understand(root,device,question,source,captions=None,transcript=None,speech_digest=None):
+    import base64
+    import hashlib
     from transformers import BlipForQuestionAnswering, BlipProcessor
     raw=base64.b64decode(source["data"],validate=True)
     if (not 44<=len(raw)<=4194304 or hashlib.sha256(raw).hexdigest()!=source["sha256"]
@@ -173,7 +298,18 @@ def understand(root,device,question,source):
     processor=BlipProcessor.from_pretrained(root,local_files_only=True)
     model=BlipForQuestionAnswering.from_pretrained(root,local_files_only=True,use_safetensors=True).eval().to(device)
     lines=["Source "+source["token"],"SHA-256 "+source["sha256"],"Question "+question]
-    for index,frame in enumerate(visual_frames(source["mime"],raw)):
+    frame_answers=[]
+    is_video=source["mime"].startswith("video/")
+    first_stamp=None
+    timed=transcript if isinstance(transcript,dict) else None
+    speech_cues=caption_cues(timed) if timed is not None else []
+    origin=timed.get("timeline_start_ms") if timed is not None else None
+    sidecar_cues=media_codec.subtitle_cues(captions) if captions is not None else []
+    def excerpt(value,maximum):
+        if len(value.encode())<=maximum:
+            return value
+        return value.encode()[:maximum-3].decode("utf-8",errors="ignore")+"..."
+    for index,(stamp,frame) in enumerate(visual_frames(source["mime"],raw)):
         batch=processor(images=frame,text=question,return_tensors="pt")
         if batch.input_ids.shape[-1]>128:
             raise ValueError()
@@ -182,18 +318,64 @@ def understand(root,device,question,source):
         answer=" ".join(processor.decode(ids[0],skip_special_tokens=True).split())
         if not bounded_text(answer,384):
             raise ValueError()
-        label=f"Sample {index+1}" if source["mime"]=="video/mp4" else "Image"
-        lines.append(label+" · "+answer)
+        if stamp is None:
+            lines.append("Image · "+answer)
+        else:
+            if first_stamp is None:
+                first_stamp=stamp
+            relative=stamp-first_stamp
+            lines.append(f"Sample {index+1} · decoded video PTS {stamp}ms · +{relative}ms: "+answer)
+            if origin is not None:
+                # Same-container copied timestamps and validated contiguous PCM.
+                # Associate only offsets overlapping a measured +/-500ms window.
+                related=[word for a,b,word in speech_cues if a+origin<=stamp+500 and b+origin>=stamp-500]
+                if related:
+                    lines.append("  CTC cue overlapping sample window: "+excerpt(" ".join(related),120))
+            if sidecar_cues:
+                related=[word for a,b,word in sidecar_cues if a<=relative<b]
+                if related:
+                    lines.append("  Sidecar cue at relative frame time (alignment unverified): "+excerpt(" ".join(related),120))
+        frame_answers.append((stamp,answer))
+    if is_video and frame_answers:
+        intervals=[]
+        for stamp,answer in frame_answers:
+            if intervals and intervals[-1][2]==answer:
+                intervals[-1][1]=stamp
+            else:
+                intervals.append([stamp,stamp,answer])
+        lines.append("Ordered sampled observations; not scene boundaries or continuous comprehension.")
+        lines.append("Sample ranges with repeated answers: "+", ".join(f"{a}-{b}ms" for a,b,_ in intervals if a!=b)
+                     if any(a!=b for a,b,_ in intervals) else "No identical consecutive sampled answers.")
     if len(lines)==3:
         raise ValueError()
-    return "\n".join(lines).encode()
+    if timed is not None:
+        lines.append("Audio transcript (CTC offsets relative to decoded audio; model "+str(speech_digest)+")")
+        if timed.get("language"):
+            lines.append("Model tokenizer language: "+timed["language"])
+        lines.append("Audio container PTS alignment: "+(str(origin)+"ms origin, contiguous PCM" if origin is not None else "unavailable"))
+        lines.append(excerpt("\n".join(f"[{a}-{b}ms] {word}" for a,b,word in speech_cues),1700))
+    elif transcript is not None:
+        lines.extend(["Audio transcript (untimed; local speech model "+str(speech_digest)+"):",excerpt(transcript,1700)])
+    elif speech_digest is not None:
+        lines.append("Audio: no decodable audio stream in the bounded source.")
+    if captions is not None:
+        caption_text=media_codec.parse_subtitles(captions)
+        lines.extend(["Sidecar captions "+captions["token"]+" · SHA-256 "+captions["sha256"],excerpt(caption_text,800)])
+    result="\n".join(lines).encode("utf-8")
+    if len(result)>8192:
+        raise ValueError()
+    return result
 
 
 def compute():
     resource.setrlimit(resource.RLIMIT_FSIZE,(LIMIT,LIMIT))
     resource.setrlimit(resource.RLIMIT_CPU,(420,440))
-    payload=json.loads(sys.stdin.buffer.read(5600001),object_pairs_hook=object_pairs)
+    payload=json.loads(sys.stdin.buffer.read(5700001),object_pairs_hook=object_pairs)
+    if not isinstance(payload,dict) or not {"route","seed","prompt"}<=set(payload) or set(payload)-{"route","seed","prompt","vision","captions"}:
+        raise ValueError()
     route,seed,prompt=payload["route"],payload["seed"],payload["prompt"]
+    if "captions" in payload and route["family"]!="video-understanding":
+        raise ValueError()
     path=Path("/run/thinkframe/neural.json")
     expected=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]
     if (digest(path,32768)[0]!=expected or route not in json.loads(path.read_bytes(),object_pairs_hook=object_pairs)
@@ -214,6 +396,11 @@ def compute():
     model=route["digest"]
     if len(model)!=64 or any(c not in "0123456789abcdef" for c in model):
         raise ValueError()
+    if family in CAPTION_FAMILIES:
+        if device!="cpu" or prompt!="captions" or seed!=0:
+            raise ValueError("Invalid caption operation")
+        sys.stdout.buffer.write(caption_artifact(transcribe_video(route,payload["vision"],timed=True),family))
+        return
     if family in media_codec.FAMILIES:
         if not media_codec.mounted(route) or seed!=0:
             raise ValueError()
@@ -224,7 +411,7 @@ def compute():
         return
     root=Path("/models")/model
     manifest=Path("/manifests")/(model+".json")
-    if family in ("vits","musicgen","blip-vqa"):
+    if family in ("vits","musicgen","blip-vqa","video-understanding"):
         proof=approved_model(root,manifest,model)
     elif family in ("stable-diffusion","stable-edit","text-to-video"):
         proof=approved_pipeline(root,manifest,model,family)
@@ -243,6 +430,12 @@ def compute():
     with torch.inference_mode():
         if family=="blip-vqa":
             data=understand(root,device,prompt,payload["vision"])
+        elif family=="video-understanding":
+            status=speech_status()
+            if not speech_matches(route,status):
+                raise ValueError("Speech identity changed")
+            transcript=transcribe_video(route,payload["vision"],timed=status["caption_offsets"])
+            data=understand(root,device,prompt,payload["vision"],payload.get("captions"),transcript,route["speech_digest"])
         elif family in ("vits","musicgen"):
             data=synthesize(torch,root,family,device,prompt)
         else:
@@ -266,6 +459,7 @@ async def serve():
                     if checksum!=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]:
                         return
                     device=os.getenv("THINKFRAME_GPU_UUID","cpu")
+                    speech=await asyncio.to_thread(speech_status)
                     mounted=[]
                     for item in json.loads(path.read_bytes(),object_pairs_hook=object_pairs):
                         key=item["digest"]
@@ -273,16 +467,24 @@ async def serve():
                             if device=="cpu" and media_codec.mounted(item):
                                 mounted.append(key)
                             continue
+                        if item["family"] in CAPTION_FAMILIES:
+                            if device=="cpu" and item["device"]=="cpu" and speech_matches(item,speech,timed=True):
+                                mounted.append(key)
+                            continue
+                        if item["family"]=="video-understanding" and (
+                                speech is None or (speech["model"],speech["revision"],speech["digest"],speech["device"],speech["workspace"]) !=
+                                (item.get("speech_model"),item.get("speech_revision"),item.get("speech_digest"),item.get("speech_device"),item.get("workspace"))):
+                            continue
                         if (item["device"]==device and (device=="cpu" or
                                 item["memory_mib"]<=int(os.getenv("THINKFRAME_NEURAL_GPU_MAX_MIB","32768")))
                             and len(key)==64 and all(c in "0123456789abcdef" for c in key)
                             and (Path("/models")/key).is_dir()
                             and (Path("/manifests")/(key+".json")).is_file()):
                             mounted.append(key)
-                    writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted)).encode()+b"\n")
+                    writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted,speech=speech)).encode()+b"\n")
                     await writer.drain()
                     return
-                if not 1<=length<=5600000:
+                if not 1<=length<=5700000:
                     return
                 raw=await reader.readexactly(length)
             if slot.locked():

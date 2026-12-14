@@ -25,6 +25,7 @@ locals {
       command = []
       env = {
         THINKFRAME_SPEECH_DIGEST = var.speech.sha256
+        THINKFRAME_SPEECH_WORKSPACE = var.speech.workspace
       }
       mounts = [
         { source = var.speech.socket_dir, target = "/run/thinkframe/speech", ro = false },

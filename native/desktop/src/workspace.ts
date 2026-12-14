@@ -99,15 +99,16 @@ function runs(rows:Row[],resource:string){
 function routes(){
   const prompt=field("Objective","",true);
   const choice=select("Available services",["Local only","Both, prefer local","Both, prefer Gemini","Gemini only"]);
+  const graphMode=select("Objective mode",["Direct route","Private model-generated graph"]);
   const source=field("Optional routed run or scheduled occurrence ID");
   const join=select("Source scope",["Selected source","Local synthesis with up to three released sibling branches"]);
   const max=field("Maximum output tokens","256"),cap=field("Optional hosted total ceiling");
   const delay=field("Delay in seconds","0"),seconds=field("Deadline including delay","300");
   text(page,"Preview uses workspace services. Review the exact destination, evidence and allocation before authorizing.");
-  async function preview(history:boolean){
-    const endpoint=source.value.trim() && choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
+  async function preview(history:boolean, graph?:{root:string;node:string;digest:string}){
+    const endpoint=graph?"routes":source.value.trim() && choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
     const request={id:uuid(),preference:["local","auto","gemini","gemini"][choice.selectedIndex],
-      ...(history?{}:{objective:prompt.value,join_released:join.selectedIndex===1,source_id:source.value.trim()||undefined,max_output:Number(max.value),
+      ...(history?{}:graph?{graph_root:graph.root,graph_node:graph.node,graph_digest:graph.digest}:{objective:prompt.value,graph_outline:graphMode.selectedIndex===1,join_released:join.selectedIndex===1,source_id:source.value.trim()||undefined,max_output:Number(max.value),
         seconds:Number(seconds.value),delay:Number(delay.value),aggregate_total_limit:cap.value?Number(cap.value):undefined})};
     const report=await call(endpoint,{...request,operation:history?"history":"preview"});
     if(report.id!==request.id || report.actor_id!==actor || report.workspace_id!==space.value)throw Error();
@@ -116,6 +117,14 @@ function routes(){
     for(const r of report.routes??[]){
       const node=card(r.model+" · "+r.state);
       text(node,r.reason);if(r.allocation)text(node,r.allocation);
+      if(r.provider==="local"){
+        text(node,"Context: "+(r.context_state??"unavailable"));
+        const p=r.context_profile;
+        if(p)text(node,"Advertised "+p.advertised+" · configured "+p.configured+" · loaded "+p.loaded+
+          " · usable "+p.effective+" tokens · conservative input bound "+r.context_input_bound+
+          " · reserved output "+r.context_output_reserved+" · remaining "+r.context_remaining+
+          " · registered output ceiling "+r.registered_output_ceiling);
+      }
       details(node,"Deployment and limits",r);
       if(!r.decision)continue;
       text(node,r.destination);text(node,r.prompt,"pre");
@@ -136,11 +145,28 @@ function routes(){
       if(h.state==="succeeded"&&!h.budget?.stopped_at)button(node,"Use in new preview",async()=>{
         source.value=h.id;prompt.value="";output.replaceChildren();prompt.focus();
       });
+      if(h.root_id&&h.budget?.graph_requested)button(node,"Review graph",()=>openGraph(h.root_id));
       if(h.root_id&&!h.budget?.stopped_at)button(node,"Stop all branches",async()=>{
         if(window.confirm("Stop all local and hosted branches of "+h.root_id+"?"))
           show(await call(endpoint,{operation:"stop",id:h.root_id,consent:true}));
       });
     }
+  }
+  async function openGraph(root:string,digest?:string){
+    const report=await call("routes",{id:root,operation:digest?"bind_graph":"graph",graph_digest:digest,consent:!!digest});
+    if(report.id!==root||report.actor_id!==actor||report.workspace_id!==space.value)throw Error();
+    output.replaceChildren();text(output,"Reviewed graph · "+report.state);
+    text(output,"Binding a plan grants no inference permission. Every node needs exact review.");
+    if(report.state==="review")button(output,"Bind reviewed plan",async()=>{
+      if(window.confirm("Bind the displayed plan without authorizing any provider request?"))await openGraph(root,report.graph_digest);
+    });
+    for(const n of report.nodes??[]){
+      const panel=card(n.id+" · "+n.action+" · "+n.state);text(panel,n.objective);
+      text(panel,"Dependencies: "+(n.after.join(", ")||"Planner release")+" · output cap "+n.max_output);
+      if(n.job_id)text(panel,n.job_id);
+      if(n.ready)button(panel,"Preview exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
+    }
+    button(output,"Refresh graph",()=>openGraph(root));
   }
   button(page,"Preview routes",()=>preview(false));button(page,"History and resources",()=>preview(true));
 }
@@ -204,15 +230,24 @@ function media(){
         text(node,"Clips are silent. Use extract-soundtrack for video audio.");
       }
       const menu=document.createElement("select");
+      const captionMenu=document.createElement("select");
       if(vision){
         menu.add(new Option("Choose private upload",""));
         for(const f of view.sources)if(vision.includes(f.mime))menu.add(new Option(f.title+" · "+f.mime+" · "+f.object,f.token));
         text(node,"Private file","label").append(menu);
       }
+      if(route.family==="video-understanding"){
+        captionMenu.add(new Option("No sidecar captions",""));
+        for(const f of view.sources)if(["text/vtt","application/x-subrip"].includes(f.mime))
+          captionMenu.add(new Option(f.title+" · "+f.mime,f.token));
+        text(node,"Optional subtitle or caption file","label").append(captionMenu);
+        text(node,"Video frames, local audio transcript and optional sidecar captions share one source-bound job.");
+      }
       button(node,vision?"Process selected upload":"Generate privately",async()=>{
         if((!operations&&!prompt.value)||(vision&&!menu.value))throw Error();
         show(await call("workflow",{...base,action:"submit",id:uuid(),consent:true,route,
-          source:vision?menu.value:undefined,prompt:operations?preset.value:prompt.value,seed:operations?0:Number(seed.value)}));
+          source:vision?menu.value:undefined,caption_source:route.family==="video-understanding"&&captionMenu.value?captionMenu.value:undefined,
+          prompt:operations?preset.value:prompt.value,seed:operations?0:Number(seed.value)}));
       });
     }
     for(const job of view.jobs){
@@ -223,11 +258,11 @@ function media(){
         if(row.id!==job.id || row.receipt.sha256!==job.receipt.sha256 || row.data.length>699052)throw Error();
         const bytes=Uint8Array.from(atob(row.data),v=>v.charCodeAt(0));
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
-        const suffix=new Map([["image/png","png"],["video/mp4","mp4"],["audio/wav","wav"],["text/plain","txt"]]).get(row.receipt.mime);
+        const suffix=new Map([["image/png","png"],["video/mp4","mp4"],["audio/wav","wav"],["text/plain","txt"],["text/vtt","vtt"],["application/x-subrip","srt"]]).get(row.receipt.mime);
         if(!suffix||hash!==row.receipt.sha256||bytes.length!==row.receipt.bytes)throw Error();
         const panel=document.createElement("div");node.append(panel);
         const blob=new Blob([bytes],{type:row.receipt.mime});
-        if(suffix==="txt")text(panel,new TextDecoder("utf-8",{fatal:true}).decode(bytes),"pre");
+        if(["txt","srt","vtt"].includes(suffix))text(panel,new TextDecoder("utf-8",{fatal:true}).decode(bytes),"pre");
         if(suffix==="mp4"){
           const player=document.createElement("video");
           player.controls=true;player.playsInline=true;player.preload="metadata";

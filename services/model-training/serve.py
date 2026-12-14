@@ -98,7 +98,8 @@ class Engine:
         positions=getattr(config,"max_position_embeddings",None)
         if type(positions) is not int or positions<128:
             raise ValueError("Model context metadata unavailable")
-        self.context=min(positions,MAX_CONTEXT)
+        self.advertised_context=positions
+        self.configured_context=MAX_CONTEXT
         self.tokenizer=AutoTokenizer.from_pretrained(root,local_files_only=True,trust_remote_code=False)
         if not self.tokenizer.chat_template or self.tokenizer.eos_token_id is None:
             raise ValueError("Approved chat template and EOS required")
@@ -109,15 +110,28 @@ class Engine:
             raise ValueError("Local parameter limit exceeded")
         self.model.to(device)
         self.model.eval()
+        loaded=getattr(self.model.config,"max_position_embeddings",None)
+        if type(loaded) is not int or loaded<128:
+            raise ValueError("Loaded model context unavailable")
+        tokenizer_limit=getattr(self.tokenizer,"model_max_length",None)
+        # Transformers uses a very large sentinel for tokenizers with no limit.
+        if type(tokenizer_limit) is int and 128<=tokenizer_limit<=2147483647:
+            loaded=min(loaded,tokenizer_limit)
+        self.loaded_context=loaded
+        self.context=min(self.advertised_context,self.configured_context,self.loaded_context)
+
+    def prepare(self,messages,maximum):
+        # Count the exact approved chat template. Do not truncate user text.
+        inputs=self.tokenizer.apply_chat_template(messages,add_generation_prompt=True,
+            tokenize=True,return_dict=True,return_tensors="pt")
+        prompt_tokens=int(inputs["input_ids"].shape[-1])
+        if not 1<=prompt_tokens or prompt_tokens+maximum>self.context:
+            raise ValueError("Context limit")
+        return inputs,prompt_tokens
 
     def complete(self,messages,maximum,on_text=None):
         torch=self.torch
-        # The operator-approved chat template is hashed in the model manifest.
-        inputs=self.tokenizer.apply_chat_template(messages,add_generation_prompt=True,
-            tokenize=True,return_dict=True,return_tensors="pt")
-        prompt_tokens=inputs["input_ids"].shape[-1]
-        if not 1<=prompt_tokens or prompt_tokens+maximum>self.context:
-            raise ValueError("Context limit")
+        inputs,prompt_tokens=self.prepare(messages,maximum)
         inputs={key:value.to(self.device) for key,value in inputs.items()}
         start=time.monotonic()
         fragments=[]
@@ -198,14 +212,17 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             self.reply(401,{"error":"unauthorized"});return
         if self.path=="/health":
-            self.reply(200,{"status":"ok","model":MODEL,"context":self.server.engine.context})
+            engine=self.server.engine
+            self.reply(200,{"status":"ok","model":MODEL,"context":engine.context,
+                "advertised_context":engine.advertised_context,"configured_context":engine.configured_context,
+                "loaded_context":engine.loaded_context})
         else:
             self.reply(404,{"error":"not_found"})
 
     def do_POST(self):
         if not self.authorized():
             self.reply(401,{"error":"unauthorized"});return
-        if self.path!="/v1/chat/completions":
+        if self.path not in ("/v1/chat/completions","/v1/chat/completions/input_tokens"):
             self.reply(404,{"error":"not_found"});return
         lengths=self.headers.get_all("Content-Length",[])
         if (self.headers.get("Transfer-Encoding") is not None or len(lengths)!=1
@@ -219,6 +236,15 @@ class Handler(BaseHTTPRequestHandler):
             messages,maximum,stream=parse_request(raw)
         except (ValueError,TypeError,RecursionError,UnicodeError,socket.timeout):
             self.reply(400,{"error":"invalid_request"});return
+        if self.path=="/v1/chat/completions/input_tokens":
+            if stream:
+                self.reply(400,{"error":"invalid_request"});return
+            try:
+                _,count=self.server.engine.prepare(messages,maximum)
+            except Exception:
+                self.reply(400,{"error":"context_unavailable"});return
+            self.reply(200,{"object":"response.input_tokens","input_tokens":count})
+            return
         if stream:
             self.stream_completion(messages,maximum)
             return

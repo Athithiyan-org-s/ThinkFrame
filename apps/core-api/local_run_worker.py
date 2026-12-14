@@ -14,7 +14,7 @@ from worker_secret import worker_secret
 from specialist_worker import collect, distributed
 from local_agent import Checkpoint, Strict, PureToolResult, ToolAssignment, execute_local_plan
 from durable_worker import DurableWorker, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore, WorkerUnavailable
-from local_inference import BoundLocalInference, LocalChatRequest, LocalInference, LocalUnavailable
+from local_inference import BoundLocalInference, ContextProfile, LocalChatRequest, LocalInference, LocalUnavailable
 from local_registry import ROUTE, active_route, configured, eligible_deployment_routes
 from tool_registry import CAPABILITIES, ToolRegistry, ToolRequest, ToolUnavailable, enabled as tools_enabled
 from local_run_contracts import durable_grants_enabled, Context, enabled, local_database
@@ -22,7 +22,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity"}
+    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity","local_context_binding"}
 
 
 class LocalWorkerStore(WorkerStore):
@@ -38,15 +38,16 @@ class LocalWorkerStore(WorkerStore):
             raise WorkerUnavailable("Registered local claim only")
         try:
             route,workspaces=eligible_deployment_routes()
-            context=await self.listener.listener_context()
-            if context is None:
+            profile=await self.listener.listener_profile(route.alias)
+            if profile is None or profile.engine!=route.engine:
                 raise WorkerUnavailable("Registered listener unavailable")
         except (ValueError,OSError,KeyError,RecursionError):
             raise WorkerUnavailable("Registered deployment unavailable") from None
         job=await self._job("claim_profiled_text_capacity",{
             "p_worker":str(worker),"p_lease_seconds":lease_seconds,
-            "p_route":route.model_dump(mode="json"),"p_workspaces":workspaces,"p_context":context,
-            "p_slots":2 if route.engine=="llama.cpp" and os.getenv("THINKFRAME_LOCAL_INFERENCE_SLOTS")=="2" else 1})
+            "p_route":route.model_dump(mode="json"),"p_workspaces":workspaces,"p_context":profile.effective,
+            "p_slots":min(profile.slots,2 if route.engine=="llama.cpp" and os.getenv("THINKFRAME_LOCAL_INFERENCE_SLOTS")=="2" else 1),
+            "p_profile":profile.model_dump(mode="json")})
         if job and (job.state!="running" or job.kind!="local_chat" or str(job.workspace_id) not in workspaces
                     or job.fence<1 or not 1<=job.attempt<=job.max_attempts or job.effect_started
                     or job.cancel_requested or job.lease_until is None or job.lease_until.tzinfo is None
@@ -110,7 +111,19 @@ def make_handler(rpc,store,worker_id):
                 except (ValueError,OSError,KeyError,RecursionError):
                     raise JobFailure("LOCAL_MODEL_RESTRICTED") from None
 
-            bound_runtime=BoundLocalInference(runtime,saved,reauthorize=authorize)
+            profile=None
+            if saved.mode=="registered":
+                manifest=json.loads(await rpc("local_context_binding",binding))
+                if (manifest.get("objective")!=str(job.id) or manifest.get("route")!=saved.model_dump(mode="json")
+                        or manifest.get("max_output")!=context.max_output):
+                    raise JobFailure("LOCAL_CONTEXT_CHANGED")
+                try:
+                    profile=ContextProfile.model_validate(manifest["profile"])
+                except (ValueError,KeyError,TypeError):
+                    raise JobFailure("LOCAL_CONTEXT_UNAVAILABLE") from None
+                if await runtime.listener_profile(saved.alias)!=profile:
+                    raise JobFailure("LOCAL_CONTEXT_CHANGED")
+            bound_runtime=BoundLocalInference(runtime,saved,reauthorize=authorize,profile=profile)
             grant = context.grant
             explicit = context.explicit_plan
             if explicit and (not durable_grants_enabled() or not tools_enabled()):

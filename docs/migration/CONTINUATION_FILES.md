@@ -2035,3 +2035,38 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 
 ## Tauri inline playback of verified private video results
 - `native/desktop/src/workspace.ts` — renders verified MP4 receipts with an inline controls-enabled video player using a temporary object URL; revokes media resources when the result panel closes or is removed.
+
+
+## Media implementation refinements after the composite route commit
+- The optional caption payload is nested under the exact source-bound video input envelope; the worker publishes the separate caption digest through the existing fenced receipt boundary.
+- The neural worker health wire contract remains backward compatible; the generator only advertises video-understanding when the pinned CPU speech socket identity matches, and rechecks that identity before transcription.
+- The offline neural registry explicitly accepts the video-understanding family. The output includes a bounded sampled visual evidence summary; it is not full temporal reasoning.
+- Offline decoding uses the pinned `imageio-ffmpeg==0.5.1` package. Subtitle cue intervals are clipped to the supported twenty-second window.
+
+
+## Loaded-runtime context enforcement
+- `apps/core-api/local_inference.py` — typed runtime profile, authenticated capacity discovery, exact template input reservation and pinned calls.
+- `apps/core-api/local_token_stream.py` — same profile and reservation, authorization after waiting for capacity, pinned adaptive synthesis.
+- `services/model-training/serve.py` — loaded context metadata and non-generating input count endpoint.
+- `apps/core-api/local_agent.py` — model context-aware planning and evidence budgeting without trimming the original objective.
+
+
+## Registered loaded-context binding · 2026-12-14
+
+Source commits `70f394e65e859d59349e7ad1b50cdfd28a8c04db` and `419816f078cddd2efcd8638647b165eef3cbadac`. AAI-03/04/05/07/08/09. Runtime profiles and exact input reservations extend the existing 49000 registry. Forward migration 20261214055000_context_profile_binding.sql is prepared. Updated local_run_worker.py, specialist_worker.py, hybrid_routes.py and all five route previews, including Next.js, Python web, desktop, SwiftUI and Compose. No validation or activation performed. The original remote head did not contain migration 54000 or the documented composite-media code; the missing media source is not complete. Existing 4,096 platform ceiling remains.
+
+
+## Private media restoration and timed captions · 2026-12-14
+
+Source commits `6f26e1b3fd13d24f61368e4868a1fc3295f06b19` and `d18e09275fa6303865586cc6bf1e28f1e622662b` supersede the earlier missing-media checkpoint. The existing 54000 migration name is now present on the remote integration branch; 56000 extends its source-bound ledger with SRT/VTT artifacts. Approved workspace-bound BLIP plus CPU speech routes combine bounded sampled-frame evidence, local transcription and optional private subtitle sidecars. Independent source versions and digests fence publication. Supported private media now includes FLAC, Ogg, M4A and Matroska, in addition to the earlier formats. Fixed offline audio presets add denoise, speech filtering, leading-silence removal and a three-second clip. The existing imageio-ffmpeg 0.6.0 pin is retained for the neural image and added to speech inference; no unapproved models were downloaded. Caption-only routes use a registered CPU recognizer's emitted CTC word offsets and actual convolutional stride, group bounded monotonic cues, and fail closed when offsets are unavailable. These are decoded-audio-relative timings, not verified dialogue or a guarantee of alignment to every container's video timeline. The five clients can select caption sidecars and preview/export receipt-verified SRT/VTT artifacts; source and output remain private with the existing expiry and erasure controls. Phases 16, 17 and 20, AAI-06/07/08 and S2/S6/S7 remain In Progress. No runtime validation, tests, CI inspection, hosted migration, deployment or activation performed. Next: automatic reviewed mixed-model graph scheduling; full timeline/long-file media processing and hardware/runtime acceptance remain open.
+
+
+## Reviewed mixed-model objective graph · 2026-12-14
+
+Source commit `0ce19ac7ccac26993da8a8f160b45282b7a9b45f` and prepared migration `20261214057000_reviewed_route_graph.sql` extend the existing route roots and legs. A reviewed local planner run produces a strictly validated JSON plan of one to three independent text specialists and one local final synthesis. The exact retained planner-release digest binds the plan. Each branch uses the existing credential, model, context, quota, output, shared-budget, lease and consent checks; the graph grants no authority, reserves nothing when read/bound, cannot add unreviewed branches, and never sends unrelated plan text to Gemini. Atomic per-node admission allows each node once and requires current released dependencies; local fan-in waits for all branch releases and retains transitive source authorization. Next.js, Python web, Tauri, SwiftUI and Compose can draft/review/bind the plan, refresh its durable node state and preview/approve a ready node. Local-only plans reject Gemini assignments. Failure/expiry/erasure leaves the affected graph unavailable or blocked; no automatic uncertain replay or automatic provider transfer. The current graph shape is deliberately bounded fan-out/fan-in, not arbitrary mixed DAGs, automatic dispatch without approval, general tool/media-node graphs or adaptive replanning of failed branches. AAI-03/04/05/07/08/09 and Phases 10/13/17/20 remain in progress. Runtime, model output compatibility, migration replay and client acceptance remain unverified under implementation-only scope.
+
+### Provider readiness, measured hardware and temporal evidence (2026-12-14)
+
+Implementation-only source increments: `6a9f72c01067cd7b6eb9f17bae3978e41f8a7aef` adds forward migration `20261214058000_provider_readiness_metrics.sql` and extends Gemini worker/pressure observations and the private operations dashboard with current credential and worker binding, independent account/free-model/billing/health evidence, and provider/model/user/workspace request and token window headroom. Absent, stale or incomplete evidence is unavailable; metrics do not authorize or dispatch inference. `18df720869accdfab83825b10b942e51bcf409b2` adds the optional authenticated loopback host exporter (8067) for measured CPU activity, memory and visible NVIDIA device utilization/VRAM, with no tenant or device UUID labels. The systemd service requires operator-configured credentials, host driver access and explicit activation; select `hardware` in the operations dashboard worker list. Measured values are distinct from allocation reservations.
+
+`473212705b4ebd15a573fbdf716b774a1cfb22dd` adds decoder-observed frame presentation timestamps and bounded ordered visual samples, optional real tokenizer language metadata, and audio PTS association only when the resampled PCM clock and contiguous decoded sample count are verified. Subtitle sidecar alignment remains explicitly unverified; repeated sampled answers are not continuous scene recognition. Existing source, output, speech deployment and processor digests, 4 MiB input/20-second audio limits, private receipts and cancellation boundaries remain. Re-registration of the changed approved codec artifact is required for activation; no model or service was activated. Caption revision editing, broader mixed graph scheduling/recovery, complete compute/governance accounting and other outstanding phase source work remain open. No validation, migration replay, CI inspection, deployment or hosted calls were performed.

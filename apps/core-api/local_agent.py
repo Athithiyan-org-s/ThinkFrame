@@ -11,7 +11,7 @@ from agent_engine import drive_plan
 from agent_sdk import execute_bound_step
 from agent_plan import Plan
 from durable_worker import JobFailure
-from local_inference import LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
+from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
 from provider_contracts import Message
 from tool_registry import valid_tool_result
 
@@ -513,13 +513,17 @@ def assignment_context(text: str, final: bool) -> tuple[str, str]:
 
 def fit_evidence(payload: dict, budget: int) -> str:
     """Trim the largest piece first, preserving labels and the JSON envelope."""
-    fields = [(payload, key) for key in ("objective", "reference", "answer_reference") if key in payload]
+    # The original objective is not an excerpt. Only reference material and
+    # released evidence may be shortened; required instructions stay intact.
+    fields = [(payload, key) for key in ("reference", "answer_reference") if key in payload]
     fields.extend((payload["dependencies"], key) for key in payload["dependencies"])
     while True:
         message = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         excess = len(message.encode()) - budget
         if excess <= 0:
             return message
+        if not fields:
+            raise JobFailure("INVALID_LOCAL_CONTEXT")
         target, key = max(fields, key=lambda item: len(item[0][item[1]].encode()))
         size = len(target[key].encode())
         if not size:
@@ -635,9 +639,22 @@ async def execute_local_plan(
             or sum(len(msg.content.encode()) for msg in request.messages) > MAX_CONTEXT_BYTES):
         raise JobFailure("INVALID_LOCAL_CONTEXT")
 
+    try:
+        route,profile=await runtime.planning_context(request)
+    except LocalUnavailable:
+        raise JobFailure("LOCAL_CONTEXT_UNAVAILABLE") from None
+    if isinstance(runtime,LocalInference):
+        runtime=BoundLocalInference(runtime,route,reauthorize=reauthorize,profile=profile)
+    context=profile.effective
+    ceiling=min(request.max_output_tokens,getattr(route,"max_output",512))
+    if request.max_output_tokens>ceiling or request.max_output_tokens>=context:
+        raise JobFailure("INVALID_LOCAL_CONTEXT")
+
     async def call(messages, limit, max_bytes=MAX_RESULT_BYTES, node=None):
         await reauthorize()
         try:
+            if not 1<=limit<=getattr(route,"max_output",512) or limit>=context:
+                raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
             prompt = LocalChatRequest(
                 workspace_id=request.workspace_id, messages=messages, max_output_tokens=limit,
             )
@@ -658,9 +675,14 @@ async def execute_local_plan(
     policy = policy or AgentPolicy(roles=list(SPECIALTIES), support_tokens=768, parallelism=2)
     # Allocate before each wave. Even a lost reply consumes its entire slot.
     # Reserve the answer separately so delegation cannot exhaust synthesis.
-    planner_limit = min(256, policy.support_tokens // 2)
+    planner_limit = min(256, policy.support_tokens // 2, getattr(route,"max_output",512))
     support = policy.support_tokens - planner_limit
-    slots = min(2, support // 96) if policy.roles and planner_limit >= 128 else 0
+    subject=objective_subject(request.messages[-1].content)
+    # Keep room for the exact objective and the planner's control text. If
+    # insufficient, the direct route is still subject to exact token admission.
+    planner_bytes=len(PLANNER_INSTRUCTION.encode())+len(subject.encode())+320
+    slots = min(2, support // 96) if (policy.roles and planner_limit >= 128
+        and planner_bytes+planner_limit+96<=context) else 0
     step_limit = min(256, request.max_output_tokens, support // max(1, slots))
     checkpoint = initial
     if explicit_plan is not None:
@@ -698,8 +720,10 @@ async def execute_local_plan(
             _, signal = intake(request.messages[-1].content)
             planner = await call([
                 Message(role="system", content=PLANNER_INSTRUCTION +
-                    f" Intake signal: {signal}. Available roles: {', '.join(policy.roles)}. Maximum assignments: {slots}."),
-                Message(role="user", content=clip(objective_subject(request.messages[-1].content), 3500)),
+                    f" Intake signal: {signal}. Available roles: {', '.join(policy.roles)}. Maximum assignments: {slots}."
+                    f" Loaded usable context: {context} tokens per call. Output ceiling: {ceiling}."
+                    " Keep each assignment and its evidence within that envelope."),
+                Message(role="user", content=subject),
             ], planner_limit, SUPPORT_OUTPUT_BYTES)
             planning = PlanningUsage(
                 prompt_tokens=planner.prompt_tokens, completion_tokens=planner.completion_tokens,
@@ -819,11 +843,11 @@ async def execute_local_plan(
                             limit = min(256, request.max_output_tokens, limit + max(0, savings))
             if org_directive:
                 directive += "\n" + org_directive
-            directive = clip(directive, 768)
-            # Allocate UTF-8 space before serializing so the model sees a
-            # complete object even when quotes or newlines require escaping.
-            budget = MAX_CONTEXT_BYTES - len(directive.encode())
-            payload = {"objective": clip(objective, 4000), "dependencies": evidence, "reference": reference}
+            # Reserve output and the conservative template allowance before
+            # serializing optional evidence. The runtime counts the exact
+            # template again before each actual generation.
+            budget = min(MAX_CONTEXT_BYTES,context-limit-96) - len(directive.encode())
+            payload = {"objective": objective, "dependencies": evidence, "reference": reference}
             if task.action == "finalize" and answer_reference:
                 payload["answer_reference"] = answer_reference
             if granted:

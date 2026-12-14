@@ -52,6 +52,8 @@ locals {
         {source=var.neural.socket_dir,target="/run/thinkframe/neural",ro=false},
         {source=var.neural.models,target="/models",ro=true},
         {source=var.neural.manifests,target="/manifests",ro=true}
+      ],var.speech == null ? [] : [
+        {source=var.speech.socket_dir,target="/run/thinkframe/speech",ro=true}
       ])
       memory = 12288
     }

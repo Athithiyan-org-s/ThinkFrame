@@ -55,6 +55,7 @@ services:
       - ${THINKFRAME_NEURAL_SOCKET_DIR:-./.local-runtime/neural}:/run/thinkframe/neural:rw
       - ${THINKFRAME_NEURAL_MODELS:-./.local-models/neural}:/models:ro
       - ${THINKFRAME_NEURAL_MANIFESTS:-./.local-models/manifests}:/manifests:ro
+      - ${THINKFRAME_SPEECH_SOCKET_DIR:-./.local-runtime/speech}:/run/thinkframe/speech:ro
     read_only: true
     tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
     cap_drop: ["ALL"]

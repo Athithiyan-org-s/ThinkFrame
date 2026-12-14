@@ -82,7 +82,7 @@ class MediaReserve(BaseModel):
     operation: Literal["media_reserve"]
     workspace_id: UUID
     title: str = Field(min_length=1, max_length=120)
-    mime: Literal["image/png","image/jpeg","image/webp","image/bmp","audio/wav","audio/mpeg","audio/aiff","video/mp4","video/webm","video/quicktime"]
+    mime: Literal["image/png","image/jpeg","image/webp","image/bmp","audio/wav","audio/mpeg","audio/aiff","audio/flac","audio/ogg","audio/mp4","video/mp4","video/webm","video/quicktime","video/x-matroska","text/vtt","application/x-subrip"]
 
 
 class MediaItem(BaseModel):
@@ -91,7 +91,7 @@ class MediaItem(BaseModel):
     actor_id: UUID
     title: str = Field(min_length=1, max_length=120)
     created_at: datetime
-    path: str = Field(pattern=r"^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|bmp|mp4|webm|mov|wav|mp3|aiff)$")
+    path: str = Field(pattern=r"^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}[.](png|jpg|webp|bmp|mp4|webm|mov|mkv|wav|mp3|aiff|flac|ogg|m4a|srt|vtt)$")
 
 
 class SpeechCommand(BaseModel):
@@ -100,7 +100,7 @@ class SpeechCommand(BaseModel):
     workspace_id: UUID
     action: Literal["submit","list","cancel","erase"]
     id: UUID | None = None
-    path: str | None = Field(default=None,pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.(wav|aiff)$")
+    path: str | None = Field(default=None,pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.(wav|aiff|mp3|flac|ogg|m4a|mp4|mov|webm|mkv)$")
     consent: bool = Field(default=False,strict=True)
 
 
@@ -109,7 +109,7 @@ class SpeechJob(BaseModel):
     id: UUID
     workspace_id: UUID
     actor_id: UUID
-    path: str = Field(pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.(wav|aiff)$")
+    path: str = Field(pattern=r"^[a-f0-9-]{36}/[a-f0-9-]{36}/[a-f0-9-]{36}\.(wav|aiff|mp3|flac|ogg|m4a|mp4|mov|webm|mkv)$")
     model: str = Field(pattern=r"^[a-f0-9]{64}$")
     state: Literal["queued","running","succeeded","failed","cancelled","reconciliation_required"]
     expires_at: datetime
@@ -226,7 +226,8 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                     title = extension = None
                     if isinstance(body, MediaReserve):
                         title = body.title.strip()
-                        extension = {"image/jpeg":"jpg","audio/mpeg":"mp3","video/quicktime":"mov"}.get(body.mime,body.mime.split("/")[1])
+                        extension = {"image/jpeg":"jpg","audio/mpeg":"mp3","audio/mp4":"m4a","video/quicktime":"mov",
+                            "video/x-matroska":"mkv","application/x-subrip":"srt"}.get(body.mime,body.mime.split("/")[1])
                     items = await rpc(upstream, headers, "media_library",
                                       {**params, "p_title":title, "p_extension":extension}, list[MediaItem])
                     if (len(items)>20 or (extension and len(items)!=1) or any(

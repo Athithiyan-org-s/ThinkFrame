@@ -24,8 +24,9 @@ import java.security.MessageDigest
 
 private val formats=mapOf("png" to "image/png","jpg" to "image/jpeg","webp" to "image/webp","wav" to "audio/wav",
     "mp3" to "audio/mpeg","mp4" to "video/mp4","webm" to "video/webm",
-    "aiff" to "audio/aiff","bmp" to "image/bmp","mov" to "video/quicktime")
-private val pathRegex=Regex("[a-f0-9-]{36}[.](png|jpg|webp|bmp|wav|mp3|aiff|mp4|webm|mov)")
+    "aiff" to "audio/aiff","bmp" to "image/bmp","mov" to "video/quicktime","mkv" to "video/x-matroska",
+    "flac" to "audio/flac","ogg" to "audio/ogg","m4a" to "audio/mp4","srt" to "application/x-subrip","vtt" to "text/vtt")
+private val pathRegex=Regex("[a-f0-9-]{36}[.](png|jpg|webp|bmp|wav|mp3|aiff|mp4|webm|mov|mkv|flac|ogg|m4a|srt|vtt)")
 internal fun mediaType(workspace:String,user:String,path:String):String{
     val prefix=workspace+"/"+user+"/"
     require(path.startsWith(prefix)&&pathRegex.matches(path.removePrefix(prefix)))
@@ -153,7 +154,7 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
                     if(action!="list")cmd.put("id",id?:UUID.randomUUID().toString())
                     jobs=records(cmd).onEach{job->
                         UUID.fromString(job.getString("id"))
-                        require((job.getString("path").endsWith(".wav")||job.getString("path").endsWith(".aiff"))&&(job.isNull("text")||job.getString("state")=="succeeded"))
+                        require(listOf(".wav",".aiff",".mp3",".flac",".ogg",".m4a",".mp4",".mov",".webm",".mkv").any{job.getString("path").endsWith(it)}&&(job.isNull("text")||job.getString("state")=="succeeded"))
                         job.getString("expires_at");job.getString("state")
                     }
                     notice=jobs.size.toString()+" speech jobs."
@@ -240,7 +241,7 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
                     }
                 }
             }
-            if(path.endsWith(".wav")||path.endsWith(".aiff"))TextButton({pending=ConfirmMedia("Process this private PCM audio locally and retain the transcript for up to 24 hours?"){
+            if(listOf(".wav",".aiff",".mp3",".flac",".ogg",".m4a",".mp4",".mov",".webm",".mkv").any{path.endsWith(it)})TextButton({pending=ConfirmMedia("Decode this private audio or video locally and retain its transcript for up to 24 hours?"){
                 load("submit",path)
             }},enabled=!busy){Text("Transcribe locally")}
             TextButton({pending=ConfirmMedia("Delete "+row.getString("title")+" from storage?"){load("delete",path)}},enabled=!busy){Text("Delete file")}
@@ -267,7 +268,7 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
             else TextButton({pending=ConfirmMedia("Erase retained design and artifact? Exported copies are unaffected."){render("erase",id)}},enabled=!busy){Text("Erase design and artifact")}
         }
         item{
-            Text("Uncompressed 8/16/24/32-bit PCM WAV or AIFF, mono or stereo, 8–48 kHz, 0.25–20 seconds, up to 4 MiB.")
+            Text("Supported private audio and video are decoded offline to mono 16 kHz PCM, with at most 20 seconds of audio and a 4 MiB source limit.")
             Button({load("list")},enabled=!busy){Text("Refresh speech jobs")}
         }
         items(jobs){ row->
