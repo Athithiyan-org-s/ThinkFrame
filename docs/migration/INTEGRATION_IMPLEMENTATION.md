@@ -741,7 +741,15 @@ The scoped Gemini fixture submits requests 1 and 3 with authenticated consent fr
 
 At `5557722`, [Database CI](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/actions/runs/49291642777) passed all 476 pgTAP assertions and [Python Core](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/actions/runs/49291642632) passed 904 tests including pinned schema equality. Both application jobs flagged the same 113 files. All were in the original SQL-only run.
 
-PR #90 added media captions at 54000. The unpublished Gemini guard moves to 54001 to keep the two migrations distinct. The synchronized source needs fresh acceptance, including the route graph and caption contracts.
+PR #90 added media captions at 54000. The unpublished Gemini guard moves to 54001 to keep the two migrations distinct. Both caption source predicates now require an explicitly allowed MIME type. The pinned Python snapshot includes the new media contract.
+
+### Application and database verification
+
+Commit [d8dfef6](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/commit/d8dfef696ac9a5e032d962fd2135dc0e545dd35a) formats the 113 reported files with Prettier 3.6.2 and the pinned Tailwind plugin. Separate changes fix WebCodecs and navigation lint, Vitest resolution of Next's server marker, profile read selection and disabled integration views. Playwright selects the retained Supabase client only on the hosted Application CI loopback stack when no Python origin or explicit backend is configured. Production still defaults to Python.
+
+At `ec50803`, [both application jobs](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/actions/runs/49296018718) passed with 338 unit tests per architecture and 28 browser tests on x64. Existing conditions skipped 16 unit tests per architecture and four browser tests. [Python](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/actions/runs/49296028567) passed 904 tests, [Go](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/actions/runs/49296028424) passed and [database replay](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/actions/runs/49296018401) passed 476 assertions.
+
+The successful lint step still reported five errors. The follow-up groups JSON extraction before removing the step key and disambiguates the existing dispatch, lineage lookup, mixed-plan dependency and immutable budget comparison. The offline staging digest tracks the corrected aggregate-cap source. See PR #92 for checks on the latest revision.
 
 ## Exact loaded-tokenizer route preview · 2026-12-14
 

@@ -105,7 +105,7 @@ Latest Application CI was blocked during Supabase CLI setup by a GitHub API rate
 
 ## Python-first architecture transition
 
-[PR #92](migration/INTEGRATION_IMPLEMENTATION.md#pr-92-replay-and-contract-repairs) is **In Progress** for phases 02, 06 and 12. It covers migration replay, Gemini consent and budget enforcement, the private API snapshot and confirmed knowledge deletion. Acceptance remains pending.
+[PR #92](migration/INTEGRATION_IMPLEMENTATION.md#pr-92-replay-and-contract-repairs) is **In Progress** for phases 02, 06 and 12. It covers migration replay, Gemini consent and budget enforcement, the private API snapshot and confirmed knowledge deletion. The application, database, Python and Go workflows passed at `ec50803`. See the PR for verification of the subsequent SQL lint repairs.
 
 The owner has approved Python/FastAPI as the target backend and Python as
 the agent/runtime language. TypeScript remains the web UI/BFF and legacy
