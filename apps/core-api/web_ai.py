@@ -1360,8 +1360,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         path=workspace_path(workspace_id,'gemini-context')
         content='<p>Preview only your private documents and memories. Shared workspace content is excluded. Preview does not contact Gemini. Confirming copies the shown excerpts into a durable hosted prompt; deleting the original source will not delete that copy.</p>'
         content+=action(request,path+'/preview',hidden('id',str(uuid4()))
-            +select('Execution','mode',('chat','agent'))+area('Message or task','prompt',2000)
-            +'<p>Chat accepts 2,000 UTF-8 bytes; an agent draft accepts 400 bytes to leave room for context.</p>'
+            +select('Execution','mode',('objective','chat','agent'))+area('Message or task','prompt',2000)
+            +'<p>Chat accepts 2,000 UTF-8 bytes. Adaptive objectives and legacy drafts accept 400 bytes for the task plus private context.</p>'
             +'<label>Private document search (optional)<input name="document_query" maxlength="256"></label>'
             +select('Include recent private memories','use_memories',('no','yes'))
             +input_box('Maximum output tokens','max_output',256,kind='number',min_value=1,max_value=512),'Preview exact prompt')
@@ -1379,14 +1379,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if row['role']=='viewer':
             raise HTTPException(403,'Forbidden')
         workspace,identifier=str(workspace_id),uid(values['id'])
-        mode=choice(values['mode'],('chat','agent'))
+        mode=choice(values['mode'],('objective','chat','agent'))
         search=values['document_query'].strip()
         memories=choice(values['use_memories'],('yes','no'))=='yes'
         if len(search)>256 or not (search or memories):
             invalid()
         maximum=integer(values['max_output'],1,512)
         payload={'operation':'context_'+operation,'workspace_id':workspace,'id':identifier,
-            'mode':mode,'prompt':text(values['prompt'],400 if mode=='agent' else 2000),
+            'mode':mode,'prompt':text(values['prompt'],400 if mode!='chat' else 2000),
             'max_output':maximum,'document_query':search or None,'use_memories':memories}
         if operation=='submit':
             if values['confirm']!='yes' or not re.fullmatch(r'[0-9a-f]{64}',values['digest']):
@@ -1401,7 +1401,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 or not isinstance(preview.get('model_id'),str)
                 or not re.fullmatch(r'models/[a-zA-Z0-9._-]{1,193}',preview['model_id'])
                 or not isinstance(preview.get('digest'),str) or not re.fullmatch(r'[0-9a-f]{64}',preview['digest'])
-                or preview.get('max_output')!=(min(maximum,256) if mode=='agent' else maximum)):
+                or preview.get('max_output')!=(min(maximum,256) if mode!='chat' else maximum)):
             bad_core()
         documents=rows(preview.get('documents'),4)
         memory_ids=preview.get('memory_ids')
@@ -1459,7 +1459,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             {'operation':'list','workspace_id':workspace},array=True),10)
         content='<p>Uses only your explicitly authorized Gemini connection and configured model. Replies are withheld until independent zero-cost evidence is recorded. No paid fallback or automatic retry.</p>'
         if row['role']!='viewer':
-            content+='<p>Objectives up to 1,200 bytes may begin with a planning call. You approve each subsequent request individually.</p>'
+            content+='<p>Objectives up to 2,400 bytes may begin with a planning call. You approve each subsequent request individually.</p>'
             content+=action(request,path,hidden('id',str(uuid4()))+area('Prompt','prompt',4000)
                 +input_box('Maximum output tokens','max_output',256,kind='number',min_value=1,max_value=512)
                 +confirm('Send this prompt to Google Gemini using my authorized connection'),'Submit Gemini prompt')
@@ -1487,7 +1487,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         workspace,identifier=str(workspace_id),uid(values['id'])
         payload={'operation':'submit','workspace_id':workspace,'id':identifier,
             'prompt':text(values['prompt'],4000),'max_output':integer(values['max_output'],1,512),'consent':True}
-        if len(payload['prompt'].encode())<=1200:
+        if len(payload['prompt'].encode())<=2400:
             payload.update(operation='objective_start',task=payload.pop('prompt'))
             view=record(await invoke(session,'POST','/v1/gemini/chats',payload))
             if (view.get('workspace_id'),view.get('actor_id'),view.get('root_id'),view.get('task')) != (
@@ -1520,6 +1520,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<p>'+link(workspace_path(workspace,'gemini-chat/'+child['id']),step['role'])+' · '+e(child['answer_state'])+'</p>'
                 if child['id']!=identifier and step['node']=='answer' and child['answer_state']=='available':
                     content+='<pre>'+e(child['answer'])+'</pre>'
+            if row['role']!='viewer' and view['status'] in ('waiting','ready'):
+                content+=action(request,path+'/stop',confirm('Stop this entire objective permanently and request cancellation of active work'),'Stop objective')
             if view.get('next') and row['role']!='viewer':
                 proposal=record(view['next'])
                 if (proposal.get('model_id')!=result['model_id'] or not re.fullmatch('[a-f0-9]{64}',proposal['digest'])
@@ -1561,8 +1563,21 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
 
     @app.post('/app/workspaces/{workspace_id}/gemini-chat/{run_id}/{operation}')
     async def gemini_chat_action(request: Request,workspace_id: UUID,run_id: UUID,operation: str):
-        operation=choice(operation,('cancel','forget','regenerate','continue','advance'))
+        operation=choice(operation,('cancel','forget','regenerate','continue','advance','stop'))
         values=await read_form(request)
+        if operation=='stop':
+            exact(values,'confirm')
+            if values['confirm']!='yes':
+                invalid()
+            session,row=await access(request,workspace_id)
+            if not gemini_chat_enabled() or row['role']=='viewer':
+                raise HTTPException(403,'Forbidden')
+            view=record(await invoke(session,'POST','/v1/gemini/chats',{'operation':'objective_stop',
+                'workspace_id':str(workspace_id),'root_id':str(run_id)}))
+            if (view.get('workspace_id'),view.get('actor_id'),view.get('root_id'),view.get('reason')) != (
+                    str(workspace_id),str(session.user_id),str(run_id),'stopped'):
+                bad_core()
+            return redirect(workspace_path(str(workspace_id),'gemini-chat/'+str(run_id)))
         if operation=='advance':
             exact(values,'confirm','digest')
             if values['confirm']!='yes' or not re.fullmatch('[a-f0-9]{64}',values['digest']):
@@ -1681,18 +1696,19 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         path=workspace_path(workspace,'gemini-agents')
         records=rows(await invoke(session,'POST','/v1/gemini/chats',
             {'operation':'agent_list','workspace_id':workspace},array=True),10)
-        content='<p>Draft, review and finalize with your authorized Gemini model. Each stage requires explicit consent and independently verified zero-cost prerequisites. No tools or automatic retries.</p>'
+        content='<p>Simple objectives go directly to the authorized model. Complex objectives can start with a planning call. Review and authorize each additional request after zero-cost release.</p>'
         if row['role']!='viewer':
-            content+=action(request,path,hidden('id',str(uuid4()))+area('Agent task','task',1200)
+            content+=action(request,path,hidden('id',str(uuid4()))+area('Objective','task',2400)
                 +input_box('Final output tokens','max_output',256,kind='number',min_value=1,max_value=512)
-                +confirm('Send the task to Gemini for drafting'),'Queue draft')
+                +confirm('Authorize the first Gemini request for this objective'),'Start objective')
         items=[]
         for raw in records:
             entry=check_gemini_run(raw,workspace,session)
             items.append(link(path+'/'+entry['id'],entry['id'][:8]+' · '+entry['state']))
         if gemini_context_enabled() and row['role']!='viewer':
-            content+='<p>'+link(workspace_path(workspace,'gemini-context'),'Preview private context for an agent draft')+'</p>'
-        return ui(request,'Gemini Agent Studio',content+'<h2>Recent plans</h2>'+listing(items),row=row)
+            content+='<p>'+link(workspace_path(workspace,'gemini-context'),'Preview private context for an objective')+'</p>'
+        content+='<p>'+link(workspace_path(workspace,'gemini-chat'),'Open saved objectives and chat history')+'</p>'
+        return ui(request,'Gemini Agent Studio',content+'<h2>Existing staged plans</h2>'+listing(items),row=row)
 
     @app.post('/app/workspaces/{workspace_id}/gemini-agents')
     async def gemini_agent_start(request: Request,workspace_id: UUID):
@@ -1706,11 +1722,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if row['role']=='viewer':
             raise HTTPException(403,'Forbidden')
         workspace,identifier=str(workspace_id),uid(values['id'])
-        result=await invoke(session,'POST','/v1/gemini/chats',{'operation':'agent_start',
-            'workspace_id':workspace,'id':identifier,'task':text(values['task'],1200),
-            'max_output':integer(values['max_output'],1,512),'consent':True})
-        check_agent_view(result,workspace,session,identifier)
-        return redirect(workspace_path(workspace,'gemini-agents/'+identifier))
+        task=text(values['task'],2400)
+        view=record(await invoke(session,'POST','/v1/gemini/chats',{'operation':'objective_start',
+            'workspace_id':workspace,'id':identifier,'task':task,
+            'max_output':integer(values['max_output'],1,512),'consent':True}))
+        if (view.get('workspace_id'),view.get('actor_id'),view.get('root_id'),view.get('task')) != (
+                workspace,str(session.user_id),identifier,task):
+            bad_core()
+        return redirect(workspace_path(workspace,'gemini-chat/'+identifier))
 
     @app.get('/app/workspaces/{workspace_id}/gemini-agents/{root_id}')
     async def gemini_agent_detail(request: Request,workspace_id: UUID,root_id: UUID):

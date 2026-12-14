@@ -232,7 +232,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     }
                     TextButton({excerpt=""}){Text("Discard excerpt")}
                 }
-                Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.")
+                Text("Objectives up to 2,400 bytes may start with planning. Each follow-up needs separate consent.")
                 if(source!=null){
                     Text(if(action=="continue") "Include prior prompt and answer excerpts." else "New turn · "+action)
                     OutlinedButton({source=null;consent=false;prompt=""},enabled=!busy&&pending==null){Text("Start new chat")}

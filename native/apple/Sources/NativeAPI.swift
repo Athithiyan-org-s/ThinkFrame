@@ -164,7 +164,7 @@ struct GeminiObjective: Decodable {
               local_outcome.map({ ["pending","queued","expired","unavailable"].contains($0) }) ?? true,
               reason.map({ ["stopped","missing_request"].contains($0) && status == "blocked" }) ?? true,
               workspace_id == workspace, root == root_id, steps.first?.run.id == root,
-              (1...4).contains(steps.count), (1...1200).contains(task.utf8.count),
+              (1...4).contains(steps.count), (1...2400).contains(task.utf8.count),
               ["waiting","ready","completed","blocked"].contains(status),
               (status == "ready") == (next != nil) else { throw APIError.invalidResponse }
         for step in steps {
@@ -672,7 +672,7 @@ actor NativeAPI {
             guard row.id == id, action == "continue" || row.prompt == prompt else { throw APIError.invalidResponse }
             return row
         }
-        if prompt.utf8.count <= 1200 {
+        if prompt.utf8.count <= 2400 {
             let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace,
                 values:["operation":"objective_start","allow_local_recovery":recovery,"id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]))
             try view.validate(workspace:workspace, root:id)

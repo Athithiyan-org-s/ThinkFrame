@@ -232,12 +232,16 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                 if isinstance(body, Compare):
                     # Comparison is a read-only operation on independently
                     # settled responses, never a second provider invocation.
-                    results = []
-                    for identifier in body.ids:
-                        row = await read(identifier)
-                        if row.answer_state != "available":
-                            raise HTTPException(409, "Comparison requires released answers")
-                        results.append(row)
+                    pending_reads = [asyncio.create_task(read(identifier)) for identifier in body.ids]
+                    try:
+                        results = await asyncio.gather(*pending_reads)
+                    finally:
+                        for task in pending_reads:
+                            if not task.done():
+                                task.cancel()
+                        await asyncio.gather(*pending_reads, return_exceptions=True)
+                    if any(row.answer_state != "available" for row in results):
+                        raise HTTPException(409, "Comparison requires released answers")
                     return results
                 if isinstance(body, ThreadPage):
                     rows = await rpc(upstream, headers, "gemini_turn", {

@@ -222,7 +222,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
           if (!consent || !prompt.trim() || new TextEncoder().encode(prompt).length > (source ? 2000 : 4000)) return;
           if (editing) void send({ operation:'edit', workspace_id:workspaceId, id:crypto.randomUUID(), source_id:editing, prompt, max_output:maximum, consent:true });
           else if (source) void send({ operation: 'continue', workspace_id: workspaceId, id: crypto.randomUUID(), source_id: source, prompt, max_output: maximum, consent: true });
-          else if (new TextEncoder().encode(prompt).length <= 1200)
+          else if (new TextEncoder().encode(prompt).length <= 2400)
             void send({ operation: 'objective_start', ...(recover ? {allow_local_recovery:true as const}:{}), workspace_id: workspaceId, id: crypto.randomUUID(), task: prompt, max_output: maximum, consent: true });
           else void send({ operation: 'submit', workspace_id: workspaceId, id: crypto.randomUUID(), prompt, max_output: maximum, consent: true });
         }}>
@@ -258,7 +258,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
               } catch { setNotice('Choose a smaller document within the message limit. PDF, DOCX, ODT and PNG need local Knowledge. Optional English OCR supports PNG and textless PDFs up to three pages.'); }
             }} />
           </label>
-          <p>New objectives up to 1,200 bytes may begin with a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>
+          <p>New objectives up to 2,400 bytes may begin with a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>
           <label>Maximum output tokens<input type="number" required min={1} max={512} value={maximum} onChange={(event) => { setMaximum(Number(event.target.value)); setConsent(false); }} /></label>
           {hybrid && localEvidence && !source && !editing && new TextEncoder().encode(prompt).length<=1200 &&
             <label><input type="checkbox" checked={recover} disabled={busy}

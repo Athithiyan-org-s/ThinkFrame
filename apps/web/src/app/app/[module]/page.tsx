@@ -79,7 +79,7 @@ export default async function ModulePlaceholder({
         <details><summary>Existing staged plans</summary>
           <GeminiAgentWorkspace key={member.workspace_id} workspaceId={member.workspace_id} />
         </details>
-        {geminiContextAvailable() && <Link href="/app/gemini-context">Preview private context for a new agent draft</Link>}
+        {geminiContextAvailable() && <Link href="/app/gemini-context">Preview private context for an objective</Link>}
         {local && <Link href="/app/local-ai">Open local AI separately</Link>}
       </>;
     if (gemini)

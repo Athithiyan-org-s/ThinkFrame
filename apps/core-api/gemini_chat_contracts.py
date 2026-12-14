@@ -261,6 +261,15 @@ class GeminiContextPreview(Strict):
 class ObjectiveStart(ObjectiveInput):
     allow_local_recovery: bool = False
     operation: Literal["objective_start"]
+    task: str = Field(min_length=1, max_length=2400, repr=False)
+
+    @model_validator(mode="after")
+    def bounded(self):
+        # Keep the separate local recovery consent envelope unchanged.
+        limit = 1200 if self.allow_local_recovery else 2400
+        if self.consent is not True or not self.task.strip() or len(self.task.encode()) > limit:
+            raise ValueError("Invalid objective")
+        return self
 
 
 class ObjectiveRead(Strict):

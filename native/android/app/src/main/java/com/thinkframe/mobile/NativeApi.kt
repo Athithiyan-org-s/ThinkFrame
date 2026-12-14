@@ -497,7 +497,7 @@ class NativeApi(context: Context) {
         require(root.id==id && steps.all { it.second.model==root.model })
         val state=data.getString("status")
         val task=data.getString("task")
-        require(state in setOf("waiting","ready","blocked","completed") && task.encodeToByteArray().size in 1..1200)
+        require(state in setOf("waiting","ready","blocked","completed") && task.encodeToByteArray().size in 1..2400)
         val next=data.optJSONObject("next")?.let { row ->
             val digest=row.getString("digest")
             val prompt=row.getString("prompt")
@@ -568,7 +568,7 @@ class NativeApi(context: Context) {
                 return@withLock decodeGeminiRun(JSONObject(geminiRequest(workspace,turn)),workspace)
                     .also { require(it.id==id && (action=="continue" || it.prompt==prompt)) }
             }
-            if(prompt.encodeToByteArray().size<=1200){
+            if(prompt.encodeToByteArray().size<=2400){
                 val start=JSONObject().put("operation","objective_start").put("id",id).put("allow_local_recovery",recovery)
                     .put("task",prompt).put("max_output",256).put("consent",true)
                 val view=decodeObjective(JSONObject(geminiRequest(workspace,start)),workspace,id)

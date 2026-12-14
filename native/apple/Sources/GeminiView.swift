@@ -159,7 +159,7 @@ struct GeminiView: View {
                             draft.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
                         Button("Discard excerpt") { excerpt = "" }
                     }
-                    Text("Objectives up to 1,200 bytes may start with planning. Each follow-up needs separate consent.").font(.caption)
+                    Text("Objectives up to 2,400 bytes may start with planning. Each follow-up needs separate consent.").font(.caption)
                     if Bundle.main.object(forInfoDictionaryKey:"ThinkFrameHybridRecovery") as? String == "true",
                        source == nil, prompt.utf8.count <= 1200 {
                         Toggle("Allow one saved run on the server’s local model if eligibility evidence fails before dispatch", isOn:$recovery)
