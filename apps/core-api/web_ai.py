@@ -795,8 +795,25 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if run.get('error_code'):
             content += '<p role="alert">' + e(run['error_code']) + '</p>'
         if run['state'] not in TERMINAL:
+            content += link(path+'/progress','View live node progress')
             content += panel(path) + action(request,path+'/cancel',confirm('Cancel this run'),'Cancel run')
         return ui(request,'Workflow run',content+link(workspace_path(workspace,'workflows'),'Back to workflows'),row=row)
+
+    @app.get('/app/workspaces/{workspace_id}/workflows/{run_id}/progress')
+    async def workflow_progress(request: Request,workspace_id: UUID,run_id: UUID):
+        if not workflows_enabled():
+            raise HTTPException(404,'Workflows disabled')
+        session,row=await access(request,workspace_id)
+        workspace,identifier=str(workspace_id),str(run_id)
+        job=bound(await invoke(session,'POST','/v1/workflows',
+            {'operation':'progress','workspace_id':workspace,'id':identifier}),workspace,identifier)
+        if job.get('actor_id')!=str(session.user_id) or job.get('state') not in STATES:
+            bad_core()
+        path=workspace_path(workspace,'workflows/'+identifier)
+        content='<p>Attempt '+e(job.get('attempt'))+' · '+e(job['state'])+'</p>'
+        content+=listing([e(n.get('id'))+' · '+e(n.get('tool'))+' · '+e(n.get('state'))
+                          for n in rows(job.get('nodes'),8)])
+        return ui(request,'Workflow activity',content+link(path+'/progress','Refresh')+' · '+link(path,'Open run'),row=row)
 
     @app.get('/app/workspaces/{workspace_id}/workflows/{run_id}/events')
     async def workflow_events(request: Request, workspace_id: UUID, run_id: UUID):
@@ -846,14 +863,23 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         path = workspace_path(workspace,'workflow-schedules')
         history = rows(await invoke(session,'POST','/v1/workflow-schedules',
             {'operation':'list','workspace_id':workspace},array=True),20)
-        content = '<p>Only local pure tools. Schedules expire after seven days; pause stops future dispatch, not existing runs. Authenticated triggers require the schedule owner and an event identifier.</p>'
+        content = '<p>Schedules expire after seven days. Pause and revoke affect future runs. Only the owner of a schedule can trigger it with an event identifier.</p>'
+        adaptive=''
+        if durable_local_available() and enabled('THINKFRAME_SCHEDULED_OBJECTIVES'):
+            adaptive=('<fieldset><legend>Optional local objective</legend>'
+                '<p>Use the result of one successful node for local inference. Each run can retain a copy and consumes workspace capacity.</p>'
+                '<label>Source node ID<input name="objective_node" maxlength="40"></label>'
+                '<label>Instructions<textarea name="objective" maxlength="600"></textarea></label>'
+                +select('Process the answer','answer_tool',('none','text_stats','sha256'))
+                +'<label>Optional branch array in JSON, instead of an answer tool<textarea name="branches" maxlength="6000"></textarea></label>'
+                '<label><input type="checkbox" name="allow_objective" value="yes">Authorize these local objectives and downstream steps for every scheduled run</label></fieldset>')
         if row['role'] != 'viewer':
             example = json.dumps([{'id':'stats','tool':'text_stats','input':'Example text'}],indent=2)
             content += action(request,path,hidden('id',str(uuid4()))+input_box('Title','title')
                 +area('Ordered workflow JSON','plan',16000,example)+select('Trigger kind','trigger_kind',('interval','webhook'))
                 +input_box('Interval minutes (ignored for webhook)','interval_minutes',60,kind='number',min_value=15,max_value=1440)
                 +input_box('Maximum runs','max_runs',10,kind='number',min_value=1,max_value=100)
-                +confirm('Authorize this bounded workflow until it expires'),'Create schedule')
+                +adaptive+confirm('Authorize this bounded workflow until it expires'),'Create schedule')
         for raw in history:
             item=schedule_bound(raw,workspace,actor)
             content += '<section><h2>'+e(item['title'])+'</h2><p>'+e(item['state'])+' · '+e(item['trigger_kind'])+' · '+e(item['runs_created'])+'/'+e(item['max_runs'])+' runs</p>'
@@ -862,6 +888,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if item.get('last_job_id'):
                 content += link(workspace_path(workspace,'workflows/'+uid(item['last_job_id'],upstream=True)),'Open last run')
             content += '<details><summary>Immutable plan</summary><pre>'+e(json.dumps(rows(item['plan'],8),indent=2,ensure_ascii=False))+'</pre></details>'
+            target=path+'/'+item['id']
+            content+=link(target+'/history','Show retained runs')
+            if item.get('objective'):
+                content+='<p>From '+e(item.get('objective_node'))+' · '+e(item['objective'])+'</p>'
+                content+='<pre>'+e(json.dumps(item.get('branches') or item.get('answer_tool'),ensure_ascii=False))+'</pre>'
+            if row['role']!='viewer':
+                content+=action(request,target+'/halt',hidden('revision',str(item['revision']))+
+                    confirm('Permanently stop this schedule and request cancellation of outstanding jobs from every retained run'),'Stop schedule and jobs')
             if row['role'] != 'viewer' and item['state'] in {'active','paused'}:
                 for op in (('pause','revoke') if item['state']=='active' else ('resume','revoke')):
                     content += action(request,path+'/'+item['id']+'/'+op,hidden('revision',str(item['revision']))+confirm(op.capitalize()+' future dispatch'),op.capitalize())
@@ -872,12 +906,50 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content += '<p>No schedules yet.</p>'
         return ui(request,'Workflow schedules',content+link(workspace_path(workspace,'workflows'),'Back to workflows'),row=row)
 
+    @app.get('/app/workspaces/{workspace_id}/workflow-schedules/{schedule_id}/history')
+    async def schedule_history(request: Request,workspace_id: UUID,schedule_id: UUID,before: UUID|None=None):
+        if not schedules_enabled():
+            raise HTTPException(404,'Schedules disabled')
+        session,row=await access(request,workspace_id)
+        workspace,identifier=str(workspace_id),str(schedule_id)
+        recent=workspace_path(workspace,'workflow-schedules/'+identifier+'/history')
+        cursor=str(before) if before else None
+        page=bound(await invoke(session,'POST','/v1/workflow-schedules',
+            {'operation':'history','id':identifier,'workspace_id':workspace,'before':cursor}),workspace,identifier)
+        if page.get('actor_id')!=str(session.user_id) or page.get('before')!=cursor or type(page.get('more')) is not bool:
+            bad_core()
+        events=rows(page.get('events'),10)
+        content=link(recent,'Latest runs') if events else '<p>No retained runs.</p>'
+        for event in events:
+            root=uid(event.get('job_id'),upstream=True)
+            steps=rows(event.get('steps'),8)
+            if not steps or steps[0].get('job_id')!=root:
+                bad_core()
+            content+='<section><h2>'+e(event.get('created_at'))+'</h2>'
+            for part in steps:
+                content+='<p>'+e(part.get('kind'))+' · '+e(part.get('state') or part.get('outcome'))
+                if part.get('cancel_requested'):
+                    content+=' · cancellation requested'
+                if part.get('job_id'):
+                    job=uid(part['job_id'],upstream=True)
+                    if part.get('kind')=='branch':
+                        content+=' · '+e(job)
+                    else:
+                        area_name='local-runs/' if part.get('kind')=='objective' else 'workflows/'
+                        content+=' · '+link(workspace_path(workspace,area_name+job),'Open job')
+                content+='</p>'
+            content+='</section>'
+        if page['more'] and events:
+            content+=link(query(recent,before=events[-1]['job_id']),'Older runs')
+        return ui(request,'Schedule history',content+' · '+link(workspace_path(workspace,'workflow-schedules'),'Schedules'),row=row)
+
     @app.post('/app/workspaces/{workspace_id}/workflow-schedules')
     async def workflow_schedule_create(request: Request,workspace_id: UUID):
         if not schedules_enabled():
             raise HTTPException(404,'Workflow schedules disabled')
         values=await read_form(request,max_bytes=80*1024)
-        exact(values,'id','title','plan','trigger_kind','interval_minutes','max_runs','confirm')
+        extra={'objective_node','objective','branches','answer_tool','allow_objective'}
+        exact({k:v for k,v in values.items() if k not in extra},'id','title','plan','trigger_kind','interval_minutes','max_runs','confirm')
         session,row=await access(request,workspace_id)
         if row['role']=='viewer':
             raise HTTPException(403,'Schedule creation not permitted')
@@ -895,6 +967,23 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                  'title':text(values['title'],120),'plan':plan,'trigger_kind':kind,
                  'interval_minutes':integer(values['interval_minutes'],15,1440) if kind=='interval' else None,
                  'max_runs':integer(values['max_runs'],1,100),'consent':True}
+        tool=choice(values.get('answer_tool','none'),('none','text_stats','sha256'))
+        if any(values.get(k) for k in extra-{'answer_tool'}) or tool!='none':
+            if (values.get('allow_objective')!='yes' or not durable_local_available()
+                    or not enabled('THINKFRAME_SCHEDULED_OBJECTIVES')):
+                invalid()
+            payload.update(objective_node=text(values.get('objective_node'),40),
+                           objective=text(values.get('objective'),1000),objective_consent=True)
+            if tool!='none':
+                payload['answer_tool']=tool
+            if values.get('branches'):
+                try:
+                    branches=json.loads(text(values['branches'],6000))
+                except (ValueError,RecursionError):
+                    invalid()
+                if tool!='none' or not isinstance(branches,list) or not 1<=len(branches)<=6:
+                    invalid()
+                payload['branches']=branches
         schedule_bound(await invoke(session,'POST','/v1/workflow-schedules',payload),workspace,str(session.user_id),identifier)
         return redirect(workspace_path(workspace,'workflow-schedules'))
 
@@ -902,7 +991,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     async def workflow_schedule_action(request: Request,workspace_id: UUID,schedule_id: UUID,operation: str):
         if not schedules_enabled():
             raise HTTPException(404,'Workflow schedules disabled')
-        choice(operation,('pause','resume','revoke','trigger'))
+        choice(operation,('pause','resume','revoke','trigger','halt'))
         values=await read_form(request)
         exact(values,'confirm','event_id' if operation=='trigger' else 'revision')
         if values['confirm']!='yes':
@@ -919,6 +1008,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 bad_core()
             return redirect(workspace_path(workspace,'workflows/'+job['id']))
         payload['revision']=integer(values['revision'],1,2147483647)
+        if operation=='halt':
+            payload['consent']=True
         schedule_bound(await invoke(session,'POST','/v1/workflow-schedules',payload),workspace,str(session.user_id),identifier)
         return redirect(workspace_path(workspace,'workflow-schedules'))
 
@@ -937,6 +1028,12 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     def local_run_form(request, path, *, parent=None, team_only=False):
         fields=hidden('id',str(uuid4()))+hidden('parent_id',parent or '')
         fields+=hidden('mode','chat') if parent else (hidden('mode','team') if team_only else select('Execution mode','mode',('chat','team')))
+        if not parent and enabled('THINKFRAME_DURABLE_TOOL_GRANTS') and enabled('THINKFRAME_RUST_TOOLS_ENABLED'):
+            fields+=('<fieldset><legend>Optional team inspection</legend>'
+                '<p>Only the first selected role may inspect the original prompt. Retrieved context stays outside the tool.</p>'
+                +select('Recipient','recipient',('answer','analyze','outline','compose','critique'))
+                +select('Operation','inspection',('none','text_stats','sha256','line_diff'))
+                +'<label><input type="checkbox" name="inspect_once" value="yes">Authorize this inspection once</label></fieldset>')
         return action(request,path,fields+area('Message or team task','prompt',4000)
             +input_box('Maximum output tokens','max_tokens',256,kind='number',min_value=1,max_value=512)
             ,'Continue conversation' if parent else 'Queue local run')
@@ -965,7 +1062,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if not durable_local_available():
             raise HTTPException(404,'Durable local inference disabled')
         values=await read_form(request,max_bytes=32*1024)
-        exact(values,'id','parent_id','mode','prompt','max_tokens')
+        exact({k:v for k,v in values.items() if k not in {'recipient','inspection','inspect_once'}},
+              'id','parent_id','mode','prompt','max_tokens')
         session,row=await access(request,workspace_id)
         if row['role']=='viewer':
             raise HTTPException(403,'Local execution not permitted')
@@ -977,7 +1075,17 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         body={'operation':'submit','workspace_id':workspace,'id':identifier,
               'mode':mode,'prompt':text(values['prompt'],2000 if mode=='team' else 4000),
               'max_output':integer(values['max_tokens'],1,512),'parent_id':parent}
+        inspection=choice(values.get('inspection','none'),('none','text_stats','sha256','line_diff'))
+        if inspection!='none' or values.get('inspect_once'):
+            if (inspection=='none' or values.get('inspect_once')!='yes' or mode!='team'
+                    or not enabled('THINKFRAME_DURABLE_TOOL_GRANTS') or not enabled('THINKFRAME_RUST_TOOLS_ENABLED')):
+                invalid()
+            roles=['analyze','outline','compose','critique']
+            body.update(grant={'agent':choice(values.get('recipient'),['answer',*roles]),'tool':inspection},
+                        policy={'roles':roles,'support_tokens':768,'parallelism':2})
         result=bound(await invoke(session,'POST','/v1/local/runs',body),workspace,identifier)
+        if result.get('grant')!=body.get('grant') or result.get('actor_id')!=str(session.user_id):
+            bad_core()
         if result.get('kind')!='local_chat' or result.get('mode')!=mode or result.get('parent_id')!=parent:
             bad_core()
         return redirect(workspace_path(workspace,'local-runs/'+identifier))
@@ -989,6 +1097,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         result=await local_run_read(session,workspace,identifier)
         path=workspace_path(workspace,'local-runs/'+identifier)
         content='<p role="status">State: '+e(result['state'])+'</p><p>Mode: '+e(result['mode'])+'</p><h2>Message</h2><pre>'+e(result['prompt'])+'</pre>'
+        if result.get('grant'):
+            grant=record(result['grant'])
+            content+='<p>Inspection · '+e(grant['agent'])+' · '+e(grant['tool'])+' · '+e(result.get('tool_state') or 'No recorded invocation')+'</p>'
         if result['state'] not in TERMINAL and result.get('activity'):
             activity = rows(result['activity'], 4)
             content += '<h2>Current agent activity</h2>' + listing([
