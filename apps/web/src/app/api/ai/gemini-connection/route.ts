@@ -11,7 +11,7 @@ import {
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-async function handle(request: Request, method: 'GET' | 'PUT' | 'DELETE') {
+async function handle(request: Request, method: 'GET' | 'PUT' | 'DELETE' | 'POST') {
   const requestId = requestIdFor(request);
   const error = (code: string, message: string, status: number) => {
     const response = jsonError(code, message, status, { requestId });
@@ -68,10 +68,22 @@ async function handle(request: Request, method: 'GET' | 'PUT' | 'DELETE') {
       return error('INVALID_BODY', 'Invalid connection request.', 400);
     if (result.status === 409)
       return error('CONNECTION_CHANGED', 'Refresh connection status.', 409);
+    if (result.status === 422)
+      return error(
+        'PROVIDER_CREDENTIAL_REJECTED',
+        'Google rejected this key for Gemini Models API access. Check its API restrictions and project access.',
+        422,
+      );
+    if (result.status === 424)
+      return error(
+        'MODEL_UNAVAILABLE',
+        'The configured Gemini model is not listed with generateContent access for this project.',
+        424,
+      );
     if (result.status === 429)
       return error(
         'CONNECTION_COOLDOWN',
-        'Wait before replacing the key.',
+        'Wait before verifying again or replacing the key.',
         429,
       );
     if (result.status === 404)
@@ -96,4 +108,8 @@ export function PUT(request: Request) {
 
 export function DELETE(request: Request) {
   return handle(request, 'DELETE');
+}
+
+export function POST(request: Request) {
+  return handle(request, 'POST');
 }

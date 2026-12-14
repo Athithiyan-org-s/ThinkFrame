@@ -3,15 +3,17 @@
 import asyncio
 import json
 import os
-from worker_secret import worker_secret
 import re
 from datetime import datetime
+from hashlib import sha256
+from worker_secret import worker_secret
 from typing import Annotated, Literal
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from gemini_catalog import GeminiCatalogError, discover_gemini_catalog
 
 _SQL = "select private.manage_ai_gemini_owner_connection($1::uuid,$2::uuid,$3::text,$4::integer,$5::text,$6::text)"
 KEY_PATTERN = r"^[!-~]+$"
@@ -115,6 +117,137 @@ async def _query(user, workspace, action, revision, model, key):
         await connection.close(timeout=1)
 
 
+def _verification_digest(model_id: str, outcome: str, methods=()) -> str:
+    payload = json.dumps(
+        {"provider": "gemini", "model_id": model_id, "outcome": outcome,
+         "methods": sorted(methods)},
+        sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(payload).hexdigest()
+
+
+async def _complete_verification(connection, user, workspace, revision,
+                                 claim_id, outcome, response_digest):
+    completed = await connection.fetchval(
+        "select private.complete_ai_gemini_owner_verification("
+        "$1::uuid,$2::uuid,$3::integer,$4::uuid,$5::text,$6::text)",
+        user, workspace, revision, claim_id, outcome, response_digest,
+    )
+    if completed is not True:
+        raise HTTPException(409, "CONNECTION_CHANGED")
+
+
+async def _verify_saved_credential(user: UUID, workspace: UUID,
+                                   revision: int) -> GeminiConnectionStatus:
+    import asyncpg
+
+    connection = None
+    try:
+        async with asyncio.timeout(18):
+            connection = await asyncpg.connect(
+                **connection_options(worker_secret("AI_GEMINI_BYOK_DSN"))
+            )
+            raw = await connection.fetchval(
+                "select private.claim_ai_gemini_owner_verification("
+                "$1::uuid,$2::uuid,$3::integer)",
+                user, workspace, revision,
+            )
+            if raw is None:
+                raise HTTPException(409, "CONNECTION_CHANGED")
+            if type(raw) is str:
+                raw = json.loads(raw, object_pairs_hook=_unique_object)
+            required = {
+                "claim_id", "account_id", "credential_id", "user_id",
+                "workspace_id", "model_id", "revision", "claimed_until", "secret",
+            }
+            if type(raw) is not dict or set(raw) != required:
+                raise ValueError("Invalid verification claim")
+            claim_id = UUID(raw["claim_id"])
+            UUID(raw["account_id"])
+            UUID(raw["credential_id"])
+            if (raw["user_id"] != str(user) or raw["workspace_id"] != str(workspace)
+                    or type(raw["revision"]) is not int or raw["revision"] != revision
+                    or type(raw["claimed_until"]) is not str
+                    or datetime.fromisoformat(raw["claimed_until"]).utcoffset() is None
+                    or type(raw["model_id"]) is not str
+                    or re.fullmatch(MODEL_PATTERN, raw["model_id"]) is None
+                    or type(raw["secret"]) is not str
+                    or not 16 <= len(raw["secret"]) <= 4096
+                    or re.fullmatch(KEY_PATTERN, raw["secret"]) is None):
+                raise ValueError("Invalid verification claim")
+            model_id = raw["model_id"]
+            secret = raw["secret"]
+            raw = None
+
+            try:
+                catalog = await discover_gemini_catalog(secret)
+            except GeminiCatalogError as error:
+                if error.code == "PROVIDER_AUTH_FAILED":
+                    outcome = "credential_rejected"
+                    status = 422
+                    message = "Google rejected this key for Gemini Models API access. Check its API restrictions and project access."
+                elif error.code == "PROVIDER_RATE_LIMITED":
+                    outcome = "rate_limited"
+                    status = 429
+                    message = "Google rate-limited credential verification. Wait before trying again."
+                else:
+                    outcome = "provider_unavailable"
+                    status = 503
+                    message = "Google credential verification is temporarily unavailable."
+                digest = _verification_digest(model_id, outcome)
+                await _complete_verification(
+                    connection, user, workspace, revision, claim_id, outcome, digest
+                )
+                raise HTTPException(status, message) from None
+            except Exception:
+                outcome = "provider_unavailable"
+                digest = _verification_digest(model_id, outcome)
+                await _complete_verification(
+                    connection, user, workspace, revision, claim_id, outcome, digest
+                )
+                raise HTTPException(503, "Google credential verification is temporarily unavailable.") from None
+
+            selected = next(
+                (item for item in catalog.models if item.providerModelId == model_id),
+                None,
+            )
+            if selected is None or "generateContent" not in selected.reportedMethods:
+                outcome = "model_unavailable"
+                digest = _verification_digest(model_id, outcome)
+                await _complete_verification(
+                    connection, user, workspace, revision, claim_id, outcome, digest
+                )
+                raise HTTPException(
+                    424,
+                    "The configured Gemini model is not listed with generateContent access for this project.",
+                )
+            outcome = "verified"
+            digest = _verification_digest(
+                model_id, outcome, selected.reportedMethods
+            )
+            await _complete_verification(
+                connection, user, workspace, revision, claim_id, outcome, digest
+            )
+            await connection.close(timeout=1)
+            connection = None
+            return await manage(user, workspace, "get")
+    except HTTPException:
+        raise
+    except Exception as error:
+        code = getattr(error, "sqlstate", None)
+        if code == "P0002":
+            raise HTTPException(409, "CONNECTION_CHANGED") from None
+        if code == "P0003":
+            raise HTTPException(429, "CONNECTION_COOLDOWN") from None
+        raise HTTPException(503, "CONNECTION_UNAVAILABLE") from None
+    finally:
+        if connection is not None:
+            try:
+                await connection.close(timeout=1)
+            except Exception:
+                pass
+
+
 def _timestamp(value):
     if value is None:
         return
@@ -125,6 +258,10 @@ def _timestamp(value):
 async def manage(user: UUID, workspace: UUID, action: str,
                  revision: int | None = None, key: SecretStr | None = None) -> GeminiConnectionStatus:
     require_enabled()
+    if action == "verify":
+        if revision is None or key is not None:
+            raise HTTPException(400, "INVALID_CONNECTION_REQUEST")
+        return await _verify_saved_credential(user, workspace, revision)
     model = None
     if action == "save":
         model = os.getenv("AI_GEMINI_MODEL_ID", "")

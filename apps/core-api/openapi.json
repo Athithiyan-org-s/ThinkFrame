@@ -349,7 +349,11 @@
                   }
                 },
                 "type": "object",
-                "required": ["name", "slug", "workspaceName"],
+                "required": [
+                  "name",
+                  "slug",
+                  "workspaceName"
+                ],
                 "title": "OrganizationBody"
               }
             }
@@ -478,7 +482,9 @@
                     "type": "string"
                   }
                 },
-                "required": ["workspaceName"],
+                "required": [
+                  "workspaceName"
+                ],
                 "title": "WorkspaceSettingsBody",
                 "type": "object"
               }
@@ -582,12 +588,20 @@
                     "type": "string"
                   },
                   "role": {
-                    "enum": ["admin", "manager", "member", "viewer"],
+                    "enum": [
+                      "admin",
+                      "manager",
+                      "member",
+                      "viewer"
+                    ],
                     "title": "Role",
                     "type": "string"
                   }
                 },
-                "required": ["userId", "role"],
+                "required": [
+                  "userId",
+                  "role"
+                ],
                 "title": "MemberRoleBody",
                 "type": "object"
               }
@@ -647,7 +661,9 @@
                     "type": "string"
                   }
                 },
-                "required": ["userId"],
+                "required": [
+                  "userId"
+                ],
                 "title": "MemberRemovalBody",
                 "type": "object"
               }
@@ -1084,7 +1100,12 @@
             "in": "query",
             "required": false,
             "schema": {
-              "enum": ["openrouter", "gemini", "groq", "deepseek"],
+              "enum": [
+                "openrouter",
+                "gemini",
+                "groq",
+                "deepseek"
+              ],
               "type": "string",
               "default": "openrouter",
               "title": "Provider"
@@ -1231,7 +1252,12 @@
             "in": "query",
             "required": true,
             "schema": {
-              "enum": ["openrouter", "gemini", "groq", "deepseek"],
+              "enum": [
+                "openrouter",
+                "gemini",
+                "groq",
+                "deepseek"
+              ],
               "type": "string",
               "title": "Provider"
             }
@@ -1916,7 +1942,10 @@
                     "format": "password"
                   }
                 },
-                "required": ["revision", "api_key"]
+                "required": [
+                  "revision",
+                  "api_key"
+                ]
               }
             }
           }
@@ -1977,7 +2006,72 @@
                     "maximum": 2147483647
                   }
                 },
-                "required": ["revision"]
+                "required": [
+                  "revision"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Verify Gemini Connection",
+        "operationId": "verify_gemini_connection_v1_workspaces__workspace_id__gemini_connection_post",
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeminiConnectionStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647
+                  }
+                },
+                "required": [
+                  "revision"
+                ]
               }
             }
           }
@@ -2016,7 +2110,12 @@
                 "properties": {
                   "providerId": {
                     "type": "string",
-                    "enum": ["openrouter", "gemini", "groq", "deepseek"],
+                    "enum": [
+                      "openrouter",
+                      "gemini",
+                      "groq",
+                      "deepseek"
+                    ],
                     "title": "Providerid"
                   },
                   "modelId": {
@@ -2025,7 +2124,10 @@
                   },
                   "action": {
                     "type": "string",
-                    "enum": ["favorite", "view"],
+                    "enum": [
+                      "favorite",
+                      "view"
+                    ],
                     "title": "Action"
                   },
                   "favorite": {
@@ -2034,7 +2136,11 @@
                   }
                 },
                 "type": "object",
-                "required": ["providerId", "modelId", "action"],
+                "required": [
+                  "providerId",
+                  "modelId",
+                  "action"
+                ],
                 "title": "PreferenceBody"
               }
             }
@@ -2961,7 +3067,10 @@
           }
         },
         "type": "object",
-        "required": ["created_at", "id"],
+        "required": [
+          "created_at",
+          "id"
+        ],
         "title": "ActivityCursor"
       },
       "ActivityEvent": {
@@ -3030,7 +3139,10 @@
           }
         },
         "type": "object",
-        "required": ["events", "next_cursor"],
+        "required": [
+          "events",
+          "next_cursor"
+        ],
         "title": "ActivityPage"
       },
       "CancelRequest": {
@@ -3044,7 +3156,11 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"]
+                "enum": [
+                  "fixture/alpha",
+                  "fixture/beta",
+                  "fixture/slow"
+                ]
               },
               {
                 "type": "null"
@@ -3055,7 +3171,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id"],
+        "required": [
+          "workspace_id"
+        ],
         "title": "CancelRequest"
       },
       "CancelResult": {
@@ -3074,7 +3192,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["status"],
+        "required": [
+          "status"
+        ],
         "title": "CancelResult"
       },
       "CatalogModel": {
@@ -3323,17 +3443,31 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["personal", "organization"],
+            "enum": [
+              "personal",
+              "organization"
+            ],
             "title": "Kind"
           },
           "role": {
             "type": "string",
-            "enum": ["owner", "admin", "manager", "member", "viewer"],
+            "enum": [
+              "owner",
+              "admin",
+              "manager",
+              "member",
+              "viewer"
+            ],
             "title": "Role"
           }
         },
         "type": "object",
-        "required": ["id", "name", "kind", "role"],
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "role"
+        ],
         "title": "DashboardWorkspace"
       },
       "DeepSeekCatalog": {
@@ -3374,7 +3508,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["discoveredAt", "totalDiscovered", "models"],
+        "required": [
+          "discoveredAt",
+          "totalDiscovered",
+          "models"
+        ],
         "title": "DeepSeekCatalog"
       },
       "DeepSeekModel": {
@@ -3524,7 +3662,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["sequence", "text"],
+        "required": [
+          "sequence",
+          "text"
+        ],
         "title": "Delta"
       },
       "Document": {
@@ -3541,7 +3682,10 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["private", "workspace"],
+            "enum": [
+              "private",
+              "workspace"
+            ],
             "title": "Visibility"
           },
           "revision": {
@@ -3646,7 +3790,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["discoveredAt", "totalDiscovered", "models"],
+        "required": [
+          "discoveredAt",
+          "totalDiscovered",
+          "models"
+        ],
         "title": "GeminiCatalog"
       },
       "GeminiModel": {
@@ -3826,14 +3974,21 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["metadata"],
+        "required": [
+          "metadata"
+        ],
         "title": "HubDetail"
       },
       "HubPage": {
         "properties": {
           "provider": {
             "type": "string",
-            "enum": ["openrouter", "gemini", "groq", "deepseek"],
+            "enum": [
+              "openrouter",
+              "gemini",
+              "groq",
+              "deepseek"
+            ],
             "title": "Provider"
           },
           "discoveredAt": {
@@ -3964,7 +4119,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "document_id", "state"],
+        "required": [
+          "id",
+          "document_id",
+          "state"
+        ],
         "title": "IngestStatus"
       },
       "JsonValue": {},
@@ -3977,7 +4136,10 @@
           },
           "operation": {
             "type": "string",
-            "enum": ["forget_document", "forget_memory"],
+            "enum": [
+              "forget_document",
+              "forget_memory"
+            ],
             "title": "Operation"
           },
           "id": {
@@ -3988,7 +4150,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "id"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "id"
+        ],
         "title": "KnowledgeForget"
       },
       "KnowledgeIngest": {
@@ -4016,7 +4182,10 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["private", "workspace"],
+            "enum": [
+              "private",
+              "workspace"
+            ],
             "title": "Visibility"
           },
           "media_type": {
@@ -4058,13 +4227,21 @@
           },
           "operation": {
             "type": "string",
-            "enum": ["documents", "ingests", "memories", "filing"],
+            "enum": [
+              "documents",
+              "ingests",
+              "memories",
+              "filing"
+            ],
             "title": "Operation"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation"],
+        "required": [
+          "workspace_id",
+          "operation"
+        ],
         "title": "KnowledgeList"
       },
       "KnowledgeRemember": {
@@ -4087,7 +4264,10 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["private", "workspace"],
+            "enum": [
+              "private",
+              "workspace"
+            ],
             "title": "Visibility"
           },
           "retention_days": {
@@ -4179,7 +4359,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "data"],
+        "required": [
+          "operation",
+          "data"
+        ],
         "title": "KnowledgeResponse"
       },
       "KnowledgeSearch": {
@@ -4215,21 +4398,32 @@
           },
           "method": {
             "type": "string",
-            "enum": ["text", "vector"],
+            "enum": [
+              "text",
+              "vector"
+            ],
             "title": "Method",
             "default": "text"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "query"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "query"
+        ],
         "title": "KnowledgeSearch"
       },
       "Lane": {
         "properties": {
           "model_id": {
             "type": "string",
-            "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"],
+            "enum": [
+              "fixture/alpha",
+              "fixture/beta",
+              "fixture/slow"
+            ],
             "title": "Model Id"
           },
           "text": {
@@ -4269,7 +4463,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["model_id", "text", "error_code", "usage"],
+        "required": [
+          "model_id",
+          "text",
+          "error_code",
+          "usage"
+        ],
         "title": "Lane"
       },
       "MemberRemovedResponse": {
@@ -4281,7 +4480,9 @@
           }
         },
         "type": "object",
-        "required": ["ok"],
+        "required": [
+          "ok"
+        ],
         "title": "MemberRemovedResponse"
       },
       "MemberSummary": {
@@ -4298,12 +4499,23 @@
           },
           "role": {
             "type": "string",
-            "enum": ["owner", "admin", "manager", "member", "viewer"],
+            "enum": [
+              "owner",
+              "admin",
+              "manager",
+              "member",
+              "viewer"
+            ],
             "title": "Role"
           },
           "status": {
             "type": "string",
-            "enum": ["active", "pending", "suspended", "revoked"],
+            "enum": [
+              "active",
+              "pending",
+              "suspended",
+              "revoked"
+            ],
             "title": "Status"
           },
           "joined_at": {
@@ -4319,7 +4531,13 @@
           }
         },
         "type": "object",
-        "required": ["id", "user_id", "role", "status", "joined_at"],
+        "required": [
+          "id",
+          "user_id",
+          "role",
+          "status",
+          "joined_at"
+        ],
         "title": "MemberSummary"
       },
       "MemberUpdatedResponse": {
@@ -4329,7 +4547,9 @@
           }
         },
         "type": "object",
-        "required": ["member"],
+        "required": [
+          "member"
+        ],
         "title": "MemberUpdatedResponse"
       },
       "MembersResponse": {
@@ -4343,7 +4563,9 @@
           }
         },
         "type": "object",
-        "required": ["members"],
+        "required": [
+          "members"
+        ],
         "title": "MembersResponse"
       },
       "Membership": {
@@ -4355,7 +4577,13 @@
           },
           "role": {
             "type": "string",
-            "enum": ["owner", "admin", "manager", "member", "viewer"],
+            "enum": [
+              "owner",
+              "admin",
+              "manager",
+              "member",
+              "viewer"
+            ],
             "title": "Role"
           },
           "status": {
@@ -4375,7 +4603,12 @@
           }
         },
         "type": "object",
-        "required": ["workspace_id", "role", "status", "workspaces"],
+        "required": [
+          "workspace_id",
+          "role",
+          "status",
+          "workspaces"
+        ],
         "title": "Membership"
       },
       "Memory": {
@@ -4397,7 +4630,10 @@
           },
           "visibility": {
             "type": "string",
-            "enum": ["private", "workspace"],
+            "enum": [
+              "private",
+              "workspace"
+            ],
             "title": "Visibility"
           },
           "created_at": {
@@ -4532,7 +4768,10 @@
           },
           "accessClass": {
             "type": "string",
-            "enum": ["paid", "unknown"],
+            "enum": [
+              "paid",
+              "unknown"
+            ],
             "title": "Accessclass"
           },
           "catalogZeroPriceCandidate": {
@@ -4605,7 +4844,11 @@
           }
         },
         "type": "object",
-        "required": ["id", "name", "slug"],
+        "required": [
+          "id",
+          "name",
+          "slug"
+        ],
         "title": "OrganizationSummary"
       },
       "ProfileResponse": {
@@ -4622,7 +4865,9 @@
           }
         },
         "type": "object",
-        "required": ["profile"],
+        "required": [
+          "profile"
+        ],
         "title": "ProfileResponse"
       },
       "Result": {
@@ -4639,7 +4884,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["lanes"],
+        "required": [
+          "lanes"
+        ],
         "title": "Result"
       },
       "Run": {
@@ -4668,7 +4915,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["chat_response", "comparison"],
+            "enum": [
+              "chat_response",
+              "comparison"
+            ],
             "title": "Kind"
           },
           "prompt": {
@@ -4679,7 +4929,11 @@
           "models": {
             "items": {
               "type": "string",
-              "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"]
+              "enum": [
+                "fixture/alpha",
+                "fixture/beta",
+                "fixture/slow"
+              ]
             },
             "type": "array",
             "maxItems": 3,
@@ -4758,7 +5012,11 @@
           "cancelled_models": {
             "items": {
               "type": "string",
-              "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"]
+              "enum": [
+                "fixture/alpha",
+                "fixture/beta",
+                "fixture/slow"
+              ]
             },
             "type": "array",
             "maxItems": 3,
@@ -4819,7 +5077,11 @@
           "models": {
             "items": {
               "type": "string",
-              "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"]
+              "enum": [
+                "fixture/alpha",
+                "fixture/beta",
+                "fixture/slow"
+              ]
             },
             "type": "array",
             "maxItems": 3,
@@ -4841,7 +5103,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "id", "prompt", "models"],
+        "required": [
+          "workspace_id",
+          "id",
+          "prompt",
+          "models"
+        ],
         "title": "RunCreate"
       },
       "SettledUsage": {
@@ -4863,7 +5130,11 @@
           },
           "cost_status": {
             "type": "string",
-            "enum": ["zero_reported", "zero_verified", "zero_mixed"],
+            "enum": [
+              "zero_reported",
+              "zero_verified",
+              "zero_mixed"
+            ],
             "title": "Cost Status"
           }
         },
@@ -4901,7 +5172,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "workspace_id", "title", "created_at"],
+        "required": [
+          "id",
+          "workspace_id",
+          "title",
+          "created_at"
+        ],
         "title": "Thread"
       },
       "ThreadCreate": {
@@ -4925,7 +5201,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "id", "title"],
+        "required": [
+          "workspace_id",
+          "id",
+          "title"
+        ],
         "title": "ThreadCreate"
       },
       "UpdatedProfile": {
@@ -4987,7 +5267,9 @@
           }
         },
         "type": "object",
-        "required": ["profile"],
+        "required": [
+          "profile"
+        ],
         "title": "UpdatedProfileResponse"
       },
       "UpdatedWorkspaceMember": {
@@ -5004,12 +5286,23 @@
           },
           "role": {
             "type": "string",
-            "enum": ["owner", "admin", "manager", "member", "viewer"],
+            "enum": [
+              "owner",
+              "admin",
+              "manager",
+              "member",
+              "viewer"
+            ],
             "title": "Role"
           },
           "status": {
             "type": "string",
-            "enum": ["active", "pending", "suspended", "revoked"],
+            "enum": [
+              "active",
+              "pending",
+              "suspended",
+              "revoked"
+            ],
             "title": "Status"
           },
           "joined_at": {
@@ -5129,7 +5422,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["reserved_at", "id"],
+        "required": [
+          "reserved_at",
+          "id"
+        ],
         "title": "UsageCursor"
       },
       "UsageHistoryRecord": {
@@ -5205,7 +5501,11 @@
           },
           "cost_status": {
             "type": "string",
-            "enum": ["unknown", "zero_reported", "zero_verified"],
+            "enum": [
+              "unknown",
+              "zero_reported",
+              "zero_verified"
+            ],
             "title": "Cost Status"
           }
         },
@@ -5334,7 +5634,11 @@
           }
         },
         "type": "object",
-        "required": ["loc", "msg", "type"],
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
         "title": "ValidationError"
       },
       "Workspace": {
@@ -5350,7 +5654,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["personal", "organization"],
+            "enum": [
+              "personal",
+              "organization"
+            ],
             "title": "Kind"
           },
           "organization_id": {
@@ -5371,7 +5678,13 @@
           }
         },
         "type": "object",
-        "required": ["id", "name", "kind", "organization_id", "created_at"],
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "organization_id",
+          "created_at"
+        ],
         "title": "Workspace"
       },
       "WorkspaceCreated": {
@@ -5383,7 +5696,9 @@
           }
         },
         "type": "object",
-        "required": ["workspaceId"],
+        "required": [
+          "workspaceId"
+        ],
         "title": "WorkspaceCreated"
       },
       "WorkspaceDetail": {
@@ -5399,7 +5714,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["personal", "organization"],
+            "enum": [
+              "personal",
+              "organization"
+            ],
             "title": "Kind"
           },
           "organization_id": {
@@ -5452,7 +5770,10 @@
           }
         },
         "type": "object",
-        "required": ["workspace", "organization"],
+        "required": [
+          "workspace",
+          "organization"
+        ],
         "title": "WorkspaceDetailResponse"
       },
       "WorkspaceResponse": {
@@ -5466,7 +5787,9 @@
           }
         },
         "type": "object",
-        "required": ["workspaces"],
+        "required": [
+          "workspaces"
+        ],
         "title": "WorkspaceResponse"
       },
       "AgentDefinition": {
@@ -5501,7 +5824,11 @@
           },
           "model": {
             "type": "string",
-            "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"],
+            "enum": [
+              "fixture/alpha",
+              "fixture/beta",
+              "fixture/slow"
+            ],
             "title": "Model"
           },
           "step_limit": {
@@ -5559,14 +5886,24 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation"],
+        "required": [
+          "workspace_id",
+          "operation"
+        ],
         "title": "AgentList"
       },
       "AgentResponse": {
         "properties": {
           "operation": {
             "type": "string",
-            "enum": ["agents", "save", "submit", "runs", "read", "cancel"],
+            "enum": [
+              "agents",
+              "save",
+              "submit",
+              "runs",
+              "read",
+              "cancel"
+            ],
             "title": "Operation"
           },
           "data": {
@@ -5598,7 +5935,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "data"],
+        "required": [
+          "operation",
+          "data"
+        ],
         "title": "AgentResponse"
       },
       "AgentResult": {
@@ -5629,7 +5969,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["text", "completed_steps", "total_units", "cost_status"],
+        "required": [
+          "text",
+          "completed_steps",
+          "total_units",
+          "cost_status"
+        ],
         "title": "AgentResult"
       },
       "AgentRun": {
@@ -5746,7 +6091,10 @@
           },
           "operation": {
             "type": "string",
-            "enum": ["read", "cancel"],
+            "enum": [
+              "read",
+              "cancel"
+            ],
             "title": "Operation"
           },
           "id": {
@@ -5757,7 +6105,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "id"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "id"
+        ],
         "title": "AgentRunCommand"
       },
       "AgentRuns": {
@@ -5780,7 +6132,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "agent_id"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "agent_id"
+        ],
         "title": "AgentRuns"
       },
       "AgentSave": {
@@ -5820,7 +6176,11 @@
           },
           "model": {
             "type": "string",
-            "enum": ["fixture/alpha", "fixture/beta", "fixture/slow"],
+            "enum": [
+              "fixture/alpha",
+              "fixture/beta",
+              "fixture/slow"
+            ],
             "title": "Model"
           },
           "step_limit": {
@@ -5868,7 +6228,11 @@
           },
           "action": {
             "type": "string",
-            "enum": ["draft", "review", "finalize"],
+            "enum": [
+              "draft",
+              "review",
+              "finalize"
+            ],
             "title": "Action"
           },
           "text": {
@@ -6038,14 +6402,22 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["favorites", "recent"],
+        "required": [
+          "favorites",
+          "recent"
+        ],
         "title": "HubPreferences"
       },
       "PreferenceIdentity": {
         "properties": {
           "providerId": {
             "type": "string",
-            "enum": ["openrouter", "gemini", "groq", "deepseek"],
+            "enum": [
+              "openrouter",
+              "gemini",
+              "groq",
+              "deepseek"
+            ],
             "title": "Providerid"
           },
           "modelId": {
@@ -6058,14 +6430,22 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["providerId", "modelId"],
+        "required": [
+          "providerId",
+          "modelId"
+        ],
         "title": "PreferenceIdentity"
       },
       "RecentPreference": {
         "properties": {
           "providerId": {
             "type": "string",
-            "enum": ["openrouter", "gemini", "groq", "deepseek"],
+            "enum": [
+              "openrouter",
+              "gemini",
+              "groq",
+              "deepseek"
+            ],
             "title": "Providerid"
           },
           "modelId": {
@@ -6083,7 +6463,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["providerId", "modelId", "viewedAt"],
+        "required": [
+          "providerId",
+          "modelId",
+          "viewedAt"
+        ],
         "title": "RecentPreference"
       },
       "AgentPreset": {
@@ -6113,14 +6497,21 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["objective", "max_output"],
+        "required": [
+          "objective",
+          "max_output"
+        ],
         "title": "AgentPreset"
       },
       "AgentStage": {
         "properties": {
           "role": {
             "type": "string",
-            "enum": ["draft", "review", "finalize"],
+            "enum": [
+              "draft",
+              "review",
+              "finalize"
+            ],
             "title": "Role"
           },
           "id": {
@@ -6141,25 +6532,42 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["role", "id", "run"],
+        "required": [
+          "role",
+          "id",
+          "run"
+        ],
         "title": "AgentStage"
       },
       "AnswerToolGrant": {
         "properties": {
           "agent": {
             "type": "string",
-            "enum": ["answer", "analyze", "compose", "outline", "critique"],
+            "enum": [
+              "answer",
+              "analyze",
+              "compose",
+              "outline",
+              "critique"
+            ],
             "title": "Agent"
           },
           "tool": {
             "type": "string",
-            "enum": ["text_stats", "sha256", "line_diff"],
+            "enum": [
+              "text_stats",
+              "sha256",
+              "line_diff"
+            ],
             "title": "Tool"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["agent", "tool"],
+        "required": [
+          "agent",
+          "tool"
+        ],
         "title": "AnswerToolGrant"
       },
       "Approval": {
@@ -6287,7 +6695,13 @@
         "properties": {
           "studio": {
             "type": "string",
-            "enum": ["creative", "documents", "coding", "research", "data"],
+            "enum": [
+              "creative",
+              "documents",
+              "coding",
+              "research",
+              "data"
+            ],
             "title": "Studio"
           },
           "text": {
@@ -6299,7 +6713,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["studio", "text"],
+        "required": [
+          "studio",
+          "text"
+        ],
         "title": "Artifact"
       },
       "CancelStatus": {
@@ -6317,7 +6734,9 @@
           }
         },
         "type": "object",
-        "required": ["status"],
+        "required": [
+          "status"
+        ],
         "title": "CancelStatus"
       },
       "CapabilityCatalog": {
@@ -6351,7 +6770,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "tools", "templates", "local_specialties"],
+        "required": [
+          "workspace_id",
+          "tools",
+          "templates",
+          "local_specialties"
+        ],
         "title": "CapabilityCatalog"
       },
       "CatalogRequest": {
@@ -6369,7 +6793,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id"],
+        "required": [
+          "operation",
+          "workspace_id"
+        ],
         "title": "CatalogRequest"
       },
       "Change": {
@@ -6381,7 +6808,11 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["workflow", "artifact", "agent"],
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
             "title": "Kind"
           },
           "id": {
@@ -6397,20 +6828,35 @@
           },
           "operation": {
             "type": "string",
-            "enum": ["publish", "withdraw", "delete"],
+            "enum": [
+              "publish",
+              "withdraw",
+              "delete"
+            ],
             "title": "Operation"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "kind", "id", "revision", "operation"],
+        "required": [
+          "workspace_id",
+          "kind",
+          "id",
+          "revision",
+          "operation"
+        ],
         "title": "Change"
       },
       "ChangeApproval": {
         "properties": {
           "operation": {
             "type": "string",
-            "enum": ["approve", "reject", "revoke", "execute"],
+            "enum": [
+              "approve",
+              "reject",
+              "revoke",
+              "execute"
+            ],
             "title": "Operation"
           },
           "workspace_id": {
@@ -6431,7 +6877,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id", "id", "content_digest"],
+        "required": [
+          "operation",
+          "workspace_id",
+          "id",
+          "content_digest"
+        ],
         "title": "ChangeApproval"
       },
       "ColumnProfile": {
@@ -6496,7 +6947,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["name", "missing", "numeric", "other"],
+        "required": [
+          "name",
+          "missing",
+          "numeric",
+          "other"
+        ],
         "title": "ColumnProfile"
       },
       "ContextChatRequest": {
@@ -6574,7 +7030,10 @@
           },
           "mode": {
             "type": "string",
-            "enum": ["chat", "team"],
+            "enum": [
+              "chat",
+              "team"
+            ],
             "title": "Mode",
             "default": "chat"
           },
@@ -6582,7 +7041,13 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["research", "coding", "documents", "data", "creative"]
+                "enum": [
+                  "research",
+                  "coding",
+                  "documents",
+                  "data",
+                  "creative"
+                ]
               },
               {
                 "type": "null"
@@ -6605,7 +7070,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "messages"],
+        "required": [
+          "workspace_id",
+          "messages"
+        ],
         "title": "ContextChatRequest"
       },
       "ContextChatResult": {
@@ -6661,7 +7129,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["result", "documents", "memory_ids"],
+        "required": [
+          "result",
+          "documents",
+          "memory_ids"
+        ],
         "title": "ContextChatResult"
       },
       "ContextDocument": {
@@ -6685,7 +7157,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["document_id", "revision", "ordinal"],
+        "required": [
+          "document_id",
+          "revision",
+          "ordinal"
+        ],
         "title": "ContextDocument"
       },
       "DataProfile": {
@@ -6708,7 +7184,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["rows", "columns"],
+        "required": [
+          "rows",
+          "columns"
+        ],
         "title": "DataProfile"
       },
       "DocumentReference": {
@@ -6732,7 +7211,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["document_id", "revision", "ordinal"],
+        "required": [
+          "document_id",
+          "revision",
+          "ordinal"
+        ],
         "title": "DocumentReference"
       },
       "DurableJob": {
@@ -6974,7 +7457,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id"],
+        "required": [
+          "workspace_id"
+        ],
         "title": "ExecutionPolicyRequest"
       },
       "FieldCondition": {
@@ -7006,7 +7491,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["node", "field"],
+        "required": [
+          "node",
+          "field"
+        ],
         "title": "FieldCondition"
       },
       "FileDocument": {
@@ -7042,7 +7530,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "document_id", "collection"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "document_id",
+          "collection"
+        ],
         "title": "FileDocument"
       },
       "Filing": {
@@ -7061,7 +7554,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["document_id", "collection"],
+        "required": [
+          "document_id",
+          "collection"
+        ],
         "title": "Filing"
       },
       "GeminiAgentView": {
@@ -7106,7 +7602,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["review", "finalize"]
+                "enum": [
+                  "review",
+                  "finalize"
+                ]
               },
               {
                 "type": "null"
@@ -7147,7 +7646,11 @@
           },
           "mode": {
             "type": "string",
-            "enum": ["chat", "agent", "objective"],
+            "enum": [
+              "chat",
+              "agent",
+              "objective"
+            ],
             "title": "Mode"
           },
           "model_id": {
@@ -7302,7 +7805,11 @@
           },
           "answer_state": {
             "type": "string",
-            "enum": ["not_available", "accounting_pending", "available"],
+            "enum": [
+              "not_available",
+              "accounting_pending",
+              "available"
+            ],
             "title": "Answer State"
           },
           "answer": {
@@ -7369,7 +7876,11 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["workflow", "artifact", "agent"],
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
             "title": "Kind"
           },
           "operation": {
@@ -7392,7 +7903,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "kind", "operation", "id"],
+        "required": [
+          "workspace_id",
+          "kind",
+          "operation",
+          "id"
+        ],
         "title": "History"
       },
       "HistoryEntry": {
@@ -7554,7 +8070,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["document", "memory"],
+            "enum": [
+              "document",
+              "memory"
+            ],
             "title": "Kind"
           },
           "digest": {
@@ -7590,7 +8109,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "kind", "digest"],
+        "required": [
+          "id",
+          "kind",
+          "digest"
+        ],
         "title": "KnowledgeRef"
       },
       "KnowledgeReindex": {
@@ -7618,7 +8141,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "id", "document_id"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "id",
+          "document_id"
+        ],
         "title": "KnowledgeReindex"
       },
       "ListApprovals": {
@@ -7636,7 +8164,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id"],
+        "required": [
+          "operation",
+          "workspace_id"
+        ],
         "title": "ListApprovals"
       },
       "ListRuns": {
@@ -7654,7 +8185,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id"],
+        "required": [
+          "operation",
+          "workspace_id"
+        ],
         "title": "ListRuns"
       },
       "LocalActivity": {
@@ -7693,7 +8227,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "role", "state"],
+        "required": [
+          "id",
+          "role",
+          "state"
+        ],
         "title": "LocalActivity"
       },
       "LocalChatRequest": {
@@ -7722,7 +8260,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "messages"],
+        "required": [
+          "workspace_id",
+          "messages"
+        ],
         "title": "LocalChatRequest"
       },
       "LocalChatResult": {
@@ -7741,7 +8282,10 @@
           },
           "finish_reason": {
             "type": "string",
-            "enum": ["stop", "length"],
+            "enum": [
+              "stop",
+              "length"
+            ],
             "title": "Finish Reason"
           },
           "prompt_tokens": {
@@ -7789,7 +8333,10 @@
           },
           "finish_reason": {
             "type": "string",
-            "enum": ["stop", "length"],
+            "enum": [
+              "stop",
+              "length"
+            ],
             "title": "Finish Reason"
           },
           "prompt_tokens": {
@@ -8088,7 +8635,11 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["requested", "returned", "rejected"]
+                "enum": [
+                  "requested",
+                  "returned",
+                  "rejected"
+                ]
               },
               {
                 "type": "null"
@@ -8172,7 +8723,10 @@
           },
           "mode": {
             "type": "string",
-            "enum": ["chat", "team"],
+            "enum": [
+              "chat",
+              "team"
+            ],
             "title": "Mode"
           },
           "prompt": {
@@ -8292,7 +8846,11 @@
           },
           "state": {
             "type": "string",
-            "enum": ["disabled", "ready", "unavailable"],
+            "enum": [
+              "disabled",
+              "ready",
+              "unavailable"
+            ],
             "title": "State"
           },
           "durable_configured": {
@@ -8398,7 +8956,11 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["text_stats", "sha256", "line_diff"]
+                "enum": [
+                  "text_stats",
+                  "sha256",
+                  "line_diff"
+                ]
               },
               {
                 "type": "null"
@@ -8421,7 +8983,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["role", "text", "prompt_tokens", "completion_tokens"],
+        "required": [
+          "role",
+          "text",
+          "prompt_tokens",
+          "completion_tokens"
+        ],
         "title": "LocalStep"
       },
       "MediaItem": {
@@ -8455,7 +9022,13 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "actor_id", "title", "created_at", "path"],
+        "required": [
+          "workspace_id",
+          "actor_id",
+          "title",
+          "created_at",
+          "path"
+        ],
         "title": "MediaItem"
       },
       "MediaList": {
@@ -8473,7 +9046,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id"],
+        "required": [
+          "operation",
+          "workspace_id"
+        ],
         "title": "MediaList"
       },
       "MediaReserve": {
@@ -8519,14 +9095,23 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id", "title", "mime"],
+        "required": [
+          "operation",
+          "workspace_id",
+          "title",
+          "mime"
+        ],
         "title": "MediaReserve"
       },
       "Message": {
         "properties": {
           "role": {
             "type": "string",
-            "enum": ["system", "user", "assistant"],
+            "enum": [
+              "system",
+              "user",
+              "assistant"
+            ],
             "title": "Role"
           },
           "content": {
@@ -8538,7 +9123,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["role", "content"],
+        "required": [
+          "role",
+          "content"
+        ],
         "title": "Message"
       },
       "MonthlyRecord": {
@@ -8642,7 +9230,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "tool"],
+        "required": [
+          "id",
+          "tool"
+        ],
         "title": "Node"
       },
       "Page": {
@@ -8654,12 +9245,19 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["workflow", "artifact", "agent"],
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
             "title": "Kind"
           },
           "operation": {
             "type": "string",
-            "enum": ["browse", "market"],
+            "enum": [
+              "browse",
+              "market"
+            ],
             "title": "Operation"
           },
           "offset": {
@@ -8672,7 +9270,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "kind", "operation"],
+        "required": [
+          "workspace_id",
+          "kind",
+          "operation"
+        ],
         "title": "Page"
       },
       "PlanningUsage": {
@@ -8692,7 +9294,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["prompt_tokens", "completion_tokens"],
+        "required": [
+          "prompt_tokens",
+          "completion_tokens"
+        ],
         "title": "PlanningUsage"
       },
       "PolicyChange": {
@@ -8731,14 +9336,22 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["revision", "changed_at", "changed_by", "daily_jobs"],
+        "required": [
+          "revision",
+          "changed_at",
+          "changed_by",
+          "daily_jobs"
+        ],
         "title": "PolicyChange"
       },
       "ReadCancel": {
         "properties": {
           "operation": {
             "type": "string",
-            "enum": ["read", "cancel"],
+            "enum": [
+              "read",
+              "cancel"
+            ],
             "title": "Operation"
           },
           "workspace_id": {
@@ -8754,7 +9367,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id", "id"],
+        "required": [
+          "operation",
+          "workspace_id",
+          "id"
+        ],
         "title": "ReadCancel"
       },
       "RequestApproval": {
@@ -8782,7 +9399,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id", "id", "document_id"],
+        "required": [
+          "operation",
+          "workspace_id",
+          "id",
+          "document_id"
+        ],
         "title": "RequestApproval"
       },
       "Save": {
@@ -8794,7 +9416,11 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["workflow", "artifact", "agent"],
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
             "title": "Kind"
           },
           "id": {
@@ -8918,7 +9544,10 @@
           },
           "trigger_kind": {
             "type": "string",
-            "enum": ["interval", "webhook"],
+            "enum": [
+              "interval",
+              "webhook"
+            ],
             "title": "Trigger Kind"
           },
           "interval_minutes": {
@@ -8948,7 +9577,13 @@
           },
           "state": {
             "type": "string",
-            "enum": ["active", "paused", "finished", "revoked", "expired"],
+            "enum": [
+              "active",
+              "paused",
+              "finished",
+              "revoked",
+              "expired"
+            ],
             "title": "State"
           },
           "revision": {
@@ -8973,7 +9608,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["text_stats", "sha256"]
+                "enum": [
+                  "text_stats",
+                  "sha256"
+                ]
               },
               {
                 "type": "null"
@@ -9079,7 +9717,12 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["queued", "capacity_skipped", "revoked", "expired"]
+                "enum": [
+                  "queued",
+                  "capacity_skipped",
+                  "revoked",
+                  "expired"
+                ]
               },
               {
                 "type": "null"
@@ -9180,7 +9823,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id"],
+        "required": [
+          "workspace_id"
+        ],
         "title": "StatementRequest"
       },
       "StatementResponse": {
@@ -9274,14 +9919,25 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["plan", "operation", "workspace_id", "id"],
+        "required": [
+          "plan",
+          "operation",
+          "workspace_id",
+          "id"
+        ],
         "title": "Submit"
       },
       "ToolActivity": {
         "properties": {
           "agent": {
             "type": "string",
-            "enum": ["answer", "analyze", "compose", "outline", "critique"],
+            "enum": [
+              "answer",
+              "analyze",
+              "compose",
+              "outline",
+              "critique"
+            ],
             "title": "Agent"
           },
           "tool": {
@@ -9318,7 +9974,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["agent", "tool", "invocation_id", "data"],
+        "required": [
+          "agent",
+          "tool",
+          "invocation_id",
+          "data"
+        ],
         "title": "ToolActivity"
       },
       "ToolRequest": {
@@ -9365,7 +10026,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["invocation_id", "workspace_id", "name", "input"],
+        "required": [
+          "invocation_id",
+          "workspace_id",
+          "name",
+          "input"
+        ],
         "title": "ToolRequest"
       },
       "ToolResult": {
@@ -9401,7 +10067,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["invocation_id", "data", "error"],
+        "required": [
+          "invocation_id",
+          "data",
+          "error"
+        ],
         "title": "ToolResult"
       },
       "VerifiedUsage": {
@@ -9454,7 +10124,9 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["plan"],
+        "required": [
+          "plan"
+        ],
         "title": "WorkflowPlan"
       },
       "WorkflowTemplate": {
@@ -9470,7 +10142,10 @@
           },
           "id": {
             "type": "string",
-            "enum": ["text-summary", "json-inventory"],
+            "enum": [
+              "text-summary",
+              "json-inventory"
+            ],
             "title": "Id"
           },
           "title": {
@@ -9488,7 +10163,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["plan", "id", "title"],
+        "required": [
+          "plan",
+          "id",
+          "title"
+        ],
         "title": "WorkflowTemplate"
       },
       "library_api__Version": {
@@ -9500,7 +10179,11 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["workflow", "artifact", "agent"],
+            "enum": [
+              "workflow",
+              "artifact",
+              "agent"
+            ],
             "title": "Kind"
           },
           "id": {
@@ -9579,7 +10262,9 @@
           }
         },
         "type": "object",
-        "required": ["version"],
+        "required": [
+          "version"
+        ],
         "title": "Version"
       },
       "AgentPolicy": {
@@ -9587,7 +10272,12 @@
           "roles": {
             "items": {
               "type": "string",
-              "enum": ["analyze", "outline", "critique", "compose"]
+              "enum": [
+                "analyze",
+                "outline",
+                "critique",
+                "compose"
+              ]
             },
             "type": "array",
             "maxItems": 4,
@@ -9608,7 +10298,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["roles", "support_tokens", "parallelism"],
+        "required": [
+          "roles",
+          "support_tokens",
+          "parallelism"
+        ],
         "title": "AgentPolicy"
       },
       "Board": {
@@ -9744,7 +10438,11 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["planned", "active", "done"]
+                "enum": [
+                  "planned",
+                  "active",
+                  "done"
+                ]
               },
               {
                 "type": "null"
@@ -9767,7 +10465,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "kind", "operation", "action"],
+        "required": [
+          "workspace_id",
+          "kind",
+          "operation",
+          "action"
+        ],
         "title": "Board"
       },
       "BoardInfo": {
@@ -9793,7 +10496,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "name", "owner_id", "revision"],
+        "required": [
+          "id",
+          "name",
+          "owner_id",
+          "revision"
+        ],
         "title": "BoardInfo"
       },
       "BoardTask": {
@@ -9814,7 +10522,11 @@
           },
           "state": {
             "type": "string",
-            "enum": ["planned", "active", "done"],
+            "enum": [
+              "planned",
+              "active",
+              "done"
+            ],
             "title": "State"
           },
           "due": {
@@ -9832,7 +10544,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "title", "assigned", "state"],
+        "required": [
+          "id",
+          "title",
+          "assigned",
+          "state"
+        ],
         "title": "BoardTask"
       },
       "BoardView": {
@@ -9919,7 +10636,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "actor_id", "boards"],
+        "required": [
+          "workspace_id",
+          "actor_id",
+          "boards"
+        ],
         "title": "BoardView"
       },
       "Branch": {
@@ -9952,7 +10673,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["complete", "partial"]
+                "enum": [
+                  "complete",
+                  "partial"
+                ]
               },
               {
                 "type": "null"
@@ -9962,7 +10686,11 @@
           },
           "action": {
             "type": "string",
-            "enum": ["objective", "text_stats", "sha256"],
+            "enum": [
+              "objective",
+              "text_stats",
+              "sha256"
+            ],
             "title": "Action"
           },
           "goal": {
@@ -9980,7 +10708,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["parent", "action"],
+        "required": [
+          "parent",
+          "action"
+        ],
         "title": "Branch"
       },
       "BranchRun": {
@@ -10038,7 +10769,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["ordinal", "outcome", "job", "state"],
+        "required": [
+          "ordinal",
+          "outcome",
+          "job",
+          "state"
+        ],
         "title": "BranchRun"
       },
       "Cancel": {
@@ -10066,7 +10802,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "revision", "consent", "action"],
+        "required": [
+          "id",
+          "revision",
+          "consent",
+          "action"
+        ],
         "title": "Cancel"
       },
       "Capacity": {
@@ -10268,7 +11009,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "scope"],
+        "required": [
+          "workspace_id",
+          "scope"
+        ],
         "title": "CapacityRequest"
       },
       "CapacityWindow": {
@@ -10441,12 +11185,18 @@
         "properties": {
           "agent": {
             "type": "string",
-            "enum": ["answer", "analyze"],
+            "enum": [
+              "answer",
+              "analyze"
+            ],
             "title": "Agent"
           },
           "tool": {
             "type": "string",
-            "enum": ["crossref_work", "datacite_record"],
+            "enum": [
+              "crossref_work",
+              "datacite_record"
+            ],
             "title": "Tool"
           },
           "doi": {
@@ -10461,7 +11211,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["agent", "tool", "doi", "consent"],
+        "required": [
+          "agent",
+          "tool",
+          "doi",
+          "consent"
+        ],
         "title": "CitationGrant"
       },
       "Command": {
@@ -10508,19 +11263,27 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id"],
+        "required": [
+          "workspace_id"
+        ],
         "title": "Command"
       },
       "ComputeOccupancy": {
         "properties": {
           "workload": {
             "type": "string",
-            "enum": ["local_chat", "neural_media"],
+            "enum": [
+              "local_chat",
+              "neural_media"
+            ],
             "title": "Workload"
           },
           "device_class": {
             "type": "string",
-            "enum": ["cpu", "cuda"],
+            "enum": [
+              "cpu",
+              "cuda"
+            ],
             "title": "Device Class"
           },
           "attempts": {
@@ -10720,7 +11483,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["create_work_item_v1", "publish_review_notice_v1"]
+                "enum": [
+                  "create_work_item_v1",
+                  "publish_review_notice_v1"
+                ]
               },
               {
                 "type": "null"
@@ -10731,7 +11497,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "kind", "workspace_id", "action"],
+        "required": [
+          "operation",
+          "kind",
+          "workspace_id",
+          "action"
+        ],
         "title": "Delivery"
       },
       "Deployment": {
@@ -10876,7 +11647,13 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "revision", "consent", "action", "document_id"],
+        "required": [
+          "id",
+          "revision",
+          "consent",
+          "action",
+          "document_id"
+        ],
         "title": "Draft"
       },
       "EditProposal": {
@@ -11094,7 +11871,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["create_work_item_v1", "publish_review_notice_v1"]
+                "enum": [
+                  "create_work_item_v1",
+                  "publish_review_notice_v1"
+                ]
               },
               {
                 "type": "null"
@@ -11130,7 +11910,10 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["applied", "not_applied"]
+                "enum": [
+                  "applied",
+                  "not_applied"
+                ]
               },
               {
                 "type": "null"
@@ -11199,7 +11982,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["explicit", "tasks"],
+        "required": [
+          "explicit",
+          "tasks"
+        ],
         "title": "ExplicitGraph"
       },
       "Graphic": {
@@ -11237,7 +12023,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["kind", "palette", "shapes"],
+        "required": [
+          "kind",
+          "palette",
+          "shapes"
+        ],
         "title": "Graphic"
       },
       "HostedEffectCapacityView": {
@@ -11281,7 +12071,13 @@
           },
           "scope_status": {
             "type": "string",
-            "enum": ["inactive", "expired", "missing", "blocked", "configured"],
+            "enum": [
+              "inactive",
+              "expired",
+              "missing",
+              "blocked",
+              "configured"
+            ],
             "title": "Scope Status"
           },
           "own_claimed": {
@@ -11342,7 +12138,10 @@
               {
                 "items": {
                   "type": "string",
-                  "enum": ["create_work_item_v1", "publish_review_notice_v1"]
+                  "enum": [
+                    "create_work_item_v1",
+                    "publish_review_notice_v1"
+                  ]
                 },
                 "type": "array",
                 "maxItems": 2
@@ -11427,7 +12226,12 @@
           },
           "operation": {
             "type": "string",
-            "enum": ["install", "upgrade", "uninstall", "detach"],
+            "enum": [
+              "install",
+              "upgrade",
+              "uninstall",
+              "detach"
+            ],
             "title": "Operation"
           },
           "consent": {
@@ -11466,7 +12270,12 @@
           },
           "currency": {
             "type": "string",
-            "enum": ["USD", "EUR", "GBP", "INR"],
+            "enum": [
+              "USD",
+              "EUR",
+              "GBP",
+              "INR"
+            ],
             "title": "Currency"
           },
           "seats": {
@@ -11569,7 +12378,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["workflow", "agent"],
+            "enum": [
+              "workflow",
+              "agent"
+            ],
             "title": "Kind"
           },
           "operation": {
@@ -11579,7 +12391,10 @@
           },
           "action": {
             "type": "string",
-            "enum": ["catalog", "installed"],
+            "enum": [
+              "catalog",
+              "installed"
+            ],
             "title": "Action"
           },
           "query": {
@@ -11608,7 +12423,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "kind", "operation", "action"],
+        "required": [
+          "workspace_id",
+          "kind",
+          "operation",
+          "action"
+        ],
         "title": "Marketplace"
       },
       "Melody": {
@@ -11636,19 +12456,29 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["kind", "duration_ms", "notes"],
+        "required": [
+          "kind",
+          "duration_ms",
+          "notes"
+        ],
         "title": "Melody"
       },
       "ModelDeployment": {
         "properties": {
           "engine": {
             "type": "string",
-            "enum": ["llama.cpp", "transformers"],
+            "enum": [
+              "llama.cpp",
+              "transformers"
+            ],
             "title": "Engine"
           },
           "device": {
             "type": "string",
-            "enum": ["cpu", "cuda"],
+            "enum": [
+              "cpu",
+              "cuda"
+            ],
             "title": "Device"
           },
           "digest": {
@@ -11677,7 +12507,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["engine", "device", "digest", "slots"],
+        "required": [
+          "engine",
+          "device",
+          "digest",
+          "slots"
+        ],
         "title": "ModelDeployment"
       },
       "NeuralCommand": {
@@ -11702,7 +12537,13 @@
           },
           "action": {
             "type": "string",
-            "enum": ["submit", "list", "read", "erase", "cancel"],
+            "enum": [
+              "submit",
+              "list",
+              "read",
+              "erase",
+              "cancel"
+            ],
             "title": "Action"
           },
           "workspace_id": {
@@ -11789,7 +12630,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "action", "workspace_id"],
+        "required": [
+          "operation",
+          "action",
+          "workspace_id"
+        ],
         "title": "NeuralCommand"
       },
       "NeuralJob": {
@@ -11969,7 +12814,12 @@
           },
           "currency": {
             "type": "string",
-            "enum": ["USD", "EUR", "GBP", "INR"],
+            "enum": [
+              "USD",
+              "EUR",
+              "GBP",
+              "INR"
+            ],
             "title": "Currency"
           },
           "seats": {
@@ -12023,12 +12873,22 @@
           },
           "agent": {
             "type": "string",
-            "enum": ["answer", "analyze", "outline", "critique", "compose"],
+            "enum": [
+              "answer",
+              "analyze",
+              "outline",
+              "critique",
+              "compose"
+            ],
             "title": "Agent"
           },
           "tool": {
             "type": "string",
-            "enum": ["text_stats", "sha256", "line_diff"],
+            "enum": [
+              "text_stats",
+              "sha256",
+              "line_diff"
+            ],
             "title": "Tool"
           },
           "payload_digest": {
@@ -12131,7 +12991,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["start_ms", "length_ms", "frequency_hz", "gain"],
+        "required": [
+          "start_ms",
+          "length_ms",
+          "frequency_hz",
+          "gain"
+        ],
         "title": "Note"
       },
       "ObjectiveRecoveryEntry": {
@@ -12170,7 +13035,11 @@
           },
           "answer_state": {
             "type": "string",
-            "enum": ["not_available", "accounting_pending", "available"],
+            "enum": [
+              "not_available",
+              "accounting_pending",
+              "available"
+            ],
             "title": "Answer State"
           },
           "receipt_id": {
@@ -12232,7 +13101,10 @@
           },
           "root_status": {
             "type": "string",
-            "enum": ["retained", "unavailable"],
+            "enum": [
+              "retained",
+              "unavailable"
+            ],
             "title": "Root Status"
           },
           "entries": {
@@ -12280,7 +13152,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["job_id", "created_at", "steps"],
+        "required": [
+          "job_id",
+          "created_at",
+          "steps"
+        ],
         "title": "Occurrence"
       },
       "OfficePreview": {
@@ -12302,7 +13178,14 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["docx", "odt", "pdf", "png", "xlsx", "pptx"],
+            "enum": [
+              "docx",
+              "odt",
+              "pdf",
+              "png",
+              "xlsx",
+              "pptx"
+            ],
             "title": "Kind"
           },
           "content": {
@@ -12314,7 +13197,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "operation", "kind", "content"],
+        "required": [
+          "workspace_id",
+          "operation",
+          "kind",
+          "content"
+        ],
         "title": "OfficePreview"
       },
       "Progress": {
@@ -12394,7 +13282,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id", "id"],
+        "required": [
+          "operation",
+          "workspace_id",
+          "id"
+        ],
         "title": "ProgressRequest"
       },
       "Receipt": {
@@ -12526,7 +13418,10 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["llama.cpp", "transformers"],
+            "enum": [
+              "llama.cpp",
+              "transformers"
+            ],
             "title": "Engine"
           },
           "artifact_digest": {
@@ -12546,7 +13441,10 @@
           },
           "device": {
             "type": "string",
-            "enum": ["cpu", "cuda"],
+            "enum": [
+              "cpu",
+              "cuda"
+            ],
             "title": "Device"
           },
           "device_identity": {
@@ -12630,13 +13528,20 @@
           },
           "finish_reason": {
             "type": "string",
-            "enum": ["stop", "length"],
+            "enum": [
+              "stop",
+              "length"
+            ],
             "title": "Finish Reason"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["first_delta_ms", "stream_ms", "finish_reason"],
+        "required": [
+          "first_delta_ms",
+          "stream_ms",
+          "finish_reason"
+        ],
         "title": "ReleasedTiming"
       },
       "RenderCommand": {
@@ -12653,7 +13558,13 @@
           },
           "action": {
             "type": "string",
-            "enum": ["submit", "list", "read", "cancel", "erase"],
+            "enum": [
+              "submit",
+              "list",
+              "read",
+              "cancel",
+              "erase"
+            ],
             "title": "Action"
           },
           "id": {
@@ -12701,7 +13612,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id", "action"],
+        "required": [
+          "operation",
+          "workspace_id",
+          "action"
+        ],
         "title": "RenderCommand"
       },
       "RenderRow": {
@@ -12735,7 +13650,10 @@
           },
           "mime": {
             "type": "string",
-            "enum": ["image/bmp", "audio/wav"],
+            "enum": [
+              "image/bmp",
+              "audio/wav"
+            ],
             "title": "Mime"
           },
           "expires_at": {
@@ -12857,7 +13775,10 @@
         "properties": {
           "agent": {
             "type": "string",
-            "enum": ["answer", "analyze"],
+            "enum": [
+              "answer",
+              "analyze"
+            ],
             "title": "Agent"
           },
           "tool": {
@@ -12883,14 +13804,24 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["agent", "tool", "revision", "snapshot", "consent"],
+        "required": [
+          "agent",
+          "tool",
+          "revision",
+          "snapshot",
+          "consent"
+        ],
         "title": "RepositoryGrant"
       },
       "Restriction": {
         "properties": {
           "role": {
             "type": "string",
-            "enum": ["admin", "manager", "member"],
+            "enum": [
+              "admin",
+              "manager",
+              "member"
+            ],
             "title": "Role"
           },
           "kind": {
@@ -12912,7 +13843,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["role", "kind"],
+        "required": [
+          "role",
+          "kind"
+        ],
         "title": "Restriction"
       },
       "Review": {
@@ -12934,7 +13868,10 @@
           },
           "action": {
             "type": "string",
-            "enum": ["issue", "void"],
+            "enum": [
+              "issue",
+              "void"
+            ],
             "title": "Action"
           },
           "invoice_id": {
@@ -12945,7 +13882,13 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "revision", "consent", "action", "invoice_id"],
+        "required": [
+          "id",
+          "revision",
+          "consent",
+          "action",
+          "invoice_id"
+        ],
         "title": "Review"
       },
       "RoleChange": {
@@ -12981,7 +13924,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["revision", "restrictions", "changed_at", "changed_by"],
+        "required": [
+          "revision",
+          "restrictions",
+          "changed_at",
+          "changed_by"
+        ],
         "title": "RoleChange"
       },
       "RolePolicy": {
@@ -13070,7 +14018,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "scope"],
+        "required": [
+          "workspace_id",
+          "scope"
+        ],
         "title": "RolePolicyRequest"
       },
       "RoleUsage": {
@@ -13098,14 +14049,24 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["role", "calls", "inputs", "outputs"],
+        "required": [
+          "role",
+          "calls",
+          "inputs",
+          "outputs"
+        ],
         "title": "RoleUsage"
       },
       "RunStep": {
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["workflow", "objective", "answer_tool", "branch"],
+            "enum": [
+              "workflow",
+              "objective",
+              "answer_tool",
+              "branch"
+            ],
             "title": "Kind"
           },
           "ordinal": {
@@ -13235,7 +14196,10 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["box", "oval"],
+            "enum": [
+              "box",
+              "oval"
+            ],
             "title": "Kind"
           },
           "x": {
@@ -13271,7 +14235,14 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["kind", "x", "y", "w", "h", "color"],
+        "required": [
+          "kind",
+          "x",
+          "y",
+          "w",
+          "h",
+          "color"
+        ],
         "title": "Shape"
       },
       "Specialist": {
@@ -13283,7 +14254,12 @@
           },
           "role": {
             "type": "string",
-            "enum": ["analyze", "outline", "critique", "compose"],
+            "enum": [
+              "analyze",
+              "outline",
+              "critique",
+              "compose"
+            ],
             "title": "Role"
           },
           "objective": {
@@ -13304,7 +14280,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "role", "objective", "after"],
+        "required": [
+          "id",
+          "role",
+          "objective",
+          "after"
+        ],
         "title": "Specialist"
       },
       "SpeechCommand": {
@@ -13321,7 +14302,12 @@
           },
           "action": {
             "type": "string",
-            "enum": ["submit", "list", "cancel", "erase"],
+            "enum": [
+              "submit",
+              "list",
+              "cancel",
+              "erase"
+            ],
             "title": "Action"
           },
           "id": {
@@ -13356,7 +14342,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["operation", "workspace_id", "action"],
+        "required": [
+          "operation",
+          "workspace_id",
+          "action"
+        ],
         "title": "SpeechCommand"
       },
       "SpeechJob": {
@@ -13451,13 +14441,22 @@
           },
           "state": {
             "type": "string",
-            "enum": ["pending", "completed", "skipped", "unavailable"],
+            "enum": [
+              "pending",
+              "completed",
+              "skipped",
+              "unavailable"
+            ],
             "title": "State"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "tool", "state"],
+        "required": [
+          "id",
+          "tool",
+          "state"
+        ],
         "title": "StepActivity"
       },
       "Subscribe": {
@@ -13535,12 +14534,22 @@
           },
           "agent": {
             "type": "string",
-            "enum": ["answer", "analyze", "outline", "critique", "compose"],
+            "enum": [
+              "answer",
+              "analyze",
+              "outline",
+              "critique",
+              "compose"
+            ],
             "title": "Agent"
           },
           "tool": {
             "type": "string",
-            "enum": ["text_stats", "sha256", "line_diff"],
+            "enum": [
+              "text_stats",
+              "sha256",
+              "line_diff"
+            ],
             "title": "Tool"
           },
           "after": {
@@ -13560,7 +14569,14 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["id", "role", "agent", "tool", "after", "consent"],
+        "required": [
+          "id",
+          "role",
+          "agent",
+          "tool",
+          "after",
+          "consent"
+        ],
         "title": "ToolAssignment",
         "description": "A human-authored, one-use pure-tool node. Never part of a model proposal."
       },
@@ -13607,7 +14623,12 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["name", "description", "fields", "agent_grant"],
+        "required": [
+          "name",
+          "description",
+          "fields",
+          "agent_grant"
+        ],
         "title": "ToolCapability"
       },
       "VisionSource": {
@@ -13656,7 +14677,13 @@
           }
         },
         "type": "object",
-        "required": ["title", "mime", "size", "token", "object"],
+        "required": [
+          "title",
+          "mime",
+          "size",
+          "token",
+          "object"
+        ],
         "title": "VisionSource"
       },
       "VoidQuote": {
@@ -13679,7 +14706,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["action", "id", "consent"],
+        "required": [
+          "action",
+          "id",
+          "consent"
+        ],
         "title": "VoidQuote"
       },
       "Work": {
@@ -13696,7 +14727,10 @@
           }
         },
         "type": "object",
-        "required": ["doi", "title"],
+        "required": [
+          "doi",
+          "title"
+        ],
         "title": "Work"
       },
       "github_profile__Status": {
@@ -13798,7 +14832,10 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "revision"],
+        "required": [
+          "workspace_id",
+          "revision"
+        ],
         "title": "Status"
       },
       "library_api__Catalog": {
@@ -13815,7 +14852,10 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["workflow", "agent"],
+            "enum": [
+              "workflow",
+              "agent"
+            ],
             "title": "Kind"
           },
           "entries": {
@@ -13839,7 +14879,13 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "actor_id", "kind", "entries", "history"],
+        "required": [
+          "workspace_id",
+          "actor_id",
+          "kind",
+          "entries",
+          "history"
+        ],
         "title": "Catalog"
       },
       "local_registry__Profile": {
@@ -13856,7 +14902,10 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["llama.cpp", "transformers"],
+            "enum": [
+              "llama.cpp",
+              "transformers"
+            ],
             "title": "Engine"
           },
           "digest": {
@@ -13867,7 +14916,10 @@
           "devices": {
             "items": {
               "type": "string",
-              "enum": ["cpu", "cuda"]
+              "enum": [
+                "cpu",
+                "cuda"
+              ]
             },
             "type": "array",
             "maxItems": 2,
@@ -14022,7 +15074,11 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["workspace_id", "actor_id", "revision"],
+        "required": [
+          "workspace_id",
+          "actor_id",
+          "revision"
+        ],
         "title": "Status"
       },
       "provider_catalog__Catalog": {
@@ -14062,7 +15118,11 @@
           }
         },
         "type": "object",
-        "required": ["discoveredAt", "totalDiscovered", "models"],
+        "required": [
+          "discoveredAt",
+          "totalDiscovered",
+          "models"
+        ],
         "title": "Catalog"
       }
     },

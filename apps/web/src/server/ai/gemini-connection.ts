@@ -47,10 +47,12 @@ const saveSchema = z
   })
   .strict();
 const disconnectSchema = z.object({ revision }).strict();
+const verifySchema = z.object({ revision }).strict();
 
 type Mutation =
   | { method: 'PUT'; body: z.infer<typeof saveSchema> }
-  | { method: 'DELETE'; body: z.infer<typeof disconnectSchema> };
+  | { method: 'DELETE'; body: z.infer<typeof disconnectSchema> }
+  | { method: 'POST'; body: z.infer<typeof verifySchema> };
 
 export async function boundedJson(message: Request | Response) {
   const reader = message.body?.getReader();
@@ -75,7 +77,7 @@ export async function boundedJson(message: Request | Response) {
 
 export async function readConnectionMutation(
   request: Request,
-  method: 'PUT' | 'DELETE',
+  method: 'PUT' | 'DELETE' | 'POST',
 ): Promise<Mutation | null> {
   if (
     request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !==
@@ -86,6 +88,10 @@ export async function readConnectionMutation(
     const body = await boundedJson(request);
     if (method === 'PUT') {
       const parsed = saveSchema.safeParse(body);
+      return parsed.success ? { method, body: parsed.data } : null;
+    }
+    if (method === 'POST') {
+      const parsed = verifySchema.safeParse(body);
       return parsed.success ? { method, body: parsed.data } : null;
     }
     const parsed = disconnectSchema.safeParse(body);
@@ -115,11 +121,11 @@ export async function requestGeminiConnection(
       ...(mutation ? { body: JSON.stringify(mutation.body) } : {}),
       redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(16000),
+      signal: AbortSignal.timeout(24000),
     });
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);
-      const status = [400, 401, 403, 404, 409, 429].includes(response.status)
+      const status = [400, 401, 403, 404, 409, 422, 424, 429].includes(response.status)
         ? response.status
         : 503;
       return { status };
@@ -130,7 +136,11 @@ export async function requestGeminiConnection(
       (mutation?.method === 'PUT' &&
         (result.data.state !== 'pending_verification' ||
           result.data.revision !== mutation.body.revision + 1)) ||
-      (mutation?.method === 'DELETE' && result.data.state !== 'disconnected')
+      (mutation?.method === 'DELETE' && result.data.state !== 'disconnected') ||
+      (mutation?.method === 'POST' &&
+        (result.data.state !== 'credential_verified' ||
+          result.data.revision !== mutation.body.revision ||
+          result.data.verified_until === null))
     )
       return { status: 503 };
     return { status: 200, data: result.data };

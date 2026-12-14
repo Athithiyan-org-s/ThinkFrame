@@ -28,7 +28,10 @@ Windows path collision guard and canonical documentation cleanup were
 committed in `928c04d7c07581357c8ee60bdad68cae702d6efc`. The workspace checkpoint `dd82376ea3e0a65ad0d69d721c48eae421689473` passed all five PR workflows.
 The AI web extension advances S2-01/S2-02/S2-04/S2-07 using fixed core
 contracts for synthetic Chat/Compare/Agent/Knowledge, legacy read-only
-Model Hub, Gemini credential status/save/disconnect, and scoped usage.
+Model Hub, Gemini credential status/save/verify/disconnect, and scoped usage.
+The new Gemini verification operation checks the saved key against the fixed
+Models API and requires the configured model to advertise generateContent;
+this is credential validity only, not Free Tier proof or inference approval.
 Nineteen isolated HTTP tests passed at the AI UI checkpoint. The subsequent
 account checkpoint passed all five PR workflows. The next candidate adds
 optional encrypted restart persistence, native SSE run snapshots, a

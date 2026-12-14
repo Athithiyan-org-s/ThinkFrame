@@ -2,6 +2,19 @@
 
 Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATION.md) explains each commit.
 
+## Gemini credential and model-list verification · source-only increment
+
+- `apps/core-api/gemini_byok.py`
+- `apps/core-api/main.py`
+- `apps/core-api/openapi.json`
+- `apps/web/src/server/ai/gemini-connection.ts`
+- `apps/web/src/app/api/ai/gemini-connection/route.ts`
+- `apps/web/src/app/app/ai-settings/gemini-connection-form.tsx`
+- `supabase/migrations/20261214066000_gemini_credential_verification.sql`
+- `docs/PHASE06_PROVIDER_GATEWAY.md`
+- `docs/migration/INTEGRATION_IMPLEMENTATION.md`
+- `docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md`
+
 ## b689f86 Bind saved objectives to visible document revisions and memory digests at worker authorization
 
 - `apps/core-api/local_api.py`

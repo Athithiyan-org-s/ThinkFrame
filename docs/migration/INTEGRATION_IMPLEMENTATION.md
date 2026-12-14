@@ -812,3 +812,34 @@ Prepared forward migration `20261214063000_adaptive_route_dependencies.sql` exte
 
 
 Graph refinement: migration `20261214063000_adaptive_route_dependencies.sql` now validates a topologically ordered bounded DAG in which each non-final node is independent or depends on one earlier node, and final synthesis depends on the graph's terminal nodes. This permits mixed sequential chains and independent branches while preserving exact released-source receipts. `route_siblings` resolves the actual terminal dependencies for fan-in rather than assuming all terminals share one parent. Intermediate multi-parent joins, conditional/tool/knowledge/media nodes and automatic uncertain-effect reassignment remain unsupported and must stay blocked rather than being silently dropped.
+
+
+## Gemini credential and model-list verification · 2026-12-14
+
+Forward migration `20261214066000_gemini_credential_verification.sql` adds a
+revision-bound, one-use, 45-second verification claim to the existing private
+Gemini owner-connection row. The dedicated `thinkframe_byok_writer` identity
+can claim only a saved key belonging to the verified actor and active
+workspace. The private Python core receives the Vault secret through that
+claim, calls the fixed bounded Google Models API adapter, and verifies that
+the exact configured model is listed with `generateContent` support. The
+secret is not returned to Next.js or the browser, and only a successful claim
+completion records `credential_verified_at` with a 24-hour expiry. Rotation,
+disconnect, stale revisions, expired claims and concurrent verification are
+fenced. Failure outcomes are sanitized and retain only a digest; no raw
+provider response or key is persisted.
+
+This is credential/model-list verification only. Google Models API listing
+does not establish project Free Tier eligibility, account billing status,
+model-specific free quota, data terms or a zero-cost entitlement. Those remain
+separate operator evidence and existing strict-free gates. The operation does
+not set `ai_free_accounts.enabled`, free-only/billing flags, model-free
+evidence, quota or project billing attestations. It does not authorize
+inference or add a paid fallback. The browser status explicitly continues to
+say inference is disabled.
+
+The migration is prepared only. No database replay, hosted migration, tests,
+builds, lint, formatting, type checks, manual CI inspection, deployment or
+activation was performed. Credential verification and project-level
+free-tier evidence remain unverified until the local migration is applied and
+the owner invokes the new Verify API key action.

@@ -71,7 +71,7 @@ export default function GeminiConnectionForm({
     return () => activeRequest.current?.abort();
   }, [load]);
 
-  async function mutate(method: 'PUT' | 'DELETE', event?: FormEvent) {
+  async function mutate(method: 'PUT' | 'DELETE' | 'POST', event?: FormEvent) {
     event?.preventDefault();
     if (busy || !status || (method === 'PUT' && !input.current?.value)) return;
     if (mutating.current) return;
@@ -86,7 +86,7 @@ export default function GeminiConnectionForm({
         ? { revision: status.revision, api_key: input.current?.value }
         : { revision: status.revision };
     // Do not retain submitted key text in React state or browser storage.
-    if (input.current) input.current.value = '';
+    if (method === 'PUT' && input.current) input.current.value = '';
     try {
       const response = await fetch(url, {
         method,
@@ -95,24 +95,31 @@ export default function GeminiConnectionForm({
         cache: 'no-store',
         signal: controller.signal,
       });
-      if (!response.ok)
-        throw new Error(
-          response.status === 429
-            ? 'Wait a few seconds before replacing the key, then refresh.'
-            : 'Connection change not confirmed. Refresh status before retrying.',
-        );
+      if (!response.ok) {
+        const message =
+          response.status === 422
+            ? 'Google rejected this key for Models API access. Check the key restrictions and project access.'
+            : response.status === 424
+              ? 'The configured model is not available for this project or does not support generateContent.'
+              : response.status === 429
+                ? 'Google rate-limited verification. Wait before trying again.'
+                : 'Connection change not confirmed. Refresh status before retrying.';
+        throw new Error(message);
+      }
       const result = await response.json();
       if (!controller.signal.aborted) {
         setStatus(result.data);
         setMessage(
           method === 'PUT'
-            ? 'Key saved securely. Verification is required before use.'
-            : 'Gemini connection disconnected.',
+            ? 'Key saved securely. Verify it before use.'
+            : method === 'POST'
+              ? 'Google accepted the key and listed the configured model. Free-tier eligibility and inference authorization remain separate.'
+              : 'Gemini connection disconnected.',
         );
       }
     } catch (cause) {
       if (!controller.signal.aborted) {
-        setStatus(null);
+        if (method !== 'POST') setStatus(null);
         setError(
           cause instanceof Error
             ? cause.message
@@ -156,6 +163,9 @@ export default function GeminiConnectionForm({
               : 'Status unavailable'}
         </p>
         {status?.model_id && <p>Configured model: {status.model_id}</p>}
+        <p className="muted">
+          Credential verification checks Google key acceptance and model listing only. It does not establish Free Tier eligibility or authorize inference.
+        </p>
         {status?.verified_until && (
           <p>
             Credential verification expires:{' '}
@@ -195,6 +205,18 @@ export default function GeminiConnectionForm({
             </button>
           </form>
         )}
+        {status &&
+          (status.state === 'pending_verification' ||
+            status.state === 'verification_expired') && (
+            <button
+              className="button-secondary"
+              type="button"
+              disabled={busy}
+              onClick={() => void mutate('POST')}
+            >
+              Verify API key
+            </button>
+          )}
         {status && status.state !== 'disconnected' && (
           <button
             className="button-secondary"

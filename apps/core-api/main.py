@@ -511,7 +511,8 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
             raise HTTPException(400, "INVALID_CONNECTION_REQUEST")
         origin, headers = credentials(authorization)
         try:
-            async with asyncio.timeout(13), client(origin) as upstream:
+            timeout_seconds = 20 if action == "verify" else 13
+            async with asyncio.timeout(timeout_seconds), client(origin) as upstream:
                 user_id = await authenticated_user(upstream, headers)
                 workspace = workspace_uuid(workspace_id, 403, "Forbidden")
                 if action == "get":
@@ -534,6 +535,11 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
                 openapi_extra=gemini_request_schema("disconnect"))
     async def delete_gemini_connection(workspace_id: str, authorization: BearerHeader, request: Request):
         return await gemini_connection(workspace_id, authorization, request, "disconnect")
+
+    @app.post("/v1/workspaces/{workspace_id}/gemini-connection", response_model=GeminiConnectionStatus,
+              openapi_extra=gemini_request_schema("verify"))
+    async def verify_gemini_connection(workspace_id: str, authorization: BearerHeader, request: Request):
+        return await gemini_connection(workspace_id, authorization, request, "verify")
 
     @app.get("/v1/models", response_model=HubPage)
     async def model_catalog(authorization: BearerHeader, request: Request,
