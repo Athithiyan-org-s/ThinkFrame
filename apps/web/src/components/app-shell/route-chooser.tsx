@@ -43,11 +43,21 @@ type GraphNode = {
   ready: boolean;
   state: string;
   job_id?: string;
+  tool?: string;
+  input?: string;
+  when?: { node: string; field: string; op: string; value?: string };
+  dependency_sources?: { node: string; id: string; digest: string; kind: string; excerpt: string }[];
+  skipped_dependencies?: string[];
+  unavailable_dependencies?: string[];
 };
 type Report = {
   id?: string;
   state?: string;
   graph_digest?: string;
+  graph_root?: string;
+  graph_node?: string;
+  node?: GraphNode;
+  signal?: string;
   nodes?: GraphNode[];
   routes?: Item[];
   strategy?: string;
@@ -148,10 +158,10 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
     <details id="routes">
       <summary>Choose an execution route</summary>
       <p>
-        Previewing uses workspace services only. A local synthesis can include
-        the selected release and up to three recent sibling branches. Review all
-        excerpts before sending. Each handoff needs separate approval and draws
-        from the same root budget.
+        Previewing uses workspace services only. Reviewed graphs support bounded
+        sequential dependencies, parallel branches and multi-parent joins.
+        Each model, tool or knowledge node has its own exact approval and shares
+        the root objective's resource limits.
       </p>
       <form
         onChange={() => {
@@ -353,6 +363,11 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                 Dependencies: {node.after.join(', ') || 'Planner release'} ·
                 Output cap {node.max_output}
               </p>
+              {node.when && <p>Condition: {node.when.field} {node.when.op} {node.when.value ?? ''} from {node.when.node}</p>}
+              {node.tool && <p>Tool: {node.tool}</p>}
+              {node.input && <pre>{node.input}</pre>}
+              {node.skipped_dependencies?.length ? <p>Skipped prerequisites: {node.skipped_dependencies.join(', ')}</p> : null}
+              {node.unavailable_dependencies?.length ? <p>Unavailable prerequisites: {node.unavailable_dependencies.join(', ')}</p> : null}
               {node.job_id && <p>{node.job_id}</p>}
               {node.ready && report.id && report.graph_digest && (
                 <button
@@ -430,7 +445,38 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           )}
         </section>
       )}
-      {report && !report.nodes && (
+      {report?.strategy === 'tool' && report.node && report.graph_root && report.graph_node && report.graph_digest && (
+        <section>
+          <h3>Review graph tool or knowledge node</h3>
+          <p>{report.signal}</p>
+          <p>{report.node.objective}</p>
+          <p>Action: {report.node.action} · {report.node.tool}</p>
+          {report.node.input && <pre>{report.node.input}</pre>}
+          <p>Dependencies: {report.node.after.join(', ') || 'Planner release'}</p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm('Approve this exact pure-tool or knowledge query and its reviewed graph dependencies?')) {
+                void send({
+                  workspace_id: workspace,
+                  id: report.id!,
+                  objective: '',
+                  preference: 'local',
+                  max_output: 0,
+                  seconds: 300,
+                  graph_root: report.graph_root,
+                  graph_node: report.graph_node,
+                  graph_digest: report.graph_digest,
+                }, 'submit', report.graph_digest);
+              }
+            }}
+          >
+            Approve and run this exact node
+          </button>
+        </section>
+      )}
+      {report && !report.nodes && report.strategy !== 'tool' && (
         <>
           <h3>Specialized services</h3>
           <ul>
