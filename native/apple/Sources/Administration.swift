@@ -19,6 +19,7 @@ struct Administration: View {
 
     var body:some View {
         Form {
+            NavigationLink("Team access"){TeamAdmin(api:api,workspace:workspace).id(workspace)}
             NavigationLink("Internal plans and invoices"){BillingView(api:api,workspace:workspace)}
             Picker("Report",selection:$panel){
                 ForEach(["Daily","Capacity","Roles","Statements"],id:\.self){ Text($0).tag($0) }
@@ -161,5 +162,69 @@ struct Administration: View {
                 clear();message="Report or change unconfirmed. Reload to check access, ceilings and revision."
             }
         }
+    }
+}
+
+struct TeamMember:Decodable,Identifiable {
+    let id,user_id:UUID
+    let role,status:String
+}
+
+private struct TeamAdmin:View {
+    let api:NativeAPI
+    let workspace:UUID
+    @State private var members:[TeamMember]=[]
+    @State private var actor:UUID?
+    @State private var selected:UUID?
+    @State private var choice=""
+    @State private var notice=""
+    @State private var busy=false
+
+    private func load(_ target:UUID?=nil,_ role:String?=nil){
+        guard !busy else{return}
+        busy=true
+        selected=nil
+        Task { @MainActor in
+            defer {busy=false}
+            do{
+                let user=try await api.approvalIdentity()
+                guard target==nil || actor==user else{throw APIError.denied}
+                let result=try await api.team(workspace,actor:user,target:target,role:role)
+                guard !Task.isCancelled else{return}
+                actor=user
+                members=result
+                notice="Loaded current membership."
+            }catch{
+                members=[]
+                notice="Membership unavailable. Reload before repeating changes."
+            }
+        }
+    }
+
+    var body:some View {
+        List {
+            Button("Refresh membership"){load()}
+            Text(notice)
+            if busy {ProgressView()}
+            ForEach(members){member in
+                Section {
+                    Text(member.user_id.uuidString).textSelection(.enabled)
+                    Text(member.role+" · "+member.status)
+                    if member.role != "owner" && member.user_id != actor {
+                        Menu("Manage access"){
+                            ForEach(["admin","manager","member","viewer","remove"],id:\.self){value in
+                                Button(value){selected=member.user_id;choice=value}.disabled(member.role==value)
+                            }
+                        }
+                        if selected==member.user_id {
+                            Button(choice=="remove" ? "Confirm removal":"Confirm role "+choice,role:.destructive){
+                                load(member.user_id,choice=="remove" ? nil:choice)
+                            }
+                            Button("Cancel"){selected=nil}
+                        }
+                    }
+                }
+            }
+        }.disabled(busy).navigationTitle("Team access")
     }
 }

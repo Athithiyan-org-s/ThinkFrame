@@ -675,6 +675,32 @@ actor NativeAPI {
         guard generation == epoch,let access=current?.access else { throw APIError.denied }
         return access
     }
+    func team(_ workspace:UUID,actor:UUID,target:UUID?=nil,role:String?=nil) async throws -> [TeamMember] {
+        let token=try await access()
+        guard try await approvalIdentity()==actor,current?.access==token else{throw APIError.denied}
+        let url=try endpoint("ThinkFrameAPIOrigin",path:"/v1/workspaces/"+workspace.uuidString.lowercased()+"/members")
+        if let target {
+            guard target != actor else {throw APIError.denied}
+            var changes:[String:Any]=["userId":target.uuidString.lowercased()]
+            if let role {changes["role"]=role}
+            let data=try await request(url,method:role == nil ? "DELETE":"PATCH",bearer:token,body:changes)
+            guard current?.access==token,let reply=try JSONSerialization.jsonObject(with:data) as? [String:Any] else{
+                throw APIError.invalidResponse
+            }
+            if let role {
+                guard let item=reply["member"] as? [String:Any],item["workspace_id"] as? String==workspace.uuidString.lowercased(),
+                      item["user_id"] as? String==target.uuidString.lowercased(),item["role"] as? String==role else{
+                    throw APIError.invalidResponse
+                }
+            } else if reply["ok"] as? Bool != true {throw APIError.invalidResponse}
+        }
+        struct Reply:Decodable {let members:[TeamMember]}
+        let result=try JSONDecoder().decode(Reply.self,from:await request(url,bearer:token)).members
+        guard current?.access==token,result.count<=1000,Set(result.map(\.user_id)).count==result.count,
+              result.contains(where:{$0.user_id==actor && $0.status=="active"}) else{throw APIError.denied}
+        return result
+    }
+
     func workspaces() async throws -> [Membership] {
         let data = try await request(endpoint("ThinkFrameAPIOrigin", path: "/v1/workspaces"), bearer: access())
         let rows = try JSONDecoder().decode(WorkspaceReply.self, from: data).workspaces

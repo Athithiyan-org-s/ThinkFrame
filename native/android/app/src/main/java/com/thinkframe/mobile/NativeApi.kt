@@ -1247,6 +1247,37 @@ class NativeApi(context: Context) {
         }
     }
 
+    suspend fun team(workspace:String,actor:String,target:String?=null,role:String?=null):List<TeamMember> =
+        withContext(Dispatchers.IO){
+            mutex.withLock{
+                require(UUID.fromString(workspace).toString()==workspace)
+                val bearer=access()
+                require(JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),bearer=bearer,key=publicKey())).getString("id")==actor)
+                val url=endpoint(BuildConfig.API_ORIGIN,"/v1/workspaces/"+workspace+"/members")
+                if(target!=null){
+                    require(target!=actor && UUID.fromString(target).toString()==target)
+                    val body=JSONObject().put("userId",target)
+                    if(role!=null)body.put("role",role)
+                    val reply=JSONObject(request(url,if(role==null)"DELETE" else "PATCH",bearer=bearer,body=body))
+                    if(role==null)require(reply.getBoolean("ok"))
+                    else {
+                        val item=reply.getJSONObject("member")
+                        require(item.getString("workspace_id")==workspace && item.getString("user_id")==target && item.getString("role")==role)
+                    }
+                }
+                val rows=JSONObject(request(url,bearer=bearer)).getJSONArray("members")
+                require(rows.length() in 1..1000)
+                List(rows.length()){i->
+                    val item=rows.getJSONObject(i)
+                    val id=item.getString("user_id")
+                    require(UUID.fromString(id).toString()==id)
+                    TeamMember(id,item.getString("role"),item.getString("status"))
+                }.also{items->
+                    require(items.distinctBy{it.id}.size==items.size && items.any{it.id==actor && it.status=="active"})
+                }
+            }
+        }
+
     suspend fun templateCommand(workspace:String,actor:String,kind:String,body:JSONObject):String=withContext(Dispatchers.IO){
         mutex.withLock{
             val bearer=access()

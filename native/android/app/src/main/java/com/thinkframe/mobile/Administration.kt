@@ -126,6 +126,7 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Apply changes to this workspace?")},
         confirmButton={TextButton({confirm=false;send(true)}){Text("Confirm")}},dismissButton={TextButton({confirm=false}){Text("Cancel")}})
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        item{TeamAdmin(api,workspace)}
         item{BillingPanel(api,workspace)}
         item{
             TextButton(back,enabled=!busy){Text("Back")}
@@ -162,5 +163,54 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
                 if(expanded)SelectionContainer{Text(report)}
             }
         }
+    }
+}
+
+data class TeamMember(val id:String,val role:String,val status:String)
+
+@Composable
+private fun TeamAdmin(api:NativeApi,workspace:String){
+    val scope=rememberCoroutineScope()
+    var rows by remember(workspace){mutableStateOf(emptyList<TeamMember>())}
+    var actor by remember(workspace){mutableStateOf<String?>(null)}
+    var busy by remember(workspace){mutableStateOf(false)}
+    var notice by remember(workspace){mutableStateOf("")}
+    var selected by remember(workspace){mutableStateOf<String?>(null)}
+    var change by remember(workspace){mutableStateOf("")}
+    var offset by remember(workspace){mutableStateOf(0)}
+    fun load(target:String?=null,role:String?=null){
+        if(busy)return
+        selected=null;busy=true
+        scope.launch{
+            try{
+                val user=api.approvalIdentity()
+                require(target==null || user==actor)
+                rows=api.team(workspace,user,target,role)
+                actor=user;offset=0;notice="Current membership"
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){rows=emptyList();notice="Membership unavailable. Reload before repeating changes."}
+            finally{busy=false}
+        }
+    }
+    Column {
+        Button({load()},enabled=!busy){Text("Refresh team membership")}
+        Text(notice)
+        if(offset>0)TextButton({selected=null;offset-=10},enabled=!busy){Text("Previous members")}
+        rows.drop(offset).take(10).forEach{member->
+            SelectionContainer{Text(member.id+" · "+member.role+" · "+member.status)}
+            if(member.id!=actor&&member.role!="owner"){
+                TextButton({selected=member.id;change=""},enabled=!busy){Text("Manage access")}
+                if(selected==member.id){
+                    listOf("admin","manager","member","viewer","remove").filter{it!=member.role}.forEach{value->
+                        FilterChip(selected=change==value,onClick={change=value},label={Text(value)},enabled=!busy)
+                    }
+                    Button({load(member.id,change.takeUnless{it=="remove"})},enabled=!busy&&change.isNotEmpty()){
+                        Text(if(change=="remove")"Confirm removal" else "Confirm role change")
+                    }
+                    TextButton({selected=null},enabled=!busy){Text("Cancel")}
+                }
+            }
+        }
+        if(offset+10<rows.size)TextButton({selected=null;offset+=10},enabled=!busy){Text("Next members")}
     }
 }

@@ -429,6 +429,24 @@ function integrations(){
 }
 
 function administration(){
+  async function members(payload:Row){
+    const result=await call("members",payload);
+    if(result.members.length>1000||!result.members.some((m:Row)=>m.user_id===actor&&m.status==="active"))throw Error();
+    output.replaceChildren();
+    for(const member of result.members){
+      const node=card(member.user_id);
+      text(node,member.role+" · "+member.status);
+      if(member.user_id===actor||member.role==="owner")continue;
+      const roles=document.createElement("select");
+      for(const name of ["admin","manager","member","viewer","remove"])roles.add(new Option(name,name));
+      roles.value=member.role;text(node,"Choose access","label").append(roles);
+      button(node,"Review change",async()=>{
+        if(roles.value!==member.role && window.confirm("Confirm "+roles.value+" for "+member.user_id+"?"))
+          await members({action:roles.value==="remove"?"remove":"role",role:roles.value,user:member.user_id});
+      });
+    }
+  }
+  button(page,"Manage team access",()=>members({action:"list"}));
   for(const scope of ["daily","capacity","roles"])button(page,"View "+scope,async()=>{
     const read=scope==="daily"?{}:scope==="roles"?{scope}:{scope,timeline:true};
     const report=await call("capacity",read);

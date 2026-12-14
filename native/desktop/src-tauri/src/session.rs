@@ -159,6 +159,26 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
             row["workspace_id"].as_str().is_some_and(uuid)){return Err(UNAVAILABLE.into());}
         return Ok(result);
     }
+    let w=workspace.filter(|id|uuid(id)).ok_or(INVALID)?;
+    if resource=="members"{
+        let endpoint=format!("{}/v1/workspaces/{}/members",service.api,w);
+        if payload["action"]!="list"{
+            let target=payload["user"].as_str().filter(|s|uuid(s)&&*s!=actor.as_str()).ok_or(INVALID)?;
+            let change=match payload["action"].as_str(){
+                Some("role")=>service.http.patch(&endpoint).json(&json!({"userId":target,"role":payload["role"]})),
+                Some("remove")=>service.http.delete(&endpoint).json(&json!({"userId":target})),
+                _=>return Err(INVALID.into())
+            };
+            let receipt=read(change.bearer_auth(token),8192).await?;
+            if payload["action"]=="role"{
+                let row=&receipt["member"];
+                if row["workspace_id"]!=w||row["user_id"]!=target||row["role"]!=payload["role"]{
+                    return Err(UNAVAILABLE.into());
+                }
+            }else if receipt["ok"]!=true{return Err(UNAVAILABLE.into());}
+        }
+        return read(service.http.get(endpoint).bearer_auth(token),524288).await;
+    }
     let path=match resource.as_str(){
         "local"=>"/v1/local/runs","gemini"=>"/v1/gemini/chats","approvals"=>"/v1/approvals",
         "localRoutes"=>"/v1/local/routes","routes"=>"/v1/intelligence/routes","hostedRoutes"=>"/v1/gemini/routes",
@@ -171,7 +191,7 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         Some("status"|"repositories"|"works"|"sync"|"enable_sync"|"disable_sync"|"disconnect")){
         return Err("Use the workspace identity flow".into());
     }
-    let w=workspace.filter(|id|uuid(id)).ok_or(INVALID)?;
+
     if payload.to_string().len()>65536{return Err("Request too large".into());}
     payload.as_object_mut().ok_or(UNAVAILABLE)?.insert("workspace_id".into(),json!(w));
     let result=read(service.http.post(format!("{}{}",service.api,path)).bearer_auth(token).json(&payload),2097152).await?;
