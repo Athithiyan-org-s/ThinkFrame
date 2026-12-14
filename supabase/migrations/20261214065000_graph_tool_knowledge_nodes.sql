@@ -325,17 +325,21 @@ begin
       limit 3
     ) bounded;
   select coalesce(jsonb_agg(jsonb_build_object(
-      'document_id',d.id,'revision',d.revision,'ordinal',c.ordinal,
-      'start_character',c.start_character,'excerpt',left(c.content,240)
-    ) order by ts_rank(c.terms,plainto_tsquery('simple'::regconfig,p_query)) desc,d.id,c.ordinal),'[]'::jsonb)
+      'document_id',bounded.document_id,'revision',bounded.revision,
+      'ordinal',bounded.ordinal,'start_character',bounded.start_character,
+      'excerpt',left(bounded.content,240)
+    ) order by bounded.rank desc,bounded.document_id,bounded.ordinal),'[]'::jsonb)
     into citations
-    from private.knowledge_documents d
-    join private.knowledge_chunks c on c.document_id=d.id
-    where d.workspace_id=job.workspace_id and d.expires_at>clock_timestamp()
-      and (d.author_id=job.actor_id or d.visibility='workspace')
-      and c.terms @@ plainto_tsquery('simple'::regconfig,p_query)
-    order by ts_rank(c.terms,plainto_tsquery('simple'::regconfig,p_query)) desc,d.id,c.ordinal
-    limit 3;
+    from (
+      select d.id as document_id,d.revision,c.ordinal,c.start_character,c.content,
+        ts_rank(c.terms,plainto_tsquery('simple'::regconfig,p_query)) as rank
+      from private.knowledge_documents d
+      join private.knowledge_chunks c on c.document_id=d.id
+      where d.workspace_id=job.workspace_id and d.expires_at>clock_timestamp()
+        and (d.author_id=job.actor_id or d.visibility='workspace')
+        and c.terms @@ plainto_tsquery('simple'::regconfig,p_query)
+      order by rank desc,d.id,c.ordinal limit 3
+    ) bounded;
   return jsonb_build_object('count',count_rows,'citations',citations);
 end
 $fn$;
@@ -375,7 +379,7 @@ begin
     or p_node is null or p_graph_digest is null then
     raise exception 'Forbidden' using errcode='42501'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_id::text,0));
-  select * into strict root from private.route_roots r
+  select r.* into strict root from private.route_roots r
     join private.durable_jobs j on j.id=r.root_id
     where r.root_id=p_root and j.workspace_id=p_workspace and j.actor_id=actor
       and j.kind='local_chat' and r.graph_requested and r.graph_digest=p_graph_digest
