@@ -294,7 +294,25 @@ struct RetainedGeminiObjective: Decodable {
     }
 }
 
+struct GeminiObjectiveTokenBudget: Decodable {
+    let workspace_id,actor_id,root_id:UUID
+    let input_limit,total_limit,input_reserved,total_reserved,input_charged,total_charged,verified_input,verified_total,reservations,unsettled:Int
+    let within_limit:Bool
+    func valid(workspace:UUID,actor:UUID,root:UUID) -> Bool {
+        workspace_id==workspace && actor_id==actor && root_id==root &&
+        (1...3999996).contains(input_limit) && (2...4001280).contains(total_limit) &&
+        (1...1280).contains(total_limit-input_limit) &&
+        (1...4000000).contains(input_reserved) && (2...4000000).contains(total_reserved) &&
+        (0...input_reserved).contains(input_charged) && (0...total_reserved).contains(total_charged) &&
+        (0...input_charged).contains(verified_input) && (0...total_charged).contains(verified_total) &&
+        input_reserved<=total_reserved && input_charged<=total_charged && verified_input<=verified_total &&
+        (1...4).contains(reservations) && (0...reservations).contains(unsettled) &&
+        within_limit==(input_charged<=input_limit && total_charged<=total_limit)
+    }
+}
+
 struct GeminiObjective: Decodable {
+    let token_budget: GeminiObjectiveTokenBudget?
     let budget: GeminiObjectiveBudget?
     let local_job: UUID?
     let local_outcome: String?
@@ -329,7 +347,7 @@ struct GeminiObjective: Decodable {
     func validate(workspace: UUID, root: UUID) throws {
         guard (local_job != nil) == (local_outcome == "queued"),
               local_outcome.map({ ["pending","queued","expired","unavailable"].contains($0) }) ?? true,
-              reason.map({ ["stopped","missing_request"].contains($0) && status == "blocked" }) ?? true,
+              reason.map({ ["stopped","missing_request","budget_unavailable"].contains($0) && status == "blocked" }) ?? true,
               workspace_id == workspace, root == root_id, steps.first?.run.id == root,
               (1...4).contains(steps.count), (1...2400).contains(task.utf8.count),
               ["waiting","ready","completed","blocked"].contains(status),
@@ -338,6 +356,10 @@ struct GeminiObjective: Decodable {
             try step.run.validate(workspace: workspace)
             guard step.run.actor_id == actor_id, step.run.model_id == steps.first?.run.model_id,
                   next == nil || step.run.answer_state == "available" else { throw APIError.invalidResponse }
+        }
+        if let tokens=token_budget {
+            guard tokens.valid(workspace:workspace,actor:actor_id,root:root),
+                  tokens.within_limit || status != "ready" else {throw APIError.invalidResponse}
         }
         if let budget {
             guard (1...1280).contains(budget.limit), (0...768).contains(budget.support_limit),

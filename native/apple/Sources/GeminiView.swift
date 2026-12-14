@@ -193,6 +193,9 @@ struct GeminiView: View {
                     if let budget=view.budget {
                         Text("\(budget.reserved) / \(budget.limit) output tokens reserved · \(budget.released) verified. Support \(budget.support_reserved) / \(budget.support_limit).").font(.caption)
                     }
+                    if let tokens=view.token_budget {
+                        Text("Shared input \(tokens.input_charged) / \(tokens.input_limit) tokens. Shared total \(tokens.total_charged) / \(tokens.total_limit). Verified \(tokens.verified_total); \(tokens.unsettled) conservatively charged reservations.").font(.caption)
+                    }
                     if let reason = view.reason { Text(reason.replacingOccurrences(of:"_",with:" ")) }
                     if let outcome = view.local_outcome { Text("Local recovery · " + outcome) }
                     if let local = localResult, local.id == view.local_job {
@@ -217,7 +220,7 @@ struct GeminiView: View {
                             Task { await openObjective(view.root_id, digest:next.digest) }
                         }.disabled(busy)
                     }
-                    if view.reason == nil && (["ready", "waiting"].contains(view.status) ||
+                    if (view.reason == nil || view.reason == "budget_unavailable") && (["ready", "waiting"].contains(view.status) ||
                         view.local_outcome == "pending" || view.local_job != nil) {
                         Button("Stop objective permanently", role:.destructive) {
                             Task { await openObjective(view.root_id, stop:true) }

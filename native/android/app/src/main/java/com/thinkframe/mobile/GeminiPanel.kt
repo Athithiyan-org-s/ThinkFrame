@@ -320,14 +320,15 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
         }
         item {
             if(available) objective?.let { view ->
-                if(view.reason==null && (view.state in setOf("ready","waiting") ||
-                    view.localOutcome=="pending" || view.localJob!=null)) OutlinedButton({
+                if((view.reason==null && (view.state in setOf("ready","waiting") ||
+                    view.localOutcome=="pending" || view.localJob!=null))||view.reason=="budget_unavailable") OutlinedButton({
                     openObjective(view.root,stop=true)
                 },enabled=!busy){Text("Stop objective permanently")}
                 Column {
                     Text("Objective · "+view.state)
                     Text(view.task)
                     view.budget?.let{Text("Output ceiling "+it.limit+" · "+it.reserved+" reserved · "+it.released+" verified. Support "+it.supportReserved+" / "+it.supportLimit)}
+                    view.tokenBudget?.let{Text("Shared input "+it.inputCharged+" / "+it.inputLimit+" tokens. Shared total "+it.totalCharged+" / "+it.totalLimit+". Verified "+it.verifiedTotal+"; "+it.unsettled+" conservatively charged reservations.")}
                     view.reason?.let { Text(it.replace('_',' ')) }
                     view.localOutcome?.let { Text("Local recovery · "+it) }
                     localResult?.takeIf { it.id==view.localJob }?.let { run ->

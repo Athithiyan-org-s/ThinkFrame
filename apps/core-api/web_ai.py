@@ -1930,6 +1930,21 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 if any(type(budget.get(k)) is not int for k in ('limit','reserved','released','support_limit','support_reserved')) or not (0<=budget['released']<=budget['reserved']<=budget['limit']<=1280 and 0<=budget['support_reserved']<=budget['support_limit']<=768 and 1<=budget['limit']-budget['support_limit']<=512):
                     bad_core()
                 content+='<p>Output ceiling '+e(budget['limit'])+' · '+e(budget['reserved'])+' reserved · '+e(budget['released'])+' verified. Support '+e(budget['support_reserved'])+' / '+e(budget['support_limit'])+'</p>'
+            if view.get('token_budget') is not None:
+                tokens=record(view['token_budget'])
+                keys=('input_limit','total_limit','input_reserved','total_reserved','input_charged','total_charged','verified_input','verified_total','reservations','unsettled')
+                if ((tokens.get('workspace_id'),tokens.get('actor_id'),tokens.get('root_id'))!=(workspace,str(session.user_id),identifier)
+                        or any(type(tokens.get(k)) is not int or not 0<=tokens[k]<=4001280 for k in keys)
+                        or not 1<=tokens['total_limit']-tokens['input_limit']<=1280
+                        or not 0<=tokens['verified_input']<=tokens['input_charged']<=tokens['input_reserved']<=tokens['total_reserved']
+                        or not 0<=tokens['verified_total']<=tokens['total_charged']<=tokens['total_reserved']
+                        or not 0<=tokens['unsettled']<=tokens['reservations']<=4
+                        or type(tokens.get('within_limit')) is not bool
+                        or tokens['within_limit']!=(tokens['input_charged']<=tokens['input_limit'] and tokens['total_charged']<=tokens['total_limit'])):
+                    bad_core()
+                content+='<p>Shared input '+e(tokens['input_charged'])+' / '+e(tokens['input_limit'])+' tokens. Shared total '+e(tokens['total_charged'])+' / '+e(tokens['total_limit'])+'. Verified total '+e(tokens['verified_total'])+'; '+e(tokens['unsettled'])+' conservatively charged reservations.</p>'
+            if view.get('reason')=='budget_unavailable':
+                content+='<p role="status">Shared token budget or verified profile unavailable. No new dispatch authorized.</p>'
             released={}
             for step in rows(view['steps'],4):
                 child=check_gemini_run(step.get('run'),workspace,session)
@@ -1940,7 +1955,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     released[child['id']]=step['node']
                 if child['id']!=identifier and step['node']=='answer' and child['answer_state']=='available':
                     content+='<pre>'+e(child['answer'])+'</pre>'
-            if row['role']!='viewer' and view['status'] in ('waiting','ready'):
+            if row['role']!='viewer' and (view['status'] in ('waiting','ready') or view.get('reason')=='budget_unavailable'):
                 content+=action(request,path+'/stop',confirm('Stop this entire objective permanently and request cancellation of active work'),'Stop objective')
             if view.get('next') and row['role']!='viewer':
                 proposal=record(view['next'])

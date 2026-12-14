@@ -312,10 +312,11 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         <h3>Objective · {objective.status}</h3>
         <p>{objective.task}</p>
         {objective.budget && <p>Objective output ceiling: {objective.budget.limit} tokens · {objective.budget.reserved} reserved · {objective.budget.released} verified output. Support allowance: {objective.budget.support_reserved} / {objective.budget.support_limit}. Reservations are not refunded for uncertain requests.</p>}
-        {objective.reason && <p>{objective.reason==='stopped' ? 'Stopped. Previously dispatched requests may still settle.' : 'A required request was removed or expired.'}</p>}
+        {objective.token_budget && <p>Shared input: {objective.token_budget.input_charged} / {objective.token_budget.input_limit} tokens. Shared total: {objective.token_budget.total_charged} / {objective.token_budget.total_limit}. Verified total: {objective.token_budget.verified_total}; {objective.token_budget.unsettled} reservations charged conservatively.</p>}
+        {objective.reason && <p>{objective.reason==='stopped' ? 'Stopped. Previously dispatched requests may still settle.' : objective.reason==='budget_unavailable'?'Shared token budget or verified profile unavailable. No new dispatch authorized.':'A required request was removed or expired.'}</p>}
         {objective.local_outcome && <p>Local recovery · {objective.local_outcome}</p>}
         {objective.local_job && localEvidence && <RecoveryRun key={objective.local_job} objective={objective} />}
-        {(!objective.reason && (['ready','waiting'].includes(objective.status)||objective.local_outcome==='pending'||objective.local_job)) && <button type="button" disabled={busy} onClick={()=>{
+        {((!objective.reason && (['ready','waiting'].includes(objective.status)||objective.local_outcome==='pending'||objective.local_job))||objective.reason==='budget_unavailable') && <button type="button" disabled={busy} onClick={()=>{
           if(window.confirm('Stop this objective permanently and request cancellation of any active turn?'))
             void send({operation:'objective_stop',root_id:objective.root_id,workspace_id:workspaceId});
         }}>Stop objective</button>}

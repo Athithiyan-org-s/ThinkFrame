@@ -115,13 +115,24 @@ data class LocalRun(val id: String,val mode: String,val state: String,val prompt
 
 data class PendingRequest(val sources:List<String>,val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String,val id:String?=null)
 data class SiblingBatch(val revision:Int,val children:List<PendingRequest>)
+data class ObjectiveTokenBudget(val inputLimit:Int,val totalLimit:Int,val inputReserved:Int,val totalReserved:Int,
+    val inputCharged:Int,val totalCharged:Int,val verifiedInput:Int,val verifiedTotal:Int,val reservations:Int,val unsettled:Int,val withinLimit:Boolean){
+    init{
+        require(inputLimit in 1..3999996 && totalLimit in 2..4001280 && totalLimit-inputLimit in 1..1280 &&
+            inputReserved in 1..4000000 && totalReserved in 2..4000000 && inputReserved<=totalReserved &&
+            inputCharged in 0..inputReserved && totalCharged in 0..totalReserved && inputCharged<=totalCharged &&
+            verifiedInput in 0..inputCharged && verifiedTotal in 0..totalCharged && verifiedInput<=verifiedTotal &&
+            reservations in 1..4 && unsettled in 0..reservations &&
+            withinLimit==(inputCharged<=inputLimit && totalCharged<=totalLimit))
+    }
+}
 data class ObjectiveBudget(val limit:Int,val reserved:Int,val released:Int,val supportLimit:Int,val supportReserved:Int)
 data class RetainedObjectiveEntry(val id:String,val node:String,val state:String,val answerState:String,val expires:String,val receipt:String?,val output:Int?)
 data class RetainedObjective(val root:String,val workspace:String,val actor:String,val rootStatus:String,val entries:List<RetainedObjectiveEntry>){
     val deletable:Boolean get()=entries.all{it.state in setOf("succeeded","failed","cancelled") && it.answerState!="accounting_pending"}
 }
 data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?,
-    val localJob:String?,val localOutcome:String?,val reason:String?,val budget:ObjectiveBudget?=null,val siblings:SiblingBatch?=null)
+    val localJob:String?,val localOutcome:String?,val reason:String?,val budget:ObjectiveBudget?=null,val siblings:SiblingBatch?=null,val tokenBudget:ObjectiveTokenBudget?=null)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
 data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String, val timing:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
@@ -688,7 +699,7 @@ class NativeApi(context: Context) {
         val reason=if(data.isNull("reason")) null else data.getString("reason")
         require((localJob!=null)==(outcome=="queued"))
         require(outcome==null || outcome in setOf("queued","pending","expired","unavailable"))
-        require(reason==null || (reason in setOf("stopped","missing_request") && state=="blocked"))
+        require(reason==null || (reason in setOf("stopped","missing_request","budget_unavailable") && state=="blocked"))
         val budget=data.optJSONObject("budget")?.let{b->
             ObjectiveBudget(b.getInt("limit"),b.getInt("reserved"),b.getInt("released"),b.getInt("support_limit"),b.getInt("support_reserved")).also {
                 require(it.limit in 1..1280 && it.supportLimit in 0..768 && it.limit-it.supportLimit in 1..512 &&
@@ -711,7 +722,13 @@ class NativeApi(context: Context) {
                 budget.supportReserved+children.sumOf{it.maximum}<=budget.supportLimit)
             SiblingBatch(revision,children)
         }
-        return GeminiObjective(id,task,state,steps,next,localJob,outcome,reason,budget,siblings)
+        val tokenBudget=data.optJSONObject("token_budget")?.let{b->
+            require(b.getString("workspace_id")==workspace && b.getString("actor_id")==root.actor && b.getString("root_id")==id)
+            ObjectiveTokenBudget(b.getInt("input_limit"),b.getInt("total_limit"),b.getInt("input_reserved"),b.getInt("total_reserved"),
+                b.getInt("input_charged"),b.getInt("total_charged"),b.getInt("verified_input"),b.getInt("verified_total"),
+                b.getInt("reservations"),b.getInt("unsettled"),b.getBoolean("within_limit")).also{require(it.withinLimit||state!="ready")}
+        }
+        return GeminiObjective(id,task,state,steps,next,localJob,outcome,reason,budget,siblings,tokenBudget)
     }
     suspend fun objective(workspace:String,root:String,approvedDigest:String?=null,stop:Boolean=false):GeminiObjective = withContext(Dispatchers.IO) {
         mutex.withLock {

@@ -187,6 +187,23 @@ const objectiveBudget = z.object({
   b.support_reserved<=b.support_limit && b.support_reserved<=b.reserved &&
   b.limit-b.support_limit>=1 && b.limit-b.support_limit<=512);
 
+const tokenCount=z.number().int().min(0).max(4000000);
+const objectiveTokenBudget=z.object({
+  ...scope,actor_id:id,root_id:id,
+  input_limit:z.number().int().min(1).max(3999996),
+  total_limit:z.number().int().min(2).max(4001280),
+  input_reserved:tokenCount,total_reserved:tokenCount,
+  input_charged:tokenCount,total_charged:tokenCount,
+  verified_input:tokenCount,verified_total:tokenCount,
+  reservations:z.number().int().min(1).max(4),unsettled:z.number().int().min(0).max(4),
+  within_limit:z.boolean(),
+}).strict().refine(b=>b.total_limit-b.input_limit>=1&&b.total_limit-b.input_limit<=1280&&
+  b.input_reserved>=1&&b.total_reserved>=2&&b.verified_input<=b.input_charged&&
+  b.input_charged<=b.input_reserved&&b.input_reserved<=b.total_reserved&&
+  b.verified_total<=b.total_charged&&b.total_charged<=b.total_reserved&&
+  b.input_charged<=b.total_charged&&b.verified_input<=b.verified_total&&b.unsettled<=b.reservations&&
+  b.within_limit===(b.input_charged<=b.input_limit&&b.total_charged<=b.total_limit));
+
 const objectiveNext = z.object({
     id, model_id: z.string().max(200), prompt: z.string().min(1).max(4000),
     max_output: z.number().int().min(1).max(512), sources: z.array(id).max(3),
@@ -194,10 +211,10 @@ const objectiveNext = z.object({
   }).strict();
 
 export const objectiveView = z.object({
-  budget:objectiveBudget.optional(),
+  budget:objectiveBudget.optional(),token_budget:objectiveTokenBudget.optional(),
   ...scope, root_id: id, actor_id: id, task: z.string().min(1).max(2400),
   local_job:id.nullish(),local_outcome:z.enum(['pending','queued','expired','unavailable']).optional(),
-  reason:z.enum(['stopped','missing_request']).optional(),
+  reason:z.enum(['stopped','missing_request','budget_unavailable']).optional(),
   status: z.enum(['waiting', 'ready', 'blocked', 'completed']),
   steps: z.array(z.object({
     node: z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/),
@@ -210,6 +227,8 @@ export const objectiveView = z.object({
 }).strict().refine((v) => {
   const root = v.steps[0]?.run;
   const budget=v.budget;
+  if(v.token_budget && (v.token_budget.root_id!==v.root_id||v.token_budget.workspace_id!==v.workspace_id||
+      v.token_budget.actor_id!==v.actor_id||(!v.token_budget.within_limit&&v.status==='ready')))return false;
   if(v.siblings){
     const [a,b]=v.siblings.children;
     if(!a||!b||!v.next||!root||!budget||v.status!=='ready'||
