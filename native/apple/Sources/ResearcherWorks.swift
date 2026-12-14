@@ -84,7 +84,7 @@ struct ResearcherWorks: View {
             else if value.works?.isEmpty==true {
                 notice=value.next_cursor == nil ? "No supported public DOI records returned." : "No supported DOI records on this page. Load the next page."
             }
-        }catch APIError.conflict {
+        }catch is APIConflict {
             works=[];nextCursor=nil
             notice="Public works changed or continuation expired. Refresh researcher identity and request the first page again."
         }catch{
