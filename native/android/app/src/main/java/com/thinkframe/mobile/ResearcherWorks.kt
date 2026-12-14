@@ -17,12 +17,15 @@ fun ResearcherWorks(api:NativeApi,workspace:String,enabled:Boolean,select:(Strin
     val scope=rememberCoroutineScope()
     var link by remember{mutableStateOf<Link?>(null)}
     var works by remember{mutableStateOf(emptyList<Pair<String,String>>())}
+    var nextCursor by remember{mutableStateOf<String?>(null)}
     var notice by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     val ready=enabled&&!busy
-    fun load(previous:Link?){
+    fun load(previous:Link?,cursor:String?=null){
         if(!ready)return
-        busy=true;link=null;notice="";works=emptyList()
+        busy=true;notice=""
+        if(cursor==null){link=null;works=emptyList();nextCursor=null}
+        else link=null
         scope.launch{
             try{
                 val actor=api.approvalIdentity()
@@ -30,6 +33,7 @@ fun ResearcherWorks(api:NativeApi,workspace:String,enabled:Boolean,select:(Strin
                 if(previous!=null){
                     require(previous.actor==actor)
                     command.put("operation","works").put("revision",previous.revision)
+                    if(cursor!=null)command.put("cursor",cursor)
                 }
                 val response=JSONObject(api.templateCommand(workspace,actor,"orcid",command))
                 require(response.getString("workspace_id")==workspace && response.getString("actor_id")==actor &&
@@ -39,22 +43,40 @@ fun ResearcherWorks(api:NativeApi,workspace:String,enabled:Boolean,select:(Strin
                     return@launch
                 }
                 val current=Link(actor,response.getString("researcher"),response.getInt("revision"))
+                val returnedCursor=if(response.isNull("next_cursor"))null else response.getString("next_cursor")
+                require((returnedCursor==null||(returnedCursor.length<=2048 &&
+                    Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]{43}$").matches(returnedCursor))) &&
+                    (previous!=null||returnedCursor==null))
                 if(previous!=null){
                     require(current==previous)
                     val records=response.getJSONArray("works")
                     require(records.length()<=10)
-                    works=List(records.length()){ index ->
+                    val page=List(records.length()){index->
                         val record=records.getJSONObject(index)
                         val title=record.getString("title")
                         val doi=record.getString("doi")
-                        require(title.length in 1..480&&doi.length in 1..173)
+                        require(title.length in 1..240&&doi.length in 1..173)
                         title to doi
                     }
-                    if(works.isEmpty())notice="No supported public DOI records returned."
+                    if(cursor!=null){
+                        val existing=works.map{it.second.lowercase()}.toSet()
+                        works=works+page.filter{it.second.lowercase() !in existing}
+                    }else works=page
+                    if(page.isEmpty())notice=if(returnedCursor==null)
+                        "No supported public DOI records returned."
+                    else "No supported DOI records on this page. Load the next page."
                 }
+                nextCursor=returnedCursor
                 link=current
             }catch(e:CancellationException){throw e}
-            catch(_:Exception){notice="Could not load researcher information. Refresh the link."}
+            catch(_:APIConflictException){
+                link=null;nextCursor=null;works=emptyList()
+                notice="Public works changed or continuation expired. Refresh researcher identity and request the first page again."
+            }
+            catch(_:Exception){
+                link=null;nextCursor=null
+                notice="Could not continue public works. Refresh researcher identity and request the first page again."
+            }
             finally{busy=false}
         }
     }
@@ -67,10 +89,13 @@ fun ResearcherWorks(api:NativeApi,workspace:String,enabled:Boolean,select:(Strin
     TextButton({load(null)},enabled=ready){Text("Refresh researcher identity")}
     link?.let{row->
         Text(row.researcher)
-        TextButton({load(row)},enabled=ready){Text("Request public DOIs from ORCID")}
+        TextButton({load(row)},enabled=ready){Text("Request first page of up to ten public DOIs")}
         works.forEach{(title,doi)->
             Text(title)
             TextButton({select(doi)},enabled=ready){Text("Select "+doi)}
+        }
+        nextCursor?.let{cursor->
+            TextButton({load(row,cursor)},enabled=ready){Text("Load next page")}
         }
     }
     if(notice.isNotEmpty())Text(notice)
