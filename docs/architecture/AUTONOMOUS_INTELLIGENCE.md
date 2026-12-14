@@ -281,3 +281,5 @@ A structured-v1 request binds the serialized objective, task selection and autho
 ### Private source availability
 
 Knowledge retrieval uses the actor session and optional personal filing filter. The local embedding model can supply the vector query. Only the approved private excerpts appear in Gemini input. The server reconstructs and binds the selection on confirmation. New structured context roots use context-structured-v1. Only the message supplies assignments. PostgreSQL retains compact prefix digests with the queued prompt and checks the referenced private rows at the dispatch barrier. Removing a source after that boundary cannot retract provider input. The existing history retention and forget commands still govern saved copies.
+
+The private retrieval query applies RLS, personal collection membership when selected, ownership, visibility and expiry before ranking. Distinct documents contribute their highest-ranked excerpt first. The shared serialized budget then limits the evidence shown for consent. Artifact delivery uses a different authorization path. A model cannot request, approve or release a transfer on the user's behalf.

@@ -1294,3 +1294,28 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `infra/terraform/local/main.tf`
 - `infra/terraform/local/research.tf`
 - `infra/terraform/local/speech.tf`
+
+## 9b68b58 Expose digest-bound artifact review, independent approval, author release and revocation in Python web
+
+- `apps/core-api/web_ai.py`
+- `apps/core-api/web_library.py`
+- `compose.artifact-delivery.yaml`
+
+## ec3acb6 Define an opt-in Terraform worker for independently approved artifact deliveries with private file mounts
+
+- `infra/terraform/local/README.md`
+- `infra/terraform/local/delivery.tf`
+- `infra/terraform/local/main.tf`
+
+## 80424e4 Rank caller-private text and pgvector hits before limiting context and diversify document excerpts
+
+- `apps/core-api/gemini_context.py`
+- `apps/core-api/offline_api.py`
+- `supabase/migrations/20261214011000_private_context_search.sql`
+
+## c4271fa Interpolate citation and approval settings, TLS authority and destination address in deployment overlays
+
+- `compose.artifact-delivery.yaml`
+- `compose.research.yaml`
+- `infra/terraform/local/delivery.tf`
+- `infra/terraform/local/research.tf`

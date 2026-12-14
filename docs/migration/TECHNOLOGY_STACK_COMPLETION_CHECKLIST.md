@@ -469,3 +469,5 @@ See [the latest integration record](INTEGRATION_IMPLEMENTATION.md#continuation-a
 S4-05, S5-06 and S5-07 include comparable Gemini evidence, explicit task joins and local sibling recovery. S7-02/03/04 include native video extraction, objective consent and capacity readers. S8-01/02/06 add optional private timer telemetry. See [source references and reader order](INTEGRATION_IMPLEMENTATION.md#continuation-after-9b7b6d4). Acceptance remains open.
 
 [Source after e13836a](INTEGRATION_IMPLEMENTATION.md#continuation-after-e13836a) covers private Gemini dispatch, scoped pgvector retrieval, Python media and project interfaces, DataCite grants, native selectors and local TLS. Two further SQL files are prepared through 20261214010000. External acceptance remains open.
+
+[Source after c930df4](INTEGRATION_IMPLEMENTATION.md#continuation-after-c930df4) adds Python approval controls, an opt-in Terraform consumer and private SQL ranking (20261214011000). No acceptance or infrastructure activation is recorded.

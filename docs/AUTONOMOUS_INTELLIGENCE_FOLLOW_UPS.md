@@ -157,3 +157,5 @@ AAI-02/03/05 use explicit ordered work and joins for hosted specialist intake (5
 ### Private context and collaboration
 
 AAI-02/03/05 use only the caller message to schedule structured private objectives. AAI-04/06/07 bind approved private source digests to Gemini work, reject dispatch after revocation, and limit a public DOI grant to one registry. AAI-08 extends local retrieval, private artifacts, marketplace and project boards to the Python UI and collection-scoped Gemini retrieval to browser and native clients. AAI-09 adds opt-in loopback TLS, research and storage configuration. See [changes and migration dependencies](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-e13836a). No acceptance status changes.
+
+AAI-06 and AAI-08 now include private-only ranking before excerpt allocation and Python artifact approvals. AAI-09 includes a separately configured delivery consumer. The [manual checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#resume-checkpoint--2026-12-14) records the next scoped discovery task, evidence limits and unresolved activation conditions.
