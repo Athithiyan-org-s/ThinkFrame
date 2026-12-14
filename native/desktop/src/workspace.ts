@@ -218,14 +218,37 @@ function media(){
     for(const job of view.jobs){
       const node=card(job.route.model+" · "+job.state);
       text(node,job.id+" · expires "+job.expires_at);details(node,"Receipt",job.receipt);
-      if(job.receipt)button(node,"Download private result",async()=>{
+      if(job.receipt)button(node,"Open verified private result",async()=>{
         const row=(await call("workflow",{...base,action:"read",id:job.id})).jobs[0];
         if(row.id!==job.id || row.receipt.sha256!==job.receipt.sha256 || row.data.length>699052)throw Error();
         const bytes=Uint8Array.from(atob(row.data),v=>v.charCodeAt(0));
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
         const suffix=new Map([["image/png","png"],["video/mp4","mp4"],["audio/wav","wav"],["text/plain","txt"]]).get(row.receipt.mime);
         if(!suffix||hash!==row.receipt.sha256||bytes.length!==row.receipt.bytes)throw Error();
-        download(node,row.id+"."+suffix,new Blob([bytes],{type:row.receipt.mime}));
+        const panel=document.createElement("div");node.append(panel);
+        const blob=new Blob([bytes],{type:row.receipt.mime});
+        if(suffix==="txt")text(panel,new TextDecoder("utf-8",{fatal:true}).decode(bytes),"pre");
+        if(suffix==="png"){
+          const image=new Image();image.alt="Private result";
+          image.src="data:image/png;base64,"+row.data;panel.append(image);
+        }
+        if(suffix==="wav"){
+          button(panel,"Play private audio",async()=>{
+            const context=new AudioContext();
+            try{
+              const clip=await context.decodeAudioData(bytes.slice().buffer);
+              if(clip.duration>12||!panel.isConnected)throw Error();
+              const audio=context.createBufferSource();audio.buffer=clip;audio.connect(context.destination);
+              const observer=new MutationObserver(()=>{if(!panel.isConnected)void context.close();});
+              observer.observe(output,{childList:true,subtree:true});
+              audio.onended=()=>{observer.disconnect();if(context.state!=="closed")void context.close();};
+              button(panel,"Stop audio",async()=>{if(context.state!=="closed")audio.stop();});
+              await context.resume();audio.start();
+            }catch{await context.close();throw Error();}
+          });
+        }
+        button(panel,"Download private result",async()=>download(panel,row.id+"."+suffix,blob));
+        button(panel,"Close result",async()=>panel.remove());
       });
       const op=["queued","running"].includes(job.state)?"cancel":"erase";
       button(node,op,async()=>{

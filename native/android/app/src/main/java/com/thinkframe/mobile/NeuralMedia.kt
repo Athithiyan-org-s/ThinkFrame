@@ -17,6 +17,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     val scope=rememberCoroutineScope()
     var history by remember(workspace){mutableStateOf<JSONObject?>(null)}
     var preview by remember(workspace){mutableStateOf<GeneratedPreview?>(null)}
+    var query by remember(workspace){mutableStateOf("")}
     var prompt by remember(workspace){mutableStateOf("")}
     var source by remember(workspace){mutableStateOf("")}
     var seed by remember(workspace){mutableStateOf("0")}
@@ -25,7 +26,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     var erasing by remember(workspace){mutableStateOf<String?>(null)}
     var notice by remember(workspace){mutableStateOf("")}
     val ready=!busy && enabled
-    fun send(action:String,id:String?=null,route:JSONObject?=null,preset:String?=null){
+    fun send(action:String,id:String?=null,route:JSONObject?=null,preset:String?=null,terms:String?=null){
         if(!ready)return
         preview=null;busy=true;erasing=null
         val text=preset?:prompt
@@ -36,6 +37,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                 require(history==null || history?.getString("actor_id")==actor)
                 val body=JSONObject().put("operation","neural_media").put("action",action)
                     .put("consent",action=="submit" || action=="erase")
+                if(terms!=null)body.put("query",terms)
                 var key=id
                 if(route!=null){
                     require(number!=null && number>=0 && pending==null)
@@ -87,10 +89,12 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     Text("Private generation and processing",style=MaterialTheme.typography.titleMedium)
     Text("Offline generation. Results expire within 24 hours.")
     TextButton({send("list")},enabled=ready){Text("Refresh models and jobs")}
+    OutlinedTextField(query,{query=it},enabled=ready,singleLine=true,label={Text("Find prompts, filenames or visual answers")})
+    TextButton({send("list",terms=query.trim())},enabled=ready&&query.isNotBlank()&&query.length<=100){Text("Search retained results")}
     Text(notice)
     history?.let{ view->
         val models=view.getJSONArray("deployments")
-        if(models.length()==0)Text("No approved deployment configured.")
+        if(models.length()==0){if(view.getJSONArray("jobs").length()==0)Text("No matching results or available deployments.")}
         else {
             OutlinedTextField(prompt,{prompt=it},label={Text("Question, prompt or speech text")},singleLine=true,enabled=ready)
             OutlinedTextField(seed,{seed=it},label={Text("Seed")},enabled=ready)
@@ -133,7 +137,11 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
             Text("Attempt "+j.getInt("attempt")+" · Expires "+j.getString("expires_at"))
             if(!j.isNull("error"))Text(j.getString("error"))
             if(!j.isNull("receipt")){
-                Text(j.getJSONObject("receipt").getString("sha256"))
+                val receipt=j.getJSONObject("receipt")
+                if(!receipt.isNull("operation"))Text(receipt.getString("operation"))
+                Text("Output "+receipt.getString("sha256"))
+                if(!receipt.isNull("source_sha256"))Text("Input "+receipt.getString("source_sha256"))
+                if(!receipt.isNull("source_token"))Text("Source version "+receipt.getString("source_token"))
                 TextButton({send("read",id)},enabled=ready){Text("Load private result")}
             }
             if(j.getString("state") in listOf("queued","running")){

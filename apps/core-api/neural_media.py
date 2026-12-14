@@ -194,9 +194,9 @@ async def execute_neural(body,upstream,headers,actor):
             "p_workspace":str(body.workspace_id),"p_query":body.query},list[NeuralJob])
     else:
         jobs=await rpc(upstream,headers,"neural_jobs",{
-        "p_workspace":str(body.workspace_id),"p_id":str(body.id) if body.id else None,
-        "p_action":body.action,"p_source":body.source,"p_prompt":body.prompt,"p_seed":body.seed,"p_consent":body.consent,
-        "p_route":body.route.model_dump() if body.route else None},list[NeuralJob])
+            "p_workspace":str(body.workspace_id),"p_id":str(body.id) if body.id else None,
+            "p_action":body.action,"p_source":body.source,"p_prompt":body.prompt,"p_seed":body.seed,"p_consent":body.consent,
+            "p_route":body.route.model_dump() if body.route else None},list[NeuralJob])
     if (len(jobs)>20 or any(row.workspace_id!=body.workspace_id or row.actor_id!=actor or
         (row.data is not None)!=(body.action=="read" and row.state=="succeeded") for row in jobs)
         or (body.action in ("read","submit") and (len(jobs)!=1 or jobs[0].id!=body.id))):

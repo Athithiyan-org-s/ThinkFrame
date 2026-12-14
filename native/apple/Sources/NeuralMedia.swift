@@ -12,6 +12,7 @@ private struct NeuralSnapshot:Decodable {
     struct Receipt:Decodable {
         let bytes,seed:Int
         let mime,sha256,model_digest,revision,device:String
+        let operation,source_sha256,source_token:String?
     }
     struct Job:Decodable,Identifiable {
         let id,workspace_id,actor_id:UUID
@@ -32,6 +33,7 @@ struct NeuralMedia:View {
     let export:(Data,String)->Void
     let upload:(Data,String)->Void
     @State private var history:NeuralSnapshot?
+    @State private var query=""
     @State private var prompt=""
     @State private var source=""
     @State private var seed="0"
@@ -45,9 +47,12 @@ struct NeuralMedia:View {
         Section("Private generation and processing"){
             Text("Offline generation. Results expire within 24 hours.")
             Button("Refresh models and jobs"){send("list")}
+            TextField("Find prompts, filenames or visual answers",text:$query)
+            Button("Search retained results"){send("list",query:query)}
+                .disabled(query.isEmpty || query.count>100)
             Text(notice)
             if let current=history {
-                if current.deployments.isEmpty { Text("No authorized deployment configured.") }
+                if current.deployments.isEmpty { if current.jobs.isEmpty { Text("No matching results or available deployments.") } }
                 else {
                     TextField("Question, prompt or speech text",text:$prompt)
                     TextField("Seed",text:$seed)
@@ -83,7 +88,10 @@ struct NeuralMedia:View {
                         Text("Seed \(job.seed) · Attempt \(job.attempt) · Expires \(job.expires_at)")
                         if let error=job.error { Text(error) }
                         if let r=job.receipt {
-                            Text(r.sha256).font(.caption)
+                            if let operation=r.operation {Text(operation)}
+                            Text("Output "+r.sha256).font(.caption)
+                            if let digest=r.source_sha256 {Text("Input "+digest).font(.caption)}
+                            if let token=r.source_token {Text("Source version "+token).font(.caption)}
                             Button("Load private result"){send("read",id:job.id)}
                         }
                         if ["queued","running"].contains(job.state){
@@ -106,7 +114,7 @@ struct NeuralMedia:View {
         }.disabled(busy).onDisappear{preview=nil}
     }
 
-    private func send(_ action:String,id:UUID?=nil,route:NeuralSnapshot.Route?=nil,preset:String?=nil){
+    private func send(_ action:String,id:UUID?=nil,route:NeuralSnapshot.Route?=nil,preset:String?=nil,query:String?=nil){
         guard !busy else{return}
         busy=true;preview=nil;erase=nil
         let value=preset ?? prompt,number=preset == nil ? Int(seed) : 0
@@ -116,6 +124,7 @@ struct NeuralMedia:View {
                 let actor=try await api.approvalIdentity()
                 guard history==nil || history?.actor_id==actor else{throw APIError.denied}
                 var command:[String:Any]=["operation":"neural_media","action":action,"consent":["submit","erase"].contains(action)]
+                if let query {command["query"]=query}
                 var key=id
                 if let route {
                     guard let number,(0...2147483647).contains(number),pending==nil else{throw APIError.invalidResponse}
