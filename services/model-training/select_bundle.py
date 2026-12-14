@@ -27,11 +27,10 @@ def safe_path(path):
     return raw
 
 
-def profile(inventory, digest, model, device):
-    if set(inventory) != {"profiles"} or not isinstance(inventory["profiles"], list) or not 1 <= len(inventory["profiles"]) <= 32:
+def registered_profiles(inventory):
+    if set(inventory) != {"profiles"} or not isinstance(inventory["profiles"], list) or len(inventory["profiles"]) > 32:
         raise ValueError("Invalid approved inventory")
-    seen = set()
-    selected = None
+    seen = {}
     for row in inventory["profiles"]:
         if not isinstance(row, dict) or set(row) != {"name","revision","engine","digest","devices","max_output","workspaces"}:
             raise ValueError("Invalid inventory profile")
@@ -46,9 +45,12 @@ def profile(inventory, digest, model, device):
                 or not all(isinstance(w,str) and str(UUID(w))==w for w in row["workspaces"])
                 or len(set(row["workspaces"]))!=len(row["workspaces"])):
             raise ValueError("Invalid inventory scope")
-        seen.add(row["digest"])
-        if row["digest"]==digest:
-            selected=row
+        seen[row["digest"]]=row
+    return seen
+
+
+def profile(inventory, digest, model, device):
+    selected=registered_profiles(inventory).get(digest)
     if (selected is None or selected["engine"]!="transformers" or selected["revision"]!=model["revision"]
             or device not in selected["devices"]):
         raise ValueError("Bundle not registered for this device")
@@ -67,6 +69,26 @@ def verify_bundle(bundle, digest):
     serving_metadata(model_dir,model["artifacts"])
     return model
 
+
+def write_handoff(output, filename, document, receipt_name, receipt):
+    # No overwrites, no partial valid handoff, no copied secrets.
+    safe_path(output)
+    if output.exists() or output.is_symlink() or not output.parent.is_dir():
+        raise ValueError("New private handoff directory required")
+    output.mkdir(mode=0o700,exist_ok=False)
+    receipt_bytes=json.dumps(receipt,sort_keys=True,indent=2,allow_nan=False).encode("utf-8")+b"\n"
+    for name,data in ((filename,document),(".receipt.pending",receipt_bytes)):
+        fd=os.open(output/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    (output/".receipt.pending").rename(output/receipt_name)
+    directory=os.open(output,os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 def select(args):
     if args.current_sha256==args.target_sha256 or args.current_bundle==args.target_bundle:
@@ -108,29 +130,12 @@ def select(args):
     if args.device=="cuda":
         environment["THINKFRAME_LOCAL_GPU_UUID"]=identity
         environment["THINKFRAME_LOCAL_GPU_ID"]=identity
-    # No overwrites, no partial valid handoff, no copied secrets.
-    safe_path(args.output)
-    if args.output.exists() or args.output.is_symlink() or not args.output.parent.is_dir():
-        raise ValueError("New private handoff directory required")
-    args.output.mkdir(mode=0o700,exist_ok=False)
     env_bytes="".join(k+"="+v+"\n" for k,v in sorted(environment.items())).encode("ascii")
     receipt={**expected,"approval_sha256":args.approval_sha256,
         "environment_sha256":hashlib.sha256(env_bytes).hexdigest(),
         "target_revision":target["revision"],"target_workspaces":sorted(new["workspaces"]),
         "target_max_output":new["max_output"],"activated":False}
-    receipt_bytes=json.dumps(receipt,sort_keys=True,indent=2,allow_nan=False).encode("utf-8")+b"\n"
-    for name,data in (("selection.env",env_bytes),(".receipt.pending",receipt_bytes)):
-        fd=os.open(args.output/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-        with os.fdopen(fd,"wb") as stream:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-    (args.output/".receipt.pending").rename(args.output/"selection-receipt.json")
-    directory=os.open(args.output,os.O_RDONLY|os.O_DIRECTORY)
-    try:
-        os.fsync(directory)
-    finally:
-        os.close(directory)
+    write_handoff(args.output,"selection.env",env_bytes,"selection-receipt.json",receipt)
     print("Reviewed selection handoff created; no model activated.")
 
 

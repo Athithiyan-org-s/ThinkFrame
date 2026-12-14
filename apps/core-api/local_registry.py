@@ -34,7 +34,7 @@ class Grant(Profile):
 
 class Inventory(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    profiles: list[Grant] = Field(min_length=1,max_length=32)
+    profiles: list[Grant] = Field(max_length=32)  # Empty pinned inventory retires all deployments.
 
     @model_validator(mode="after")
     def distinct(self):
