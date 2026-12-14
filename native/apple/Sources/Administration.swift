@@ -14,6 +14,8 @@ struct Administration: View {
     @State private var second=""
     @State private var enabled=false
     @State private var confirm=false
+    @State private var rules=Set<JobRule>()
+    @State private var statement:InternalReport?
 
     var body:some View {
         Form {
@@ -30,16 +32,17 @@ struct Administration: View {
                     ShareLink(item:report){Text("Export private report")}
                 }
             }
-            if revision != nil && panel != "Roles" {
+            if revision != nil {
                 Section("Owner controls"){
                     if panel=="Statements" {
+                        if let statement {StatementTools(report:statement){ send(true,record:$0) }}
                         Text("Reporting uses verified free usage. This control grants no paid access.")
-                    } else {
+                    } else if panel=="Roles" {JobRestrictions(rules:$rules)} else {
                         Text("Blank removes this ceiling. Zero blocks new durable jobs. Existing jobs keep their current state.")
                         TextField(panel=="Daily" ? "Jobs per day":"Jobs per month",text:$first)
                         if panel=="Capacity" { TextField("Jobs per member per day",text:$second) }
                     }
-                    Button(panel=="Statements" ? (enabled ? "Disable free reporting":"Enable free reporting"):"Save limits"){
+                    Button(panel=="Statements" ? (enabled ? "Disable free reporting":"Enable free reporting"):(panel=="Roles" ? "Save restrictions":"Save limits")){
                         confirm=true
                     }.alert("Apply changes to this workspace?",isPresented:$confirm){
                         Button("Confirm"){ send(true) }
@@ -51,14 +54,14 @@ struct Administration: View {
     }
 
     private func clear(){
-        message="";report="";rows=[];revision=nil;first="";second="";enabled=false
+        message="";report="";rows=[];revision=nil;statement=nil;rules=[];first="";second="";enabled=false
     }
     private func limit(_ text:String,_ maximum:Int)throws->Any{
         if text.isEmpty{return NSNull()}
         guard let n=Int(text),String(n)==text,(0...maximum).contains(n) else{throw APIError.configuration}
         return n
     }
-    private func send(_ edit:Bool){
+    private func send(_ edit:Bool, record:[String:Any]?=nil){
         guard !busy else{return}
         busy=true
         Task { @MainActor in
@@ -77,7 +80,11 @@ struct Administration: View {
                     case "Capacity":
                         cmd["monthly"]=try limit(first,3100000)
                         cmd["member_daily"]=try limit(second,100000)
-                    case "Statements": cmd["enabled"] = !enabled
+                    case "Roles":
+                        cmd["restrictions"]=JobRule.all.filter{rules.contains($0)}.map{["role":$0.role,"kind":$0.kind]}
+                    case "Statements":
+                        if let record {cmd.merge(record){old,_ in old}}
+                        else {cmd["enabled"] = !enabled}
                     default: throw APIError.denied
                     }
                 }
@@ -85,7 +92,8 @@ struct Administration: View {
                 guard let raw=try JSONSerialization.jsonObject(with:data) as? [String:Any],
                       raw["workspace_id"] as? String==workspace.uuidString.lowercased(),
                       let version=raw["revision"] as? Int, version>=0,let canEdit=raw["can_edit"] as? Bool,
-                      !edit || version==(revision ?? -2)+1 else{throw APIError.invalidResponse}
+                      !edit || version==(revision ?? -2)+(record==nil ? 1:0),
+                      try await api.approvalIdentity()==user else{throw APIError.invalidResponse}
                 clear()
                 if canEdit {revision=version}
                 func value(_ item:[String:Any],_ name:String)->String{
@@ -108,10 +116,16 @@ struct Administration: View {
                         rows.append(value(item,"role")+" · "+value(item,"calls")+" calls · "+value(item,"outputs")+" output tokens")
                     }
                 case "Roles":
+                    guard let restrictions=raw["restrictions"] as? [[String:Any]] else{throw APIError.invalidResponse}
+                    for item in restrictions {
+                        let rule=JobRule(role:value(item,"role"),kind:value(item,"kind"))
+                        guard JobRule.all.contains(rule),rules.insert(rule).inserted else{throw APIError.invalidResponse}
+                    }
                     rows=records("restrictions").map{value($0,"role")+" cannot queue "+value($0,"kind")}
                     if rows.isEmpty{rows=["No extra role restrictions."]}
                 default:
                     guard let active=raw["enabled"] as? Bool else{throw APIError.invalidResponse}
+                    statement=try JSONDecoder().decode(InternalReport.self,from:data)
                     enabled=active
                     rows=[enabled ? "Free reporting active":"Free reporting off"]
                     for item in records("statements"){
@@ -124,6 +138,7 @@ struct Administration: View {
                         rows.append(value(item,"plan_name")+" · "+value(item,"seats")+" seats · nothing due")
                     }
                 }
+                if edit {message="Workspace changes saved."}
                 report=String(decoding:try JSONSerialization.data(withJSONObject:raw,options:[.prettyPrinted,.sortedKeys]),as:UTF8.self)
             }catch{
                 clear();message="Report or change unconfirmed. Reload to check access, ceilings and revision."

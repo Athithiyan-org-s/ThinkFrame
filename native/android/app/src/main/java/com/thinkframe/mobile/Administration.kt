@@ -34,10 +34,13 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
     var enabled by remember{mutableStateOf(false)}
     var confirm by remember{mutableStateOf(false)}
     var expanded by remember{mutableStateOf(false)}
+    var rules by remember{mutableStateOf(emptySet<Rule>())}
+    var statements by remember{mutableStateOf<JSONObject?>(null)}
     fun clear(){
+        rules=emptySet();statements=null
         notice="";revision=null;report="";rows=emptyList();first="";second="";enabled=false;expanded=false
     }
-    fun send(edit:Boolean){
+    fun send(edit:Boolean,record:JSONObject?=null){
         if(busy)return
         busy=true
         scope.launch{
@@ -45,20 +48,22 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
                 val user=api.approvalIdentity()
                 require(actor==null||actor==user)
                 actor=user
-                val cmd=JSONObject()
+                val cmd=record?:JSONObject()
                 if(panel=="Roles"||panel=="Capacity")cmd.put("scope",panel.lowercase())
                 if(edit){
                     cmd.put("revision",checkNotNull(revision))
                     when(panel){
                         "Daily"->cmd.put("daily_jobs",ceiling(first,100000))
                         "Capacity"->cmd.put("monthly",ceiling(first,3100000)).put("member_daily",ceiling(second,100000))
-                        "Statements"->cmd.put("enabled",!enabled)
+                        "Statements"->{if(record==null)cmd.put("enabled",!enabled)}
+                        "Roles"->cmd.put("restrictions",encodeRules(rules))
                         else->error("Invalid panel")
                     }
                 }
                 val data=JSONObject(api.templateCommand(workspace,user,if(panel=="Statements")"statements" else "limits",cmd))
                 val version=data.getInt("revision")
-                require(data.getString("workspace_id")==workspace&&version>=0&&(!edit||version==checkNotNull(revision)+1))
+                require(data.getString("workspace_id")==workspace&&version>=0&&(!edit||version==checkNotNull(revision)+(if(record==null)1 else 0)))
+                require(api.approvalIdentity()==user)
                 clear()
                 if(data.getBoolean("can_edit"))revision=version
                 fun number(name:String)=if(data.isNull(name))"" else data.getInt(name).toString()
@@ -79,10 +84,14 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
                         listOf("Month admissions · "+data.getInt("month_admitted"),"Peak member · "+data.getInt("peak_member"))+
                             values("roles").map{it.getString("role")+" · "+it.getLong("calls")+" calls · "+it.getLong("outputs")+" output tokens"}
                     }
-                    "Roles"->values("restrictions").map{it.getString("role")+" cannot queue "+it.getString("kind")}
-                        .ifEmpty{listOf("No extra role restrictions.")}
+                    "Roles"->{
+                        rules=restrictions(values("restrictions"))
+                        rules.map{it.role+" cannot queue "+it.kind}.ifEmpty{listOf("No extra role restrictions.")}
+                    }
                     else->{
                         enabled=data.getBoolean("enabled")
+                        require(data.getJSONArray("documents").length()<=120)
+                        statements=data
                         listOf(if(enabled)"Free reporting active" else "Free reporting off")+
                             values("statements").map{
                                 require(it.getString("cost_status")=="zero_verified")
@@ -94,6 +103,7 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
                     }
                 }
                 report=data.toString(2)
+                if(edit)notice="Workspace changes saved."
             }catch(e:CancellationException){throw e}
             catch(_:Exception){clear();notice="Report or change unconfirmed. Reload to check access, ceilings and revision."}
             finally{busy=false}
@@ -118,15 +128,18 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
         }
         items(rows){Text(it)}
         item{
-            if(revision!=null&&panel!="Roles"){
-                if(panel=="Statements")Text("Reporting uses verified free usage. This control grants no paid access.")
+            if(revision!=null){
+                if(panel=="Statements"){
+                    Text("Reporting uses verified free usage. This control grants no paid access.")
+                    statements?.let{data->key(data){StatementTools(data,!busy){send(true,it)}}}
+                }else if(panel=="Roles")JobRestrictions(rules,!busy){rules=it}
                 else {
                     Text("Blank removes a ceiling. Zero blocks new durable jobs. Existing jobs keep their state.")
                     OutlinedTextField(first,{first=it},enabled=!busy,label={Text(if(panel=="Daily")"Jobs per day" else "Jobs per month")})
                     if(panel=="Capacity")OutlinedTextField(second,{second=it},enabled=!busy,label={Text("Jobs per member per day")})
                 }
                 Button({confirm=true},enabled=!busy){
-                    Text(if(panel=="Statements"){if(enabled)"Disable free reporting" else "Enable free reporting"}else "Save limits")
+                    Text(if(panel=="Statements"){if(enabled)"Disable free reporting" else "Enable free reporting"}else if(panel=="Roles")"Save restrictions" else "Save limits")
                 }
             }
             if(report.isNotBlank()){
