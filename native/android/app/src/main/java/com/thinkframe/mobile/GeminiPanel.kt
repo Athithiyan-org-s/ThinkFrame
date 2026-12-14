@@ -313,6 +313,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                         entry.receipt?.let{Text("Receipt "+it)}
                         entry.output?.let{Text("$it verified output tokens")}
                     }
+                    if(workspace.role!="viewer")RetainedSynthesis(api,view,!busy)
                     if(view.rootStatus=="retained")OutlinedButton({openObjective(view.root)},enabled=!busy){Text("Open retained root")}
                     OutlinedButton({forgetGroup=true},enabled=!busy&&view.deletable){Text("Forget retained objective group")}
                 }

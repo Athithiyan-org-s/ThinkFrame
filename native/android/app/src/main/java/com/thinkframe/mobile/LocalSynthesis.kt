@@ -10,7 +10,8 @@ import kotlinx.coroutines.launch
 data class EvidencePreview(val id:String,val prompt:String,val digest:String)
 
 @Composable
-fun LocalSynthesis(api:NativeApi,workspace:String,rows:List<GeminiRun>,enabled:Boolean) {
+fun LocalSynthesis(api:NativeApi,workspace:String,rows:List<GeminiRun>,enabled:Boolean,
+                   retained:RetainedObjective?=null,retainedIDs:List<String> = emptyList()) {
     val scope=rememberCoroutineScope()
     var goal by remember{mutableStateOf("Compare these answers and explain differences. Cite the source IDs.")}
     var preview by remember{mutableStateOf<EvidencePreview?>(null)}
@@ -26,7 +27,8 @@ fun LocalSynthesis(api:NativeApi,workspace:String,rows:List<GeminiRun>,enabled:B
         busy=true;notice=""
         scope.launch{
             try{
-                val value=api.transferEvidence(workspace,rows,goal,id,current)
+                val value=if(retained==null)api.transferEvidence(workspace,rows,goal,id,current)
+                    else api.transferRetainedEvidence(workspace,retained,retainedIDs,goal,id,current)
                 if(current==null)preview=value
                 else {saved=true;notice="Saved in local team runs · "+id}
             }catch(e:CancellationException){throw e}
@@ -37,4 +39,18 @@ fun LocalSynthesis(api:NativeApi,workspace:String,rows:List<GeminiRun>,enabled:B
         Text(if(preview==null)"Preview exact excerpts" else "Authorize this copy and queue local analysis")
     }
     if(notice.isNotEmpty())Text(notice)
+}
+
+@Composable
+fun RetainedSynthesis(api:NativeApi,group:RetainedObjective,enabled:Boolean){
+    var selected by remember(group.root,group.entries){mutableStateOf(emptyList<String>())}
+    Text("Start a new local objective with up to three verified retained answers. No expired prompt is restored or hosted request replayed.")
+    group.entries.filter{it.answerState=="available"&&it.receipt!=null}.forEach{entry->
+        FilterChip(selected.contains(entry.id),{
+            selected=if(entry.id in selected)selected-entry.id else if(selected.size<3)selected+entry.id else selected
+        },{Text(entry.node+" · "+entry.id)},enabled=enabled&&(selected.size<3||entry.id in selected))
+    }
+    if(selected.isNotEmpty())key(group.root,selected){
+        LocalSynthesis(api,group.workspace,emptyList(),enabled,group,selected)
+    }
 }

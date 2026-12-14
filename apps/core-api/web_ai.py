@@ -1885,12 +1885,76 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             +(' · receipt '+e(item['receipt_id']) if item.get('receipt_id') else '')
             +(' · '+e(item['released_output_tokens'])+' verified output tokens' if item.get('released_output_tokens') else '')
             for item in entries])
+        eligible=[item for item in entries if item['answer_state']=='available' and item.get('receipt_id')]
+        if eligible and durable_local_available() and row['role']!='viewer':
+            fields=hidden('id',str(uuid4()))+area('New local objective','objective',400)
+            for index in range(3):
+                fields+=('<label>Evidence '+str(index+1)+'<select name="source'+str(index+1)+'"'+
+                    (' required' if index==0 else '')+'><option value="">Select retained answer</option>'+
+                    ''.join('<option value="'+e(item['id'])+'">'+e(item['node']+' · '+item['id'])+'</option>' for item in eligible)+
+                    '</select></label>')
+            content+='<h2>New local objective</h2><p>Choose up to three retained verified answers. No hosted request is replayed. Review the exact local copy before consenting.</p>'
+            content+=action(request,workspace_path(workspace,'gemini-objective-recovery/'+identifier+'/preview'),fields,'Preview local evidence')
         if all(item['state'] in ('succeeded','failed','cancelled') and item['answer_state']!='accounting_pending' for item in entries):
             content+=action(request,workspace_path(workspace,'gemini-objective-recovery/'+identifier+'/forget'),
                 hidden('ids',','.join(item['id'] for item in entries))
                 +confirm('Permanently remove these displayed retained requests. Accounting and audit evidence remain.'),
                 'Forget retained objective group')
         return ui(request,'Retained objective activity',content+link(workspace_path(workspace,'gemini-chat'),'Return to Gemini chat'),row=row)
+
+    @app.post('/app/workspaces/{workspace_id}/gemini-objective-recovery/{root_id}/preview')
+    @app.post('/app/workspaces/{workspace_id}/gemini-objective-recovery/{root_id}/recover')
+    async def gemini_recovery_copy(request: Request,workspace_id: UUID,root_id: UUID):
+        if not gemini_chat_enabled() or not durable_local_available():
+            raise HTTPException(404,'Local recovery unavailable')
+        session,row=await access(request,workspace_id)
+        if row['role']=='viewer':
+            raise HTTPException(403,'Forbidden')
+        values=await read_form(request)
+        workspace,root=str(workspace_id),str(root_id)
+        final=request.url.path.endswith('/recover')
+        if final:
+            exact(values,'id','objective','sources','digest','confirm')
+            if values['confirm']!='yes' or not re.fullmatch('[0-9a-f]{64}',values['digest']):
+                invalid()
+            ids=[uid(item) for item in values['sources'].split(',')]
+        else:
+            exact(values,'id','objective','source1','source2','source3')
+            ids=[uid(values[key]) for key in ('source1','source2','source3') if values[key]]
+        identifier,goal=uid(values['id']),text(values['objective'],400)
+        if not 1<=len(ids)<=3 or len(set(ids))!=len(ids):
+            invalid()
+        _,entries=await retained_objective(session,workspace,root)
+        eligible={item['id']:item['receipt_id'] for item in entries if item['answer_state']=='available' and item.get('receipt_id')}
+        if not set(ids)<=eligible.keys():
+            raise HTTPException(409,'Retained receipt unavailable')
+        result=record(await invoke(session,'POST','/v1/local/runs',{
+            'operation':'released_evidence' if final else 'evidence_preview','id':identifier,
+            'workspace_id':workspace,'recovery_root':root,'sources':ids,'objective':goal,'consent':final,
+            **({'digest':values['digest']} if final else {})}))
+        if (result.get('workspace_id'),result.get('actor_id'),result.get('id'))!=(workspace,str(session.user_id),identifier):
+            bad_core()
+        prompt=result.get('prompt')
+        if not isinstance(prompt,str) or len(prompt.encode())>2000:
+            bad_core()
+        evidence=record(json.loads(prompt))
+        if (evidence.get('objective'),evidence.get('recovery_root'))!=(goal,root):
+            bad_core()
+        refs=rows(evidence.get('sources'),3)
+        if [item.get('id') for item in refs]!=ids or any(item.get('receipt_id')!=eligible[item['id']] for item in refs):
+            bad_core()
+        if final:
+            if result.get('kind')!='local_chat' or result.get('mode')!='team' or result.get('max_output')!=512:
+                bad_core()
+            return redirect(workspace_path(workspace,'local-runs/'+identifier))
+        digest=result.get('digest')
+        if not isinstance(digest,str) or not re.fullmatch('[0-9a-f]{64}',digest):
+            bad_core()
+        content='<p>The separately saved copy has local retention and is not deleted automatically with the hosted source. No data is sent to Gemini.</p><pre>'+e(prompt)+'</pre>'
+        content+=action(request,workspace_path(workspace,'gemini-objective-recovery/'+root+'/recover'),
+            hidden('id',identifier)+hidden('objective',goal)+hidden('sources',','.join(ids))+hidden('digest',digest)
+            +confirm('Authorize this exact copy and a new local team run'),'Queue local recovery')
+        return ui(request,'Review retained evidence',content,row=row)
 
     @app.post('/app/workspaces/{workspace_id}/gemini-objective-recovery/{root_id}/forget')
     async def gemini_recovery_forget(request: Request,workspace_id: UUID,root_id: UUID):

@@ -294,6 +294,38 @@ class NativeApi(context: Context) {
         }
     }
 
+    suspend fun transferRetainedEvidence(workspace:String,group:RetainedObjective,ids:List<String>,goal:String,id:String,
+                                         preview:EvidencePreview?):EvidencePreview=withContext(Dispatchers.IO){
+        mutex.withLock{
+            val eligible=group.entries.filter{it.answerState=="available"&&it.receipt!=null}.associateBy{it.id}
+            require(group.workspace==workspace&&ids.size in 1..3&&ids.distinct().size==ids.size&&ids.all{it in eligible})
+            val body=JSONObject().put("operation",if(preview==null)"evidence_preview" else "released_evidence")
+                .put("id",id).put("sources",JSONArray(ids)).put("recovery_root",group.root)
+                .put("objective",goal).put("consent",preview!=null)
+            if(preview!=null)body.put("digest",preview.digest)
+            val result=JSONObject(localRunRequest(workspace,body))
+            require(result.getString("actor_id")==group.actor&&result.getString("id")==id&&result.getString("workspace_id")==workspace)
+            if(preview!=null){
+                val job=decodeLocalRun(result,workspace)
+                require(job.mode=="team"&&job.prompt==preview.prompt)
+                preview
+            }else{
+                val prompt=result.getString("prompt")
+                val digest=result.getString("digest")
+                val info=JSONObject(prompt)
+                val sources=info.getJSONArray("sources")
+                require(digest.matches(Regex("[0-9a-f]{64}"))&&info.getString("objective")==goal&&
+                    info.getString("recovery_root")==group.root&&sources.length()==ids.size)
+                ids.forEachIndexed{index,sourceId->
+                    val item=sources.getJSONObject(index)
+                    require(item.getString("id")==sourceId&&item.getString("receipt_id")==eligible.getValue(sourceId).receipt&&
+                        item.getString("excerpt").isNotBlank())
+                }
+                EvidencePreview(id,prompt,digest)
+            }
+        }
+    }
+
     private fun decodeLocalRun(row: JSONObject, workspace: String): LocalRun {
         val id=UUID.fromString(row.getString("id")).toString()
         require(row.getString("resource_id")==id && row.getString("workspace_id")==workspace && row.getString("kind")=="local_chat")

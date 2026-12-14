@@ -683,6 +683,17 @@ actor NativeAPI {
         return try await localRunRequest(workspace:workspace,values:values)
     }
 
+    func transferRetainedEvidence(workspace:UUID,group:RetainedGeminiObjective,ids:[UUID],goal:String,id:UUID,preview:EvidencePreview?) async throws ->Data {
+        let eligible=Set(group.entries.filter{$0.answer_state=="available" && $0.receipt_id != nil}.map(\.id))
+        guard group.workspace_id==workspace, (1...3).contains(ids.count),
+              Set(ids).count==ids.count, Set(ids).isSubset(of:eligible) else {throw APIError.invalidResponse}
+        var values:[String:Any]=["operation":preview==nil ? "evidence_preview":"released_evidence",
+            "id":id.uuidString.lowercased(),"sources":ids.map{$0.uuidString.lowercased()},
+            "recovery_root":group.root_id.uuidString.lowercased(),"objective":goal,"consent":preview != nil]
+        if let preview { values["digest"]=preview.digest }
+        return try await localRunRequest(workspace:workspace,values:values)
+    }
+
     func localRuns(workspace: UUID) async throws -> [LocalRun] {
         let data = try await localRunRequest(workspace: workspace, values: ["operation":"list"])
         let values = try JSONDecoder().decode([LocalRun].self, from: data)

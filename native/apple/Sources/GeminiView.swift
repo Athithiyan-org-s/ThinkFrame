@@ -247,6 +247,10 @@ struct GeminiView: View {
                         if let receipt=row.receipt_id { Text("Receipt "+receipt.uuidString).font(.caption) }
                         if let tokens=row.released_output_tokens { Text("\(tokens) verified output tokens").font(.caption) }
                     }
+                    if membership.role != "viewer" {
+                        RetainedSynthesis(api:api,group:view).id(view.root_id.uuidString+view.entries.map{$0.id.uuidString+($0.receipt_id?.uuidString ?? "")}.joined())
+                            .disabled(busy)
+                    }
                     if view.root_status=="retained" {
                         Button("Open retained root") {Task {await openObjective(view.root_id)}}.disabled(busy)
                     }
