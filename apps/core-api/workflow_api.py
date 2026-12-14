@@ -180,7 +180,11 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                             or body.action in ("submit","read") and (len(rows)!=1 or rows[0].id!=body.id)):
                         raise HTTPException(502,"Invalid media render scope")
                     if body.action=="submit":
+                        if rows[0].mime!=("image/bmp" if body.design.kind=="graphic" else "audio/wav"):
+                            raise HTTPException(502,"Invalid media render type")
                         await signal_job()
+                    if body.action=="read" and rows[0].state=="succeeded" and rows[0].artifact is None:
+                        raise HTTPException(502,"Missing retained artifact")
                     return rows
                 if isinstance(body, SpeechCommand):
                     if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")!="true":

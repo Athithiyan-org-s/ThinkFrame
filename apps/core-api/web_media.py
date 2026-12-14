@@ -9,6 +9,8 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException, Request, Response
 
 from web_account import CallerAPI
+from media_render_contracts import DESIGN, RenderRow
+from pydantic import ValidationError
 from web_ai import (bad_core, choice, confirm, e, enabled, exact, invalid, link,
                     rows, text, uid, STATES, TERMINAL)
 from web_auth import CSRF_COOKIE, valid_id, web_origin
@@ -81,8 +83,82 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 content += action(request,path+"/submit",reference+hidden("id",str(uuid4()))+
                     confirm("Let the local speech worker read this audio and retain its transcript for up to 24 hours"),"Transcribe")
             content += action(request,path+"/delete",reference+confirm("Permanently delete this file"),"Delete file")+"</article>"
+        content += "<h2>Background renders</h2>"+link(path+"/renders","Open private background renders")
         content += "<h2>Transcripts</h2>"+link(path+"/speech","Open private speech history")
         return ui(request,"Private media",content,row=row)
+
+    async def render_call(session, workspace, operation, **body):
+        if not available():
+            raise HTTPException(404,"Private rendering is disabled")
+        result = rows(await invoke(session,"POST","/v1/workflows",{
+            "operation":"media_render","workspace_id":workspace,"action":operation,**body},array=True),20)
+        try:
+            jobs=[RenderRow.model_validate(item) for item in result]
+        except ValidationError:
+            bad_core()
+        if (len({job.id for job in jobs})!=len(jobs)
+                or any(str(job.workspace_id)!=workspace or str(job.actor_id)!=str(session.user_id)
+                       or (operation!="read" and job.artifact is not None) for job in jobs)):
+            bad_core()
+        if operation in ("submit","read") and (len(jobs)!=1 or str(jobs[0].id)!=body["id"]):
+            bad_core()
+        return jobs
+
+    @app.get("/app/workspaces/{workspace_id}/media/renders")
+    async def render_history(request: Request, workspace_id: UUID):
+        session,row=await access(request,workspace_id)
+        workspace=str(workspace_id)
+        path=f"/app/workspaces/{workspace}/media/renders"
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private rendering unavailable")
+        jobs=await render_call(session,workspace,"list")
+        preset='{"kind":"graphic","palette":[[20,25,40],[240,170,60]],"shapes":[{"kind":"oval","x":24,"y":24,"w":80,"h":80,"color":1}]}'
+        melody='{"kind":"melody","duration_ms":1000,"notes":[{"start_ms":0,"length_ms":450,"frequency_hz":440,"gain":600}]}'
+        content=link(path.rsplit("/",1)[0],"Private files")+" · "+link(path,"Refresh renders")
+        content+="<p>Local procedural graphics (128 × 128 BMP) and melodies (up to two seconds of PCM WAV). Designs and results expire after 24 hours. No hosted call.</p>"
+        content+="<p>Melody example:</p><pre>"+e(melody)+"</pre>"
+        content+=action(request,path+"/submit",hidden("id",str(uuid4()))+
+            '<label>Reviewed design JSON<textarea name="design" rows="10" maxlength="8192" required>'+e(preset)+'</textarea></label>'+
+            confirm("Authorize this exact design and retain the result privately for up to 24 hours"),"Submit render")
+        for job in jobs:
+            content+="<article><h2>"+e(job.state)+" · "+e(job.mime)+"</h2><p>"+e(str(job.id))+" · Expires "+e(str(job.expires_at))+"</p>"
+            if job.state=="succeeded":
+                content+=action(request,path+"/read",hidden("id",str(job.id)),"Download verified artifact")
+            operation="erase" if job.state in TERMINAL else "cancel"
+            content+=action(request,path+"/"+operation,hidden("id",str(job.id))+confirm(),
+                "Erase design and artifact" if operation=="erase" else "Request cancellation")+"</article>"
+        return ui(request,"Private background renders",content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/media/renders/{operation}")
+    async def render_action(request: Request, workspace_id: UUID, operation: str):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private rendering unavailable")
+        operation=choice(operation,("submit","read","cancel","erase"))
+        values=await read_form(request)
+        if operation!="read" and values.pop("confirm",None)!="yes":
+            invalid()
+        exact(values,"id",*(["design"] if operation=="submit" else []))
+        workspace=str(workspace_id)
+        job_id=uid(values["id"])
+        body={"id":job_id}
+        if operation=="submit":
+            try:
+                body["design"]=DESIGN.validate_json(text(values["design"],8192)).model_dump(mode="json")
+            except ValidationError:
+                invalid()
+        if operation in ("submit","erase"):
+            body["consent"]=True
+        jobs=await render_call(session,workspace,operation,**body)
+        if operation=="read":
+            job=jobs[0]
+            if job.state!="succeeded" or job.artifact is None:
+                raise HTTPException(409,"Artifact not ready")
+            return Response(bytes.fromhex(job.artifact["hex"]),media_type="application/octet-stream",headers={
+                "X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store",
+                "Content-Security-Policy":"default-src 'none'; sandbox",
+                "Content-Disposition":'attachment; filename="'+str(job.id)+"."+TYPES[job.mime]+'"'})
+        return redirect(f"/app/workspaces/{workspace}/media/renders")
 
     @app.get("/app/workspaces/{workspace_id}/media/speech")
     async def history(request: Request, workspace_id: UUID):

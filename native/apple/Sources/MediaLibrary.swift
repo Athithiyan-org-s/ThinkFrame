@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import CryptoKit
 
 struct PrivateMedia:Decodable,Identifiable {
     let workspace_id,actor_id:UUID
@@ -36,6 +37,27 @@ struct MediaLibrary:View {
         let path,model,state,expires_at:String
         let text:String?
     }
+    private struct Render:Decodable,Identifiable{
+        struct Artifact:Decodable{
+            let mime,hex,sha256:String
+            let bytes:Int
+            func decoded()throws->Data{
+                guard (44...16502).contains(bytes),hex.utf8.count==bytes*2,
+                      hex.range(of:"^[a-f0-9]+$",options:.regularExpression) != nil else{throw APIError.invalidResponse}
+                let chars=Array(hex.utf8)
+                var data=Data()
+                for i in stride(from:0,to:chars.count,by:2){
+                    guard let byte=UInt8(String(decoding:chars[i..<i+2],as:UTF8.self),radix:16) else{throw APIError.invalidResponse}
+                    data.append(byte)
+                }
+                guard SHA256.hash(data:data).map({String(format:"%02x",$0)}).joined()==sha256 else{throw APIError.invalidResponse}
+                return data
+            }
+        }
+        let actor_id,workspace_id,id:UUID
+        let state,mime,expires_at:String
+        let artifact:Artifact?
+    }
     private struct Decision:Identifiable{
         let id=UUID()
         let text:String
@@ -43,6 +65,9 @@ struct MediaLibrary:View {
     }
     @State private var entries:[PrivateMedia]=[]
     @State private var jobs:[Speech]=[]
+    @State private var renders:[Render]=[]
+    @State private var design = #"{"kind":"graphic","palette":[[20,25,40],[240,170,60]],"shapes":[{"kind":"oval","x":24,"y":24,"w":80,"h":80,"color":1}]}"#
+    @State private var pendingRender:UUID?
     @State private var actor:UUID?
     @State private var busy=false
     @State private var message=""
@@ -90,6 +115,34 @@ struct MediaLibrary:View {
                     }.buttonStyle(.borderless)
                 }
             }
+            Section("Background renders"){
+                Text("Private local procedural BMP graphics and short WAV melodies. Designs and artifacts expire after 24 hours.")
+                Button("Graphic preset"){design = #"{"kind":"graphic","palette":[[20,25,40],[240,170,60]],"shapes":[{"kind":"oval","x":24,"y":24,"w":80,"h":80,"color":1}]}"#}
+                Button("Melody preset"){design = #"{"kind":"melody","duration_ms":1000,"notes":[{"start_ms":0,"length_ms":450,"frequency_hz":440,"gain":600}]}"#}
+                TextEditor(text:$design).frame(minHeight:160)
+                Button("Review and submit render"){
+                    let reviewed=design
+                    decision=Decision(text:"Render this exact design locally and retain it privately for up to 24 hours?"){render("submit",design:reviewed)}
+                }.disabled(pendingRender != nil || design.utf8.count>8192)
+                Button("Refresh renders"){render("list")}
+                if let pendingRender{
+                    Text("Unconfirmed submission: "+pendingRender.uuidString)
+                    Button("Clear reference",role:.destructive){
+                        decision=Decision(text:"Clear the reference without retrying? The original job may still exist."){self.pendingRender=nil}
+                    }
+                }
+                ForEach(renders){job in
+                    DisclosureGroup(job.state+" · "+job.mime){
+                        Text(job.id.uuidString)
+                        Text("Expires "+job.expires_at)
+                        if job.state=="succeeded"{Button("Download verified artifact"){render("read",job.id)}}
+                        if ["queued","running"].contains(job.state){Button("Request cancellation"){render("cancel",job.id)}}
+                        else{Button("Erase design and artifact",role:.destructive){
+                            decision=Decision(text:"Erase retained design and artifact? Exported copies are unaffected."){render("erase",job.id)}
+                        }}
+                    }.buttonStyle(.borderless)
+                }
+            }
             Section("Speech jobs"){
                 Text("Use an uncompressed 8/16/24/32-bit PCM WAV or AIFF, mono or stereo, 8–48 kHz, 0.25–20 seconds and up to 4 MiB.")
                 Button("Refresh speech jobs"){load("list")}
@@ -126,6 +179,49 @@ struct MediaLibrary:View {
         .alert(item:$decision){ item in
             Alert(title:Text("Confirm media action"),message:Text(item.text),
                   primaryButton:.default(Text("Confirm")){item.apply()},secondaryButton:.cancel())
+        }
+    }
+
+    private func render(_ action:String,_ job:UUID?=nil,design reviewed:String?=nil){
+        guard !busy else{return}
+        busy=true;message=""
+        Task { @MainActor in
+            defer{busy=false}
+            do{
+                let user=try await api.approvalIdentity()
+                guard actor==nil || actor==user else{throw APIError.denied}
+                actor=user
+                var command:[String:Any]=["operation":"media_render","action":action,"consent":action=="submit"||action=="erase"]
+                var target=job
+                if action=="submit"{
+                    guard pendingRender==nil,let reviewed,reviewed.utf8.count<=8192,
+                          let parsed=try JSONSerialization.jsonObject(with:Data(reviewed.utf8)) as? [String:Any] else{throw APIError.invalidResponse}
+                    target=UUID();pendingRender=target;command["design"]=parsed
+                }
+                if let target{command["id"]=target.uuidString.lowercased()}
+                let data=try await api.templateCommand(workspace,user,"workflow",command)
+                let list=try JSONDecoder().decode([Render].self,from:data)
+                guard list.count<=20,Set(list.map{$0.id}).count==list.count,list.allSatisfy({row in
+                    row.workspace_id==workspace && row.actor_id==user &&
+                    ["queued","running","succeeded","failed","cancelled","reconciliation_required"].contains(row.state) &&
+                    ["image/bmp","audio/wav"].contains(row.mime) &&
+                    (row.artifact==nil || (action=="read" && row.state=="succeeded" && row.artifact?.mime==row.mime))
+                }) else{throw APIError.invalidResponse}
+                if action=="submit" || action=="read"{
+                    guard list.count==1,list.first?.id==target else{throw APIError.invalidResponse}
+                }
+                if action=="read"{
+                    guard let row=list.first,let artifact=row.artifact else{throw APIError.invalidResponse}
+                    output=MediaFile(try artifact.decoded());filename=row.id.uuidString+(row.mime=="image/bmp" ? ".bmp":".wav");exporting=true
+                    message="Export this artifact, or upload an exported copy to private media."
+                }else if action=="submit"{
+                    renders=list+renders.filter{$0.id != target};pendingRender=nil;message="Render submitted. Refresh to see its result."
+                }else{
+                    renders=list
+                    if action=="list",let pendingRender,list.contains(where:{$0.id==pendingRender}){self.pendingRender=nil}
+                    message="Render history refreshed."
+                }
+            }catch{message="Render action unconfirmed. Refresh before retrying."}
         }
     }
 
