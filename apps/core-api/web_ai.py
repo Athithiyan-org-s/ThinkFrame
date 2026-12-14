@@ -729,6 +729,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     def workflows_enabled():
         return enabled('THINKFRAME_WORKFLOWS_ENABLED') and enabled('THINKFRAME_RUST_TOOLS_ENABLED')
 
+    from web_library import install_library
+    asset_editor=install_library(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
+                                 read_form=read_form,redirect=redirect,workflows_enabled=workflows_enabled)
     from web_media import install_media
     install_media(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
                   read_form=read_form,redirect=redirect,csrf_value=csrf_value,
@@ -758,6 +761,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             links.append(link(path + '/' + job['id'], job['id']) + ' · ' + e(job['state']))
         content = '<p>Compose up to eight pure tool nodes. No external actions, code execution or hosted model calls.</p>'
         if row['role'] != 'viewer':
+            content += link(workspace_path(workspace,'library/workflow'),'Private versions and workflow marketplace')
             example = json.dumps([{'id':'stats','tool':'text_stats','input':'Example text'},{'id':'hash','tool':'sha256','from_node':'stats'}], indent=2)
             content += action(request, path, hidden('id', str(uuid4())) + area('Workflow JSON (ordered nodes)', 'plan', 16000, example), 'Queue workflow')
         if schedules_enabled():
@@ -879,6 +883,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 +'<label>Optional branch array in JSON, instead of an answer tool<textarea name="branches" maxlength="6000"></textarea></label>'
                 '<label><input type="checkbox" name="allow_objective" value="yes">Authorize these local objectives and downstream steps for every scheduled run</label></fieldset>')
         if row['role'] != 'viewer':
+            content += link(workspace_path(workspace,'library/workflow'),'Private versions and workflow marketplace')
             example = json.dumps([{'id':'stats','tool':'text_stats','input':'Example text'}],indent=2)
             content += action(request,path,hidden('id',str(uuid4()))+input_box('Title','title')
                 +area('Ordered workflow JSON','plan',16000,example)+select('Trigger kind','trigger_kind',('interval','webhook'))
@@ -1059,6 +1064,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             items.append(link(path+'/'+entry['id'],entry['mode']+' · '+entry['state']))
         content='<p>Stored on your configured local database for up to seven days of access. A team run lets ThinkFrame decide whether the local model should delegate specialist tasks. No hosted model is called.</p>'
         if row['role']!='viewer':
+            content+=link(workspace_path(workspace,'library/agent'),'Private presets and agent marketplace')
             content+=local_run_form(request,path)
         return ui(request,'Local AI runs',content+'<h2>Recent runs</h2>'+listing(items)+link(workspace_path(workspace,'local-ai'),'Single request (not saved)'),row=row)
 
@@ -1200,7 +1206,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 +'<label>Public DOI<input name="doi" maxlength="173"></label>'
                 '<label><input type="checkbox" name="lookup" value="yes">Authorize the answer agent to send only this DOI once to the selected provider. Local collaborators may read the metadata.</label>'
                 '<p>Requires operator activation. Clear private document and memory selections for public lookups.</p></fieldset>')
-        return ui(request,task_titles[task],'<p>Local model. No code execution, automatic publishing or stored chat history.</p>' +action(request,workspace_path(workspace_id,'tasks/'+task),fields,'Run local task'),row=row)
+        library=link(workspace_path(workspace_id,'library/artifact'),'Artifacts and projects')
+        return ui(request,task_titles[task],library+'<p>Local model. No code execution, automatic publishing or stored chat history.</p>' +action(request,workspace_path(workspace_id,'tasks/'+task),fields,'Run local task'),row=row)
 
     @app.post('/app/workspaces/{workspace_id}/tasks/{task}')
     async def productivity_submit(request: Request,workspace_id: UUID,task: str):
@@ -1280,6 +1287,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content += '<p role="status">Some specialist assignments could not be completed.</p>'
         download = 'data:text/plain;charset=utf-8,' + quote(result['text'], safe='')
         content += '<p><a download="thinkframe-output.txt" href="' + e(download) + '">Download text</a></p>'
+        content+=link(workspace_path(workspace_id,'library/artifact'),'Artifacts and projects')
+        content+='<h2>Save a private artifact</h2>'
+        content+=asset_editor(request,str(workspace_id),'artifact',studio=task,draft=result['text'])
         return ui(request,task_titles[task],content+link(workspace_path(workspace_id,'tasks/'+task),'New task'),row=row)
 
     @app.get('/app/workspaces/{workspace_id}/integrations')

@@ -1,0 +1,316 @@
+"""Authenticated views of the existing library. Imported templates are inert."""
+import json
+from datetime import date
+from uuid import UUID, uuid4
+
+from fastapi import HTTPException, Request, Response
+
+from web_ai import (area, bad_core, bound, choice, confirm, e, enabled, exact, input_box,
+                    integer, invalid, link, listing, query, record, rows, select, text, uid)
+
+KINDS = {"artifact":"Studio artifacts","agent":"Agent presets","workflow":"Workflow templates"}
+STUDIOS = ("research","coding","data","documents","creative")
+STATES = ("planned","active","done")
+
+
+def encode(value):
+    return json.dumps(value,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+
+
+def decode(value):
+    def distinct(pairs):
+        if len(dict(pairs))!=len(pairs):
+            invalid()
+        return dict(pairs)
+    try:
+        result = json.loads(text(value,32000),object_pairs_hook=distinct)
+        if not isinstance(result,dict):
+            invalid()
+        encode(result).encode()
+        return result
+    except (ValueError,RecursionError,UnicodeError):
+        invalid()
+
+
+def root(workspace):
+    return f"/app/workspaces/{workspace}/library"
+
+
+def install_library(app, *, invoke, access, ui, action, hidden, read_form, redirect, workflows_enabled):
+    async def scope(request,workspace_id,kind):
+        choice(kind,KINDS)
+        if not (workflows_enabled() if kind=="workflow" else enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED")):
+            raise HTTPException(404,"This library is disabled")
+        session,row = await access(request,workspace_id)
+        if row["role"]=="viewer":
+            raise HTTPException(403,"Write access required")
+        return session,row
+
+    async def versions(session,workspace,kind,operation,**params):
+        result = rows(await invoke(session,"POST","/v1/library",{
+            "workspace_id":workspace,"operation":operation,"kind":kind,**params},array=True),30)
+        for item in result:
+            bound(item,workspace,params.get("id"))
+            uid(item.get("actor_id"),upstream=True)
+            if (item.get("kind")!=kind or type(item.get("revision")) is not int
+                    or not 1<=item["revision"]<=100 or not isinstance(item.get("content"),dict)
+                    or (item.get("published") is not True if operation=="market" else
+                        item["actor_id"]!=str(session.user_id))):
+                bad_core()
+        return result
+
+    def editor(request,workspace,kind,*,item=None,copy=False,studio="documents",draft=""):
+        item = item or {}
+        path = root(workspace)+"/"+kind
+        key = str(uuid4()) if copy else item.get("id",str(uuid4()))
+        revision = 0 if copy else item.get("revision",0)
+        fields = hidden("id",key)+hidden("revision",str(revision))
+        fields += input_box("Project","project",item.get("project","Personal"),limit=80)
+        fields += input_box("Title","title",item.get("title",""),limit=100)
+        content = item.get("content",{})
+        if kind=="artifact":
+            fields += select("Studio","studio",STUDIOS,content.get("studio",studio))
+            fields += area("Editable text","text",12000,content.get("text",draft))
+        else:
+            if not content:
+                content = ({"objective":"","max_output":256,"policy":{"roles":["analyze","compose","outline","critique"],
+                           "support_tokens":768,"parallelism":2}} if kind=="agent" else
+                           {"plan":[{"id":"measure","tool":"text_stats","input":""}]})
+            fields += area("Template JSON","content",32000,encode(content))
+        return action(request,path+"/save",fields,"Save private revision" if revision else "Save private copy")
+
+    @app.get("/app/workspaces/{workspace_id}/library/{kind}")
+    async def library(request:Request,workspace_id:UUID,kind:str,view:str="browse",item:UUID|None=None,offset:int=0):
+        session,row = await scope(request,workspace_id,kind)
+        choice(view,("browse","history","market"))
+        maximum = 300 if view=="history" else 30000
+        if offset<0 or offset>maximum or (item is not None)!=(view=="history") or (view=="market" and kind=="artifact"):
+            invalid()
+        workspace = str(workspace_id)
+        path = root(workspace)+"/"+kind
+        params = {"id":str(item)} if item else {}
+        page = await versions(session,workspace,kind,view,offset=offset,**params)
+        nav = [link(root(workspace)+"/"+key,label) for key,label in KINDS.items()
+               if workflows_enabled() and key=="workflow" or key!="workflow" and enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED")]
+        if enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED"):
+            nav.append(link(root(workspace)+"/artifact/boards","Project boards"))
+        content = " · ".join(nav)+"<p>Saving and installing only copy data. Inspect the contents before running or sharing.</p>"
+        if kind!="artifact":
+            content += link(query(path,view="market"),"Workspace marketplace")
+        if view=="browse":
+            content += "<details><summary>Create or import</summary>"+editor(request,workspace,kind)+"</details>"
+        else:
+            content += "<h2>"+("Version history" if view=="history" else "Published templates")+"</h2>"
+        if not page:
+            content += "<p>No matching items.</p>"
+        for asset in page:
+            key = asset["id"]
+            revision = str(asset["revision"])
+            binding = hidden("id",key)+hidden("revision",revision)
+            content += "<article><h2>"+e(asset["title"])+"</h2><p>"+e(asset["project"])+" · v"+revision+" · "+e(asset["created_at"])+"</p>"
+            if view=="market":
+                content += "<p>Publisher "+e(asset["actor_id"])+"</p>"
+            content += "<pre>"+e(asset["content"]["text"] if kind=="artifact" else encode(asset["content"]))+"</pre>"
+            content += "<details><summary>"+("Edit" if view=="browse" else "Install a private copy")+"</summary>"
+            content += editor(request,workspace,kind,item=asset,copy=view!="browse")+"</details>"
+            if view!="browse":
+                continue
+            content += link(query(path,view="history",item=key),"Show all versions")
+            content += action(request,path+"/export",binding,"Download text" if kind=="artifact" else "Download JSON")
+            if kind!="artifact":
+                if asset.get("published"):
+                    content += "<p>This revision is published.</p>"
+                if row["role"] in ("owner","admin"):
+                    content += action(request,path+"/publish",binding+confirm("Make this exact version visible to the workspace"),"Publish")
+                content += action(request,path+"/withdraw",binding+confirm("Remove any published version from the marketplace"),"Withdraw")
+                if kind=="workflow" or enabled("THINKFRAME_LOCAL_DURABLE_ENABLED"):
+                    content += action(request,path+"/run",binding+hidden("run",str(uuid4()))+
+                        confirm("Queue this private version once. Local results are stored on the configured database."),"Queue run")
+            else:
+                content += "<p>Artifact ID "+e(key)+"</p>"
+                content += action(request,path+"/boards/share",binding+
+                    input_box("Board ID","board",limit=36)+input_box("Current board revision","board_revision",kind="number",min_value=1,max_value=2147483647)
+                    +confirm("Share this exact text revision with the board"),"Share revision")
+            content += action(request,path+"/delete",binding+confirm("Delete all private versions and remove their shared links"),"Delete permanently")+"</article>"
+        for delta,label in ((-30,"Previous page"),(30,"Next page")):
+            if 0<=offset+delta<=maximum and (delta<0 or len(page)==30):
+                content += " "+link(query(path,view=view,offset=offset+delta,**({"item":item} if item else {})),label)
+        return ui(request,KINDS[kind],content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/library/{kind}/{operation}")
+    async def change(request:Request,workspace_id:UUID,kind:str,operation:str):
+        session,row = await scope(request,workspace_id,kind)
+        workspace = str(workspace_id)
+        choice(operation,("save","export","publish","withdraw","run","delete"))
+        values = await read_form(request,max_bytes=110000)
+        identifier = uid(values.pop("id",None))
+        revision = integer(values.pop("revision",""),0,100)
+        target = {"id":identifier,"revision":revision}
+        if operation=="save":
+            if kind=="artifact":
+                exact(values,"title","project","studio","text")
+                content = {"studio":choice(values["studio"],STUDIOS),"text":text(values["text"],32000)}
+            else:
+                exact(values,"title","project","content")
+                content = decode(values["content"])
+            if revision>=100:
+                invalid()
+            target.update(title=text(values["title"],400),project=text(values["project"],320),content=content)
+        elif operation!="export" and values.pop("confirm",None)!="yes":
+            invalid()
+        if operation in ("export","run"):
+            exact(values,*(["run"] if operation=="run" else []))
+            history = await versions(session,workspace,kind,"history",id=identifier)
+            if not history or history[0]["revision"]!=revision:
+                raise HTTPException(409,"Version changed. Reload and review before continuing.")
+            content = history[0]["content"]
+            if operation=="export":
+                plain = kind=="artifact"
+                return Response(content["text"] if plain else encode(content),
+                    media_type="text/plain" if plain else "application/json",
+                    headers={"Content-Disposition":'attachment; filename="thinkframe.'+("txt" if plain else "json")+'"'})
+            run = uid(values["run"])
+            body = {"workspace_id":workspace,"operation":"submit","id":run}
+            if kind=="workflow":
+                endpoint,destination,expected = "/v1/workflows","workflows","workflow_run"
+                body["plan"] = content["plan"]
+            elif kind=="agent" and enabled("THINKFRAME_LOCAL_DURABLE_ENABLED"):
+                endpoint,destination,expected = "/v1/local/runs","local-runs","local_chat"
+                body.update(mode="team",prompt=content["objective"],max_output=content["max_output"])
+                if "policy" in content:
+                    body["policy"]=content["policy"]
+            else:
+                invalid()
+            result = bound(await invoke(session,"POST",endpoint,body),workspace,run)
+            if result.get("kind")!=expected or result.get("resource_id")!=run or result.get("actor_id")!=str(session.user_id):
+                bad_core()
+            return redirect(f"/app/workspaces/{workspace}/{destination}/{run}")
+        if operation!="save":
+            exact(values)
+        if operation=="publish" and row["role"] not in ("owner","admin"):
+            raise HTTPException(403,"Workspace administrator required")
+        changed = await versions(session,workspace,kind,operation,**target)
+        if operation=="delete":
+            if changed:
+                bad_core()
+        elif len(changed)!=1 or changed[0]["revision"]!=revision+int(operation=="save"):
+            bad_core()
+        return redirect(root(workspace)+"/"+kind)
+
+    async def board(session,workspace,op,**params):
+        view = record(await invoke(session,"POST","/v1/library",{
+            "workspace_id":workspace,"operation":"board","kind":"artifact","action":op,**params}))
+        if view.get("actor_id")!=str(session.user_id) or view.get("workspace_id")!=workspace:
+            bad_core()
+        boards = rows(view.get("boards"),100)
+        if op not in ("list","delete") and (len(boards)!=1 or boards[0].get("id")!=params["board"]
+                or str(session.user_id) not in (view.get("members") or [])):
+            bad_core()
+        return view
+
+    @app.get("/app/workspaces/{workspace_id}/library/artifact/boards")
+    async def projects(request:Request,workspace_id:UUID,board_id:UUID|None=None):
+        session,row = await scope(request,workspace_id,"artifact")
+        workspace = str(workspace_id)
+        path = root(workspace)+"/artifact/boards"
+        content = link(root(workspace)+"/artifact","Private artifacts")
+        if not board_id:
+            view = await board(session,workspace,"list")
+            content += listing([link(query(path,board_id=uid(b["id"],upstream=True)),b["name"]) for b in view["boards"]])
+            content += action(request,path+"/create",hidden("board",str(uuid4()))+
+                input_box("New board","title",limit=80),"Create project board")
+            return ui(request,"Project boards",content,row=row)
+        view = await board(session,workspace,"read",board=str(board_id))
+        current = view["boards"][0]
+        actor = str(session.user_id)
+        owner = current["owner_id"]==actor
+        members = [uid(member,upstream=True) for member in view["members"]]
+        revision = str(current["revision"])
+        control = hidden("board",str(board_id))+hidden("board_revision",revision)
+        def submit(op,fields,label):
+            return action(request,path+"/"+op,control+fields,label)
+        content += " · "+link(path,"All boards")+"<p>Board "+str(board_id)+" · revision "+e(revision)+"</p>"
+        content += "<h2>Members</h2>"+listing([e(member)+(" · owner" if member==current["owner_id"] else "") for member in members])
+        if owner:
+            content += submit("rename",input_box("Name","title",current["name"],limit=80),"Rename")
+            content += submit("add",input_box("Workspace member ID","person",limit=36)+confirm("Grant board access including shared artifacts"),"Add member")
+            if len(members)>1:
+                content += submit("remove",select("Member","person",[m for m in members if m!=actor])+
+                    confirm("Remove this member, unlink their artifacts and take over their tasks"),"Remove member")
+        content += "<h2>Tasks</h2>"
+        content += submit("task",input_box("Task","title",limit=200)+select("Assigned to","person",members,actor)
+                          +'<label>Optional due date<input type="date" name="due"></label>',"Assign task")
+        for task in rows(view.get("tasks"),100):
+            content += "<article><h3>"+e(task["title"])+"</h3><p>"+e(task["assigned"])+" · "+e(task["state"])+" · "+e(task.get("due","No due date"))+"</p>"
+            if owner or actor==task["assigned"]:
+                key = hidden("item",uid(task["id"],upstream=True))
+                content += submit("move",key+select("Progress","state",STATES,task["state"]),"Change state")
+                content += submit("discard",key+confirm("Permanently remove this task"),"Discard")
+            content += "</article>"
+        content += "<h2>Shared revisions</h2><p>Use the board ID and revision above in your private library to share an artifact.</p>"
+        for item in rows(view.get("artifacts"),20):
+            bound(item,workspace)
+            if item.get("actor_id") not in members or item.get("kind")!="artifact":
+                bad_core()
+            source = record(item.get("content"))
+            key = hidden("item",item["id"])+hidden("person",item["actor_id"])
+            content += "<article><h3>"+e(item["title"])+" · v"+e(item["revision"])+"</h3><p>"+e(item["actor_id"])+" · "+e(item["id"])+"</p><pre>"+e(source["text"])+"</pre>"
+            if actor!=item["actor_id"]:
+                content += submit("propose",key+hidden("version",str(item["revision"]))+area("Suggested revision","replacement",12000,source["text"])+
+                                  confirm("Send this suggestion to the author"),"Suggest edit")
+            if owner or actor==item["actor_id"]:
+                content += submit("withdraw",key+confirm("Remove this board link"),"Withdraw")
+            content += "</article>"
+        content += "<h2>Suggestions</h2>"
+        for edit in rows(view.get("edits"),12):
+            key = hidden("item",uid(edit["id"],upstream=True))
+            if actor not in (edit["author"],edit["proposer"]):
+                bad_core()
+            content += "<article><p>"+e(edit["artifact"])+" · v"+e(edit["version"])+" · from "+e(edit["proposer"])+"</p><pre>"+e(edit["replacement"])+"</pre>"
+            if actor==edit["author"]:
+                content += submit("accept",key+confirm("Create a new revision with this suggestion and share it on the board"),"Accept")
+            content += submit("dismiss",key+confirm(),"Dismiss")+"</article>"
+        if owner:
+            content += submit("delete",confirm("Permanently delete the board, tasks, links and suggestions"),"Delete board")
+        return ui(request,current["name"],content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/library/artifact/boards/{operation}")
+    async def mutate_board(request:Request,workspace_id:UUID,operation:str):
+        session,_ = await scope(request,workspace_id,"artifact")
+        workspace = str(workspace_id)
+        path = root(workspace)+"/artifact/boards"
+        fields = await read_form(request,max_bytes=110000)
+        command = {"board":uid(fields.pop("board",None))}
+        if operation!="create":
+            command["revision"]=integer(fields.pop("board_revision",""),1,2147483647)
+        if operation in ("share","add","remove","delete","discard","withdraw","propose","accept","dismiss"):
+            if fields.pop("confirm",None)!="yes":
+                invalid()
+            command["consent"]=True
+        if operation in ("create","rename","task"):
+            command["title"] = text(fields.pop("title",None),800)
+        if operation in ("add","remove","task","withdraw","propose"):
+            command["person"] = uid(fields.pop("person",None))
+        if operation in ("move","discard","withdraw","propose","accept","dismiss"):
+            command["item"] = uid(fields.pop("item",None))
+        if operation=="task":
+            due = fields.pop("due","")
+            if due:
+                try:
+                    command["due"]=date.fromisoformat(due).isoformat()
+                except ValueError:
+                    invalid()
+        if operation=="move":
+            command["state"]=choice(fields.pop("state",None),STATES)
+        if operation=="propose":
+            command["version"]=integer(fields.pop("version",""),1,100)
+            command["replacement"]=text(fields.pop("replacement",None),32000)
+        if operation=="share":
+            command["version"]=integer(fields.pop("revision",""),1,100)
+            command["item"]=uid(fields.pop("id",None))
+        choice(operation,("create","rename","task","add","remove","delete","discard","move","withdraw","propose","accept","dismiss","share"))
+        exact(fields)
+        await board(session,workspace,operation,**command)
+        return redirect(path if operation=="delete" else query(path,board_id=command["board"]))
+
+    return editor
