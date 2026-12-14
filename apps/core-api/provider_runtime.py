@@ -127,8 +127,9 @@ class SyntheticTextTransport:
             raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
         self._transport = transport
 
-    async def stream(self, request: ExecutionRequest, key: SecretStr, cancel: asyncio.Event | None = None) -> AsyncIterator[StreamEvent]:
-        prepared = prepare_text(request, key)
+    async def stream(self, request: ExecutionRequest, key: SecretStr, cancel: asyncio.Event | None = None,
+                     *, prepared: PreparedText | None = None) -> AsyncIterator[StreamEvent]:
+        prepared = prepared or prepare_text(request, key)
         if cancel is not None and cancel.is_set():
             raise RuntimeErrorCode("PROVIDER_STREAM_CANCELLED")
         try:
@@ -345,7 +346,7 @@ async def rehearse_text_completion(
             pieces = []
             finish = None
             dispatch_attempted = True
-            async with aclosing(transport.stream(request, secret, cancel)) as events:
+            async with aclosing(transport.stream(request, secret, cancel,prepared=prepared)) as events:
                 async for event in events:
                     if isinstance(event, TextDelta) and finish is None:
                         if first_text is None and event.text:
