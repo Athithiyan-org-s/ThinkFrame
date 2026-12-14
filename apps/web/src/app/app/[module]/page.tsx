@@ -56,7 +56,15 @@ export default async function ModulePlaceholder({
   const workflow =
     (module === 'workflows' || module === 'media') && workflowsAvailable();
   const approvals = module === 'approvals' && approvalsAvailable();
-  const integrations = module === 'integrations';
+  const connections = module === 'integrations' && {
+    orcid: process.env.THINKFRAME_ORCID_ENABLED === 'true',
+    github: process.env.THINKFRAME_GITHUB_PROFILE_ENABLED === 'true',
+    local: Boolean(localMode()),
+    gemini: process.env.PYTHON_GEMINI_BYOK_ENABLED === 'true',
+    workflows: workflowsAvailable(),
+    approvals: approvalsAvailable(),
+  };
+  const integrations = connections && Object.values(connections).some(Boolean);
   if (
     mode ||
     gemini ||
@@ -109,14 +117,9 @@ export default async function ModulePlaceholder({
     if (integrations)
       return (
         <IntegrationsWorkspace
-          orcid={process.env.THINKFRAME_ORCID_ENABLED === 'true'}
-          github={process.env.THINKFRAME_GITHUB_PROFILE_ENABLED === 'true'}
+          {...connections}
           key={member.workspace_id}
           workspaceId={member.workspace_id}
-          local={Boolean(localMode())}
-          gemini={process.env.PYTHON_GEMINI_BYOK_ENABLED === 'true'}
-          workflows={workflowsAvailable()}
-          approvals={approvalsAvailable()}
         />
       );
     if (approvals)

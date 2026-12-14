@@ -20,12 +20,13 @@ export default async function Dashboard() {
 
   const cookieStore = await cookies();
   const selectedWorkspace = cookieStore.get('active-workspace')?.value;
+  const primary = pythonPrimary();
   const pythonEnabled =
-    pythonPrimary() || process.env.PYTHON_DASHBOARD_READS_ENABLED === 'true';
+    primary || process.env.PYTHON_DASHBOARD_READS_ENABLED === 'true';
   async function loadProfile() {
-    if (pythonEnabled) {
+    const origin = process.env.PYTHON_CORE_URL;
+    if (primary || origin) {
       try {
-        const origin = process.env.PYTHON_CORE_URL;
         const {
           data: { session },
           error,
