@@ -449,6 +449,21 @@ Prepare `20261214012000_orcid_work_cursor.sql` after `20261214001000_researcher_
 
 The existing PostgreSQL `objective_dispatches` limit of three child slots, explicit caller advancement, per-request authorization and one-in-flight actor/workspace admission are unchanged. No concurrency relaxation, new provider call, new migration or automatic retry was introduced. Hosted post-dispatch ambiguity still requires reconciliation.
 
+## Continuation after 20261214013000 — persisted hosted objective plans
+
+| Commit | Source and operational conditions |
+| --- | --- |
+| 13dfb5f | The hosted objective reader can load a persisted validated specialist graph and uses optimistic revision updates after adaptive delegation or reassessment. The legacy root-answer reconstruction remains available when the feature flag is off. |
+| 4bc0dab | Adds the authenticated Python RPC adapter and verifies the root, actor, workspace and manifest digest on every plan read/write. |
+| 75137ea | Adds a strict plan-state response contract with root identity, manifest binding, revision and plan digest. |
+| cb4f616 | Adds the plan RPC to the private core allowlist. |
+| f5cd3bf | Prepares `20261214013000_gemini_objective_plans.sql`: a forced-RLS plan-only ledger bound to the root durable job, with manifest binding, bounded DAG validation, revision fencing and authenticated owner access. It is not an execution queue. |
+| 0570dbd | Exposes the opt-in `THINKFRAME_GEMINI_OBJECTIVE_PLAN_LEDGER` setting in the research Compose overlay, default false. |
+| 327f03c | Adds the Terraform boolean activation control, default false. |
+| 237c8cd | Documents migration-before-activation order and confirms that durable_jobs remains the only execution ledger. |
+
+The new plan ledger is disabled by default. Apply the migration only through the authorized migration workflow after disposable-database acceptance; no local or hosted migration was applied. Root-job expiry/forget behavior remains authoritative, and the ledger does not enable post-expiry recovery. One-in-flight hosted admission, three child slots, explicit per-child consent and receipt fencing are unchanged.
+
 ## Resume checkpoint · 2026-12-14
 
 **Branch and progress.** Continued from resume commit `570d3cff06fc2849c4b53be92940731b423106cb` on the existing draft [PR #90](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/90), branch `feat/thinkframe-autonomous-integration`, base `Develop`. ORCID pagination source commits are `911f558`, `85dd5c6`, `1d39c7f` and `85a8b67`; the changed-path register is in [CONTINUATION_FILES.md](CONTINUATION_FILES.md). The synchronized [roadmaps](../ROADMAP.md) and AAI register distinguish source work from acceptance.
@@ -457,7 +472,8 @@ The existing PostgreSQL `objective_dispatches` limit of three child slots, expli
 - [x] Add durable role inspections, workflow checkpoints, schedule history and halt, scoped research lookups, project and private media interfaces, mobile editing, collection retrieval and dispatch-time source protection.
 - [x] Extend local training and accelerator controls, operator backup signals and recovery tools, optional loopback TLS, scoped credentials and private worker definitions. Prepare migrations through 20261214011000. No SQL has been applied.
 - [x] Complete Phase 18 / AAI-06 / AAI-08 ORCID public works pagination across Python, Next.js, SwiftUI and Compose. Signed cursors bind actor, workspace, identity revision, snapshot and position; cursor digests are consumed once; expiry is 15 minutes; maximum page size is ten DOI records; the one MiB upstream response cap and no-token-forwarding boundary remain. Compose and Terraform use a dedicated file-backed signing secret. Migration 20261214012000 is prepared but not applied.
-- [ ] **Next implementation unit** — AAI-04/07 hosted objective recovery. Persist validated plan revisions, role assignments and dependency edges independently of re-parsing the retained planner response, while keeping `durable_jobs` the sole execution ledger. Inspect root retention, child receipts and forget/expiry behavior before selecting storage; user-forgotten or expired work must not be resurrected. Preserve the three-child cap, per-child consent, one-in-flight admission, receipt fencing and no ambiguous post-dispatch replay.
+- [x] Implement the opt-in AAI-04 hosted plan ledger. Validated manifests and up to three specialist assignments are persisted as revisioned plan metadata, bound to the root job and manifest digest. The feature flag is false by default; migration 20261214013000 is prepared only. durable_jobs remains the sole execution ledger. Expiry/forget recovery remains open.
+- [ ] **Next implementation unit** — AAI-06 general external-action approvals and durable agent-specific grants. Reuse the current artifact-delivery review and durable tool-grant ledgers; identify the smallest common approval contract that preserves distinct administrator approval, author consent, one-use execution, revocation and no ambiguous replay.
 - [ ] Continue the remaining roadmap requirements: general external-action approvals and durable agent-specific grants, complete adaptive workflows, media capability and artifact lifecycle, governed hybrid/GPU scheduling, integration/OAuth/marketplace breadth, enterprise administration, native parity and operational recovery.
 
 **Implementation-only boundary.** No tests, formatting, lint, type checks, builds, manual CI inspection or workflow dispatch were run. No passing result or independent acceptance is claimed. Migration `20261214012000_orcid_work_cursor.sql` is source-only and was not applied. No merge, deployment, hosted data change, paid inference, payment or infrastructure provisioning was performed. External activation remains gated by disposable-database migration acceptance, approved credentials, zero-cost provider evidence, platform SDK builds/signing, and operator-approved infrastructure.
