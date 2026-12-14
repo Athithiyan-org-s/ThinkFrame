@@ -118,6 +118,7 @@ begin
   select * into strict r from private.gemini_chat_runs where id=p_id;
   if q.execution_state<>'claimed' or q.claimed_until is null or q.claimed_until<=now_at
     or q.reserved_until<=now_at or q.model_id not like 'models/%'
+    or not private.job_actor_allowed(j.workspace_id,j.actor_id)
     or (q.workspace_id,q.user_id,q.credential_id,q.model_id)
        is distinct from (j.workspace_id,j.actor_id,a.credential_id,r.model_id)
     or (r.account_id,r.credential_id,r.model_id)
