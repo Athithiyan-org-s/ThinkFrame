@@ -238,6 +238,9 @@ async def _execute_claimed_gemini(
                         },sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
                         payload_digest=sha256(json.dumps(prepared.body,sort_keys=True,
                             separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
+                        if measured is not None and (measured.model_id!=request.model.model_id
+                                or measured.payload_digest!=payload_digest):
+                            raise RuntimeErrorCode("TOKEN_EVIDENCE_BINDING_MISMATCH")
                         evidence={
                             "status":"exact" if measured is not None else "unavailable",
                             "method":"models.countTokens.generateContentRequest",
