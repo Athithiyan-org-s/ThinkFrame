@@ -74,7 +74,10 @@ function runs(rows:Row[],resource:string){
     if(answer)text(node,answer,"pre");
     details(node,"Activity, evidence and usage",row);
     button(node,"Refresh run",async()=>runs([await call(resource,{operation:"read",id:row.id})],resource));
-    if(resource==="gemini")button(node,"Open hosted objective",()=>hosted(row.id));
+    if(resource==="gemini"){
+      button(node,"Open hosted objective",()=>hosted(row.id));
+      if(["succeeded","failed","cancelled"].includes(row.state) && row.answer_state!=="accounting_pending")editHosted(node,row);
+    }
     if(["queued","running"].includes(row.state)||row.answer_state==="accounting_pending"){
       button(node,"Stream live activity",async()=>{void liveRun(resource,row.id);});
     }
@@ -254,6 +257,7 @@ function render(){
   if(!space.value){text(page,"Select an active membership to continue.");return;}
   switch(tab.value){
     case "Objectives":routes();break;
+    case "Hosted chat":hostedChat();break;
     case "Local chat":{
       const prompt=field("Private message","",true),parent=field("Optional previous message ID");
       button(page,"Send locally",async()=>runs([await call("local",{
@@ -557,4 +561,105 @@ async function hosted(root:string,change:Row={operation:"objective_read"}){
         children:pair.children.map((c:Row)=>({id:c.id,digest:c.digest,consent:true}))});
     });
   }
+}
+
+function hostedChat(){
+  const query=field("Search saved requests");
+  const filter=select("Conversations",["Current","Archived"]);
+  button(page,"Find conversations",async()=>{
+    const rows=await call("gemini",{operation:"browse",query:query.value,archived:filter.selectedIndex===1});
+    output.replaceChildren();
+    if(!rows.length)text(output,"No matching conversations.");
+    for(const row of rows){
+      const panel=card((row.pinned?"Pinned · ":"")+(row.title||row.preview));
+      text(panel,row.turn_count+" saved · "+row.state);
+      button(panel,"Open thread",()=>threadPage(row.id,0));
+      if(row.objective)button(panel,"Open objective",()=>hosted(row.id));
+      const name=document.createElement("input");
+      name.maxLength=100;name.value=row.title??"";
+      text(panel,"Title","label").append(name);
+      const organize=async(pinned:boolean,archived:boolean)=>{
+        await call("gemini",{operation:"organize",id:row.id,title:name.value,pinned,archived,
+          revision:row.revision,conversation_stamp:row.conversation_stamp});
+        panel.replaceChildren();text(panel,"Saved. Search again to refresh.");
+      };
+      button(panel,"Save title",()=>organize(row.pinned,row.archived));
+      button(panel,row.pinned?"Unpin":"Pin",()=>organize(!row.pinned,row.archived));
+      button(panel,row.archived?"Restore":"Archive",()=>organize(row.pinned,!row.archived));
+      if(!row.objective && row.turn_count>1 && row.turn_count<=100){
+        button(panel,"Review removal",async()=>{
+          panel.replaceChildren();text(panel,"Remove all "+row.turn_count+" saved turns? Accounting evidence remains.");
+          button(panel,"Confirm removal",async()=>show(await call("gemini",{operation:"forget_thread",id:row.id,
+            conversation_stamp:row.conversation_stamp,turn_count:row.turn_count,consent:true})));
+        });
+      }
+    }
+  });
+  const ids=field("Compare two or three released answer IDs, separated by commas");
+  button(page,"Compare saved answers",async()=>{
+    const result=await call("gemini",{operation:"compare",ids:ids.value.split(",").map(x=>x.trim())});
+    runs(result,"gemini");
+  });
+  text(page,"Start a new hosted request under Objectives. Choose Gemini to review the model and payload.");
+}
+
+async function threadPage(source_id:string,offset:number){
+  const rows=await call("gemini",{operation:"thread",source_id,offset});
+  runs(rows,"gemini");
+  if(offset>0)button(output,"Previous page",()=>threadPage(source_id,offset-10));
+  if(rows.length===10 && offset<90)button(output,"Next page",()=>threadPage(source_id,offset+10));
+}
+
+function editHosted(node:HTMLElement,row:Row){
+  const input=document.createElement("textarea");
+  text(node,"New or edited message","label").append(input);
+  const max=document.createElement("input");max.type="number";max.min="1";max.max="512";max.value=String(row.max_output);
+  text(node,"Maximum output tokens for new text","label").append(max);
+  const review=async(action:string)=>{
+    const request={id:uuid(),action,source_id:row.id,
+      ...(action==="regenerate"?{}:{prompt:input.value,max_output:Number(max.value)})};
+    const view=await call("gemini",{...request,operation:"turn_preview"});
+    if(view.id!==request.id||view.action!==action||view.source_id!==row.id||view.model_id!==row.model_id||
+        view.workspace_id!==space.value||view.actor_id!==actor)throw Error();
+    output.replaceChildren();
+    const panel=card("Review "+action+" · "+view.model_id);
+    text(panel,view.destination+" · up to "+view.max_output+" output tokens");
+    text(panel,view.prompt,"pre");text(panel,"Connection "+view.binding);
+    button(panel,"Authorize this exact transfer",async()=>{
+      const saved=await call("gemini",{...request,operation:"turn_submit",decision:view.decision,consent:true});
+      if(saved.id!==request.id||saved.prompt!==view.prompt||saved.model_id!==view.model_id||saved.max_output!==view.max_output)throw Error();
+      runs([saved],"gemini");
+    });
+    button(panel,"Discard",()=>threadPage(row.id,0));
+  };
+  if(row.answer_state==="available")button(node,"Review continuation",()=>review("continue"));
+  button(node,"Copy original into editor",async()=>{input.value=row.prompt;input.focus();});
+  button(node,"Review edit as new turn",()=>review("edit"));
+  button(node,"Review regeneration",()=>review("regenerate"));
+  const priority=document.createElement("select");
+  for(const [key,label] of Object.entries({bound:"Input bound",first:"First token",elapsed:"Latency",tokens:"Token usage",completion:"Completion"}))
+    priority.add(new Option(label,key));
+  text(node,"Rank alternatives by","label").append(priority);
+  button(node,"Find eligible alternatives",async()=>{
+    const view=await call("gemini",{operation:"routes",source_id:row.id,priority:priority.value});
+    if(view.source_id!==row.id||view.prompt!==row.prompt||view.max_output!==row.max_output||view.priority!==priority.value)throw Error();
+    output.replaceChildren();
+    text(output,"Exact transfer · up to "+view.max_output+" output tokens");text(output,view.prompt,"pre");
+    if(!view.options.length)text(output,"No eligible alternatives.");
+    for(const option of view.options){
+      const panel=card(option.model_id);
+      text(panel,option.remaining_requests+" requests left · "+option.samples+" observed releases");
+      details(panel,"Usage, latency and length stops",option);
+      button(panel,"Authorize this Gemini model",async()=>{
+        const id=uuid();
+        const saved=await call("gemini",{operation:"reroute",source_id:row.id,id,model_id:option.model_id,digest:option.digest,consent:true});
+        if(saved.id!==id||saved.prompt!==view.prompt||saved.model_id!==option.model_id||saved.max_output!==view.max_output)throw Error();
+        runs([saved],"gemini");
+      });
+    }
+  });
+  button(node,"Review deletion",async()=>{
+    node.replaceChildren();text(node,"Remove this saved turn? Accounting evidence remains.");
+    button(node,"Delete saved turn",async()=>show(await call("gemini",{operation:"forget",id:row.id})));
+  });
 }
