@@ -99,6 +99,10 @@ def approved_checkpoint(directory: Path, expected_digest: str, expected: dict,
     required={"mode","dataset_sha256","dataset_manifest_sha256","base_model_manifest_sha256",
               "base_model_id","base_revision","license","examples","epoch","steps","device",
               "complete","artifacts","resume"}
+    if "last_blocks" in expected:
+        required.add("last_blocks")
+        if type(record.get("last_blocks")) is not int or not 1<=record["last_blocks"]<=8:
+            raise ValueError("Invalid transformer block selection")
     if set(record)!=required or record["complete"] is not False or any(record.get(k)!=v for k,v in expected.items()):
         raise ValueError("Checkpoint provenance mismatch")
     epoch,steps=record["epoch"],record["steps"]

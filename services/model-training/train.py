@@ -47,6 +47,34 @@ def read_dataset(path: Path, digest: str, mode: str, labels: int):
     return rows
 
 
+def select_layers(model, torch, blocks, mode):
+    """Restrict optimizer membership to final transformer blocks and independent heads."""
+    if blocks is None:
+        return
+    base = model.base_model
+    candidates = [
+        getattr(base, "layers", None),
+        getattr(base, "h", None),
+        getattr(getattr(base, "encoder", None), "layer", None),
+    ]
+    layouts = [layers for layers in candidates if isinstance(layers, torch.nn.ModuleList)]
+    if base is model or len(layouts) != 1 or not blocks < len(layouts[0]):
+        raise ValueError("Unsupported partial fine-tuning layout")
+    layers = layouts[0]
+    prefix = {id(p) for layer in layers[:-blocks] for p in layer.parameters()}
+    selected = {id(p) for layer in layers[-blocks:] for p in layer.parameters()}
+    frozen = {id(p) for p in base.parameters()}
+    heads = {id(p) for p in model.parameters()} - frozen
+    if (not prefix or not selected or selected & prefix or
+            (mode == "classification" and not heads)):
+        raise ValueError("Independent transformer blocks and task head required")
+    inputs = base.get_input_embeddings()
+    if inputs is None or selected.intersection(id(p) for p in inputs.parameters()):
+        raise ValueError("Embedding weights must remain frozen")
+    for p in model.parameters():
+        p.requires_grad_(id(p) in selected or id(p) in heads)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model-dir", type=Path, required=True)
@@ -59,6 +87,8 @@ def main():
     p.add_argument("--dataset-manifest-sha256", required=True)
     p.add_argument("--max-steps", type=int, default=5000)
     p.add_argument("--max-seconds", type=int, default=1800)
+    p.add_argument("--last-blocks", type=int, choices=range(1, 9),
+                   help="Train the last N independent transformer blocks and untied task heads")
     p.add_argument("--gpu-memory-mib", type=int, default=0)
     p.add_argument("--checkpoints", type=Path, help="Existing empty private checkpoint directory")
     p.add_argument("--save-resume-state",action="store_true",help="Save bounded safetensors AdamW and RNG state at epoch boundaries")
@@ -110,6 +140,8 @@ def main():
               "base_model_manifest_sha256":args.model_manifest_sha256,
               "base_model_id":model_source["model_id"],"base_revision":model_source["revision"],
               "license":model_source["license"],"examples":len(rows),"device":args.device}
+    if args.last_blocks is not None:
+        expected["last_blocks"]=args.last_blocks
     resumed=None
     first_epoch=0
     load_dir=args.model_dir
@@ -135,6 +167,7 @@ def main():
     else:
         model = AutoModelForCausalLM.from_pretrained(str(load_dir), **kwargs)
     model.config.pad_token_id = tokenizer.pad_token_id
+    select_layers(model, torch, args.last_blocks, args.mode)
     parameter_count=sum(parameter.numel() for parameter in model.parameters())
     if (args.save_resume_state or resumed is not None) and parameter_count>MAX_RESUME_PARAMETERS:
         raise ValueError("Exact-state checkpoint profile exceeds one-hundred-million-parameter bound")
@@ -142,7 +175,8 @@ def main():
         raise ValueError("Training model exceeds one-billion-parameter bound")
     device = torch.device(args.device)
     model.to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=2e-5)
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(trainable, lr=2e-5)
     if resumed is not None:
         restore_state(args.resume,resumed,model,optimizer,torch)
         budget()
@@ -167,11 +201,7 @@ def main():
         target.mkdir(parents=False,exist_ok=False)
         model.save_pretrained(target,safe_serialization=True)
         tokenizer.save_pretrained(target)
-        return {"mode":args.mode,"dataset_sha256":args.dataset_sha256,
-                "dataset_manifest_sha256":args.dataset_manifest_sha256,
-                "base_model_manifest_sha256":args.model_manifest_sha256,
-                "base_model_id":model_source["model_id"],"base_revision":model_source["revision"],
-                "license":model_source["license"],"examples":len(rows),"epoch":epoch,
+        return {**expected,"epoch":epoch,
                 "steps":steps,"device":args.device,"complete":complete,"artifacts":artifacts(target)}
 
     model.train()
@@ -186,7 +216,7 @@ def main():
             if not bool(torch.isfinite(loss)):
                 raise RuntimeError("Nonfinite training loss")
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+            torch.nn.utils.clip_grad_norm_(trainable, 1.0, error_if_nonfinite=True)
             optimizer.step()
             steps+=1
         if args.checkpoints is not None:

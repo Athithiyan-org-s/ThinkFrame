@@ -7,6 +7,8 @@ layers="${THINKFRAME_LOCAL_GPU_LAYERS:-0}"
 case "$layers" in ''|*[!0-9]*) exit 2 ;; esac
 test "${#layers}" -le 3
 if [ "$layers" -gt 0 ]; then
+  # Require the same container-visible devices for admission and env -i serving.
+  unset CUDA_VISIBLE_DEVICES CUDA_DEVICE_ORDER
   : "${THINKFRAME_LOCAL_GPU_MEMORY_MIB:?Specify the approved GPU memory admission budget}"
   if [ -n "${THINKFRAME_GPU_LOCK_FILE:-}" ]; then
     test -f "$THINKFRAME_GPU_LOCK_FILE"

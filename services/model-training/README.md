@@ -142,3 +142,9 @@ The default speech profile remains CPU-only. For a dedicated NVIDIA deployment, 
 ### GPU identity
 
 An operator may set THINKFRAME_LOCAL_GPU_UUID for either local engine, THINKFRAME_SPEECH_GPU_UUID for speech and THINKFRAME_TRAIN_GPU_UUID for training. Use the full GPU- prefixed lowercase canonical UUID of a physical device. The CUDA overlays pass each pin as THINKFRAME_GPU_UUID to the corresponding isolated process. A configured pin requires a matching runtime device UUID before model loading. Unsupported UUID access, a different visible card and malformed pins prevent admission. Leave unset for deployments using only the existing device selector. Keep exactly one physical GPU visible through the NVIDIA container runtime. Do not rely on an in-process visibility mask. The pin neither partitions memory nor replaces the shared host inode lease.
+
+### Partial fine-tuning
+
+Use the optional training argument --last-blocks N with 1–8 final blocks and at least one frozen preceding block. Supported base architectures have exactly one PyTorch ModuleList at layers, h or encoder.layer. Shared parameters between frozen and selected blocks are refused. Embeddings and tied output projections stay frozen. Independent task heads train with the selected blocks. Without this option training uses the existing full profile.
+
+Epoch manifests bind this choice to the approved input digests. Resume must request the same block count and match the optimizer layout and runtime. All existing whole-model parameter, checkpoint byte, device and execution ceilings still apply. Saved weights are complete models. A reviewer must independently approve the completed causal model manifest before promotion. Deploy compatible readers first.

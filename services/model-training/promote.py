@@ -41,7 +41,9 @@ def training_record(directory, digest):
         "examples", "epoch", "steps", "device", "complete", "artifacts",
         "mean_holdout_loss", "elapsed_seconds",
     }
-    optional = {"resumed_from_sha256", "resumed_epoch"}
+    optional = {"resumed_from_sha256", "resumed_epoch", "last_blocks"}
+    if "last_blocks" in record and (type(record["last_blocks"]) is not int or not 1<=record["last_blocks"]<=8):
+        raise ValueError("Invalid fine-tuning profile")
     if not required <= record.keys() or record.keys() - required - optional:
         raise ValueError("Unknown or incomplete training record")
     if record["complete"] is not True or record["mode"] != "causal-lm":
