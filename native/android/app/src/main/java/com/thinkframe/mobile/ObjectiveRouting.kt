@@ -20,6 +20,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     var stopping by remember(workspace){mutableStateOf<String?>(null)}
     var source by remember(workspace){mutableStateOf("")}
     var preference by remember(workspace){mutableStateOf("local")}
+    var delay by remember(workspace){mutableStateOf("0")}
     var seconds by remember(workspace){mutableStateOf("300")}
     var maximum by remember(workspace){mutableStateOf("256")}
     var total by remember(workspace){mutableStateOf("")}
@@ -44,7 +45,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 val body=JSONObject().put("operation",action).put("id",id)
                 if(root!=null)body.put("consent",true)
                 else if(action!="history"){
-                    body.put("objective",objective).put("seconds",seconds.toInt()).put("max_output",maximum.toInt())
+                    body.put("objective",objective).put("seconds",seconds.toInt()).put("delay",delay.toInt()).put("max_output",maximum.toInt())
                         .put("preference",if(preference=="hosted")"gemini" else preference)
                     if(source.isNotBlank())body.put("source_id",source.trim())
                     if(total.isNotEmpty())body.put("aggregate_total_limit",total.toInt())
@@ -78,11 +79,12 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         val view=report
         if(view==null && !busy){
             OutlinedTextField(objective,{objective=it},label={Text("Objective")})
-            OutlinedTextField(source,{source=it;if(it.isNotBlank() && preference=="hosted")preference="gemini"},label={Text("Optional completed source ID")})
+            OutlinedTextField(source,{source=it;if(it.isNotBlank() && preference=="hosted")preference="gemini"},label={Text("Routed run or workflow occurrence ID")})
             listOf("local" to "Local only","auto" to "Both, prefer local","gemini" to "Both, prefer Gemini","hosted" to "Gemini only").filter { it.first!="hosted" || source.isBlank() }.forEach{(key,label)->
                 Row { RadioButton(preference==key,{preference=key}); Text(label) }
             }
-            OutlinedTextField(seconds,{seconds=it},label={Text("Deadline in seconds (30 to 300)")})
+            OutlinedTextField(delay,{delay=it},label={Text("Delay after approval in seconds (0 to 180)")})
+            OutlinedTextField(seconds,{seconds=it},label={Text("Deadline including delay (30 to 300 seconds)")})
             OutlinedTextField(maximum,{maximum=it},label={Text("Output tokens (1 to 512)")})
             OutlinedTextField(total,{total=it},label={Text("Hosted ceiling for root or next allocation")})
             Button({send("preview")},enabled=objective.isNotBlank()){Text("Preview exact request")}
@@ -115,6 +117,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     val h=rows.getJSONObject(i)
                     SelectionContainer { Text(h.getString("id")+" · "+h.getString("model")+" · "+h.getString("created_at")+" · "+h.getString("state")) }
                     if(!h.isNull("root_id"))Text("Root "+h.getString("root_id")+" · revision "+h.getInt("revision"))
+                    Text("Eligible from "+h.getString("available_at"))
                     val stopped=h.optJSONObject("budget")?.isNull("stopped_at")==false
                     if(!h.isNull("root_id")&&!stopped){
                         val root=h.getString("root_id")

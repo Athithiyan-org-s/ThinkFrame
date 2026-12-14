@@ -35,6 +35,7 @@ class RouteCommand(BaseModel):
     objective: str = Field(default="", max_length=2400, repr=False)
     preference: Literal["local", "auto", "gemini"] = "local"
     max_output: int = Field(default=256, ge=1, le=512)
+    delay: int = Field(default=0, ge=0, le=180)
     seconds: int = Field(default=300, ge=30, le=300)
     aggregate_total_limit: int | None = Field(default=None, ge=2, le=4001280)
     source_id: UUID | None = None
@@ -104,6 +105,12 @@ def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
             f"hosted tokens reserved {budget['hosted_reserved']} of {budget['hosted_limit']} · "
             f"local output reserved {budget['local_output_reserved']} of 5120 · "
             f"new allocation {maximum+768 if provider == 'local' else facts.get('hosted_tokens', 0)}")
+    if body.delay:
+        if body.seconds-body.delay < (35 if provider=="gemini" else 30):
+            reason="Not enough execution time after scheduled release"
+        if provider=="gemini" and facts.get("expires") and datetime.fromisoformat(facts["expires"]) <= (
+                datetime.now(timezone.utc)+timedelta(seconds=body.delay+35)):
+            reason="Profile expires before the scheduled call"
     record = dict(provider=provider, model=model, reason=reason, state="blocked" if reason else "eligible",
                   input="text", output="text", max_output=maximum, **facts)
     if not reason:
@@ -114,6 +121,8 @@ def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
                       separators=(",", ":")).encode()).hexdigest(),
                       reason="Review exact transfer and authorize Gemini" if provider == "gemini"
                       else "Confirm private local execution")
+    if not reason and body.delay:
+        record["reason"]+=f" · release after {body.delay}s · deadline {body.seconds}s from admission"
     return record
 
 
@@ -179,7 +188,7 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
                 reason = "Gemini disabled for this workspace role"
             elif not entry["primary_model"] or model != os.getenv("AI_GEMINI_MODEL_ID"):
                 reason = "Separate comparison or reroute consent required"
-            elif inventory["source"] and inventory["source"]["kind"] != "local_chat":
+            elif inventory["source"] and inventory["source"]["kind"] not in ("local_chat","workflow_run"):
                 reason = "Select a completed local result for Gemini transfer"
             elif inventory["hosted_active"]:
                 reason = "Active or unresolved hosted request"
@@ -268,9 +277,19 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     return view
                 if body.source_id and (snapshot["source"] or {}).get("kind")=="gemini_chat" and not (combined and hosted):
                     raise HTTPException(403,"Gemini evidence access required")
+                if (snapshot["source"] or {}).get("kind")=="workflow_run":
+                    from workflow_schedule_api import schedules_enabled
+                    if not schedules_enabled():
+                        raise HTTPException(403,"Workflow schedules disabled")
+                    if datetime.fromisoformat(snapshot["source"]["expires_at"])<=datetime.now(timezone.utc)+timedelta(seconds=body.delay+35):
+                        raise HTTPException(409,"Workflow occurrence expires before dispatch")
                 task=objective(body,snapshot["source"])
                 choices=local_candidates(body,actor,task,snapshot,local)
                 choices.extend(await hosted_candidates(body,actor,task,snapshot,discover,upstream,headers))
+                if (snapshot["source"] or {}).get("kind")=="workflow_run":
+                    for route in choices:
+                        if route.get("decision"):
+                            route["reason"]+=" · this workflow occurrence only"
                 choices.sort(key=lambda r:(r["state"]!="eligible",r["provider"]!=("gemini" if body.preference=="gemini" else "local"),
                                            -r.get("slots",0),r.get("model","")))
                 adaptive,signal=intake(body.objective)
@@ -287,7 +306,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     "p_route":selected.get("deployment"),"p_binding":selected.get("binding"),
                     "p_evidence":selected.get("evidence"),"p_decision":body.decision,
                     "p_source":str(body.source_id) if body.source_id else None,
-                    "p_tree_limit":selected["budget"]["hosted_limit"],
+                    "p_delay":body.delay,"p_tree_limit":selected["budget"]["hosted_limit"],
                     "p_revision":selected["budget"]["revision"],
                     "p_hosted_tokens":selected.get("hosted_tokens",0),
                     "p_source_digest":selected.get("source_digest"),"p_seconds":body.seconds,"p_consent":True},dict)

@@ -7,9 +7,9 @@ type Item = { provider:string; model:string; state:string; reason:string; destin
   allocation?:string; prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string };
 type Report = { routes?:Item[]; strategy?:string; reason?:string; recommended?:string;
   capabilities:{name:string; state:string; reason:string}[];
-  history:{id:string; model:string; kind:string; state:string; budget?:{stopped_at?:string}; root_id?:string; revision?:number; source_id?:string; created_at:string}[] };
+  history:{id:string; model:string; kind:string; state:string; budget?:{stopped_at?:string}; root_id?:string; revision?:number; source_id?:string; available_at:string; created_at:string}[] };
 type Input = {workspace_id:string; id:string; preference:string; objective:string; source_id?:string;
-  max_output:number; seconds:number; aggregate_total_limit?:number};
+  max_output:number; seconds:number; delay?:number; aggregate_total_limit?:number};
 
 export default function RouteChooser({workspace}:{workspace:string}) {
   const [input,setInput]=useState<Input>();
@@ -28,7 +28,7 @@ export default function RouteChooser({workspace}:{workspace:string}) {
       if(operation==='stop'){
         setStatus('Stop requested for '+value.id+'. Already sent requests still require settlement.');
       } else if (decision) {
-        setStatus('Request '+value.id+' · '+value.state+'. Open the corresponding run history for activity, cancellation and results.');
+        setStatus('Request '+value.id+' · '+value.state+' · eligible from '+value.available_at+'. Open the corresponding run history for activity, cancellation and results.');
       } else {
         setInput(payload);
         setReport(value);
@@ -44,17 +44,18 @@ export default function RouteChooser({workspace}:{workspace:string}) {
       event.preventDefault();
       const data=new FormData(event.currentTarget);
       void send({workspace_id:workspace,id:crypto.randomUUID(),objective:String(data.get('objective')),
-        preference:String(data.get('preference')),max_output:Number(data.get('output')),seconds:Number(data.get('seconds')),
+        preference:String(data.get('preference')),max_output:Number(data.get('output')),seconds:Number(data.get('seconds')),delay:Number(data.get('delay')),
         source_id:String(data.get('source')).trim()||undefined,aggregate_total_limit:Number(data.get('total'))||undefined},'preview');
     }}>
       <fieldset disabled={busy}><legend>Objective and limits</legend>
         <label>Objective<textarea name="objective" required maxLength={2400}/></label>
         <label>Destination<select name="preference"><option value="local">Local only</option>
           <option value="auto">Consider both, prefer local</option><option value="gemini">Consider both, prefer Gemini</option></select></label>
-        <label>Optional source run ID<input name="source" maxLength={36}/></label>
+        <label>Optional routed run or workflow occurrence ID<input name="source" maxLength={36}/></label>
         <label>Output tokens<input name="output" type="number" min={1} max={512} defaultValue={256} required/></label>
         <label>Hosted ceiling for root or next allocation<input name="total" type="number" min={2} max={4001280}/></label>
-        <label>Queue and execution deadline in seconds<input name="seconds" type="number" min={30} max={300} defaultValue={300} required/></label>
+        <label>Delay after approval in seconds<input name="delay" type="number" min={0} max={180} defaultValue={0} required/></label>
+        <label>Deadline including delay in seconds<input name="seconds" type="number" min={30} max={300} defaultValue={300} required/></label>
         <button>Preview routes</button>
         <button type="button" onClick={()=>void send({workspace_id:workspace,id:crypto.randomUUID(),objective:'',preference:'local',max_output:256,seconds:300},'history')}>Refresh history and capabilities</button>
       </fieldset>
@@ -78,6 +79,6 @@ export default function RouteChooser({workspace}:{workspace:string}) {
           if(window.confirm('Stop every local and hosted branch of '+root+'?'))
             void send({workspace_id:workspace,id:root,objective:'',preference:'local',max_output:256,seconds:300},'stop');
         }}>Stop objective {root}</button>)}
-      <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id} {h.root_id && ' · root '+h.root_id+' · revision '+h.revision}</li>)}</ol></>}
+      <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · eligible from {h.available_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id} {h.root_id && ' · root '+h.root_id+' · revision '+h.revision}</li>)}</ol></>}
   </details>;
 }

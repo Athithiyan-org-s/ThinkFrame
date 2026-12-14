@@ -13,7 +13,7 @@ private struct RouteReport: Decodable {
     struct Capability: Decodable { let name, state, reason: String }
     struct Entry: Decodable, Identifiable {
         let id: UUID
-        let model, state, created_at: String
+        let model, state, created_at, available_at: String
         let source_id, root_id: UUID?
         let revision: Int?
         struct Budget:Decodable { let stopped_at:String? }
@@ -36,6 +36,7 @@ struct ObjectiveRouting: View {
     @State private var ceiling = ""
     @State private var output = 256
     @State private var seconds = 300
+    @State private var delay = 0
     @State private var busy = false
     @State private var report: RouteReport?
     @State private var notice = ""
@@ -71,6 +72,7 @@ struct ObjectiveRouting: View {
                 Section("Recent decisions") {
                     ForEach(snapshot.history ?? []) { entry in
                         Text(entry.model + " · " + entry.state + " · " + entry.created_at)
+                        Text("Eligible from "+entry.available_at)
                         Text(entry.id.uuidString).textSelection(.enabled)
                         if let root = entry.root_id {
                             Text("Root \(root.uuidString) · revision \(entry.revision ?? 0)").textSelection(.enabled)
@@ -95,7 +97,7 @@ struct ObjectiveRouting: View {
                 }
             } else {
                 TextField("Objective", text: $objective)
-                TextField("Optional completed source ID", text: $source)
+                TextField("Routed run or workflow occurrence ID", text: $source)
                     .onChange(of: source) { value in if !value.isEmpty && preference == "hosted" { preference = "gemini" } }
                 Picker("Route policy", selection: $preference) {
                     Text("Local only").tag("local")
@@ -104,7 +106,8 @@ struct ObjectiveRouting: View {
                     if source.isEmpty { Text("Gemini only").tag("hosted") }
                 }
                 Stepper("Output tokens \(output)", value: $output, in: 1...512)
-                Stepper("Deadline \(seconds) seconds", value: $seconds, in: 30...300, step: 5)
+                Stepper("Delay after approval \(delay) seconds",value:$delay,in:0...180,step:5)
+                Stepper("Deadline including delay \(seconds) seconds", value: $seconds, in: 30...300, step: 5)
                 TextField("Hosted ceiling for root or next allocation", text: $ceiling)
                 Button("Preview exact request") { Task { await send("preview") } }.disabled(objective.isEmpty)
             }
@@ -126,7 +129,7 @@ struct ObjectiveRouting: View {
             guard let id, (root == nil && digest == nil) || previous?.actor_id == actor else { throw APIError.denied }
             var body: [String:Any] = ["operation":operation,"id":id.uuidString.lowercased(),
                "objective":objective,"preference":preference == "hosted" ? "gemini" : preference,
-               "seconds":seconds,"max_output":output]
+               "seconds":seconds,"delay":delay,"max_output":output]
             if !source.isEmpty && operation != "history" && root == nil { body["source_id"] = source }
             if !ceiling.isEmpty && root == nil {
                 guard let parsed = Int(ceiling) else { throw APIError.invalidResponse }
