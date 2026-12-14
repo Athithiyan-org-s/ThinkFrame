@@ -27,6 +27,7 @@ from redis_coordination import signal_job
 from semantic_embeddings import semantic_enabled
 from tool_registry import enabled as tools_enabled
 from workflow_runtime import enabled as workflows_enabled
+from workflow_runtime import enabled as workflows_enabled
 
 
 class RouteCommand(BaseModel):
