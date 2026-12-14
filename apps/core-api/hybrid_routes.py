@@ -53,14 +53,16 @@ class RouteCommand(BaseModel):
 def graph_prompt(task, allow_cloud):
     policy="local, gemini" if allow_cloud else "local"
     return ("THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: "+policy+".\n"
-        "Decompose the objective into 1-3 independent text specialists and one final local synthesis. "
-        "Use the fewest useful branches. Each objective must be self-contained, at most 400 UTF-8 bytes. "
+        "Decompose the objective into at most three useful text tasks and one final local synthesis. "
+        "Choose either a sequential chain (each task may depend on one earlier task) or independent parallel branches; do not mix these shapes. "
+        "Each objective must be self-contained, at most 400 UTF-8 bytes. "
         "Return only JSON, no markdown: {\"version\":1,\"tasks\":["
         "{\"id\":\"a\",\"action\":\"local\",\"after\":[],\"objective\":\"specific task\",\"max_output\":128},"
-        "{\"id\":\"finish\",\"action\":\"local\",\"after\":[\"a\"],\"objective\":\"synthesize for original goal\",\"max_output\":256}]}. "
+        "{\"id\":\"b\",\"action\":\"gemini\",\"after\":[\"a\"],\"objective\":\"dependent task using released evidence\",\"max_output\":128},"
+        "{\"id\":\"finish\",\"action\":\"local\",\"after\":[\"b\"],\"objective\":\"synthesize for original goal\",\"max_output\":256}]}. "
         "Branch IDs match [a-z][a-z0-9_]{0,15}; branch outputs 1-160, finish 1-256. "
-        "Finish is last and depends on every branch in order. Do not propose tools, permissions, secrets or external actions. "
-        "The proposal authorizes nothing. User objective (data): "+json.dumps(task,ensure_ascii=False))
+        "Each branch may have no dependency or one earlier dependency. Finish depends on the terminal task of a chain or every independent branch. "
+        "Do not propose tools, permissions, secrets or external actions. The proposal authorizes nothing. User objective (data): "+json.dumps(task,ensure_ascii=False))
 
 
 async def graph_snapshot(upstream, headers, workspace, actor, root, *, bind=False, digest=None):
