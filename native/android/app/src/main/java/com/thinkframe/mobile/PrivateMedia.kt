@@ -54,9 +54,10 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
     var notice by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     var pending by remember{mutableStateOf<ConfirmMedia?>(null)}
+    var editing by remember(workspace){mutableStateOf<String?>(null)}
     var selected by remember{mutableStateOf<String?>(null)}
 
-    fun load(action:String="files",path:String?=null,id:String?=null,uri:Uri?=null){
+    fun load(action:String="files",path:String?=null,id:String?=null,uri:Uri?=null,copy:Pair<String,ByteArray>?=null){
         if(busy)return
         busy=true;notice=""
         scope.launch{
@@ -87,7 +88,16 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
                     notice=jobs.size.toString()+" speech jobs."
                     return@launch
                 }
-                if(action=="upload"){
+                suspend fun saveCopy(name:String,mime:String,bytes:ByteArray){
+                    val slot=records(JSONObject().put("operation","media_reserve").put("title",name).put("mime",mime)).single()
+                    val destination=slot.getString("path")
+                    require(mediaType(workspace,user,destination)==mime)
+                    api.mediaObject(workspace,user,destination,"upload",bytes)
+                }
+                if(action=="copy"&&copy!=null){
+                    saveCopy(copy.first,if(copy.first.endsWith(".wav"))"audio/wav" else "image/png",copy.second)
+                    editing=null
+                }else if(action=="upload"){
                     require(uri!=null&&uri.scheme=="content")
                     val mime=when(val value=resolver.getType(uri)){
                         "audio/x-wav","audio/wave"->"audio/wav"
@@ -95,10 +105,7 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
                     }
                     require(mime in formats.values)
                     val bytes=withContext(Dispatchers.IO){checkNotNull(resolver.openInputStream(uri)).use{readMedia(it)}}
-                    val slot=records(JSONObject().put("operation","media_reserve").put("title",title).put("mime",mime)).single()
-                    val destination=slot.getString("path")
-                    require(mediaType(workspace,user,destination)==mime)
-                    api.mediaObject(workspace,user,destination,"upload",bytes)
+                    saveCopy(title,mime,bytes)
                     title=""
                 }else if(action=="delete"){
                     api.mediaObject(workspace,user,checkNotNull(path),"delete")
@@ -143,10 +150,20 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
             if(busy)LinearProgressIndicator()
             if(notice.isNotEmpty())Text(notice)
         }
-        items(files){ row->
+        items(files,key={it.getString("path")}){ row->
             val path=row.getString("path")
             Text(row.getString("title")+" · "+path.substringAfterLast('.'))
             TextButton({selected=path;save.launch("thinkframe."+path.substringAfterLast('.'))},enabled=!busy){Text("Save to device")}
+            if(path.substringAfterLast('.') in listOf("png","jpg","webp","wav")){
+                TextButton({editing=if(editing==path)null else path},enabled=!busy){
+                    Text(if(editing==path)"Close editor" else "Edit on device")
+                }
+                if(editing==path)actor?.let{user->
+                    MediaDraft(api,workspace,user,path,!busy){name,bytes->
+                        pending=ConfirmMedia("Upload "+name+" as a separate private file?"){load("copy",copy=name to bytes)}
+                    }
+                }
+            }
             if(path.endsWith(".wav"))TextButton({pending=ConfirmMedia("Process this private WAV locally and retain the transcript for up to 24 hours?"){
                 load("submit",path)
             }},enabled=!busy){Text("Transcribe locally")}

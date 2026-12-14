@@ -47,6 +47,7 @@ struct MediaLibrary:View {
     @State private var message=""
     @State private var importing=false
     @State private var exporting=false
+    @State private var editing:String?
     @State private var output:MediaFile?
     @State private var filename=""
     @State private var decision:Decision?
@@ -63,6 +64,18 @@ struct MediaLibrary:View {
                     DisclosureGroup(item.title){
                         Text(item.path).font(.caption)
                         Button("Save to device"){load("download",item)}
+                        if ["wav","jpg","png","webp"].contains(item.suffix) {
+                            Button(editing==item.path ? "Close editor":"Edit on device"){
+                                editing=editing==item.path ? nil:item.path
+                            }
+                            if editing==item.path { MediaDraft(api:api,row:item,export:{ bytes,name in
+                                output=MediaFile(bytes);filename=name;exporting=true
+                            },upload:{ bytes,name in
+                                decision=Decision(text:"Upload "+name+" as a separate private file?"){
+                                    load("copy",copy:(bytes,name))
+                                }
+                            }) }
+                        }
                         if item.suffix=="wav" {
                             Button("Transcribe locally"){
                                 decision=Decision(text:"Process this WAV with the local speech worker and retain the transcript for up to 24 hours?"){
@@ -115,7 +128,7 @@ struct MediaLibrary:View {
         }
     }
 
-    private func load(_ action:String="files",_ item:PrivateMedia?=nil,_ job:UUID?=nil,_ url:URL?=nil){
+    private func load(_ action:String="files",_ item:PrivateMedia?=nil,_ job:UUID?=nil,_ url:URL?=nil,copy:(Data,String)?=nil){
         guard !busy else{return}
         busy=true;message=""
         Task { @MainActor in
@@ -138,6 +151,15 @@ struct MediaLibrary:View {
                     }) else{throw APIError.invalidResponse}
                     jobs=list;message=String(jobs.count)+" speech jobs.";return
                 }
+                func save(_ bytes:Data,_ name:String,_ mime:String) async throws {
+                    let raw=try await api.templateCommand(workspace,user,"workflow",["operation":"media_reserve","title":String(name.prefix(120)),"mime":mime])
+                    let slots=try decoder.decode([PrivateMedia].self,from:raw)
+                    guard slots.count==1,let slot=slots.first,PrivateMedia.types[slot.suffix]==mime else{throw APIError.invalidResponse}
+                    _=try await api.mediaObject(workspace,user,slot,"upload",bytes)
+                }
+                if action=="copy",let (data,name)=copy {
+                    try await save(data,name,name.hasSuffix(".wav") ? "audio/wav":"image/png")
+                }
                 if let url,action=="upload"{
                     guard let mime=PrivateMedia.types[url.pathExtension.lowercased()],url.startAccessingSecurityScopedResource()
                         else{throw APIError.denied}
@@ -145,10 +167,7 @@ struct MediaLibrary:View {
                     let handle=try FileHandle(forReadingFrom:url)
                     defer{try? handle.close()}
                     guard let bytes=try handle.read(upToCount:33554433),(1...33554432).contains(bytes.count) else{throw APIError.invalidResponse}
-                    let raw=try await api.templateCommand(workspace,user,"workflow",["operation":"media_reserve","title":String(url.lastPathComponent.prefix(120)),"mime":mime])
-                    let slots=try decoder.decode([PrivateMedia].self,from:raw)
-                    guard slots.count==1,let slot=slots.first,PrivateMedia.types[slot.suffix]==mime else{throw APIError.invalidResponse}
-                    _=try await api.mediaObject(workspace,user,slot,action,bytes)
+                    try await save(bytes,url.lastPathComponent,mime)
                 }
                 if let item {
                     let bytes=try await api.mediaObject(workspace,user,item,action,nil)
