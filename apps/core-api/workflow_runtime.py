@@ -56,6 +56,17 @@ class Node(BaseModel):
             self.input is None or not re.fullmatch(r"(?:[0-9a-f]{2}){8,4096}", self.input)
         ):
             raise ValueError("Expected a bounded media sample")
+        if self.tool=="knowledge_search":
+            if self.input is None or self.from_node is not None:
+                raise ValueError("Knowledge search requires a fixed query")
+            try:
+                payload=json.loads(self.input)
+            except (ValueError,TypeError):
+                raise ValueError("Invalid knowledge query") from None
+            if (not isinstance(payload,dict) or set(payload)!={"query"}
+                    or not isinstance(payload["query"],str)
+                    or not 1<=len(payload["query"].strip())<=256):
+                raise ValueError("Invalid knowledge query")
         if self.tool=="render_media":
             if self.id!="render" or self.input is None or self.when is not None:
                 raise ValueError("Expected dedicated media render")
@@ -164,6 +175,17 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
             )
             if len(raw.encode())>16384:
                 raise JobFailure("WORKFLOW_INPUT_LIMIT")
+            if node.tool=="knowledge_search":
+                try:
+                    payload=json.loads(raw)
+                    data=json.loads(await rpc("search_bound_knowledge",{
+                        **binding,"p_query":payload["query"]}))
+                    if not valid_tool_result(node.tool,data):
+                        raise ValueError("Invalid knowledge receipt")
+                    await authorize(job.workspace_id)
+                    return data
+                except (WorkerUnavailable,ValueError,TypeError,KeyError,TimeoutError):
+                    raise JobFailure("KNOWLEDGE_SEARCH_UNAVAILABLE",retryable=True) from None
             try:
                 result = await registry.execute(ToolRequest(
                     invocation_id=uuid5(job.id,node.id),workspace_id=job.workspace_id,
