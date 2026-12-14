@@ -2,7 +2,7 @@ import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {configuredSameOrigin} from '@/server/request-origin';
 import {boundedText} from '@/server/ai/python-offline';
-import {orcid} from '@/server/ai/orcid';
+import {orcid,OrcidPaginationError} from '@/server/ai/orcid';
 
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'};
 export async function POST(request:Request){
@@ -13,7 +13,9 @@ export async function POST(request:Request){
     const input=z.object({
       workspace_id:z.string().uuid(),operation:z.enum(['status','start','works','disconnect']),
       revision:z.number().int().nonnegative().optional(),
-    }).strict().parse(JSON.parse(await boundedText(request,2048)));
+      cursor:z.string().min(1).max(2048).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/).optional(),
+    }).strict().refine(value=>value.cursor===undefined||value.operation==='works')
+      .parse(JSON.parse(await boundedText(request,2048)));
     const data=await orcid(input);
     const response=NextResponse.json({data},{headers});
     if(data.authorize_url){
@@ -27,5 +29,12 @@ export async function POST(request:Request){
         {secure:true,httpOnly:true,sameSite:'lax',path:'/',maxAge:300});
     }
     return response;
-  }catch{return NextResponse.json({error:'Connection unavailable'},{status:503,headers});}
+  }catch(error){
+    if(error instanceof OrcidPaginationError){
+      return NextResponse.json({error:error.status===409
+        ?'Public works changed or continuation expired. Request the first page again.'
+        :'Invalid continuation.'},{status:error.status,headers});
+    }
+    return NextResponse.json({error:'Connection unavailable'},{status:503,headers});
+  }
 }
