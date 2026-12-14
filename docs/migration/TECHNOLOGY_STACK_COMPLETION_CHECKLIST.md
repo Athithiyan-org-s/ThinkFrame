@@ -498,3 +498,8 @@ S5-06/S5-07/S7-02/S7-03: b16be3e prepares 20261214016000 and 20261214017000, rep
 ### Source continuation — independent hosted effect policy · 2026-12-14
 
 S3/S5/S7: c12228c adds 20261214018000, operator-only time-limited capacity policy over provider, model, workspace, user and account, exact consent binding at submit, serialized quota-claim and fenced dispatch checks, and caller-scoped policy/uncertain-effect counters via the existing Go/gRPC route in Python, Next, SwiftUI and Compose. Capacity policy defaults off; current single-flight admission remains in force. No migration apply, operator activation, deployment, testing or acceptance was performed.
+
+
+### Hosted effect consent and bounded sibling admission · 2026-12-14
+
+Source now enforces exact user consent at submission and effect dispatch, independent provider/model/workspace/user quotas, operator-only capacity limits, and a default-off two-sibling batch with separate per-child consent and durable lineage. Normal one-in-flight admission remains unchanged. No migrations, tests, builds, CI or runtime acceptance were performed. Next source unit: append-only per-node pure-tool grants for interleaved local model/tool DAG execution.
