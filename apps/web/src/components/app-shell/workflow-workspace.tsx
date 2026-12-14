@@ -5,7 +5,7 @@ import MediaEditor from './media-editor';
 import ProjectLibrary from './project-library';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
-import {planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,workflowCatalog,type WorkflowCatalog,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
+import {workflowProgress,planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,workflowCatalog,type WorkflowCatalog,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
 
 type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string;filename?:string;conditionNode?:string;conditionField?:string;matches?:string|number|null};
 async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Promise<unknown>{
@@ -323,6 +323,7 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
     {runs.map(run=><article key={run.id}>
       <h3>{run.state}</h3><p>{run.id} · Attempt {run.attempt}/{run.max_attempts}</p>
       {run.error_code&&<p>{run.error_code}</p>}
+      <RunProgress run={run}/>
       {run.result&&<details><summary>Node results</summary><pre>{JSON.stringify(run.result,null,2)}</pre></details>}
       {objectives && run.state==='succeeded' && run.result &&
         <ObjectiveNode workspaceId={workspaceId} run={run} />}
@@ -437,4 +438,38 @@ function DependencyMap({nodes,move,blocked,objectiveKey}:{
       </div>
     </div>
   </section>;
+}
+
+function RunProgress({run}:{run:WorkflowRun}){
+  const [open,setOpen]=useState(false);
+  const [progress,setProgress]=useState<z.infer<typeof workflowProgress>|null>(null);
+  const [notice,setNotice]=useState('');
+  useEffect(()=>{
+    if(!open)return;
+    let active=true;
+    let timer:ReturnType<typeof setTimeout>;
+    const deadline=Date.now()+300000;
+    async function load(){
+      try{
+        const data=workflowProgress.parse(await call({operation:'progress',id:run.id,workspace_id:run.workspace_id}));
+        if(!active)return;
+        if(data.actor_id!==run.actor_id||data.id!==run.id||data.workspace_id!==run.workspace_id)throw Error();
+        setProgress(data);setNotice('');
+        if(!terminal.has(data.state)){
+          if(Date.now()<deadline)timer=setTimeout(()=>void load(),5000);
+          else setNotice('Live updates paused. Reopen to refresh.');
+        }
+      }catch{if(active){setProgress(null);setNotice('Activity unavailable. Reopen to retry.');}}
+    }
+    void load();
+    return ()=>{active=false;clearTimeout(timer);};
+  },[open,run.id,run.workspace_id,run.actor_id,run.state]);
+  return <details onToggle={event=>{setOpen(event.currentTarget.open);setNotice('');setProgress(null);}}>
+    <summary>Node activity</summary>
+    {progress&&<>
+      <p>Attempt {progress.attempt} · {progress.state}</p>
+      <ol>{progress.nodes.map(node=><li key={node.id}>{node.id} · {node.tool} · {node.state}</li>)}</ol>
+    </>}
+    <p role="status">{notice||(!progress&&open?'Reading saved progress…':'')}</p>
+  </details>;
 }

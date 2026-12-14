@@ -61,6 +61,14 @@ private struct TemplateLibrary: View {
         let apply:()->Void
     }
 
+    private struct Activity:Decodable {
+        struct Step:Decodable {let id,tool,state:String}
+        let id,actor_id,workspace_id:UUID
+        let attempt:Int
+        let state:String
+        let nodes:[Step]
+    }
+
     private struct Run:Decodable,Identifiable {
         let id,workspace_id,actor_id,resource_id:UUID
         let kind,state:String
@@ -126,6 +134,7 @@ private struct TemplateLibrary: View {
                     Button("Refresh jobs"){ launch("list") }
                     ForEach(runs){ run in
                         Text(run.id.uuidString+" · "+run.state)
+                        Button("Node activity"){ launch("progress",nil,run.id) }
                         Button("Read results"){ launch("read",nil,run.id) }
                         if ["running","queued"].contains(run.state) {
                             Button("Request cancellation"){ launch("cancel",nil,run.id) }
@@ -209,6 +218,15 @@ private struct TemplateLibrary: View {
                 let data=try await api.templateCommand(workspace,user,kind,fields)
                 if action=="cancel"{message="Cancellation received. Refresh for current state.";return}
                 let decoder=JSONDecoder()
+                if action=="progress" {
+                    let activity=try decoder.decode(Activity.self,from:data)
+                    guard activity.workspace_id==workspace,activity.actor_id==user,activity.id==id,
+                          (1...8).contains(activity.nodes.count) else{throw APIError.invalidResponse}
+                    message="Attempt \(activity.attempt) · \(activity.state)\n"+activity.nodes.map{
+                        $0.id+" · "+$0.tool+" · "+$0.state
+                    }.joined(separator:"\n")
+                    return
+                }
                 let found=try action=="list" ? decoder.decode([Run].self,from:data):[decoder.decode(Run.self,from:data)]
                 guard found.count<=10,found.allSatisfy({ $0.workspace_id==workspace && $0.actor_id==user &&
                     $0.id==$0.resource_id && (action=="list" || $0.id==id) && $0.kind==(kind=="agent" ? "local_chat":"workflow_run") })

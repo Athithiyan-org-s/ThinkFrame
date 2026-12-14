@@ -120,6 +120,18 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
                     notice=JSONObject(raw).getString("status")+". Refresh for current state."
                     return@launch
                 }
+                if(action=="progress"){
+                    val activity=JSONObject(raw)
+                    val nodes=activity.getJSONArray("nodes")
+                    require(activity.getString("workspace_id")==workspace && activity.getString("actor_id")==user &&
+                        activity.getString("id")==id && nodes.length() in 1..8)
+                    notice="Attempt "+activity.getInt("attempt")+" · "+activity.getString("state")+"\n"+
+                        List(nodes.length()){i->
+                            val node=nodes.getJSONObject(i)
+                            node.getString("id")+" · "+node.getString("tool")+" · "+node.getString("state")
+                        }.joinToString("\n")
+                    return@launch
+                }
                 val result=if(action=="list")records(raw,10) else listOf(JSONObject(raw))
                 result.forEach{r->
                     val identity=UUID.fromString(r.getString("id")).toString()
@@ -202,6 +214,7 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
         items(runs){ run ->
             val id=run.getString("id")
             Text(id+" · "+run.getString("state"))
+            TextButton({job("progress",id=id)},enabled=!busy){Text("Node activity")}
             TextButton({job("read",id=id)},enabled=!busy){Text("Read results")}
             if(run.getString("state") in setOf("queued","running")){
                 TextButton({job("cancel",id=id)},enabled=!busy){Text("Request cancellation")}

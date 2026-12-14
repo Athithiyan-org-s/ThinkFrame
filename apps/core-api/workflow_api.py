@@ -17,7 +17,7 @@ from knowledge_context import authorize_workspace
 from local_agent import SPECIALTIES
 from offline_api import Bearer, rpc
 from workflow_runtime import WorkflowPlan, enabled
-from tool_registry import CAPABILITIES, ToolCapability, enabled as tools_enabled
+from tool_registry import CAPABILITIES, ToolCapability, ToolName, enabled as tools_enabled
 
 
 class Submit(WorkflowPlan):
@@ -37,6 +37,30 @@ class ListRuns(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation: Literal["list"]
     workspace_id: UUID
+
+
+class ProgressRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation: Literal["progress"]
+    workspace_id: UUID
+    id: UUID
+
+
+class StepActivity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
+    tool: ToolName
+    state: Literal["pending","completed","skipped","unavailable"]
+
+
+class Progress(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: UUID
+    actor_id: UUID
+    id: UUID
+    state: Literal["queued","running","succeeded","failed","cancelled","reconciliation_required"]
+    attempt: int = Field(ge=0, le=5)
+    nodes: list[StepActivity] = Field(min_length=1, max_length=8)
 
 
 class CatalogRequest(BaseModel):
@@ -119,11 +143,11 @@ class CancelStatus(BaseModel):
     status: Literal["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"]
 
 
-Command = Annotated[SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
+Command = Annotated[ProgressRequest | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
 
 
 def install_workflow_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflows",response_model=DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob],
+    @app.post("/v1/workflows",response_model=Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob],
               response_model_exclude_none=False)
     async def workflow(body: Command,authorization: Bearer):
         if not enabled() or not tools_enabled():
@@ -133,6 +157,14 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
         try:
             async with asyncio.timeout(10),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
+                if isinstance(body, ProgressRequest):
+                    await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                    activity = await rpc(upstream,headers,"workflow_activity",
+                                         {**params,"p_id":str(body.id)}, Progress)
+                    if ((activity.workspace_id,activity.actor_id,activity.id)!=(body.workspace_id,actor,body.id)
+                            or len(set(item.id for item in activity.nodes))!=len(activity.nodes)):
+                        raise HTTPException(502,"Invalid workflow activity")
+                    return activity
                 if isinstance(body, SpeechCommand):
                     if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")!="true":
                         raise HTTPException(404, "Speech storage unavailable")

@@ -37,6 +37,12 @@ export const speechHistory=z.array(z.object({
   state:z.enum(['queued','running','succeeded','cancelled','failed','reconciliation_required']),
   expires_at:z.string(),text:z.string().max(4096).nullable(),
 }).strict().refine(row=>row.text===null||row.state==='succeeded')).max(20);
+export const workflowProgress=z.object({
+  ...target,actor_id:id,attempt:z.number().int().min(0).max(5),
+  state:z.enum(['queued','running','succeeded','cancelled','failed','reconciliation_required']),
+  nodes:z.array(z.object({id:nodeName,tool:z.enum(toolNames),
+    state:z.enum(['pending','completed','skipped','unavailable'])}).strict()).min(1).max(8),
+}).strict();
 export const workflowCommand = z.discriminatedUnion('operation', [
   z.object({...scope,operation:z.literal('speech'),action:z.enum(['submit','list','erase','cancel']),
     id:id.optional(),path:audioPath.optional(),consent:z.literal(true).optional()}).strict(),
@@ -46,6 +52,7 @@ export const workflowCommand = z.discriminatedUnion('operation', [
   z.object({...scope, operation:z.literal('list')}).strict(),
   z.object({...scope, operation:z.literal('catalog')}).strict(),
   z.object({...target, operation:z.literal('submit'),plan:planSchema}).strict(),
+  z.object({...target, operation:z.literal('progress')}).strict(),
   z.object({...target, operation:z.literal('read')}).strict(),
   z.object({...target, operation:z.literal('cancel')}).strict(),
 ]);
