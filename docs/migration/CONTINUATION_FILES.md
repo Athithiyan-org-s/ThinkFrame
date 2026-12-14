@@ -1600,3 +1600,11 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/android/app/src/main/java/com/thinkframe/mobile/LocalSynthesis.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
 - `apps/core-api/web_ai.py`
+
+## 3b10072 Repair prepared sibling migration
+
+- `supabase/migrations/20261214020000_hosted_sibling_admission.sql`
+
+## f9d1a53 Optional sibling admission headroom
+
+- `supabase/migrations/20261214026000_hosted_sibling_headroom.sql`
