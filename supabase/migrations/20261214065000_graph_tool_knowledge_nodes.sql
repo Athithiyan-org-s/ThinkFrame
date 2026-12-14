@@ -405,6 +405,14 @@ begin
   sources:=node->'dependency_sources';
   if jsonb_typeof(sources) is distinct from 'array' or jsonb_array_length(sources)<1 then
     raise exception 'Tool dependencies unavailable' using errcode='42501'; end if;
+  perform 1 from private.durable_jobs j
+    join jsonb_array_elements(sources) s on j.id=(s->>'id')::uuid
+    where j.workspace_id=p_workspace and j.actor_id=actor and j.state='succeeded'
+    for share of j;
+  if exists(select 1 from jsonb_array_elements(sources) s
+      where private.route_source(p_workspace,actor,(s->>'id')::uuid)->>'digest'
+        is distinct from s->>'digest') then
+    raise exception 'Tool dependency release changed' using errcode='40001'; end if;
   source_id:=(sources->0->>'id')::uuid;
   source_digest:=sources->0->>'digest';
   peer_refs:=coalesce((
