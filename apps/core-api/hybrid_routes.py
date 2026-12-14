@@ -171,7 +171,7 @@ def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
     return record
 
 
-def local_candidates(body, actor, task, inventory, local):
+async def local_candidates(body, actor, task, inventory, local):
     rows = []
     try:
         profiles = local_registry.inventory(body.workspace_id) if local else []
@@ -194,7 +194,7 @@ def local_candidates(body, actor, task, inventory, local):
             context=listener.get("context") if listener else None
             context_state=listener.get("context_state","unavailable") if listener else "unavailable"
             context_profile=None
-            input_bound=len(task.encode())+96
+            input_bound=None
             if listener and listener.get("context_profile") is not None:
                 try:
                     observed=ContextProfile.model_validate(listener["context_profile"])
@@ -206,12 +206,23 @@ def local_candidates(body, actor, task, inventory, local):
                     context_state="incompatible"
             if context_state=="eligible" and context_profile is None:
                 context_state="unavailable"
+            if context_state=="eligible" and route is not None:
+                from local_inference import LocalChatRequest, LocalInference
+                try:
+                    input_bound=await LocalInference().measure_input(
+                        LocalChatRequest(workspace_id=body.workspace_id,
+                            messages=[Message(role="user",content=task)],
+                            max_output_tokens=body.max_output),route,ContextProfile.model_validate(context_profile))
+                except (LocalUnavailable,ValueError,TypeError,KeyError,OSError):
+                    context_state="unavailable"
             if not enabled() or "local_chat" in inventory["denied"]:
                 reason = "Local execution disabled for this workspace or role"
             elif not listener:
                 reason = "No fresh registered worker for this approved artifact"
             elif context_state!="eligible":
                 reason = "Registered model context "+context_state+"; review again after the listener reports current capacity"
+            elif input_bound is None:
+                reason = "Exact local input-token count unavailable"
             elif input_bound + body.max_output > context:
                 context_state="incompatible"
                 reason = "Objective and output exceed conservative context allowance"
@@ -403,7 +414,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     task=objective(body,snapshot["source"],peers)
                 choices=[]
                 if not graph_node or graph_node["action"]=="local":
-                    choices.extend(local_candidates(body,actor,task,snapshot,local))
+                    choices.extend(await local_candidates(body,actor,task,snapshot,local))
                 if not body.graph_outline and (not graph_node or graph_node["action"]=="gemini"):
                     choices.extend(await hosted_candidates(body,actor,task,snapshot,discover,upstream,headers))
                 if (snapshot["source"] or {}).get("kind")=="workflow_run":
