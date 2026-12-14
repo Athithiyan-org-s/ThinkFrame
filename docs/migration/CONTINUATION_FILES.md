@@ -1386,3 +1386,20 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## 237c8cd Gate persisted hosted objective plans behind migration and operator flag
 
 - `infra/terraform/local/README.md`
+
+ 
+## e19a078 Fail closed on malformed objective dependency arrays
+
+- `supabase/migrations/20261214013000_gemini_objective_plans.sql`
+
+## daa5945 Bind plan revisions to the live durable root job
+
+- `supabase/migrations/20261214013000_gemini_objective_plans.sql`
+
+## 863e689 Isolate native ORCID stale-cursor handling
+
+- `native/apple/Sources/NativeAPI.swift`
+
+## 907d734 Isolate native ORCID stale-cursor handling
+
+- `native/apple/Sources/ResearcherWorks.swift`
