@@ -53,16 +53,20 @@ class RouteCommand(BaseModel):
 def graph_prompt(task, allow_cloud):
     policy="local, gemini" if allow_cloud else "local"
     return ("THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: "+policy+".\n"
-        "Decompose the objective into at most three useful text tasks and one final local synthesis. "
-        "Build a topologically ordered dependency graph: each task may be independent or depend on one earlier task; combine parallel branches and sequential chains when useful. "
-        "Each objective must be self-contained, at most 400 UTF-8 bytes. "
+        "Decompose the objective into a bounded team graph with at most fourteen specialist tasks and one final local synthesis. "
+        "Choose the smallest useful team; independent tasks may run concurrently and dependent tasks must wait for every prerequisite. "
+        "Build a topologically ordered DAG. Each specialist may depend on zero or more earlier tasks, including multi-parent joins. "
+        "Each objective must be self-contained and at most 240 UTF-8 bytes. "
         "Return only JSON, no markdown: {\"version\":1,\"tasks\":["
         "{\"id\":\"a\",\"action\":\"local\",\"after\":[],\"objective\":\"specific task\",\"max_output\":128},"
         "{\"id\":\"b\",\"action\":\"gemini\",\"after\":[\"a\"],\"objective\":\"dependent task using released evidence\",\"max_output\":128},"
         "{\"id\":\"finish\",\"action\":\"local\",\"after\":[\"b\"],\"objective\":\"synthesize for original goal\",\"max_output\":256}]}. "
-        "Branch IDs match [a-z][a-z0-9_]{0,15}; branch outputs 1-160, finish 1-256. "
-        "Each branch may have no dependency or one earlier dependency. Finish depends on the terminal task of a chain or every independent branch. "
-        "Do not propose tools, permissions, secrets or external actions. The proposal authorizes nothing. User objective (data): "+json.dumps(task,ensure_ascii=False))
+        "Branch IDs match [a-z][a-z0-9_-]{0,15}; branch outputs 1-160, finish 1-256. "
+        "Finish depends on every terminal node. Optional when is a declarative condition on one of that node's prerequisites: "
+        "{\"node\":\"a\",\"field\":\"text\",\"op\":\"contains\",\"value\":\"approved\"}; "
+        "fields are kind or text, operators are exists, equals, not_equals, contains and not_contains. "
+        "Never put code, expressions, tool names, permissions, secrets or external actions in the plan. "
+        "The proposal authorizes nothing. User objective (data): "+json.dumps(task,ensure_ascii=False))
 
 
 async def graph_snapshot(upstream, headers, workspace, actor, root, *, bind=False, digest=None):
@@ -74,7 +78,7 @@ async def graph_snapshot(upstream, headers, workspace, actor, root, *, bind=Fals
         try:
             nodes=result["nodes"]
             Plan.from_proposal({"version":1,"tasks":[
-                {key:node[key] for key in ("id","action","after")} for node in nodes]},step_limit=4)
+                {key:node[key] for key in ("id","action","after")} for node in nodes]},step_limit=15)
         except (KeyError,ValueError,TypeError,RecursionError):
             raise HTTPException(502,"Invalid retained graph") from None
     return result
@@ -302,7 +306,8 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
         rows.append(candidate(body,actor,"gemini",model,prompt,limit,reason,
             destination="https://generativelanguage.googleapis.com/v1beta/"+model+":streamGenerateContent?alt=sse",
             remaining=entry["remaining"],binding=entry["binding"],strict_free=True,
-            source_digest=(inventory["source"] or {}).get("digest"),**details))
+            source_digest=(inventory["source"] or {}).get("digest"),
+            peers=inventory.get("peers",[]),**details))
     return rows or [candidate(body,actor,"gemini","Gemini text",None,body.max_output,
         "Local-only privacy" if body.preference=="local" else
         "No caller authorization" if not allowed else "Fresh account, model, free quota and provider health evidence required")]
@@ -356,9 +361,15 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if (graph["state"]!="bound" or graph["graph_digest"]!=body.graph_digest
                         or not graph_node or not graph_node["ready"]):
                         raise HTTPException(409,"Graph changed or dependencies have not been released")
+                    dependency_sources=graph_node.get("dependency_sources")
+                    if (not isinstance(dependency_sources,list) or not dependency_sources
+                            or any(not isinstance(item,dict) or not item.get("id")
+                                   or not item.get("digest") for item in dependency_sources)):
+                        raise HTTPException(409,"Released graph dependencies unavailable")
                     body=body.model_copy(update={"objective":graph_node["objective"],
                         "preference":graph_node["action"],"max_output":graph_node["max_output"],
-                        "source_id":UUID(graph_node["source_id"]),"join_released":graph_node["join_released"]})
+                        "source_id":UUID(dependency_sources[0]["id"]),
+                        "join_released":len(dependency_sources)>1})
                 if body.graph_outline:
                     if (not local or body.operation not in ("preview","submit") or body.source_id or body.join_released):
                         raise HTTPException(400,"A private planner must start a new objective")
@@ -374,9 +385,10 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     return result
                 if body.source_id and not local:
                     raise HTTPException(403,"Both execution scopes required")
-                if body.join_released and ((not graph_node and (not combined or not hosted)) or not local or not body.source_id
-                                           or body.preference!="local" or body.operation not in ("preview","submit")):
-                    raise HTTPException(403,"Choose an authorized source and a local destination")
+                if body.join_released and (not local or not body.source_id
+                        or body.operation not in ("preview","submit")
+                        or (not graph_node and (not combined or not hosted or body.preference!="local"))):
+                    raise HTTPException(403,"Choose an authorized source and an eligible destination")
                 discover = hosted and body.preference!="local" and body.operation!="history" and not body.graph_outline
                 snapshot=await rpc(upstream,headers,"intelligence_inventory",{
                     "p_workspace":workspace,"p_hosted":discover,
@@ -401,22 +413,26 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if datetime.fromisoformat(snapshot["source"]["expires_at"])<=datetime.now(timezone.utc)+timedelta(seconds=body.delay+35):
                         raise HTTPException(409,"Workflow occurrence expires before dispatch")
                 peers=[]
-                if body.join_released:
+                if graph_node:
+                    peers=graph_node.get("dependency_sources",[])[1:]
+                    if len(peers)>14 or any(x.get("kind")=="gemini_chat" for x in peers)
+                            and body.preference=="gemini":
+                        raise HTTPException(403,"Hosted nodes cannot consume hosted predecessor evidence")
+                    snapshot["peers"]=peers
+                elif body.join_released:
                     peers=await rpc(upstream,headers,"route_siblings",{
                         "p_workspace":workspace,"p_source":str(body.source_id)},list[dict])
-                    if not 1<=len(peers)<=3:
-                        raise HTTPException(409,"No independently released sibling branches")
+                    if not 1<=len(peers)<=14:
+                        raise HTTPException(409,"No independently released dependency evidence")
                     if any(x["kind"]=="gemini_chat" for x in peers) and not (combined and hosted):
                         raise HTTPException(403,"Gemini evidence access required")
-                    snapshot["peers"]=[{"id":x["id"],"digest":x["digest"]} for x in peers]
+                    snapshot["peers"]=peers
                 if body.graph_outline:
                     task=graph_prompt(body.objective,hosted and body.preference!="local")
-                elif graph_node and body.graph_node!="finish":
-                    # Bind the planner release as provenance, but do not copy unrelated
-                    # plan branches into a specialist's (possibly hosted) payload.
-                    if not snapshot["source"] or snapshot["source"].get("kind")!="local_chat":
-                        raise HTTPException(409,"Planner release unavailable")
-                    task=body.objective
+                elif graph_node:
+                    if not snapshot["source"]:
+                        raise HTTPException(409,"Graph dependency release unavailable")
+                    task=objective(body,snapshot["source"],peers)
                 else:
                     task=objective(body,snapshot["source"],peers)
                 choices=[]
