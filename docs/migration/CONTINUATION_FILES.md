@@ -1088,3 +1088,78 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
 - `native/apple/Sources/GeminiView.swift`
 - `services/pdf-preview/main.rs`
+
+## 02705f8 Schedule private workflow revisions with guided triggers, local goals and explicit review on both mobile clients
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/Schedules.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Templates.kt`
+- `native/apple/Sources/Schedules.swift`
+- `native/apple/Sources/Templates.swift`
+
+## dab3123 Bind CUDA device admission to optional physical UUIDs across llama.cpp, PyTorch inference, training and speech
+
+- `compose.cuda.yaml`
+- `compose.speech-cuda.yaml`
+- `compose.torch-cuda.yaml`
+- `compose.training.yaml`
+- `services/local-inference/gpu_guard.cu`
+- `services/model-training/README.md`
+- `services/model-training/admission.py`
+
+## 7d9fc0f Support final-block fine-tuning with frozen embeddings and bound optimizer resume provenance
+
+- `services/local-inference/entrypoint.sh`
+- `services/model-training/README.md`
+- `services/model-training/checkpoint.py`
+- `services/model-training/promote.py`
+- `services/model-training/train.py`
+
+## f0beaec Bind one pure Rust inspection to a durable role and exact original prompt with fenced consumption and activity
+
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/local-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `compose.agent-tools.yaml`
+- `supabase/migrations/20261214005000_durable_tool_grants.sql`
+
+## 54bb946 Authorize prompt inspections on SwiftUI and Compose and scope the sandbox mount to the local coordinator
+
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/variables.tf`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+
+## 4960bbe Page through retained schedule occurrences and scoped downstream job states from the workflow builder
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/workflow_schedule_api.py`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `apps/web/src/server/ai/python-workflows.ts`
+- `supabase/migrations/20261214006000_schedule_history.sql`
+
+## 906794f Show retained scheduled run and branch activity in SwiftUI and Compose
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/Schedules.kt`
+- `native/apple/Sources/Schedules.swift`
+
+## 4795d17 Extract bounded XLSX cells and PPTX slides and share document previews between native Knowledge and Chat
+
+- `apps/core-api/knowledge_api.py`
+- `apps/core-api/knowledge_ingestion.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/components/app-shell/knowledge-workspace.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/KnowledgePanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/KnowledgeView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `packages/contracts/src/knowledge.ts`

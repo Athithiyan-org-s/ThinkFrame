@@ -147,3 +147,5 @@ AAI-02 and AAI-03 now separate the local planning subject from attached referenc
 ### Durable workflow continuation · 2026-12-14
 
 AAI-04, AAI-05 and AAI-07 gain fenced recovery for pure workflow nodes in 4edc08e. The service reauthorizes scheduled context and only restores matching progress. AAI-06 and AAI-08 include caller-scoped progress and explicit cancellation of retained schedule descendants in 4da6d0d and 8a4cca5. AAI-09 adds encrypted media companions in a24a3c0. External effects, hosted schedule consent and operational acceptance remain separate. See the [migration order and checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#workflow-migration-order).
+
+AAI-04 through AAI-08 additionally cover durable one-use specialist grants, paged schedule lineage and shared Knowledge imports in f0beaec through 4795d17. Committed claims survive loss of a coordinator. The agent cannot choose a new tool, expand the prompt scope or transfer its grant. Unused permissions expire with the job. See [the dependencies](migration/INTEGRATION_IMPLEMENTATION.md#additional-migration-dependencies).
