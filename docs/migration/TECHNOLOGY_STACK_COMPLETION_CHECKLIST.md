@@ -476,3 +476,8 @@ S4-05, S5-06 and S5-07 include comparable Gemini evidence, explicit task joins a
 ### Source continuation — ORCID public works pagination · 2026-12-14
 
 S3-02/S5-08/S7-02/S7-03/S8-01: add ORCID public works pagination across the Python broker, Next.js BFF, SwiftUI and Compose selectors. The one-use HMAC cursor ledger is bound to actor, workspace, identity revision and public snapshot; file-backed signing remains fail-closed. The forward migration is prepared only. No tests, builds, CI inspection, native platform acceptance or hosted migration apply were performed. Existing verified task counts remain unchanged.
+
+
+### Source continuation — bounded hosted adaptive delegation · 2026-12-14
+
+S5-06/S5-07: hosted Gemini objective plans can now accept one nested dependent specialist and a maximum of three child slots, with explicit caller advancement. Assignment validation rejects duplicate work and constrains model-generated task text to the original objective and permissions. The existing serialized actor/workspace admission, child cap, provider consent and receipt gates remain unchanged. No tests, builds, CI inspection, migration apply or runtime acceptance were performed; verified counts remain unchanged.
