@@ -27,7 +27,7 @@ x-training: &training
       target: /outputs
       bind:
         create_host_path: false
-  environment:
+  environment: &training_environment
     HF_HUB_OFFLINE: "1"
     TRANSFORMERS_OFFLINE: "1"
     HF_HUB_DISABLE_TELEMETRY: "1"
@@ -45,6 +45,9 @@ services:
   train-cuda:
     <<: *training
     profiles: ["train-cuda"]
+    environment:
+      <<: *training_environment
+      THINKFRAME_GPU_UUID: ${THINKFRAME_TRAIN_GPU_UUID:-}
     build:
       context: ./services/model-training
       args:

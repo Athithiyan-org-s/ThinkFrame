@@ -4,6 +4,8 @@
 #include <charconv>
 #include <cstddef>
 #include <cstring>
+#include <cstdlib>
+#include <string>
 #include <iostream>
 int main(int argc,char** argv) {
     if(argc!=2) return 2;
@@ -15,6 +17,20 @@ int main(int argc,char** argv) {
     if(cudaGetDeviceCount(&count)!=cudaSuccess || count!=1 || cudaSetDevice(0)!=cudaSuccess) return 3;
     cudaDeviceProp props{};
     if(cudaGetDeviceProperties(&props,0)!=cudaSuccess || props.major<7) return 3;
+    const char* pin=std::getenv("THINKFRAME_GPU_UUID");
+    if(pin && *pin) {
+        static constexpr char digits[]="0123456789abcdef";
+        std::string identity="GPU-";
+        bool nonzero=false;
+        for(int i=0;i<16;++i) {
+            if(i==4 || i==6 || i==8 || i==10) identity.push_back('-');
+            unsigned char byte=static_cast<unsigned char>(props.uuid.bytes[i]);
+            nonzero |= byte!=0;
+            identity.push_back(digits[byte>>4]);
+            identity.push_back(digits[byte&15]);
+        }
+        if(!nonzero || identity!=pin) return 3;
+    }
     size_t free_bytes=0,total_bytes=0;
     if(cudaMemGetInfo(&free_bytes,&total_bytes)!=cudaSuccess) return 3;
     auto required=mib*1024ULL*1024ULL;

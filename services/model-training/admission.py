@@ -2,6 +2,7 @@
 import fcntl
 import os
 import stat
+from uuid import UUID
 
 _descriptor = None
 
@@ -30,6 +31,20 @@ def admit_cuda(torch, memory_mib, *, maximum_mib, headroom_mib=0, require_lock=F
     if (type(memory_mib) is not int or not 512 <= memory_mib <= maximum_mib
             or not torch.cuda.is_available() or torch.cuda.device_count() != 1):
         raise RuntimeError("One approved CUDA device and a memory budget are required")
+    expected = os.getenv("THINKFRAME_GPU_UUID")
+    if expected:
+        # A device index can change across host reboots. Fail closed when the
+        # CUDA runtime cannot expose a comparable full device identity.
+        try:
+            device_id = torch.cuda.get_device_properties(0).uuid
+            if isinstance(device_id, bytes):
+                actual = UUID(bytes=device_id)
+            else:
+                actual = UUID(str(device_id).removeprefix("GPU-"))
+        except (AttributeError, ValueError, TypeError):
+            raise RuntimeError("CUDA device identity unavailable") from None
+        if actual.int == 0 or expected != "GPU-" + str(actual):
+            raise RuntimeError("CUDA device identity mismatch")
     free, total = torch.cuda.mem_get_info(0)
     allowance = memory_mib * 1024**2
     if allowance + headroom_mib * 1024**2 > free or allowance > total:

@@ -12,6 +12,7 @@ services:
               device_ids: ["${THINKFRAME_SPEECH_GPU_ID:?Supply one approved GPU ID}"]
               capabilities: [gpu]
     environment:
+      THINKFRAME_GPU_UUID: ${THINKFRAME_SPEECH_GPU_UUID:-}
       THINKFRAME_SPEECH_DEVICE: cuda
       THINKFRAME_SPEECH_GPU_MEMORY_MIB: ${THINKFRAME_SPEECH_GPU_MEMORY_MIB:?Supply the GPU memory allowance}
       THINKFRAME_GPU_LOCK_FILE: /run/thinkframe/device.lock

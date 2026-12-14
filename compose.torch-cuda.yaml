@@ -15,5 +15,6 @@ services:
               device_ids: ["${THINKFRAME_LOCAL_GPU_ID:?Select one approved NVIDIA GPU}"]
               capabilities: [gpu]
     environment:
+      THINKFRAME_GPU_UUID: ${THINKFRAME_LOCAL_GPU_UUID:-}
       THINKFRAME_TORCH_DEVICE: cuda
       THINKFRAME_TORCH_GPU_MEMORY_MIB: ${THINKFRAME_TORCH_GPU_MEMORY_MIB:?Supply approved GPU memory admission budget}

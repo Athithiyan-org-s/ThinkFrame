@@ -17,5 +17,6 @@ services:
               device_ids: ["${THINKFRAME_LOCAL_GPU_ID:?Select one approved NVIDIA GPU}"]
               capabilities: [gpu]
     environment:
+      THINKFRAME_GPU_UUID: ${THINKFRAME_LOCAL_GPU_UUID:-}
       THINKFRAME_LOCAL_GPU_LAYERS: ${THINKFRAME_LOCAL_GPU_LAYERS:?Set approved GPU layer count}
       THINKFRAME_LOCAL_GPU_MEMORY_MIB: ${THINKFRAME_LOCAL_GPU_MEMORY_MIB:?Set approved memory admission budget}
