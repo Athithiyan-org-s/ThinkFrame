@@ -66,7 +66,7 @@ create function private.consume_bound_local_tool_impl(p_id uuid,p_worker uuid,p_
   p_agent text,p_task text,p_tool text,p_invocation uuid,p_state text,p_digest text)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare ctx jsonb; r private.local_ai_runs%rowtype; actor uuid; workspace uuid;
-  actual_digest text; eligible text;
+  actual_digest text; task_authorized boolean;
 begin
   -- Reuse the existing job/lease lock, cancellation, membership and context checks.
   ctx:=private.read_local_ai_context_impl(p_id,p_worker,p_fence);
@@ -82,14 +82,13 @@ begin
   if p_state='requested' then
     if r.tool_revoked_at is not null then return jsonb_build_object('state','revoked'); end if;
     if r.tool_invocation is not null then return jsonb_build_object('state','spent'); end if;
-    select active.node into eligible
-      from jsonb_array_elements_text(r.objective_checkpoint->'started')
-        with ordinality as active(node,position)
-      where (active.node='answer' and p_agent='answer') or exists (
-        select 1 from jsonb_array_elements(r.objective_checkpoint#>'{proposal,tasks}') as task(value)
-        where task.value->>'id'=active.node and task.value->>'role'=p_agent)
-      order by active.position limit 1;
-    if eligible is distinct from p_task or p_digest is not null then
+    task_authorized:=coalesce((r.objective_checkpoint->'started') ? p_task,false)
+      and case when p_agent='answer' then p_task='answer'
+        else exists(
+          select 1 from jsonb_array_elements(r.objective_checkpoint#>'{proposal,tasks}') as task(value)
+          where task.value->>'id'=p_task and task.value->>'role'=p_agent
+        ) end;
+    if not task_authorized or p_digest is not null then
       raise exception 'Task is not authorized' using errcode='42501';
     end if;
     perform pg_advisory_xact_lock(hashtextextended(workspace::text||actor::text,731));
