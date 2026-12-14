@@ -17,7 +17,7 @@ from execution_policy import ScopedQuotaCoordinator, TrustedQuotaRPC
 from provider_contracts import ExecutionRequest, Finish, ProviderStreamError, TextDelta, TokenUsage
 from provider_health import AccountHealth, HealthScope, plan_with_account_health
 from provider_routing import RouteCandidate
-from provider_runtime import RehearsalMetrics, RehearsalResult, RuntimeErrorCode, prepare_text
+from provider_runtime import RehearsalMetrics, RehearsalResult, RuntimeErrorCode, prepare_text, count_gemini_payload
 from provider_stream import StreamLimits, decode_text_stream
 from runtime_vault import ClaimQuery, RuntimeVaultBroker, RuntimeVaultError
 
@@ -142,11 +142,16 @@ async def _execute_claimed_gemini(
     settling = False
     quota = None
 
+    provider_input_tokens=None
+    provider_input_digest=None
+    provider_input_exact=False
+
     def elapsed():
         return max(0, (monotonic_ns() - started) // 1_000_000)
 
     def result(code):
-        metrics = RehearsalMetrics(elapsed(), first_text, phase, ceiling, usage, dispatched, reconcile)
+        metrics = RehearsalMetrics(elapsed(), first_text, phase, ceiling, usage, dispatched, reconcile,
+                                   provider_input_tokens,provider_input_digest,provider_input_exact)
         return RehearsalResult(request.request_id, request.model.provider_id, code,
                                simulated=not live, metrics=metrics)
 
@@ -208,6 +213,23 @@ async def _execute_claimed_gemini(
                         check_cancel()
                         if not _live_scope(request, candidate) or (grant.claimed_until - clock()).total_seconds() <= 0.5:
                             raise RuntimeErrorCode("CREDENTIAL_LEASE_EXPIRED")
+                    if request.model.provider_id=="gemini":
+                        phase="count_tokens"
+                        measured=await count_gemini_payload(client,prepared,request.model.model_id,
+                            timeout_seconds=min(8,request.timeout_seconds))
+                        if measured is not None:
+                            provider_input_tokens=measured.input_tokens
+                            provider_input_digest=measured.payload_digest
+                            provider_input_exact=True
+                            if measured.input_tokens>bound:
+                                raise RuntimeErrorCode("TOKEN_CEILING_EXCEEDED")
+                        check_cancel()
+                        if live and before_dispatch is not None:
+                            await before_dispatch()
+                            check_cancel()
+                            if not _live_scope(request,candidate) or (grant.claimed_until-clock()).total_seconds()<=0.5:
+                                raise RuntimeErrorCode("CREDENTIAL_LEASE_EXPIRED")
+                    phase="stream"
                     stream_start = elapsed()
                     dispatched = True
                     async with client.stream("POST", prepared.url, json=prepared.body, headers=prepared.headers) as response:
