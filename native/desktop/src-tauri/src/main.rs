@@ -120,14 +120,14 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
-        session::desktop_auth,session::desktop_request,session::desktop_notify,
+        session::desktop_auth,session::desktop_request,session::desktop_notify,session::desktop_stream,
             workspace_origin, open_workspace, clear_workspace_data,
             preferences::read_preferences,preferences::save_preferences,preferences::clear_preferences,
             updates::updates_configured,updates::check_release,updates::install_release
         ]);
     #[cfg(not(feature = "signed-updates"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        session::desktop_auth,session::desktop_request,session::desktop_notify,
+        session::desktop_auth,session::desktop_request,session::desktop_notify,session::desktop_stream,
         workspace_origin,open_workspace,clear_workspace_data,preferences::read_preferences,
         preferences::save_preferences,preferences::clear_preferences,updates_configured
     ]);

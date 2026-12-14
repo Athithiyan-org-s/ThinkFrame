@@ -1,6 +1,7 @@
 // Local launcher only. No bearer, refresh token, arbitrary URL or headers over IPC.
 use reqwest::{Client,RequestBuilder,redirect::Policy};
 use serde_json::{Value,json};
+use std::sync::atomic::{AtomicU64,Ordering};
 use std::time::{Duration,Instant};
 use tauri::{State,WebviewWindow,async_runtime::Mutex};
 use url::Url;
@@ -14,7 +15,7 @@ struct Tokens {
     persistent:bool,
 }
 #[derive(Default)]
-pub(crate) struct DesktopSession(Mutex<Option<Tokens>>);
+pub(crate) struct DesktopSession(Mutex<Option<Tokens>>,AtomicU64);
 
 struct Service {
     auth:String,
@@ -102,6 +103,7 @@ pub(crate) async fn desktop_auth(window:WebviewWindow,state:State<'_,DesktopSess
     let service=Service::new()?;
     if action=="configuration" {return Ok(json!({"auth":service.auth,"api":service.api}));}
     if action=="logout" {
+        state.1.fetch_add(1,Ordering::SeqCst);
         let prior=saved.take();
         let mut revoked=false;
         let cleared=service.clear().is_ok();
@@ -189,4 +191,58 @@ pub(crate) fn desktop_notify(window:WebviewWindow)->Result<(),String>{
             .map_err(|_|"Notification unavailable")?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_stream(window:WebviewWindow,state:State<'_,DesktopSession>,
+    actor:String,workspace:String,resource:String,id:String,events:tauri::ipc::Channel<Value>)->Result<bool,String>{
+    super::local_launcher(&window)?;
+    if !uuid(&id)||!uuid(&workspace){return Err(INVALID.into());}
+    let (path,kind)=match resource.as_str(){
+        "local"=>("local/runs","local_chat"),
+        "gemini"=>("gemini/chats","gemini_chat"),
+        _=>return Err(UNAVAILABLE.into())
+    };
+    let service=Service::new()?;
+    let session=state.0.lock().await;
+    let user=session.as_ref().ok_or(INVALID)?;
+    if user.actor!=actor || user.target!=service.target() || user.expires<=Instant::now(){return Err(INVALID.into());}
+    let request=service.http.get(format!("{}/v1/{}/{}/events?workspace_id={}",service.api,path,id,workspace))
+        .bearer_auth(&user.access).header("accept","text/event-stream");
+    let generation=state.1.fetch_add(1,Ordering::SeqCst)+1;
+    drop(session);
+    let mut response=request.send().await.map_err(|_|UNAVAILABLE)?;
+    if response.status()!=200 || response.headers().get("content-type").and_then(|h|h.to_str().ok())
+        .and_then(|s|s.split(';').next())!=Some("text/event-stream"){return Err(UNAVAILABLE.into());}
+    let mut total=0usize;
+    let mut frames=0usize;
+    let mut pending=Vec::new();
+    while let Some(chunk)=response.chunk().await.map_err(|_|UNAVAILABLE)?{
+        total+=chunk.len();
+        if total>4194304{return Err(UNAVAILABLE.into());}
+        for &byte in chunk.iter(){
+            pending.push(byte);
+            if pending.len()>262144{return Err(UNAVAILABLE.into());}
+            if !pending.ends_with(b"\n\n"){continue;}
+            if state.1.load(Ordering::SeqCst)!=generation{return Ok(false);}
+            frames+=1;
+            if frames>64{return Err(UNAVAILABLE.into());}
+            let frame=std::mem::take(&mut pending);
+            if frame==b": heartbeat\n\n"{continue;}
+            if frame==b"event: reconnect\ndata: {}\n\n"{return Ok(true);}
+            let data=frame.strip_prefix(b"data: ").ok_or(UNAVAILABLE)?;
+            let run:Value=serde_json::from_slice(data).map_err(|_|UNAVAILABLE)?;
+            if run["id"]!=id || run["workspace_id"]!=workspace || run["actor_id"]!=actor || run["kind"]!=kind
+                || (kind=="gemini_chat" && run["answer_state"]!="available"
+                    && (!run["answer"].is_null() || !run["usage"].is_null())){
+                return Err(UNAVAILABLE.into());
+            }
+            let terminal=!matches!(run["state"].as_str(),Some("queued"|"running"))
+                && run["answer_state"]!="accounting_pending";
+            events.send(run).map_err(|_|UNAVAILABLE)?;
+            if terminal{return Ok(false);}
+        }
+    }
+    if !pending.is_empty(){return Err(UNAVAILABLE.into());}
+    Ok(true)
 }

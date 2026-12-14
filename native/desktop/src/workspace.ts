@@ -1,4 +1,4 @@
-import {invoke} from "@tauri-apps/api/core";
+import {Channel,invoke} from "@tauri-apps/api/core";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -74,6 +74,10 @@ function runs(rows:Row[],resource:string){
     if(answer)text(node,answer,"pre");
     details(node,"Activity, evidence and usage",row);
     button(node,"Refresh run",async()=>runs([await call(resource,{operation:"read",id:row.id})],resource));
+    if(resource==="gemini")button(node,"Open hosted objective",()=>hosted(row.id));
+    if(["queued","running"].includes(row.state)||row.answer_state==="accounting_pending"){
+      button(node,"Stream live activity",async()=>{void liveRun(resource,row.id);});
+    }
     if(["queued","running"].includes(row.state)){
       button(node,"Cancel run",async()=>show(await call(resource,{operation:"cancel",id:row.id})));
     }
@@ -266,6 +270,8 @@ function render(){
         status.textContent=count+" pending in these results.";
       });
       const id=field("Run ID");
+      button(page,"Hosted plan and next requests",()=>hosted(id.value));
+      command("Retained hosted evidence","gemini",()=>({operation:"objective_recovery",root_id:id.value}));
       for(const service of ["local","gemini"])button(page,"Recover "+service+" activity",async()=>{
         runs([await call(service,{id:id.value,operation:"read"})],service);
       });
@@ -465,4 +471,72 @@ function administration(){
       });
     }
   });
+}
+
+async function liveRun(resource:string,id:string){
+  const container=card("Live activity");
+  const activity=text(container,"Waiting for the current snapshot…","pre");
+  const workspace=space.value,user=actor;
+  const current=()=>container.isConnected && workspace===space.value && actor===user;
+  const stop=document.createElement("button");
+  stop.textContent="Close live view";stop.onclick=()=>container.remove();container.append(stop);
+  const events=new Channel<Row>();
+  events.onmessage=run=>{
+    if(!current()||run.actor_id!==user||run.workspace_id!==workspace||run.id!==id)return;
+    activity.textContent=JSON.stringify(run,null,2);
+  };
+  try{
+    for(let attempt=0;attempt<6&&current();attempt++){
+      const resume=await invoke<boolean>("desktop_stream",{resource,id,actor:user,workspace,events});
+      if(!resume)return;
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+  }catch{ /* A read failure never resubmits a job. */ }
+  if(current())text(container,"Live view paused. Refresh the run to reconnect.");
+}
+
+async function hosted(root:string,change:Row={operation:"objective_read"}){
+  const result=await call("gemini",{...change,root_id:root});
+  if(result.root_id!==root||result.actor_id!==actor||result.workspace_id!==space.value)throw Error();
+  output.replaceChildren();
+  const summary=card("Hosted objective · "+result.status);
+  text(summary,result.task);if(result.reason)text(summary,result.reason);
+  details(summary,"Plan, budget and evidence",result);
+  button(summary,"Refresh objective",()=>hosted(root));
+  button(summary,"Stop hosted objective",async()=>{
+    if(window.confirm("Request cancellation of remaining hosted work?"))await hosted(root,{operation:"objective_stop"});
+  });
+  for(const step of result.steps){
+    if(step.run.workspace_id!==space.value||step.run.actor_id!==actor)throw Error();
+    const node=card(step.node+" · "+step.role+" · "+step.run.state);
+    if(step.run.answer_state==="available")text(node,step.run.answer,"pre");
+    else text(node,step.run.answer_state);
+    details(node,"Run details",step.run);
+  }
+  function proposal(node:HTMLElement,request:Row){
+    if(!/^[a-f0-9]{64}$/.test(request.digest)||!request.prompt)throw Error();
+    text(node,request.role+" · "+request.model_id+" · "+request.max_output+" output tokens");
+    text(node,request.prompt,"pre");text(node,"Sources · "+request.sources.join(", "));
+    text(node,request.digest);
+  }
+  if(result.next){
+    const node=card("Proposed request to Gemini");
+    proposal(node,result.next);
+    button(node,"Authorize this exact request",()=>hosted(root,{operation:"objective_advance",digest:result.next.digest,consent:true}));
+  }
+  if(result.siblings){
+    const node=card("Independent requests to Gemini");
+    const pair=result.siblings;
+    const choices:HTMLInputElement[]=[];
+    for(const child of pair.children){
+      proposal(node,child);
+      const check=document.createElement("input");check.type="checkbox";
+      text(node,"Approve this exact transfer","label").prepend(check);choices.push(check);
+    }
+    button(node,"Submit approved pair",async()=>{
+      if(choices.length!==2||choices.some(c=>!c.checked))throw Error();
+      await hosted(root,{operation:"objective_siblings",revision:pair.revision,
+        children:pair.children.map((c:Row)=>({id:c.id,digest:c.digest,consent:true}))});
+    });
+  }
 }
