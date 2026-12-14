@@ -665,7 +665,7 @@ async def execute_local_plan(
     checkpoint = initial
     if explicit_plan is not None:
         if (mode != "team" or execute_tool_node is None or not explicit_plan.permits(policy)
-                or tool_for is not None or bound_tool_for is not None or delegate is not None):
+                or tool_for is not None or bound_tool_for is not None):
             raise JobFailure("INVALID_EXPLICIT_GRAPH")
         if checkpoint is None:
             checkpoint = Checkpoint(proposal=explicit_plan)

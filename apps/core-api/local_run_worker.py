@@ -207,10 +207,10 @@ def make_handler(rpc,store,worker_id):
                 return await collect(rpc, binding, node, request)
 
             initial = stored.snapshot
+            recovered = {}
             if explicit and initial:
                 if initial.proposal != explicit:
                     raise JobFailure("INVALID_EXPLICIT_GRAPH")
-                recovered = {}
                 for assignment in explicit.tasks:
                     if not isinstance(assignment, ToolAssignment):
                         continue
@@ -224,39 +224,38 @@ def make_handler(rpc,store,worker_id):
                         raise JobFailure("INVALID_TOOL_CHECKPOINT")
                     if previous is None and result is not None:
                         recovered[assignment.id] = result
-                if recovered:
-                    initial = initial.update(outputs=initial.outputs | recovered,
-                        started=[key for key in initial.started if key not in recovered])
-                    await save(initial)
-            if not explicit and distributed() and initial and initial.started and "answer" not in initial.started:
-                # Recover committed replies or adopt a never-claimed request.
-                # Observe siblings concurrently under the existing root lease.
+            if distributed() and initial and initial.started and "answer" not in initial.started:
+                # Recover tool receipts and model replies against the same original
+                # checkpoint revision; advancing it early would fence a live sibling.
+                tool_ids = {task.id for task in explicit.tasks if isinstance(task, ToolAssignment)} if explicit else set()
+                # Adopt only model requests. Pure-tool permissions are never handed
+                # to another specialist worker or replayed after an uncertain claim.
                 async def recover(node):
                     try:
                         return node, await collect(rpc, binding, node)
                     except LocalUnavailable:
                         return node, None
 
-                pending = [asyncio.create_task(recover(node)) for node in initial.started]
+                pending = [asyncio.create_task(recover(node)) for node in initial.started if node not in tool_ids]
                 try:
                     replies = await asyncio.gather(*pending)
                 finally:
                     for task in pending:
                         task.cancel()
                     await asyncio.gather(*pending, return_exceptions=True)
-                recovered = {node: result for node, result in replies if result is not None}
-                if recovered:
-                    initial = initial.update(
-                        outputs=initial.outputs | recovered,
-                        started=[key for key in initial.started if key not in recovered],
-                    )
-                    await save(initial)
+                recovered.update({node: result for node, result in replies if result is not None})
+            if recovered:
+                initial = initial.update(
+                    outputs=initial.outputs | recovered,
+                    started=[key for key in initial.started if key not in recovered],
+                )
+                await save(initial)
 
             result = await execute_local_plan(runtime, LocalChatRequest(
                 workspace_id=job.workspace_id, messages=context.messages,
                 max_output_tokens=context.max_output,
             ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
-                bound_tool_for=tool_for if grant else None, delegate=delegate if distributed() and not explicit else None,
+                bound_tool_for=tool_for if grant else None, delegate=delegate if distributed() else None,
                 explicit_plan=explicit, execute_tool_node=execute_node if explicit else None)
         except WorkerUnavailable:
             # The fenced checkpoint may have committed before transport failed.
