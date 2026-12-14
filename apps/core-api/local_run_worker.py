@@ -287,7 +287,7 @@ def make_handler(rpc,store,worker_id):
                 version = written.version
 
             async def delegate(node, request, measurement):
-                result=await collect(rpc, binding, node, request)
+                result=await collect(rpc, binding, node, request, measurement)
                 if result.prompt_tokens!=measurement.input_tokens:
                     raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
                 return result
