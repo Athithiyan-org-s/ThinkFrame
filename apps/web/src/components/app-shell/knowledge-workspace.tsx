@@ -113,8 +113,8 @@ export default function KnowledgeWorkspace({
       throw new Error(
         'Select a document no larger than 32 KiB.',
       );
-    if (/\.(docx|odt|pdf|png)$/i.test(file.name)) {
-      const kind = /\.png$/i.test(file.name)?'png':/\.pdf$/i.test(file.name) ? 'pdf' : /\.docx$/i.test(file.name) ? 'docx' : 'odt';
+    if (/\.(docx|odt|pdf|png|xlsx|pptx)$/i.test(file.name)) {
+      const kind = /\.pptx$/i.test(file.name)?'pptx':/\.xlsx$/i.test(file.name)?'xlsx':/\.png$/i.test(file.name)?'png':/\.pdf$/i.test(file.name) ? 'pdf' : /\.docx$/i.test(file.name) ? 'docx' : 'odt';
       const bytes = new Uint8Array(await file.arrayBuffer());
       const result = await command({operation:'office_preview', kind, content:btoa(String.fromCharCode(...bytes))});
       if (result.operation !== 'office_preview') throw new Error('Document conversion failed.');
@@ -122,11 +122,11 @@ export default function KnowledgeWorkspace({
       setTitle(file.name.slice(0,160));
       setMedia('text/plain');
       setVisibility('private');
-      setNotice('Review extracted body text before saving. Formatting, links and embedded objects are omitted.');
+      setNotice('Review extracted body text before saving. Review cell values and slide text. Formatting, formulas, notes and embedded objects are omitted.');
       return;
     }
     if (!/\.(txt|md|csv|json)$/i.test(file.name))
-      throw new Error('Only .txt, .md, .csv, .json, .png, .pdf, .docx and .odt files are supported.');
+      throw new Error('Only .txt, .md, .csv, .json, .png, .pdf, .docx, .pptx, .xlsx and .odt files are supported.');
     const text = new TextDecoder('utf-8', {
       fatal: true,
       ignoreBOM: true,
@@ -189,10 +189,10 @@ export default function KnowledgeWorkspace({
             32 KiB UTF-8 document limit. Documents expire after 30 days.
           </p>
           <label>
-            Text, Markdown, CSV, JSON, DOCX, ODT, PDF or PNG. Optional English OCR supports PNG and pages without text in PDFs up to three pages long. Review extracted text for missing content and errors.
+            Text, Markdown, CSV, JSON, DOCX, PPTX, XLSX, ODT, PDF or PNG. Optional English OCR supports PNG and pages without text in PDFs up to three pages long. Review extracted text for missing content and errors.
             <input
               type="file"
-              accept=".txt,.md,.csv,.json,.docx,.odt,.pdf,.png"
+              accept=".txt,.md,.csv,.json,.docx,.odt,.pdf,.png,.pptx,.xlsx"
               disabled={busy || !!pending}
               onChange={(e) => {
                 const f = e.target.files?.[0];

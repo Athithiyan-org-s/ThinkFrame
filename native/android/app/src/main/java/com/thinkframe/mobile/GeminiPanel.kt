@@ -50,28 +50,12 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var selected by remember(workspace.id){ mutableStateOf(emptyList<String>()) }
     var comparison by remember(workspace.id){ mutableStateOf(emptyList<GeminiRun>()) }
     var excerpt by remember(workspace.id){ mutableStateOf("") }
-    val formats=mapOf("image/png" to "png","application/pdf" to "pdf",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
-        "application/vnd.oasis.opendocument.text" to "odt")
+    val formats=previewFormats
     val officePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
         if(uri!=null && !busy && pending==null && uri.scheme=="content")scope.launch{
             busy=true;excerpt="";consent=false;recovery=false
             try{
-                excerpt=withContext(Dispatchers.IO){
-                    val resolver=notificationContext.contentResolver
-                    val kind=formats.getValue(checkNotNull(resolver.getType(uri)))
-                    val data=ByteArray(32769)
-                    var count=0
-                    checkNotNull(resolver.openInputStream(uri)).use { input ->
-                        while(count<data.size){
-                            val chunk=input.read(data,count,data.size-count)
-                            if(chunk<0)break
-                            require(chunk>0)
-                            count+=chunk
-                        }
-                    }
-                    api.documentPreview(workspace.id,kind,data.copyOf(count))
-                }
+                excerpt=api.documentPreview(workspace.id,notificationContext.contentResolver,uri)
             }catch(e:CancellationException){throw e}
             catch(_:Exception){notice="Extraction unavailable. Check file type, size and server support."}
             finally{busy=false}
@@ -218,7 +202,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
                 OutlinedButton({picker.launch(arrayOf("text/*","application/json"))},
                     enabled=!busy&&pending==null&&(source==null||action!="regenerate")){Text("Append UTF-8 text file for review")}
-                Text("Select an English PNG scan, PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Optional English OCR supports pages without text in PDFs up to three pages long. Review for missing content and recognition errors. Gemini only receives text you add and approve.")
+                Text("Select an English PNG scan, PDF, DOCX, ODT, XLSX or PPTX up to 32 KiB to send to the workspace server for text extraction. Optional English OCR supports pages without text in PDFs up to three pages long. Review for missing content and recognition errors. Gemini only receives text you add and approve.")
                 OutlinedButton({officePicker.launch(formats.keys.toTypedArray())},
                     enabled=!busy&&pending==null&&(source==null||action!="regenerate")){Text("Select and upload for extraction")}
                 if(excerpt.isNotEmpty()){

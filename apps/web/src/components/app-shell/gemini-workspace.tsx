@@ -231,19 +231,19 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
           {source && <p>Continuing a released turn. Prior prompt and answer excerpts will be included in the new saved request and sent to Gemini. <button type="button" onClick={() => { setSource(null); setConsent(false); }} disabled={busy}>Start new chat</button></p>}
           <label>Message<textarea required maxLength={source ? 2000 : 4000} value={prompt} onChange={(event) => { setPrompt(event.target.value); setConsent(false);setRecover(false); }} /></label>
           <label>Append a text or office attachment
-            <input type="file" disabled={busy} accept=".txt,.md,.csv,.json,.docx,.odt,.pdf,.png" onChange={async (event) => {
+            <input type="file" disabled={busy} accept=".txt,.md,.csv,.json,.docx,.odt,.pdf,.png,.pptx,.xlsx" onChange={async (event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
               if (!file) return;
               try {
-                const office=/\.(docx|odt|pdf|png)$/i.test(file.name);
+                const office=/\.(docx|odt|pdf|png|xlsx|pptx)$/i.test(file.name);
                 if (file.size > (office ? 32768 : 4000)) throw new Error();
                 const bytes=new Uint8Array(await file.arrayBuffer());
                 let text:string;
                 if(office){
                   const response=await fetch('/api/ai/knowledge',{method:'POST',headers:{'Content-Type':'application/json'},
                     body:JSON.stringify({workspace_id:workspaceId,operation:'office_preview',
-                      kind:/\.png$/i.test(file.name)?'png':/\.pdf$/i.test(file.name)?'pdf':/\.docx$/i.test(file.name)?'docx':'odt',content:btoa(String.fromCharCode(...bytes))}),
+                      kind:/\.pptx$/i.test(file.name)?'pptx':/\.xlsx$/i.test(file.name)?'xlsx':/\.png$/i.test(file.name)?'png':/\.pdf$/i.test(file.name)?'pdf':/\.docx$/i.test(file.name)?'docx':'odt',content:btoa(String.fromCharCode(...bytes))}),
                     signal:AbortSignal.timeout(12000),cache:'no-store',redirect:'error'});
                   if(!response.ok) throw new Error();
                   const result=await response.json();
@@ -255,7 +255,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
                 setPrompt(combined);setRecover(false);
                 setConsent(false);
                 setNotice('Review the appended text before sending.');
-              } catch { setNotice('Choose a smaller document within the message limit. PDF, DOCX, ODT and PNG need local Knowledge. Optional English OCR supports PNG and pages without text in PDFs up to three pages long.'); }
+              } catch { setNotice('Choose a smaller document within the message limit. PDF, DOCX, PPTX, XLSX, ODT and PNG need local Knowledge. Optional English OCR supports PNG and pages without text in PDFs up to three pages long.'); }
             }} />
           </label>
           <p>New objectives up to 2,400 bytes may begin with a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>

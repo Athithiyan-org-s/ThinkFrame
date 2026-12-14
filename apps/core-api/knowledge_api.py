@@ -27,7 +27,7 @@ class KnowledgeList(KnowledgeCommand):
 
 class OfficePreview(KnowledgeCommand):
     operation: Literal["office_preview"]
-    kind: Literal["docx", "odt", "pdf", "png"]
+    kind: Literal["docx", "odt", "pdf", "png", "xlsx", "pptx"]
     content: str = Field(min_length=1, max_length=43692, repr=False)
 
 

@@ -1,5 +1,8 @@
 package com.thinkframe.mobile
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,6 +40,19 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
     var removal by remember{mutableStateOf<Pair<String,String>?>(null)}
+    val resolver=LocalContext.current.contentResolver
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        if(uri!=null && !busy && content.isEmpty())scope.launch{
+            busy=true;message=""
+            try{
+                val preview=api.documentPreview(workspace,resolver,uri)
+                if(content.isEmpty())content=preview
+                message="Review and edit extracted text before queuing ingestion."
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){message="Unable to extract this file. Check the format, size and parser settings."}
+            finally{busy=false}
+        }
+    }
     fun run(operation:String,id:String?=null){
         if(busy)return
         busy=true;message="";hits=emptyList()
@@ -123,6 +139,10 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
         }
         item{
             Text("Private document",style=MaterialTheme.typography.titleLarge)
+            Text("Send a PDF, PNG, DOCX, ODT, XLSX or PPTX up to 32 KiB to this workspace for extraction. Review for omissions. Formulas, formatting and presenter notes are excluded.")
+            OutlinedButton({picker.launch(previewFormats.keys.toTypedArray())},enabled=!busy&&content.isEmpty()){
+                Text("Choose file for text extraction")
+            }
             OutlinedTextField(title,{if(it.length<=160)title=it},enabled=!busy,label={Text("Document title")})
             OutlinedTextField(content,{if(it.toByteArray().size<=32768)content=it},enabled=!busy,
                 maxLines=12,label={Text("Plain text · up to 32 KiB")})

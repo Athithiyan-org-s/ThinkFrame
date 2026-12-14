@@ -1,6 +1,8 @@
 import Foundation
 import Security
 
+let previewExtensions = ["docx","odt","pdf","png","xlsx","pptx"]
+
 enum APIError: Error { case configuration, invalidResponse, denied, unavailable }
 
 struct NativeSession: Codable {
@@ -901,9 +903,22 @@ actor NativeAPI {
         return result.data
     }
 
+    func documentPreview(workspace:UUID,file url:URL) async throws -> String {
+        guard url.startAccessingSecurityScopedResource() else {throw APIError.denied}
+        defer {url.stopAccessingSecurityScopedResource()}
+        let file=try FileHandle(forReadingFrom:url)
+        defer {try? file.close()}
+        var bytes=Data()
+        while bytes.count<=32768 {
+            guard let chunk=try file.read(upToCount:32769-bytes.count),!chunk.isEmpty else {break}
+            bytes.append(chunk)
+        }
+        return try await documentPreview(workspace:workspace,kind:url.pathExtension.lowercased(),bytes:bytes)
+    }
+
     func documentPreview(workspace: UUID, kind: String, bytes: Data) async throws -> String {
         struct TextPreview: Decodable { let operation, data: String }
-        guard ["docx","odt","pdf","png"].contains(kind), (1...32768).contains(bytes.count)
+        guard previewExtensions.contains(kind), (1...32768).contains(bytes.count)
         else { throw APIError.configuration }
         let response = try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/knowledge"),method:"POST",
             bearer:access(),body:["operation":"office_preview","kind":kind,"content":bytes.base64EncodedString(),

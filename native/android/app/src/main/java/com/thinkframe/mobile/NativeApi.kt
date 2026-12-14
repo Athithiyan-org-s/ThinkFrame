@@ -20,6 +20,12 @@ import java.net.URL
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 
+val previewFormats=mapOf("image/png" to "png","application/pdf" to "pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" to "xlsx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation" to "pptx",
+    "application/vnd.oasis.opendocument.text" to "odt")
+
 data class Workspace(val id: String, val name: String, val role: String, val kind: String = "")
 data class LocalCompletion(val text:String,val outputTokens:Int)
 
@@ -817,9 +823,26 @@ class NativeApi(context: Context) {
         }
     }
 
+    suspend fun documentPreview(workspace:String,resolver:android.content.ContentResolver,uri:android.net.Uri):String =
+        withContext(Dispatchers.IO){
+            require(uri.scheme=="content")
+            val kind=previewFormats.getValue(checkNotNull(resolver.getType(uri)))
+            val data=ByteArray(32769)
+            var count=0
+            checkNotNull(resolver.openInputStream(uri)).use { input ->
+                while(count<data.size){
+                    val chunk=input.read(data,count,data.size-count)
+                    if(chunk<0)break
+                    require(chunk>0)
+                    count+=chunk
+                }
+            }
+            documentPreview(workspace,kind,data.copyOf(count))
+        }
+
     suspend fun documentPreview(workspace:String,kind:String,bytes:ByteArray):String = withContext(Dispatchers.IO) {
         mutex.withLock {
-            require(kind in setOf("pdf","docx","odt","png") && bytes.size in 1..32768)
+            require(kind in previewFormats.values && bytes.size in 1..32768)
             val body=JSONObject().put("workspace_id",workspace).put("operation","office_preview")
                 .put("kind",kind).put("content",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP))
             val result=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/knowledge"),"POST",access(),body=body))

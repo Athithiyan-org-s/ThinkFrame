@@ -108,8 +108,146 @@ def structured_text(media_type: str, content: str) -> tuple[str, bytes]:
     return "text/plain", raw
 
 
+def _office_tree(xml):
+    """Only inline data. Never process DTDs, external entities or includes."""
+    from xml.parsers import expat
+    from xml.etree.ElementTree import TreeBuilder
+
+    tree = TreeBuilder()
+    depth = nodes = 0
+    def reject(*_):
+        raise ValueError("Unsupported XML declaration")
+
+    def start(name, attrs):
+        nonlocal depth, nodes
+        depth += 1
+        nodes += 1
+        if depth > 48 or nodes > 12000 or len(attrs)>64:
+            raise ValueError("XML structure exceeds preview limit")
+        tree.start(name, attrs)
+
+    def end(name):
+        nonlocal depth
+        tree.end(name)
+        depth -= 1
+
+    parser = expat.ParserCreate(namespace_separator="}")
+    parser.StartDoctypeDeclHandler = parser.ExternalEntityRefHandler = parser.EntityDeclHandler = reject
+    parser.StartElementHandler, parser.EndElementHandler = start, end
+    parser.CharacterDataHandler = tree.data
+    try:
+        parser.Parse(xml, True)
+        return tree.close()
+    except expat.ExpatError:
+        raise ValueError("Invalid office XML") from None
+
+
+def _tabular_or_slides(kind, names, read):
+    x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+    p = "http://schemas.openxmlformats.org/presentationml/2006/main}"
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main}"
+    r = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    rel = "http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
+    sheets = kind == "xlsx"
+    base, index, root, marker, role = (
+        ("xl/", "workbook.xml", x+"workbook", x+"sheet", "worksheet") if sheets else
+        ("ppt/", "presentation.xml", p+"presentation", p+"sldId", "slide")
+    )
+    manifest = _office_tree(read(base+index))
+    if manifest.tag != root:
+        raise ValueError("Unexpected office package")
+    ids = {}
+    for ref in _office_tree(read(base+"_rels/"+index+".rels")).iter(rel):
+        if ref.get("Type") != r+"/"+role:
+            continue
+        target, key = ref.get("Target",""), ref.get("Id")
+        if target.startswith("/"+base):
+            target = target[len(base)+1:]
+        pattern = r"worksheets/sheet[1-9][0-9]{0,3}\.xml" if sheets else r"slides/slide[1-9][0-9]{0,3}\.xml"
+        if (not key or key in ids or ref.get("TargetMode","Internal")!="Internal"
+                or not re.fullmatch(pattern,target)):
+            raise ValueError("Invalid internal office part")
+        ids[key] = base+target
+
+    text, length, count = [], 0, 0
+    def append(value):
+        nonlocal length
+        length += len(value.encode()) + 1
+        if length > 32768:
+            raise ValueError("Preview exceeds text limit")
+        text.append(value)
+
+    def rich(node):
+        return "".join(item.text or "" for part in node for item in
+            ([part] if part.tag==x+"t" else part.iter(x+"t") if part.tag==x+"r" else ()))
+
+    strings = []
+    if sheets and "xl/sharedStrings.xml" in names:
+        table = _office_tree(read("xl/sharedStrings.xml"))
+        if table.tag != x+"sst":
+            raise ValueError("Unexpected shared string table")
+        strings = [rich(item) for item in table if item.tag==x+"si"]
+    seen = set()
+    for number, entry in enumerate(manifest.iter(marker),1):
+        if number > (12 if sheets else 32):
+            raise ValueError("Too many office parts")
+        if sheets and entry.get("state","visible")!="visible":
+            continue
+        part = ids[entry.attrib[r+"}id"]]
+        if part in seen:
+            raise ValueError("Repeated office part")
+        seen.add(part)
+        doc = _office_tree(read(part))
+        if not sheets:
+            if doc.tag != p+"sld":
+                raise ValueError("Expected slide")
+            if doc.get("show","1") not in ("1","true"):
+                continue
+            if any(e.get("hidden","0") not in ("0","false") for e in doc.iter(p+"cNvPr")):
+                raise ValueError("Hidden slide content is unsupported")
+            append(f"Slide {number}")
+            for paragraph in doc.iter(a+"p"):
+                line = "".join(t.text or "" for t in paragraph.iter(a+"t")).strip()
+                if line:
+                    append(line)
+                    count += 1
+            continue
+        if doc.tag != x+"worksheet":
+            raise ValueError("Expected worksheet")
+        if any(col.get("hidden","0") not in ("0","false") for col in doc.iter(x+"col")):
+            raise ValueError("Hidden columns are unsupported")
+        append("Sheet "+json.dumps(entry.attrib["name"], ensure_ascii=False))
+        for row in doc.iter(x+"row"):
+            if row.get("hidden","0") not in ("0","false"):
+                continue
+            for cell in row:
+                if cell.tag != x+"c" or any(child.tag==x+"f" for child in cell):
+                    continue
+                address = cell.get("r","")
+                if not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,6}",address):
+                    raise ValueError("Cell address required")
+                fmt = cell.get("t","n")
+                raw = next((v.text for v in cell if v.tag==x+"v"), None)
+                if fmt=="inlineStr":
+                    raw = next((rich(v) for v in cell if v.tag==x+"is"), None)
+                elif fmt=="s":
+                    if not raw or not re.fullmatch(r"[0-9]{1,5}",raw) or int(raw)>=len(strings):
+                        raise ValueError("Missing shared string")
+                    raw = strings[int(raw)]
+                elif fmt=="b":
+                    raw = {"0":"false","1":"true"}[raw]
+                elif fmt not in ("n","d","str"):
+                    continue
+                if raw and raw.strip():
+                    append(address+" "+json.dumps(raw,ensure_ascii=False))
+                    count += 1
+    if not count:
+        raise ValueError("No readable cells or slide text")
+    return "\n".join(text)
+
+
 def office_text(kind: str, encoded: str) -> str:
-    """Read only the primary XML stream. Never resolve relationships or unpack to disk."""
+    """Read only bounded XML parts by exact archive name. No extraction to disk."""
     from base64 import b64decode
     from xml.parsers import expat
     import zipfile
@@ -118,7 +256,6 @@ def office_text(kind: str, encoded: str) -> str:
     package = b64decode(encoded, validate=True)
     if not package.startswith(b"PK\x03\x04") or len(package) > 32768:
         raise ValueError("Invalid office package")
-    part = {"docx": "word/document.xml", "odt": "content.xml"}[kind]
     try:
         with zipfile.ZipFile(io.BytesIO(package)) as archive:
             entries = archive.infolist()
@@ -126,14 +263,22 @@ def office_text(kind: str, encoded: str) -> str:
                     or any(item.flag_bits & 1 or item.filename.lower().endswith("vbaproject.bin")
                            for item in entries)):
                 raise ValueError("Unsupported package")
-            entry = archive.getinfo(part)
-            if (entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                    or not 1 <= entry.file_size <= MAX_UPLOAD_BYTES):
-                raise ValueError("Unsupported document stream")
-            with archive.open(entry) as stream:
-                xml = stream.read(MAX_UPLOAD_BYTES + 1)
-            if len(xml) != entry.file_size:
-                raise ValueError("Invalid document stream")
+            remaining = MAX_UPLOAD_BYTES
+            def read(part):
+                nonlocal remaining
+                entry = archive.getinfo(part)
+                if (entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                        or not 1 <= entry.file_size <= remaining):
+                    raise ValueError("Unsupported document stream")
+                with archive.open(entry) as stream:
+                    data = stream.read(remaining + 1)
+                if len(data) != entry.file_size:
+                    raise ValueError("Invalid document stream")
+                remaining -= len(data)
+                return data
+            if kind in ("xlsx","pptx"):
+                return _tabular_or_slides(kind, set(archive.namelist()), read)
+            xml = read({"docx":"word/document.xml","odt":"content.xml"}[kind])
     except (KeyError, RuntimeError, zipfile.BadZipFile, EOFError, zlib.error, OSError):
         raise ValueError("Invalid office package") from None
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct KnowledgeReply<T:Decodable>: Decodable {
     let operation:String
@@ -31,6 +32,7 @@ private struct Passage: Decodable {
 struct KnowledgeView: View {
     let api: NativeAPI
     let workspace: UUID
+    @State private var choosingDocument=false
     @State private var documents: [KnowledgeDocument] = []
     @State private var filings: [Filing] = []
     @State private var notes: [Note] = []
@@ -71,6 +73,24 @@ struct KnowledgeView: View {
                 }
             }
             Section("Private document") {
+                Text("Send a PDF, PNG, DOCX, ODT, XLSX or PPTX up to 32 KiB to this workspace for extraction. Review the text for omissions before saving. Formulas, formatting and presenter notes are excluded.")
+                Button("Choose file for text extraction"){choosingDocument=true}
+                    .disabled(!content.isEmpty || busy)
+                    .fileImporter(isPresented:$choosingDocument,allowedContentTypes:
+                        previewExtensions.compactMap{UTType(filenameExtension:$0)}) { result in
+                        guard !busy,content.isEmpty,let url=try? result.get() else{return}
+                        busy=true;message=""
+                        Task { @MainActor in
+                            defer {busy=false}
+                            do {
+                                let preview=try await api.documentPreview(workspace:workspace,file:url)
+                                guard content.isEmpty else {return}
+                                content=preview
+                                if title.isEmpty {title=String(url.lastPathComponent.prefix(160))}
+                                message="Review and edit the extraction before queuing ingestion."
+                            }catch{message="Unable to extract this file. Check the format, size and parser settings."}
+                        }
+                    }
                 TextField("Document title",text:$title)
                 TextField("Plain text",text:$content,axis:.vertical).lineLimit(3...12)
                 Text("\(content.utf8.count) of 32,768 bytes")
