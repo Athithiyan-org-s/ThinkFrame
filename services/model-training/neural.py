@@ -1,6 +1,7 @@
 """One disconnected, ephemeral PyTorch process per approved private generation."""
 import asyncio
 import contextlib
+import media_codec
 import io
 import json
 import os
@@ -44,11 +45,11 @@ def approved_pipeline(root,manifest_path,expected,family):
     if seen!=set(entries) or "model_index.json" not in entries:
         raise ValueError()
     index=json.loads((root/"model_index.json").read_text(),object_pairs_hook=object_pairs)
-    expected_class="StableDiffusionPipeline" if family=="stable-diffusion" else "TextToVideoSDPipeline"
+    expected_class="StableDiffusionPipeline" if family in ("stable-diffusion","stable-edit") else "TextToVideoSDPipeline"
     if index.get("_class_name")!=expected_class:
         raise ValueError()
     components=["unet","vae","text_encoder"]
-    if family=="stable-diffusion":
+    if family in ("stable-diffusion","stable-edit"):
         components.append("safety_checker")
     if not all(any(n.startswith(k+"/") and n.endswith(".safetensors") for n in seen) for k in components):
         raise ValueError()
@@ -83,32 +84,43 @@ def synthesize(torch,root,family,device,prompt):
     return buf.getvalue()
 
 
-def render(torch,root,family,device,prompt,seed):
-    from diffusers import StableDiffusionPipeline, TextToVideoSDPipeline
-    cls=StableDiffusionPipeline if family=="stable-diffusion" else TextToVideoSDPipeline
+def render(torch,root,family,device,prompt,seed,source):
+    from diffusers import StableDiffusionPipeline, StableDiffusionImg2ImgPipeline, TextToVideoSDPipeline
+    cls=StableDiffusionPipeline if family in ("stable-diffusion","stable-edit") else TextToVideoSDPipeline
     pipeline=cls.from_pretrained(str(root),local_files_only=True,use_safetensors=True,
         torch_dtype=torch.float16 if device=="cuda" else torch.float32).to(device)
     pipeline.set_progress_bar_config(disable=True)
     if len(pipeline.tokenizer(prompt,truncation=False).input_ids)>pipeline.text_encoder.config.max_position_embeddings:
         raise ValueError()
     generator=torch.Generator(device=device).manual_seed(seed)
-    if family=="stable-diffusion":
+    if family in ("stable-diffusion","stable-edit"):
         if pipeline.safety_checker is None:
             raise ValueError()
-        result=pipeline(prompt=prompt,width=320,height=320,num_inference_steps=20,generator=generator)
+        if family=="stable-edit":
+            from PIL import ImageOps
+            image=media_codec.still(source["mime"],media_codec.source_bytes(source))
+            pipeline=StableDiffusionImg2ImgPipeline(**pipeline.components)
+            result=pipeline(prompt=prompt,image=ImageOps.fit(image,(320,320)),strength=0.55,
+                            num_inference_steps=20,generator=generator)
+        else:
+            result=pipeline(prompt=prompt,width=320,height=320,num_inference_steps=20,generator=generator)
         if result.nsfw_content_detected!=[False] or result.images[0].size!=(320,320):
             raise ValueError()
         buf=io.BytesIO()
         result.images[0].convert("RGB").save(buf,format="PNG")
         return buf.getvalue()
-    import imageio_ffmpeg
     frames=pipeline(prompt=prompt,width=192,height=192,num_frames=8,num_inference_steps=16,
                     generator=generator,output_type="pil").frames[0]
     if len(frames)!=8 or any(frame.size!=(192,192) for frame in frames):
         raise ValueError()
+    return write_video(frames,4)
+
+
+def write_video(frames,fps):
+    import imageio_ffmpeg
     with tempfile.TemporaryDirectory() as tmp:
         target=Path(tmp)/"clip.mp4"
-        encoder=imageio_ffmpeg.write_frames(str(target),(192,192),fps=4,codec="libx264",
+        encoder=imageio_ffmpeg.write_frames(str(target),(192,192),fps=fps,codec="libx264",
                    pix_fmt_in="rgb24",pix_fmt_out="yuv420p",output_params=["-threads","1","-an"])
         with contextlib.closing(encoder):
             next(encoder)
@@ -202,11 +214,19 @@ def compute():
     model=route["digest"]
     if len(model)!=64 or any(c not in "0123456789abcdef" for c in model):
         raise ValueError()
+    if family in media_codec.FAMILIES:
+        if not media_codec.mounted(route) or seed!=0:
+            raise ValueError()
+        data=media_codec.transform(family,prompt,payload["vision"],write_video)
+        if not 44<=len(data)<=LIMIT:
+            raise ValueError()
+        sys.stdout.buffer.write(data)
+        return
     root=Path("/models")/model
     manifest=Path("/manifests")/(model+".json")
     if family in ("vits","musicgen","blip-vqa"):
         proof=approved_model(root,manifest,model)
-    elif family in ("stable-diffusion","text-to-video"):
+    elif family in ("stable-diffusion","stable-edit","text-to-video"):
         proof=approved_pipeline(root,manifest,model,family)
     else:
         raise ValueError()
@@ -226,7 +246,7 @@ def compute():
         elif family in ("vits","musicgen"):
             data=synthesize(torch,root,family,device,prompt)
         else:
-            data=render(torch,root,family,device,prompt,seed)
+            data=render(torch,root,family,device,prompt,seed,payload.get("vision"))
     if not 44<=len(data)<=LIMIT:
         raise ValueError()
     sys.stdout.buffer.write(data)
@@ -249,6 +269,10 @@ async def serve():
                     mounted=[]
                     for item in json.loads(path.read_bytes(),object_pairs_hook=object_pairs):
                         key=item["digest"]
+                        if item["family"] in media_codec.FAMILIES:
+                            if device=="cpu" and media_codec.mounted(item):
+                                mounted.append(key)
+                            continue
                         if (item["device"]==device and (device=="cpu" or
                                 item["memory_mib"]<=int(os.getenv("THINKFRAME_NEURAL_GPU_MAX_MIB","32768")))
                             and len(key)==64 and all(c in "0123456789abcdef" for c in key)

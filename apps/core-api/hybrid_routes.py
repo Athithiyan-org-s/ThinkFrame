@@ -56,13 +56,13 @@ def media_capabilities(workspace, local, capacity):
         ("Semantic search", "text", "embedding", local and semantic_enabled()),
         ("Sandbox tools", "typed input", "receipt", local and tools_enabled()),
     ]
-    from neural_media import ready_deployments, MIME
+    from neural_media import ready_deployments, MIME, SOURCES
     neural = ready_deployments(workspace,capacity) if storage else []
     for family,mime in MIME.items():
         matches=[r for r in neural if r.family==family]
-        features.extend((family+" · "+r.model+" "+r.revision+" on "+r.device,"private image or MP4 frames" if family=="blip-vqa" else "text",mime,True) for r in matches)
+        features.extend((family+" · "+r.model+" "+r.revision+" on "+r.device,", ".join(SOURCES.get(family,["text"])),mime,True) for r in matches)
         if not matches:
-            features.append((family,"private image or MP4 frames" if family=="blip-vqa" else "text",mime,False))
+            features.append((family,", ".join(SOURCES.get(family,["text"])),mime,False))
     return [dict(name=name, input=i, output=o, state="configured" if ready else "unavailable",
                  reason="Separate job and permission required" if ready else "Required local service disabled")
             for name, i, o, ready in features] + [

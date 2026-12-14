@@ -75,7 +75,7 @@ async def generate(payload):
 
 async def vision_input(client, job, source):
     path=source["path"]
-    if not re.fullmatch(str(job.workspace_id)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(png|jpg|webp|bmp|mp4)",path):
+    if not re.fullmatch(str(job.workspace_id)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(png|jpg|webp|bmp|mp4|webm|mov|wav|mp3|aiff)",path):
         raise JobFailure("MEDIA_SCOPE_CHANGED")
     data=bytearray()
     async with asyncio.timeout(15),client.stream("GET","/storage/v1/object/authenticated/thinkframe-media/"+path,

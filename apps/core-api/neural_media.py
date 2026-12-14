@@ -15,7 +15,17 @@ from local_registry import GPU_ID, unique
 from offline_api import rpc
 from redis_coordination import signal_job
 
-MIME={"blip-vqa":"text/plain","stable-diffusion":"image/png","vits":"audio/wav","musicgen":"audio/wav","text-to-video":"video/mp4"}
+IMAGES=["image/png","image/jpeg","image/bmp","image/webp"]
+VIDEOS=["video/mp4","video/quicktime","video/webm"]
+SOURCES={"blip-vqa":IMAGES+["video/mp4"],"stable-edit":IMAGES,"image-filter":IMAGES,
+         "audio-filter":["audio/wav","audio/mpeg","audio/aiff"]+VIDEOS,
+         "video-frame":VIDEOS,"video-clip":VIDEOS}
+PRESETS={"image-filter":["resize-png","square-crop","rotate-right","mirror","grayscale","contrast"],
+         "audio-filter":["mono-16khz","normalize","fade-in","extract-soundtrack"],
+         "video-clip":["clip-0-3s","clip-3-6s","clip-0-6s"],
+         "video-frame":["frame-0s","frame-1s","frame-3s"]}
+MIME={"image-filter":"image/png","audio-filter":"audio/wav","video-clip":"video/mp4",
+      "video-frame":"image/png","stable-edit":"image/png","blip-vqa":"text/plain","stable-diffusion":"image/png","vits":"audio/wav","musicgen":"audio/wav","text-to-video":"video/mp4"}
 
 
 class Deployment(BaseModel):
@@ -24,12 +34,14 @@ class Deployment(BaseModel):
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
     revision: str = Field(pattern=r"^[A-Za-z0-9._-]{1,80}$")
     digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    family: Literal["blip-vqa","stable-diffusion","vits","musicgen","text-to-video"]
+    family: Literal["stable-edit","image-filter","audio-filter","video-frame","video-clip","blip-vqa","stable-diffusion","vits","musicgen","text-to-video"]
     device: str
     memory_mib: int = Field(ge=512,le=32768)
 
     @model_validator(mode="after")
     def identity(self):
+        if self.family in PRESETS and (self.model!="thinkframe-codec" or self.device!="cpu"):
+            raise ValueError("Disconnected codec required")
         if str(UUID(self.workspace))!=self.workspace or (self.device!="cpu" and (
                 not GPU_ID.fullmatch(self.device) or UUID(self.device[4:]).int==0)):
             raise ValueError("Invalid model scope")
@@ -47,7 +59,7 @@ def registry():
     if len(raw)>32768 or sha256(raw).hexdigest()!=os.getenv("THINKFRAME_NEURAL_REGISTRY_SHA256"):
         raise ValueError("Deployment changed")
     entries=TypeAdapter(list[Deployment]).validate_python(json.loads(raw,object_pairs_hook=unique))
-    if not 1<=len(entries)<=16 or len({(r.workspace,r.digest) for r in entries})!=len(entries):
+    if not 1<=len(entries)<=16 or len({(r.workspace,r.digest,r.family) for r in entries})!=len(entries):
         raise ValueError("Ambiguous deployment")
     return entries
 
@@ -76,7 +88,9 @@ class NeuralCommand(BaseModel):
         if ((self.action=="list")!=(self.id is None) or self.consent!=(self.action in ("submit","erase"))
             or any((x is not None)!=(self.action=="submit") for x in (self.route,self.prompt,self.seed))):
             raise ValueError("Invalid media action")
-        if bool(self.route and self.route.family=="blip-vqa")!=(self.source is not None):
+        if self.route and self.route.family in PRESETS and (self.prompt not in PRESETS[self.route.family] or self.seed!=0):
+            raise ValueError("Choose a fixed codec operation")
+        if bool(self.route and self.route.family in SOURCES)!=(self.source is not None):
             raise ValueError("Select the exact private media version")
         if self.prompt is not None and (not self.prompt.strip() or len(self.prompt.encode())>512
                                         or not self.prompt.isprintable()):
@@ -125,13 +139,15 @@ class NeuralJob(BaseModel):
 
 class VisionSource(BaseModel):
     title: str
-    mime: Literal["image/png","image/jpeg","image/webp","image/bmp","video/mp4"]
+    mime: Literal["image/png","image/jpeg","image/webp","image/bmp","video/mp4","video/quicktime","video/webm","audio/wav","audio/mpeg","audio/aiff"]
     size: int = Field(ge=44,le=4194304)
     token: str = Field(pattern="^[0-9a-f]{64}$")
     object: UUID
 
 
 class NeuralView(BaseModel):
+    inputs: dict[str,list[str]] = Field(default_factory=lambda:SOURCES)
+    presets: dict[str,list[str]] = Field(default_factory=lambda:PRESETS)
     sources: list[VisionSource] = Field(max_length=20)
     workspace_id: UUID
     actor_id: UUID
@@ -159,9 +175,11 @@ async def execute_neural(body,upstream,headers,actor):
     if body.action in ("list","submit"):
         status=await capacity_view(upstream,headers,body.workspace_id,actor)
         routes=ready_deployments(body.workspace_id,status)
-    if any(r.family=="blip-vqa" for r in routes):
+    if any(r.family in SOURCES for r in routes):
         sources=await rpc(upstream,headers,"vision_library",{"p_workspace":str(body.workspace_id)},list[VisionSource])
-    if body.source and not any(s.token==body.source for s in sources):
+    if body.source and not any(s.token==body.source and s.mime in SOURCES[body.route.family]
+            and (body.route.family!="audio-filter" or (body.prompt=="extract-soundtrack")==s.mime.startswith("video/"))
+            for s in sources):
         raise HTTPException(409,"Select a current private upload")
     if body.route and body.route not in routes:
         raise HTTPException(409,"Neural deployment changed")
