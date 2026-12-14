@@ -34,3 +34,5 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 ## Prepared source migrations (not applied)
 
 - `20261214012000_orcid_work_cursor.sql` — adds a forced-RLS private ledger for one-use, actor/workspace/identity-revision-bound ORCID continuation digests and a broker-only issue/consume RPC. It depends on `20261214001000_researcher_identity.sql`, the existing `thinkframe_orcid_broker` role and `private.job_actor_allowed`. It follows the prepared `20261214011000_private_context_search.sql` version. This file is committed source only; no local or hosted migration was applied.
+
+- `20261214013000_gemini_objective_plans.sql` — prepared only. Adds a forced-RLS private ledger for validated hosted objective manifests and up to three specialist tasks, plus a caller-bound revision-fenced read/save RPC. It references the root `durable_jobs` row with cascade deletion; it does not create an execution queue. The `THINKFRAME_GEMINI_OBJECTIVE_PLAN_LEDGER` activation flag remains false by default. No local or hosted apply was performed.
