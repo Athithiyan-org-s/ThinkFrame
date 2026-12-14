@@ -24,6 +24,14 @@ temp="$(mktemp "$directory/.backup.XXXXXXXX")"
 trap 'rm -f -- "$temp"' EXIT
 pg_dump --dbname="service=$service" --format=custom --no-password | age --encrypt --recipient "$recipient" --output "$temp"
 [[ -s "$temp" ]]
+# The caller supplies an immutable read-only export from the same recovery
+# point. Publish the dump last so a missing media export cannot pass as a pair.
+if [[ -n "${THINKFRAME_MEDIA_SNAPSHOT_DIR:-}" ]]; then
+  dump_hash="$(sha256sum -- "$temp")"
+  /usr/bin/python3 -I "$(dirname -- "$0")/media_snapshot.py" \
+    --dump-sha256 "${dump_hash:0:64}" pack --source "$THINKFRAME_MEDIA_SNAPSHOT_DIR" \
+    --output "${target%.dump.age}.media.age" --recipient "$recipient"
+fi
 # Atomic creation without overwriting a prior backup.
 ln -- "$temp" "$target"
 sha256sum -- "$target"

@@ -25,3 +25,19 @@ database mutation or recovery verification has been performed.
 The original grants, role ownership, Supabase Auth/Storage/Vault services
 and hosted control plane are not recovered by this helper. They require
 separate authorized recovery procedures and acceptance.
+
+## Optional private media pairing
+
+For an approved self-managed recovery point, set THINKFRAME_MEDIA_SNAPSHOT_DIR in the backup service's restricted environment file to an immutable, read-only export of the thinkframe-media bucket. Use the logical key layout workspace UUID / actor UUID / file UUID with the original extension. The backup user needs read access only. Supply a local snapshot with object writes quiesced and coordinate the same recovery point with the database. Do not point the helper at an active store, symlink, database, provider's internal storage layout or arbitrary user directories.
+
+The backup helper uses Linux Python 3.13 and /usr/bin/age. It streams a second encrypted artifact with the encrypted database dump hash inside. It publishes the logical dump only after the companion archive has been created. Maximum 20,000 objects, 32 MiB each and 128 GiB total. The archive timer copies both encrypted suffixes without overwriting existing objects. Record both ciphertext hashes in an independently protected catalog. An interruption may leave an orphaned companion. Never use an unpaired artifact as a complete recovery point.
+
+On a separately approved isolated Linux host, run as an unprivileged user with a private 0700 output directory and a separate 0600 noninteractive age identity. Use the following command only for disposable filesystem recovery.
+
+```bash
+python3 -I media_snapshot.py --dump-sha256 "$APPROVED_DUMP_HASH" unpack \\
+  --archive "$MEDIA_CIPHERTEXT" --media-sha256 "$APPROVED_MEDIA_HASH" \\
+  --identity "$PRIVATE_AGE_KEY_PATH" --destination "$DISPOSABLE_DIRECTORY" --confirm-disposable
+```
+
+Only output containing a RECOVERED receipt is complete. Interrupted recovery can leave private plaintext in the isolated destination. Quarantine it according to the approved retention policy. No object is uploaded, activated or restored into an existing bucket. Managed exports, consistency, catalog custody, secure disposal, quotas and database-to-object reconciliation remain operator responsibilities.
