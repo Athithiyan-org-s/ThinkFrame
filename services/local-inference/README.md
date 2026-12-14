@@ -16,3 +16,7 @@ The CPU image and CUDA build are distinct source configurations. Hardware
 compatibility, exact VRAM fit and real inference acceptance require the
 actual operator-provisioned model and NVIDIA host. No inference, GPU activation,
 model downloads or verification was performed here.
+
+### Registered device identity
+
+Registry-enabled workers and listeners must be upgraded together. The wire model is `thinkframe-local-<artifact sha256>-llama-<device identity>` for GGUF or `thinkframe-local-<artifact sha256>-transformers-<device identity>` for the Transformers service. CPU identity is `cpu`. CUDA identity is the operator-pinned full physical `GPU-...` UUID, checked against the sole visible device. Registry-enabled CUDA requires a shared, existing host lock file mounted in every competing inference/training/speech workload for that device. Use the existing GPU lock overlay and admission limits; the lock is advisory for cooperative services, not a hardware partition. Drain running registered work before changing the artifact, inventory, engine or device. Retained bound work will not silently use a replacement route.

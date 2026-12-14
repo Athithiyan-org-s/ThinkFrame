@@ -231,6 +231,7 @@ export const localRun = z.object({
   }).strict()).min(1).max(4).nullish(),
 }).strict().superRefine((row, ctx) => {
   const r = row.result;
+  if(row.model_route?.mode==='registered' && row.model_route.max_output<row.max_output)ctx.addIssue({code:'custom',message:'Invalid bound route budget'});
   const tools=row.explicit_plan?.tasks.filter((node):node is z.infer<typeof toolNode>=>node.role==='tool')??[];
   const history=row.node_tool_activity??[];
   if ((row.explicit_plan && (row.grant||!row.policy||row.mode!=='team'||row.parent_id!==null))||

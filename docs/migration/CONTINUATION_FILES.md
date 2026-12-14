@@ -1651,3 +1651,24 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/apple/Sources/NativeAPI.swift`
 - `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+
+## 45b1043 / bd569a4 Registered local model and device identity
+
+- `apps/core-api/local_registry.py`
+- `apps/core-api/local_inference.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/specialist_worker.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/local_token_stream.py`
+- `services/local-inference/entrypoint.sh`
+- `services/model-training/serve.py`
+- `compose.model-registry.yaml`
+- `apps/web/src/lib/local-ai.ts`
+- `apps/web/src/components/app-shell/local-workspace.tsx`
+- `apps/core-api/web_ai.py`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `supabase/migrations/20261214030000_bound_local_model_route.sql`
+- `supabase/migrations/20261214031000_specialist_dispatch_fence.sql`

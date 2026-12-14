@@ -65,3 +65,6 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 
 - `20261214028000_private_media_formats.sql` — prepared only. Adds private BMP, AIFF and MOV slots and version-bound AIFF speech submission to the existing media library and durable speech functions, preserving original access and retention.
 - `20261214029000_objective_aggregate_caps.sql` — prepared only. Restricts the existing shared hosted budget to optional immutable caller input/total ceilings, without increasing any independently reserved quota. No migrations applied.
+
+- `20261214030000_bound_local_model_route.sql` — prepared only. Persists the first fenced local route, retains legacy/unbound history, binds the specialist assignment and filters reservation by registered alias and inventory digest. Requires prior local checkpoint, grants and specialist migrations. Upgrade registered model listeners and all consumers together.
+- `20261214031000_specialist_dispatch_fence.sql` — prepared only. Rechecks the exact specialist claim, root lease, context and expiry at the final pre-dispatch boundary. No application.
