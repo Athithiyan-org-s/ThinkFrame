@@ -20,7 +20,9 @@ os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
 MODEL = "thinkframe-local"
 if os.getenv("THINKFRAME_BIND_ARTIFACT") == "true":
-    MODEL += "-" + os.environ["THINKFRAME_TORCH_MODEL_MANIFEST_SHA256"]
+    device=os.environ["THINKFRAME_REGISTRY_DEVICE"]
+    identity="cpu" if device=="cpu" else os.environ["THINKFRAME_GPU_UUID"]
+    MODEL += "-" + os.environ["THINKFRAME_TORCH_MODEL_MANIFEST_SHA256"] + "-transformers-" + identity
 MAX_CONTEXT = 4096
 MAX_BODY = 32768
 
@@ -84,7 +86,11 @@ class Engine:
         self.device = device
         if device == "cuda":
             from admission import admit_cuda
-            admit_cuda(torch, int(os.environ["THINKFRAME_TORCH_GPU_MEMORY_MIB"]), maximum_mib=131072)
+            registered=os.getenv("THINKFRAME_BIND_ARTIFACT")=="true"
+            if registered and not os.getenv("THINKFRAME_GPU_UUID"):
+                raise RuntimeError("Explicit CUDA device identity required")
+            admit_cuda(torch, int(os.environ["THINKFRAME_TORCH_GPU_MEMORY_MIB"]), maximum_mib=131072,
+                       require_lock=registered)
         root="/models/approved"
         config=AutoConfig.from_pretrained(root,local_files_only=True,trust_remote_code=False)
         if getattr(config,"is_encoder_decoder",False) or getattr(config,"auto_map",None):

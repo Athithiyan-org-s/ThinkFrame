@@ -1178,6 +1178,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         result=await local_run_read(session,workspace,identifier)
         path=workspace_path(workspace,'local-runs/'+identifier)
         content='<p role="status">State: '+e(result['state'])+'</p><p>Mode: '+e(result['mode'])+'</p><h2>Message</h2><pre>'+e(result['prompt'])+'</pre>'
+        if result.get('model_route'):
+            route=record(result['model_route'])
+            content+='<h2>Bound model route</h2><p>'+e(route['alias'])+'</p>'
+            if route.get('mode')=='registered':
+                content+='<p>'+e(route['engine'])+' · '+e(route['device_identity'])+' · revision '+e(route['revision'])+'</p>'
         if result.get('knowledge_refs'):
             content+='<h2>Knowledge references</h2>'+listing([
                 e(ref['kind'])+' · '+e(uid(ref.get('id'),upstream=True))+

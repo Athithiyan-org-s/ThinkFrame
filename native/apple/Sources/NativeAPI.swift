@@ -158,7 +158,19 @@ struct LocalNodeToolActivity: Decodable, Identifiable {
     }
 }
 
+struct LocalModelRoute: Decodable {
+    let mode:String
+    let alias:String
+    let engine:String?
+    let artifact_digest:String?
+    let inventory_digest:String?
+    let revision:String?
+    let device:String?
+    let device_identity:String?
+    let max_output:Int?
+}
 struct LocalRun: Decodable, Identifiable {
+    let model_route:LocalModelRoute?
     let explicit_plan: LocalMixedPlan?
     let node_tool_activity: [LocalNodeToolActivity]?
 

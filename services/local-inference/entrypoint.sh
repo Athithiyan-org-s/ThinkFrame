@@ -10,6 +10,10 @@ if [ "$layers" -gt 0 ]; then
   # Require the same container-visible devices for admission and env -i serving.
   unset CUDA_VISIBLE_DEVICES CUDA_DEVICE_ORDER
   : "${THINKFRAME_LOCAL_GPU_MEMORY_MIB:?Specify the approved GPU memory admission budget}"
+  if [ "${THINKFRAME_BIND_ARTIFACT:-false}" = true ]; then
+    : "${THINKFRAME_GPU_UUID:?Supply the approved CUDA device UUID}"
+    : "${THINKFRAME_GPU_LOCK_FILE:?Supply the shared GPU lease file}"
+  fi
   if [ -n "${THINKFRAME_GPU_LOCK_FILE:-}" ]; then
     test -f "$THINKFRAME_GPU_LOCK_FILE"
     exec 9<"$THINKFRAME_GPU_LOCK_FILE"
@@ -28,7 +32,9 @@ if [ "${THINKFRAME_BIND_ARTIFACT:-false}" = true ]; then
   else
     test "$THINKFRAME_REGISTRY_DEVICE" = cpu
   fi
-  alias_name="thinkframe-local-$THINKFRAME_LOCAL_MODEL_SHA256"
+  identity=cpu
+  if [ "$layers" -gt 0 ]; then identity="$THINKFRAME_GPU_UUID"; fi
+  alias_name="thinkframe-local-$THINKFRAME_LOCAL_MODEL_SHA256-llama-$identity"
 fi
 context_size=$((4096 * slots))
 # Clear inherited LLAMA_ARG_* and provider keys. Fixed local file, no download,

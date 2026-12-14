@@ -6,6 +6,7 @@ x-registry: &registry
     THINKFRAME_LOCAL_ENGINE: ${THINKFRAME_REGISTRY_ENGINE:?Choose llama.cpp or transformers}
     THINKFRAME_LOCAL_ARTIFACT_SHA256: ${THINKFRAME_REGISTRY_ARTIFACT:?Supply the active artifact digest}
     THINKFRAME_LOCAL_DEVICE: ${THINKFRAME_REGISTRY_DEVICE:?Choose cpu or cuda}
+    THINKFRAME_GPU_UUID: ${THINKFRAME_LOCAL_GPU_UUID:-}
   secrets: [model-registry]
 services:
   core: *registry

@@ -14,14 +14,15 @@ from worker_secret import worker_secret
 from specialist_worker import collect, distributed
 from local_agent import Checkpoint, Strict, PureToolResult, ToolAssignment, execute_local_plan
 from durable_worker import DurableWorker, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore, WorkerUnavailable
-from local_inference import LocalChatRequest, LocalInference, LocalUnavailable
+from local_inference import BoundLocalInference, LocalChatRequest, LocalInference, LocalUnavailable
+from local_registry import ROUTE, active_route
 from tool_registry import CAPABILITIES, ToolRegistry, ToolRequest, ToolUnavailable, enabled as tools_enabled
 from local_run_contracts import durable_grants_enabled, Context, enabled, local_database
 from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
+    _names = WorkerRPC._names | {"consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route"}
 
 
 class StoredCheckpoint(Strict):
@@ -60,10 +61,24 @@ def make_handler(rpc,store,worker_id):
 
         try:
             context = await read()
+            try:
+                route = active_route(job.workspace_id,context.max_output)
+            except (ValueError,OSError,KeyError,RecursionError):
+                raise JobFailure("LOCAL_MODEL_RESTRICTED") from None
+            saved = ROUTE.validate_json(await rpc("bind_local_model_route",{
+                **binding,"p_route":route.model_dump(mode="json")}))
+            if saved != route:
+                raise JobFailure("LOCAL_ROUTE_CHANGED")
+            bound_runtime=BoundLocalInference(runtime,saved)
 
             async def authorize():
                 if await read() != context:
                     raise JobFailure("LOCAL_CONTEXT_CHANGED")
+                try:
+                    if active_route(job.workspace_id,context.max_output)!=saved:
+                        raise JobFailure("LOCAL_ROUTE_CHANGED")
+                except (ValueError,OSError,KeyError,RecursionError):
+                    raise JobFailure("LOCAL_MODEL_RESTRICTED") from None
 
             grant = context.grant
             explicit = context.explicit_plan
@@ -251,7 +266,7 @@ def make_handler(rpc,store,worker_id):
                 )
                 await save(initial)
 
-            result = await execute_local_plan(runtime, LocalChatRequest(
+            result = await execute_local_plan(bound_runtime, LocalChatRequest(
                 workspace_id=job.workspace_id, messages=context.messages,
                 max_output_tokens=context.max_output,
             ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,

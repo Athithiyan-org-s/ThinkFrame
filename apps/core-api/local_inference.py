@@ -8,7 +8,7 @@ from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
-from local_registry import wire_model
+from local_registry import ModelRoute, active_route, wire_model
 from provider_contracts import Message
 
 ORIGIN = "http://127.0.0.1:8040"
@@ -112,7 +112,7 @@ class LocalInference:
             pass
         return "unavailable"
 
-    async def execute(self, request: LocalChatRequest):
+    async def execute(self, request: LocalChatRequest, *, expected_route: ModelRoute | None = None):
         if not enabled():
             raise LocalUnavailable("LOCAL_DISABLED")
         if sum(len(m.content.encode("utf-8")) for m in request.messages) > 8192:
@@ -120,7 +120,10 @@ class LocalInference:
         if not any(m.role == "user" for m in request.messages):
             raise LocalUnavailable("LOCAL_INVALID_REQUEST")
         try:
-            alias = wire_model(request.workspace_id,request.max_output_tokens)
+            route = active_route(request.workspace_id,request.max_output_tokens)
+            if expected_route is not None and route != expected_route:
+                raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
+            alias = route.alias
         except (ValueError, OSError, KeyError, RecursionError):
             raise LocalUnavailable("LOCAL_MODEL_RESTRICTED") from None
         # Operator-provisioned secret, not a provider API key or user input.
@@ -130,6 +133,8 @@ class LocalInference:
                 base_url=ORIGIN, trust_env=False, follow_redirects=False,
                 timeout=httpx.Timeout(60, connect=2)) as client:
                 await require_listener(client,alias,key)
+                if active_route(request.workspace_id,request.max_output_tokens)!=route:
+                    raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
                 async with client.stream("POST", "/v1/chat/completions", headers={
                     "Authorization": "Bearer " + key, "Accept-Encoding": "identity",
                 }, json={
@@ -161,3 +166,13 @@ class LocalInference:
                     prompt_tokens=usage["prompt_tokens"], completion_tokens=usage["completion_tokens"])
         except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             raise LocalUnavailable("LOCAL_MODEL_UNAVAILABLE") from None
+
+
+class BoundLocalInference:
+    """Reuse the worker's semaphore while pinning every call to the saved route."""
+    def __init__(self,runtime,route):
+        self.runtime=runtime
+        self.route=route
+
+    async def execute(self,request):
+        return await self.runtime.execute(request,expected_route=self.route)

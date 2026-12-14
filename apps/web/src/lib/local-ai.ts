@@ -181,7 +181,18 @@ export const directResult = z.object({
 }).strict();
 export type DirectResult = z.infer<typeof directResult>;
 
+const modelRoute=z.discriminatedUnion('mode',[
+  z.object({mode:z.literal('legacy'),alias:z.literal('thinkframe-local')}).strict(),
+  z.object({mode:z.literal('registered'),alias:z.string().min(1).max(180),engine:z.enum(['llama.cpp','transformers']),
+    artifact_digest:z.string().regex(/^[0-9a-f]{64}$/),inventory_digest:z.string().regex(/^[0-9a-f]{64}$/),
+    revision:z.string().regex(/^[a-zA-Z0-9._-]{1,80}$/),device:z.enum(['cpu','cuda']),
+    device_identity:z.string().max(40),max_output:z.number().int().min(1).max(512)}).strict(),
+]).superRefine((route,ctx)=>{
+  if(route.mode==='registered' && (route.alias!==`thinkframe-local-${route.artifact_digest}-${route.engine==='llama.cpp'?'llama':'transformers'}-${route.device_identity}` ||
+    (route.device==='cpu' ? route.device_identity!=='cpu' : !/^GPU-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(route.device_identity) || route.device_identity==='GPU-00000000-0000-0000-0000-000000000000')))ctx.addIssue({code:'custom',message:'Invalid local route'});
+});
 export const localRun = z.object({
+  model_route:modelRoute.nullish(),
   policy:agentPolicy.nullish(),
   explicit_plan:explicitPlan.nullish(),node_tool_activity:z.array(nodeToolActivity).min(1).max(3).nullish(),
   grant:answerGrant.nullish(), tool_invocation:id.nullish(),

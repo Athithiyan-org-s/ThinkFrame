@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from durable_worker import DurableJob
 from local_agent import AgentPolicy, ExplicitGraph, LocalPlanResult, Role, TaskId, ToolAssignment, ToolAgent, PureTool
 from provider_contracts import Message
+from local_registry import ModelRoute
 
 Mode = Literal["chat", "team"]
 TERMINAL = {"succeeded","failed","cancelled","reconciliation_required"}
@@ -180,6 +181,7 @@ class NodeToolActivity(Strict):
 
 
 class LocalRun(DurableJob):
+    model_route: ModelRoute | None = None
     explicit_plan: ExplicitGraph | None = None
     node_tool_activity: list[NodeToolActivity] | None = Field(default=None, min_length=1, max_length=3)
     grant: AnswerToolGrant | None = None

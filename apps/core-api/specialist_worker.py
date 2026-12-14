@@ -13,6 +13,7 @@ from agent_sdk import execute_bound_step
 from local_agent import Strict, TaskId, SUPPORT_OUTPUT_BYTES
 from local_inference import LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
 from local_run_contracts import enabled
+from local_registry import LegacyRoute, ModelRoute, specialist_identity
 
 
 class SpecialistRPC(WorkerRPC):
@@ -28,6 +29,7 @@ class Reservation(Strict):
 
 class Assignment(Reservation):
     request: LocalChatRequest
+    model_route: ModelRoute | None = None
 
 
 class Observation(Strict):
@@ -76,7 +78,7 @@ async def serve():
         rpc = SpecialistRPC(client)
         while True:
             try:
-                raw = await rpc("local_specialist", {"p_op":"reserve", "p_worker":worker})
+                raw = await rpc("local_specialist", {"p_op":"reserve", "p_worker":worker,"p_data":specialist_identity()})
                 if json.loads(raw) == {}:
                     await asyncio.sleep(0.75)
                     continue
@@ -84,12 +86,12 @@ async def serve():
                 binding = {"p_worker":worker, "p_id":str(ticket.id), "p_node":ticket.node,
                            "p_claim":str(ticket.claim), "p_fence":ticket.fence}
                 job = Assignment.model_validate_json(await rpc("local_specialist", {**binding,"p_op":"start"}))
-                if ticket.model_dump()!=job.model_dump(exclude={"request"}):
+                if ticket.model_dump()!=job.model_dump(exclude={"request","model_route"}):
                     raise WorkerUnavailable("Unexpected specialist identity")
                 try:
                     if job.request.max_output_tokens > 256 or len(job.request.messages) != 2:
                         raise LocalUnavailable("INVALID_ASSIGNMENT")
-                    response = await execute_bound_step(lambda: runtime.execute(job.request))
+                    response = await execute_bound_step(lambda: runtime.execute(job.request,expected_route=job.model_route or LegacyRoute()))
                     if (len(response.text.encode()) > SUPPORT_OUTPUT_BYTES or not response.text.strip()
                             or response.completion_tokens > job.request.max_output_tokens):
                         raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")
@@ -98,7 +100,7 @@ async def serve():
                     continue
                 await rpc("local_specialist", {**binding, "p_op":"complete",
                                                "p_data":response.model_dump(mode="json")})
-            except (WorkerUnavailable, ValidationError, ValueError):
+            except (WorkerUnavailable, ValidationError, ValueError, OSError, KeyError):
                 # The worker must never replay an ambiguous claim or completion.
                 await asyncio.sleep(2)
 

@@ -108,7 +108,7 @@ data class LocalNodeToolActivity(val task:String,val agent:String,val tool:Strin
 }
 data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList(), val citations: List<String> = emptyList(),
     val grant:LocalToolGrant?=null,val toolState:String?=null,val invocation:String?=null,
-    val toolTask:String?=null,val toolDigest:String?=null,val toolDispatched:String?=null,val toolRevoked:String?=null,val explicitPlan:LocalMixedPlan?=null,val nodeTools:List<LocalNodeToolActivity> = emptyList()) {
+    val toolTask:String?=null,val toolDigest:String?=null,val toolDispatched:String?=null,val toolRevoked:String?=null,val explicitPlan:LocalMixedPlan?=null,val nodeTools:List<LocalNodeToolActivity> = emptyList(),val modelRoute:String?=null) {
     val canRevokeTool:Boolean get()=active && grant!=null && toolRevoked==null && toolDispatched==null && (invocation==null || (toolTask!=null && toolState=="requested"))
     val active: Boolean get() = state == "queued" || state == "running"
 }
@@ -429,7 +429,7 @@ class NativeApi(context: Context) {
         return LocalRun(
             id, mode, state, prompt, answer,
             row.optString("error_code").takeUnless { it == "null" || it.isEmpty() },
-            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation, toolTask, toolDigest, toolDispatched, toolRevoked, explicitPlan, nodeTools
+            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation, toolTask, toolDigest, toolDispatched, toolRevoked, explicitPlan, nodeTools, row.optJSONObject("model_route")?.getString("alias")
         )
     }
     suspend fun localRuns(workspace: String): List<LocalRun> = withContext(Dispatchers.IO) {
