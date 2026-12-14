@@ -23,7 +23,7 @@ from pydantic import Field
 
 class LocalRPC(WorkerRPC):
     _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity","local_context_binding",
-        "reserve_local_prompt_tokens","dispatch_local_prompt_tokens","settle_local_prompt_tokens","mark_local_prompt_uncertain"}
+        "reserve_local_prompt_tokens","dispatch_local_prompt_tokens","settle_local_prompt_tokens","mark_local_prompt_uncertain","read_local_prompt_budget"}
 
 
 class LocalWorkerStore(WorkerStore):
@@ -128,6 +128,29 @@ def make_handler(rpc,store,worker_id):
             reserved_input_tokens=0
             reserved_output_tokens=0
             prompt_reservations={}
+            if saved.mode=="registered":
+                budget=json.loads(await rpc("read_local_prompt_budget",binding))
+                if not isinstance(budget,dict) or budget.get("available") not in (True,False):
+                    raise JobFailure("LOCAL_PROMPT_BUDGET_UNAVAILABLE")
+                if budget["available"]:
+                    run_input=budget.get("run_input_reserved")
+                    run_output=budget.get("run_output_reserved")
+                    nodes=budget.get("node_reservations")
+                    if (type(run_input) is not int or type(run_output) is not int
+                            or not isinstance(nodes,list) or len(nodes)>16):
+                        raise JobFailure("LOCAL_PROMPT_BUDGET_UNAVAILABLE")
+                    for item in nodes:
+                        if (not isinstance(item,dict) or not isinstance(item.get("node"),str)
+                                or type(item.get("input_tokens")) is not int
+                                or type(item.get("output_tokens")) is not int
+                                or item["node"] in prompt_reservations):
+                            raise JobFailure("LOCAL_PROMPT_BUDGET_UNAVAILABLE")
+                        prompt_reservations[item["node"]]=(item["input_tokens"],item["output_tokens"])
+                    if (sum(x[0] for x in prompt_reservations.values())!=run_input
+                            or sum(x[1] for x in prompt_reservations.values())!=run_output):
+                        raise JobFailure("LOCAL_PROMPT_BUDGET_UNAVAILABLE")
+                    reserved_input_tokens=run_input
+                    reserved_output_tokens=run_output
 
             async def reserve_prompt(node, prompt, measurement):
                 nonlocal reserved_input_tokens,reserved_output_tokens
@@ -148,10 +171,11 @@ def make_handler(rpc,store,worker_id):
                         or reply.get("root_id")!=manifest.get("root")):
                     raise JobOutcomeUnknown
                 existing=prompt_reservations.get(node)
-                if existing is not None and existing!=measurement.prompt_digest:
+                amounts=(measurement.input_tokens,measurement.output_reserved)
+                if existing is not None and existing!=amounts:
                     raise JobFailure("LOCAL_PROMPT_RESERVATION_CONFLICT")
                 if existing is None:
-                    prompt_reservations[node]=measurement.prompt_digest
+                    prompt_reservations[node]=amounts
                     reserved_input_tokens+=measurement.input_tokens
                     reserved_output_tokens+=measurement.output_reserved
 
