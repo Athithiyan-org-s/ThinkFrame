@@ -193,7 +193,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         setThread(null);setIndex([]);setComparison([]);setSelected([]);setEditing(null);setSource(null);setConsent(false);
         setReload(n=>n+1);
         setNotice('The confirmed retained objective group was removed. Accounting and audit evidence remain.');
-      } else if (input.operation === 'objective_start' || input.operation === 'objective_stop' || input.operation === 'objective_read' || input.operation === 'objective_advance') {
+      } else if (input.operation === 'objective_start' || input.operation === 'objective_stop' || input.operation === 'objective_read' || input.operation === 'objective_advance' || input.operation === 'objective_siblings') {
         const view=objectiveView.parse(raw);
         setObjective(view);setRecovery(null);setRecoveryId(view.root_id);
         if (input.operation === 'objective_start') { setRecover(false); setThread(null); setConsent(false); setPrompt(''); }
@@ -323,6 +323,13 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
           <strong>{node} · {role} · {run.answer_state === 'available' ? 'released' : run.state}</strong>
           {node === 'answer' && run.answer && <p style={{whiteSpace:'pre-wrap'}}>{run.answer}</p>}
         </div>)}
+        {objective.siblings && <SiblingApproval
+          key={objective.root_id+':'+objective.siblings.revision+':'+objective.siblings.children.map(child=>child.digest).join(':')}
+          batch={objective.siblings} busy={busy} onApprove={()=> {
+            const batch=objective.siblings;
+            if(batch) void send({operation:'objective_siblings',root_id:objective.root_id,workspace_id:workspaceId,
+              revision:batch.revision,children:batch.children.map(child=>({id:child.id,digest:child.digest,consent:true as const}))});
+          }}/>}
         {objective.next && <>
           <h4>Proposed request · {objective.next.role}</h4>
           {objective.next.sources.length>0 && <p>Uses released excerpts from {objective.next.sources.map(
@@ -510,6 +517,27 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       </>}
     </section>
   );
+}
+
+function SiblingApproval({batch,busy,onApprove}:{
+  batch:NonNullable<ObjectiveView['siblings']>;busy:boolean;onApprove:()=>void
+}){
+  const [approved,setApproved]=useState<string[]>([]);
+  return <fieldset disabled={busy}>
+    <legend>Optional independently authorized specialist pair</legend>
+    <p>Both requests are reserved atomically under the current operator policy. Each has its own provider receipt.
+      You may instead authorize only the single request below.</p>
+    {batch.children.map(child=><div key={child.id}>
+      <p>{child.role} · {child.model_id} · up to {child.max_output} tokens</p>
+      <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{child.prompt}</pre>
+      <label><input type="checkbox" checked={approved.includes(child.id)} onChange={event=>{
+        const checked=event.target.checked;
+        setApproved(old=>checked?[...old,child.id]:old.filter(id=>id!==child.id));
+      }}/> Authorize this exact specialist request</label>
+    </div>)}
+    <button type="button" disabled={busy||!batch.children.every(child=>approved.includes(child.id))}
+      onClick={()=>{setApproved([]);onApprove();}}>Authorize both requests</button>
+  </fieldset>;
 }
 
 function LocalSynthesis({workspaceId,sources}:{workspaceId:string;sources:string[]}) {

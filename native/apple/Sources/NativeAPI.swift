@@ -218,7 +218,8 @@ struct GeminiObjective: Decodable {
         let role: String
         let run: GeminiRun
     }
-    struct Proposal: Decodable {
+    struct Proposal: Decodable, Equatable {
+        let id: UUID?
         let sources:[UUID]
         let prompt: String
         let digest: String
@@ -233,6 +234,11 @@ struct GeminiObjective: Decodable {
     let steps: [Step]
     let status: String
     let next: Proposal?
+    struct Siblings: Decodable {
+        let revision: Int
+        let children: [Proposal]
+    }
+    let siblings: Siblings?
 
     func validate(workspace: UUID, root: UUID) throws {
         guard (local_job != nil) == (local_outcome == "queued"),
@@ -257,6 +263,24 @@ struct GeminiObjective: Decodable {
                   budget.support_reserved == steps.reduce(0, { $0 + ($1.node == "answer" ? 0 : $1.run.max_output) }),
                   next.map({ budget.reserved + $0.max_output <= budget.limit }) ?? true
             else { throw APIError.invalidResponse }
+        }
+        if let pair=siblings {
+            guard status=="ready", let next, let budget, (1...2147483646).contains(pair.revision),
+                  pair.children.count==2, pair.children.first==next,
+                  let first=pair.children.first?.id, let last=pair.children.last?.id,
+                  first != last, pair.children[0].digest != pair.children[1].digest,
+                  pair.children.allSatisfy({ child in
+                      child.id != nil && !steps.contains(where:{$0.run.id==child.id}) &&
+                      ["analyze","outline","critique","compose","chat"].contains(child.role) &&
+                      child.model_id==steps.first?.run.model_id && (1...256).contains(child.max_output) &&
+                      (1...4000).contains(child.prompt.utf8.count) &&
+                      child.digest.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil &&
+                      child.sources.count<=3 && Set(child.sources).count==child.sources.count &&
+                      child.sources.allSatisfy({id in steps.contains{$0.run.id==id && $0.run.answer_state=="available"}})
+                  }),
+                  budget.reserved+pair.children.reduce(0,{$0+$1.max_output})<=budget.limit,
+                  budget.support_reserved+pair.children.reduce(0,{$0+$1.max_output})<=budget.support_limit
+            else {throw APIError.invalidResponse}
         }
         if let next {
             guard next.sources.count<=3,Set(next.sources).count==next.sources.count,
@@ -724,6 +748,20 @@ actor NativeAPI {
         }
         let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace, values:values))
         try view.validate(workspace:workspace, root:root)
+        return view
+    }
+
+    func approveSiblings(workspace: UUID, root: UUID, pair: GeminiObjective.Siblings) async throws -> GeminiObjective {
+        let actor=try await approvalIdentity()
+        guard pair.children.count==2 else {throw APIError.invalidResponse}
+        let children: [[String:Any]] = try pair.children.map {child in
+            guard let id=child.id else {throw APIError.invalidResponse}
+            return ["id":id.uuidString.lowercased(),"digest":child.digest,"consent":true]
+        }
+        let raw=try await geminiRequest(workspace:workspace,values:["operation":"objective_siblings","root_id":root.uuidString.lowercased(),"revision":pair.revision,"children":children])
+        let view=try JSONDecoder().decode(GeminiObjective.self,from:raw)
+        try view.validate(workspace:workspace,root:root)
+        guard view.actor_id==actor else {throw APIError.invalidResponse}
         return view
     }
 

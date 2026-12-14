@@ -85,7 +85,7 @@ export async function POST(request: Request) {
       const removed=geminiForget.parse(raw);
       if(!removed.removed) return error(502);
       data=removed;
-    } else if (command.operation === 'objective_start' || command.operation === 'objective_stop' || command.operation === 'objective_read' || command.operation === 'objective_advance') {
+    } else if (command.operation === 'objective_start' || command.operation === 'objective_stop' || command.operation === 'objective_read' || command.operation === 'objective_advance' || command.operation === 'objective_siblings') {
       const view = objectiveView.parse(raw);
       const expected = command.operation === 'objective_start' ? command.id : command.root_id;
       if (view.root_id !== expected.toLowerCase() || view.workspace_id !== command.workspace_id.toLowerCase() ||

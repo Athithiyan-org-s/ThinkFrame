@@ -114,13 +114,13 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
         catch(_:Exception){notice="Gemini history unavailable. No automatic retry."}
         finally{busy=false}
     }
-    fun openObjective(root:String,digest:String?=null,stop:Boolean=false) {
+    fun openObjective(root:String,digest:String?=null,stop:Boolean=false,pair:SiblingBatch?=null) {
         scope.launch {
             if(busy)return@launch
             busy=true
             try{
                 localResult=null
-                val current=api.objective(workspace.id,root,digest,stop)
+                val current=if(pair!=null)api.approveSiblings(workspace.id,root,pair) else api.objective(workspace.id,root,digest,stop)
                 objective=current
                 retainedID=root;retainedObjective=null
                 if(current.localJob!=null){
@@ -128,7 +128,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     catch(e:CancellationException){throw e}
                     catch(_:Exception){notice="Saved local recovery unavailable or expired."}
                 }
-                if(digest!=null)reload()
+                if(digest!=null||pair!=null)reload()
             }catch(e:CancellationException){throw e}
             catch(_:Exception){objective=null;retainedID=root;retainedObjective=null;notice="Objective unavailable. Inspect retained activity by ID; no request will be replayed."}
             finally{busy=false}
@@ -338,6 +338,24 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     view.steps.forEach { (node,run) ->
                         Text(node+" · "+run.answerState)
                         if(node=="answer")run.answer?.let{ Text(it) }
+                    }
+                    view.siblings?.let { pair ->
+                        if(workspace.role!="viewer"){
+                            var approved by remember(view.root,pair.revision,pair.children.map{it.digest}){mutableStateOf(emptySet<String>())}
+                            Text("Optional specialist pair. Each request requires separate consent.")
+                            pair.children.forEach{child->
+                                Text(child.role+" · "+child.model+" · up to "+child.maximum+" tokens")
+                                SelectionContainer{Text(child.prompt)}
+                                Row {
+                                    Checkbox(checked=approved.contains(child.digest),onCheckedChange={checked->
+                                        approved=if(checked)approved+child.digest else approved-child.digest
+                                    },enabled=!busy)
+                                    Text("Authorize this exact specialist request")
+                                }
+                            }
+                            Button({approved=emptySet();openObjective(view.root,pair=pair)},
+                                enabled=!busy&&pair.children.all{approved.contains(it.digest)}){Text("Authorize both requests")}
+                        }
                     }
                     view.next?.let { proposal ->
                         Text(proposal.model+" · "+proposal.role+" · up to "+proposal.maximum+" tokens")

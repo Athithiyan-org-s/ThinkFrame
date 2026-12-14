@@ -1908,6 +1908,30 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<h3>Proposed request · '+e(proposal['role'])+'</h3><pre>'+e(proposal['prompt'])+'</pre>'
                 content+=action(request,path+'/advance',hidden('digest',proposal['digest'])
                     +confirm('Authorize this Gemini request up to '+str(proposal['max_output'])+' tokens'),'Queue next request')
+                pair=view.get('siblings')
+                if pair is not None:
+                    if (not isinstance(pair,dict) or set(pair)!={'revision','children'}
+                            or type(pair['revision']) is not int or not 1<=pair['revision']<=2147483646
+                            or not isinstance(pair['children'],list) or len(pair['children'])!=2
+                            or pair['children'][0]!=proposal):
+                        bad_core()
+                    fields=hidden('revision',str(pair['revision']))
+                    for index,child in enumerate(pair['children']):
+                        if (not isinstance(child,dict) or not isinstance(child.get('prompt'),str)
+                                or not 1<=len(child['prompt'].encode())<=4000
+                                or child.get('role') not in ('analyze','outline','critique','compose','chat')
+                                or child.get('model_id')!=result['model_id']
+                                or type(child.get('max_output')) is not int or not 1<=child['max_output']<=256
+                                or not isinstance(child.get('digest'),str) or not re.fullmatch('[a-f0-9]{64}',child['digest'])
+                                or not isinstance(child.get('sources'),list) or len(child['sources'])>3
+                                or any(not isinstance(source,str) or source not in released for source in child['sources'])):
+                            bad_core()
+                        identifier=uid(child.get('id'),upstream=True)
+                        fields+=hidden('id'+str(index),identifier)+hidden('digest'+str(index),child['digest'])
+                        fields+='<h4>'+e(child['role'])+' · up to '+e(child['max_output'])+' tokens</h4><pre>'+e(child['prompt'])+'</pre>'
+                        fields+='<label><input type="checkbox" name="consent'+str(index)+'" value="yes" required>Authorize this exact specialist request</label>'
+                    content+='<h3>Optional specialist pair</h3><p>Both requests require separate consent and current independent operator policy.</p>'
+                    content+=action(request,path+'/siblings',fields,'Authorize both requests')
         if result['answer_state']=='available':
             content+='<h2>Released response</h2><pre>'+e(result['answer'])+'</pre>'+released_metrics(result)
             if gemini_chat_enabled() and row['role']!='viewer':
@@ -1989,7 +2013,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
 
     @app.post('/app/workspaces/{workspace_id}/gemini-chat/{run_id}/{operation}')
     async def gemini_chat_action(request: Request,workspace_id: UUID,run_id: UUID,operation: str):
-        operation=choice(operation,('cancel','forget','regenerate','continue','edit','advance','stop','reroute'))
+        operation=choice(operation,('cancel','forget','regenerate','continue','edit','advance','siblings','stop','reroute'))
         values=await read_form(request)
         if operation=='stop':
             exact(values,'confirm')
@@ -2003,6 +2027,22 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if (view.get('workspace_id'),view.get('actor_id'),view.get('root_id'),view.get('reason')) != (
                     str(workspace_id),str(session.user_id),str(run_id),'stopped'):
                 bad_core()
+            return redirect(workspace_path(str(workspace_id),'gemini-chat/'+str(run_id)))
+        if operation=='siblings':
+            exact(values,'revision','id0','id1','digest0','digest1','consent0','consent1')
+            children=[]
+            for index in ('0','1'):
+                if values['consent'+index]!='yes' or not re.fullmatch('[a-f0-9]{64}',values['digest'+index]):
+                    invalid()
+                children.append({'id':uid(values['id'+index]),'digest':values['digest'+index],'consent':True})
+            if children[0]['id']==children[1]['id'] or children[0]['digest']==children[1]['digest']:
+                invalid()
+            session,row=await access(request,workspace_id)
+            if not gemini_chat_enabled() or row['role']=='viewer':
+                raise HTTPException(403,'Forbidden')
+            await invoke(session,'POST','/v1/gemini/chats',{'operation':'objective_siblings',
+                'workspace_id':str(workspace_id),'root_id':str(run_id),
+                'revision':integer(values['revision'],1,2147483646),'children':children})
             return redirect(workspace_path(str(workspace_id),'gemini-chat/'+str(run_id)))
         if operation=='advance':
             exact(values,'confirm','digest')

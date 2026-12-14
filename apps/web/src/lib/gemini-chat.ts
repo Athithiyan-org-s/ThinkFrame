@@ -22,6 +22,9 @@ export const geminiCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('objective_recovery'), root_id: id }).strict(),
   z.object({ ...scope, operation: z.literal('objective_forget'), root_id: id,
     ids:z.array(id).min(1).max(4),consent:z.literal(true) }).strict(),
+  z.object({ ...scope, operation: z.literal('objective_siblings'), root_id: id,
+    revision:z.number().int().min(1).max(2147483646),
+    children:z.array(z.object({id,digest:z.string().regex(/^[a-f0-9]{64}$/),consent:z.literal(true)}).strict()).length(2) }).strict(),
   z.object({ ...scope, operation: z.literal('objective_advance'), root_id: id,
     digest: z.string().regex(/^[a-f0-9]{64}$/), consent: z.literal(true) }).strict(),
   z.object({...scope,operation:z.literal('routes'),source_id:id,priority:routePriority.optional()}).strict(),
@@ -184,6 +187,12 @@ const objectiveBudget = z.object({
   b.support_reserved<=b.support_limit && b.support_reserved<=b.reserved &&
   b.limit-b.support_limit>=1 && b.limit-b.support_limit<=512);
 
+const objectiveNext = z.object({
+    id, model_id: z.string().max(200), prompt: z.string().min(1).max(4000),
+    max_output: z.number().int().min(1).max(512), sources: z.array(id).max(3),
+    role: z.string().max(24), digest: z.string().regex(/^[a-f0-9]{64}$/),
+  }).strict();
+
 export const objectiveView = z.object({
   budget:objectiveBudget.optional(),
   ...scope, root_id: id, actor_id: id, task: z.string().min(1).max(2400),
@@ -195,14 +204,27 @@ export const objectiveView = z.object({
     role: z.enum(['plan','answer','analyze','outline','critique','compose','chat','finalize']),
     run: geminiRun,
   }).strict()).min(1).max(4),
-  next: z.object({
-    id, model_id: z.string().max(200), prompt: z.string().min(1).max(4000),
-    max_output: z.number().int().min(1).max(512), sources: z.array(id).max(3),
-    role: z.string().max(24), digest: z.string().regex(/^[a-f0-9]{64}$/),
-  }).strict().nullable(),
+  next: objectiveNext.nullable(),
+  siblings:z.object({revision:z.number().int().min(1).max(2147483646),
+    children:z.array(objectiveNext).length(2)}).strict().optional(),
 }).strict().refine((v) => {
   const root = v.steps[0]?.run;
   const budget=v.budget;
+  if(v.siblings){
+    const [a,b]=v.siblings.children;
+    if(!a||!b||!v.next||!root||!budget||v.status!=='ready'||
+       a.id===b.id||a.digest===b.digest||a.id!==v.next.id||a.digest!==v.next.digest||
+       a.prompt!==v.next.prompt||a.max_output!==v.next.max_output||a.model_id!==v.next.model_id||
+       a.role!==v.next.role||a.sources.join(',')!==v.next.sources.join(',')||
+       budget.reserved+a.max_output+b.max_output>budget.limit||
+       budget.support_reserved+a.max_output+b.max_output>budget.support_limit||
+       v.siblings.children.some(child=>!['analyze','outline','critique','compose','chat'].includes(child.role)||
+         child.max_output>256||child.model_id!==root.model_id||
+         v.steps.some(step=>step.run.id===child.id)||
+         new Set(child.sources).size!==child.sources.length||
+         child.sources.some(source=>!v.steps.some(step=>step.run.id===source&&step.run.answer_state==='available'))))
+      return false;
+  }
   if(budget && (budget.reserved!==v.steps.reduce((sum,step)=>sum+step.run.max_output,0) ||
       budget.released!==v.steps.reduce((sum,step)=>sum+(step.run.usage?.output_tokens??0),0) ||
       budget.support_reserved!==v.steps.reduce((sum,step)=>sum+(step.node==='answer'?0:step.run.max_output),0) ||

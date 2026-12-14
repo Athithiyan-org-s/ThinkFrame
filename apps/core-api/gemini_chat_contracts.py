@@ -403,6 +403,33 @@ class ObjectivePlanState(Strict):
     plan_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class SiblingConsent(Strict):
+    id: UUID
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    consent: Literal[True]
+
+
+class ObjectiveSiblings(Strict):
+    operation: Literal["objective_siblings"]
+    workspace_id: UUID
+    root_id: UUID
+    revision: int = Field(ge=1, le=2147483646)
+    children: list[SiblingConsent] = Field(min_length=2, max_length=2)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if len({child.id for child in self.children}) != 2 or len({child.digest for child in self.children}) != 2:
+            raise ValueError("Two distinct consents required")
+        return self
+
+
+class GeminiSiblingPolicy(Strict):
+    workspace_id: UUID
+    actor_id: UUID
+    root_id: UUID
+    revision: int | None = Field(ge=1, le=2147483646)
+
+
 class ObjectiveAdvance(Strict):
     operation: Literal["objective_advance"]
     workspace_id: UUID
@@ -417,7 +444,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveRecovery, ObjectiveForget, HostedEffectCapacity, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveSiblings, ObjectiveRecovery, ObjectiveForget, HostedEffectCapacity, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 

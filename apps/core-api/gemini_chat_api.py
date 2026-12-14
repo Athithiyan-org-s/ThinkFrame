@@ -14,7 +14,7 @@ from run_events import DurableRunEvents
 from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStart, Command, Compare, Continue, RunAction,
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
-from gemini_chat_contracts import HostedEffectCapacity, HostedEffectCapacityView, ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectivePlanState, ObjectiveRecovery, ObjectiveForget, ObjectiveRecoveryView
+from gemini_chat_contracts import HostedEffectCapacity, HostedEffectCapacityView, ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveSiblings, GeminiSiblingPolicy, ObjectivePlanState, ObjectiveRecovery, ObjectiveForget, ObjectiveRecoveryView
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -93,6 +93,14 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         control = await rpc(upstream, headers, "objective_control", {
                             **params, "p_root": str(root.id), "p_stop": True, "p_active": None,
                         }, ObjectiveControl)
+                    parallel_revision = None
+                    if not stop and root.answer_state == "available" and os.getenv("THINKFRAME_GEMINI_PARALLEL_SIBLINGS") == "true":
+                        policy = bind(await rpc(upstream, headers, "gemini_sibling_policy", {
+                            **params, "p_root": str(root.id),
+                        }, GeminiSiblingPolicy))
+                        if policy.root_id != root.id:
+                            raise HTTPException(502, "Invalid sibling policy scope")
+                        parallel_revision = policy.revision
                     if not stop and os.getenv("THINKFRAME_GEMINI_OBJECTIVE_PLAN_LEDGER") == "true":
                         async def plan_call(action, manifest, digest, revision=None, plan=None, shape=ObjectivePlanState):
                             state = await rpc(upstream, headers, "gemini_objective_plan", {
@@ -114,9 +122,9 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         async def save_plan(revision, manifest, digest, plan):
                             return await plan_call("save", manifest, digest, revision, plan, ObjectivePlanState)
 
-                        view = await objective_view(root, read, read_plan, save_plan)
+                        view = await objective_view(root, read, read_plan, save_plan, parallel_revision)
                     else:
-                        view = await objective_view(root, read)
+                        view = await objective_view(root, read, parallel_revision=parallel_revision)
                     if control is None:
                         control = await rpc(upstream, headers, "objective_control", {
                             **params, "p_root": str(root.id), "p_stop": False, "p_active": None,
@@ -124,6 +132,7 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     if control.local_outcome:
                         view.update(local_job=control.local_job,local_outcome=control.local_outcome)
                     if control.stopped or control.missing:
+                        view.pop("siblings", None)
                         view.update(status="blocked", next=None,
                                     reason="stopped" if control.stopped else "missing_request")
                     return view
@@ -149,7 +158,7 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(409, "Objective group changed")
                     return {"removed": True}
 
-                if isinstance(body, (ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveStop)):
+                if isinstance(body, (ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveSiblings, ObjectiveStop)):
                     if isinstance(body, (ObjectiveRead, ObjectiveStop)):
                         return await current_objective(await read(body.root_id))
                     if not caller_allowed(actor, body.workspace_id):
@@ -171,6 +180,31 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         return await current_objective(await submit(body.id, prompt, limit))
                     root = await read(body.root_id)
                     view = await current_objective(root)
+                    if isinstance(body, ObjectiveSiblings):
+                        proposal = view.get("siblings")
+                        if (not proposal or body.revision != proposal["revision"]
+                                or root.model_id != os.getenv("AI_GEMINI_MODEL_ID")):
+                            raise HTTPException(409, "Sibling policy or objective changed")
+                        children = proposal["children"]
+                        if any(consent.id != UUID(child["id"]) or
+                               not hmac.compare_digest(consent.digest, child["digest"])
+                               for consent, child in zip(body.children, children)):
+                            raise HTTPException(409, "Sibling consent changed")
+                        admitted = await rpc(upstream, headers, "submit_confirmed_gemini_siblings", {
+                            **params, "p_root": str(root.id), "p_revision": body.revision,
+                            "p_children": [{"id": child["id"], "prompt": child["prompt"],
+                                "max_output": child["max_output"], "digest": child["digest"],
+                                "consent": True, "sources": [key for key in child["sources"] if key != str(root.id)]}
+                                for child in children],
+                        }, list[GeminiRun])
+                        if len(admitted) != 2:
+                            raise HTTPException(502, "Invalid sibling admission")
+                        for row, child in zip(admitted, children):
+                            bind(row, UUID(child["id"]))
+                            if (row.prompt, row.max_output, row.model_id) != (
+                                    child["prompt"], child["max_output"], root.model_id):
+                                raise HTTPException(502, "Invalid sibling dispatch")
+                        return await current_objective(root)
                     pending = view["next"]
                     if (not pending or not hmac.compare_digest(pending["digest"], body.digest)
                             or root.model_id != os.getenv("AI_GEMINI_MODEL_ID")

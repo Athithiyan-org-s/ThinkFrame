@@ -211,7 +211,7 @@ def adapt(proposal, assignment, row, manifest):
                              truncated(manifest, row), list(SPECIALTIES))
 
 
-async def objective_view(root, read, read_plan=None, save_plan=None):
+async def objective_view(root, read, read_plan=None, save_plan=None, parallel_revision=None):
     try:
         manifest = json.loads(root.prompt)
         if (root.prompt, root.max_output) != root_request(
@@ -322,26 +322,60 @@ async def objective_view(root, read, read_plan=None, save_plan=None):
     graph = proposal.graph()
     assignments = {item.id: item for item in proposal.tasks}
     completed = {manifest["node"]:root} if structured else {}
-    # The SQL queue permits one in-flight request per actor and workspace.
-    while len(completed) < len(graph.tasks):
-        task, = graph.ready(completed=frozenset(completed), running=frozenset(), concurrency=1)
-        pending = dispatch(root, manifest, task, assignments, completed)
-        budget=view.get("budget")
-        if budget is not None and (budget["reserved"]+pending["max_output"]>budget["limit"] or
-                task.task_id!="answer" and budget["support_reserved"]+pending["max_output"]>budget["support_limit"]):
-            raise HTTPException(409,"Objective output budget exhausted")
+    # Reconstruct both members of a retained sibling batch even after the
+    # optional operator policy is revoked or the application flag is off.
+    async def existing(task, pending):
         identifier = uuid5(root.id, SCHEMA + ":" + task.task_id)
         try:
             row = await read(identifier)
         except HTTPException as exc:
             if exc.status_code not in (403, 404):
                 raise
+            return None
+        if (row.prompt, row.max_output, row.model_id) != (
+                pending["prompt"], pending["max_output"], root.model_id):
+            raise HTTPException(409, "Objective dependency conflict")
+        return row
+
+    while len(completed) < len(graph.tasks):
+        tasks = graph.ready(completed=frozenset(completed), running=frozenset(),
+                            concurrency=2 if manifest.get("intake") in VERSIONED else 1)
+        task = tasks[0]
+        pending = dispatch(root, manifest, task, assignments, completed)
+        if len(tasks) == 2 and all(member.task_id in assignments for member in tasks):
+            other = dispatch(root, manifest, tasks[1], assignments, completed)
+            first, second = await existing(task, pending), await existing(tasks[1], other)
+            if first is None and second is not None:
+                view.update(status="blocked", reason="missing_request", next=None)
+                settled_checkpoint()
+                return view
+            if first is not None and second is not None:
+                released = [observe(member.task_id, member.action, row)
+                            for member, row in zip(tasks, (first, second))]
+                if not all(released):
+                    settled_checkpoint()
+                    return view
+                completed.update({member.task_id: row for member, row in zip(tasks, (first, second))})
+                continue
+            if first is None and second is None and parallel_revision is not None:
+                budget = view.get("budget")
+                total = pending["max_output"] + other["max_output"]
+                if budget and (budget["reserved"] + total <= budget["limit"]
+                               and budget["support_reserved"] + total <= budget["support_limit"]):
+                    settled_checkpoint()
+                    view.update(status="ready", next=pending,
+                                siblings={"revision": parallel_revision, "children": [pending, other]})
+                    return view
+        # All ordinary and legacy objective requests remain single-flight.
+        budget=view.get("budget")
+        if budget is not None and (budget["reserved"]+pending["max_output"]>budget["limit"] or
+                task.task_id!="answer" and budget["support_reserved"]+pending["max_output"]>budget["support_limit"]):
+            raise HTTPException(409,"Objective output budget exhausted")
+        row = await existing(task, pending)
+        if row is None:
             settled_checkpoint()
             view.update(status="ready", next=pending)
             return view
-        if ((row.prompt, row.max_output, row.model_id) !=
-                (pending["prompt"], pending["max_output"], root.model_id)):
-            raise HTTPException(409, "Objective dependency conflict")
         if not observe(task.task_id, task.action, row):
             settled_checkpoint()
             return view

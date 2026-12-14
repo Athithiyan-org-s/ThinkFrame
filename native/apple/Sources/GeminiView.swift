@@ -204,6 +204,11 @@ struct GeminiView: View {
                         Text(step.node + " · " + step.role + " · " + step.run.answer_state)
                         if step.node == "answer", let answer = step.run.answer { Text(answer).textSelection(.enabled) }
                     }
+                    if let pair=view.siblings, membership.role != "viewer" {
+                        SiblingConsentPanel(pair:pair,busy:busy) {
+                            Task {await openObjective(view.root_id,pair:pair)}
+                        }.id(view.root_id.uuidString+":"+String(pair.revision)+":"+pair.children.map(\.digest).joined(separator:":"))
+                    }
                     if let next = view.next, membership.role != "viewer" {
                         if !next.sources.isEmpty {Text("Released source turns · "+String(next.sources.count))}
                         Text(next.model_id + " · " + next.role + " · up to \(next.max_output) tokens")
@@ -470,19 +475,20 @@ struct GeminiView: View {
         catch { self.connection = nil; notice = "Disconnect outcome unavailable. Refresh status." }
     }
 
-    @MainActor private func openObjective(_ root: UUID, digest: String? = nil, stop: Bool = false) async {
+    @MainActor private func openObjective(_ root: UUID, digest: String? = nil, stop: Bool = false, pair: GeminiObjective.Siblings? = nil) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
         do {
             localResult = nil
-            objective = try await api.objective(workspace: membership.id, root:root, approvedDigest:digest, stop:stop)
+            if let pair { objective=try await api.approveSiblings(workspace:membership.id,root:root,pair:pair) }
+            else { objective = try await api.objective(workspace: membership.id, root:root, approvedDigest:digest, stop:stop) }
             retainedID=root.uuidString.lowercased();retainedObjective=nil
             if let current = objective, current.local_job != nil {
                 do { localResult = try await api.recoveryRun(workspace:membership.id,objective:current) }
                 catch { notice = "Saved local recovery unavailable or expired." }
             }
-            if digest != nil { await reload() }
+            if digest != nil || pair != nil { await reload() }
         } catch {
             objective = nil
             retainedID=root.uuidString.lowercased();retainedObjective=nil
@@ -555,5 +561,29 @@ struct GeminiView: View {
             else { try await api.cancelGeminiRun(workspace: membership.id, id: run.id) }
             await reload()
         } catch { notice = "Action outcome unavailable. Refresh history." }
+    }
+}
+
+
+private struct SiblingConsentPanel: View {
+    let pair: GeminiObjective.Siblings
+    let busy: Bool
+    let approve: () -> Void
+    @State private var approved: Set<String> = []
+    var body: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("Optional specialist pair").font(.headline)
+            Text("Each request needs separate consent. You can also authorize only the next request.").font(.caption)
+            ForEach(pair.children,id:\.digest) { child in
+                Text(child.role+" · "+child.model_id+" · up to "+String(child.max_output)+" tokens")
+                Text(child.prompt).textSelection(.enabled)
+                Toggle("Authorize this exact specialist request",isOn:Binding(
+                    get:{approved.contains(child.digest)},
+                    set:{checked in if checked {approved.insert(child.digest)} else {approved.remove(child.digest)}}))
+                    .disabled(busy)
+            }
+            Button("Authorize both requests") {approved.removeAll();approve()}
+                .disabled(busy || !pair.children.allSatisfy{approved.contains($0.digest)})
+        }
     }
 }

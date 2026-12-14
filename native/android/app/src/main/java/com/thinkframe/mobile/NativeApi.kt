@@ -56,14 +56,15 @@ data class LocalRun(val id: String,val mode: String,val state: String,val prompt
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
-data class PendingRequest(val sources:List<String>,val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String)
+data class PendingRequest(val sources:List<String>,val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String,val id:String?=null)
+data class SiblingBatch(val revision:Int,val children:List<PendingRequest>)
 data class ObjectiveBudget(val limit:Int,val reserved:Int,val released:Int,val supportLimit:Int,val supportReserved:Int)
 data class RetainedObjectiveEntry(val id:String,val node:String,val state:String,val answerState:String,val expires:String,val receipt:String?,val output:Int?)
 data class RetainedObjective(val root:String,val workspace:String,val actor:String,val rootStatus:String,val entries:List<RetainedObjectiveEntry>){
     val deletable:Boolean get()=entries.all{it.state in setOf("succeeded","failed","cancelled") && it.answerState!="accounting_pending"}
 }
 data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?,
-    val localJob:String?,val localOutcome:String?,val reason:String?,val budget:ObjectiveBudget?=null)
+    val localJob:String?,val localOutcome:String?,val reason:String?,val budget:ObjectiveBudget?=null,val siblings:SiblingBatch?=null)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
 data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String, val timing:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
@@ -555,7 +556,7 @@ class NativeApi(context: Context) {
         val state=data.getString("status")
         val task=data.getString("task")
         require(state in setOf("waiting","ready","blocked","completed") && task.encodeToByteArray().size in 1..2400)
-        val next=data.optJSONObject("next")?.let { row ->
+        fun pending(row:JSONObject):PendingRequest {
             val digest=row.getString("digest")
             val prompt=row.getString("prompt")
             val max=row.getInt("max_output")
@@ -568,8 +569,10 @@ class NativeApi(context: Context) {
                 steps.single{it.second.id==source}.first
             }
             require(sources.distinct().size==sources.size)
-            PendingRequest(sources,row.getString("role"),root.model,prompt,max,digest)
+            return PendingRequest(sources,row.getString("role"),root.model,prompt,max,digest,
+                if(row.isNull("id"))null else UUID.fromString(row.getString("id")).toString())
         }
+        val next=data.optJSONObject("next")?.let(::pending)
         require((state=="ready")==(next!=null))
         val localJob=if(data.isNull("local_job")) null else UUID.fromString(data.getString("local_job")).toString()
         val outcome=if(data.isNull("local_outcome")) null else data.getString("local_outcome")
@@ -587,12 +590,36 @@ class NativeApi(context: Context) {
                     (next==null||it.reserved+next.maximum<=it.limit))
             }
         }
-        return GeminiObjective(id,task,state,steps,next,localJob,outcome,reason,budget)
+        val siblings=data.optJSONObject("siblings")?.let { pair ->
+            val revision=pair.getInt("revision")
+            val members=pair.getJSONArray("children")
+            require(state=="ready" && budget!=null && next!=null && revision in 1..2147483646 && members.length()==2)
+            val children=List(2){pending(members.getJSONObject(it))}
+            require(children.first()==next && children.map{it.id}.toSet().size==2 && children.map{it.digest}.toSet().size==2 &&
+                children.all{child->child.id!=null && steps.none{it.second.id==child.id} &&
+                    child.role in setOf("analyze","outline","critique","compose","chat") && child.maximum<=256} &&
+                budget.reserved+children.sumOf{it.maximum}<=budget.limit &&
+                budget.supportReserved+children.sumOf{it.maximum}<=budget.supportLimit)
+            SiblingBatch(revision,children)
+        }
+        return GeminiObjective(id,task,state,steps,next,localJob,outcome,reason,budget,siblings)
     }
     suspend fun objective(workspace:String,root:String,approvedDigest:String?=null,stop:Boolean=false):GeminiObjective = withContext(Dispatchers.IO) {
         mutex.withLock {
             val body=JSONObject().put("operation",if(stop)"objective_stop" else "objective_read").put("root_id",root)
             if(approvedDigest!=null) body.put("operation","objective_advance").put("digest",approvedDigest).put("consent",true)
+            decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
+        }
+    }
+    suspend fun approveSiblings(workspace:String,root:String,pair:SiblingBatch):GeminiObjective = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(pair.children.size==2)
+            val children=JSONArray()
+            pair.children.forEach{child->
+                children.put(JSONObject().put("id",requireNotNull(child.id)).put("digest",child.digest).put("consent",true))
+            }
+            val body=JSONObject().put("operation","objective_siblings").put("root_id",root)
+                .put("revision",pair.revision).put("children",children)
             decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
         }
     }
