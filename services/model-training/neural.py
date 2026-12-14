@@ -173,6 +173,7 @@ def understand(root,device,question,source):
     processor=BlipProcessor.from_pretrained(root,local_files_only=True)
     model=BlipForQuestionAnswering.from_pretrained(root,local_files_only=True,use_safetensors=True).eval().to(device)
     lines=["Source "+source["token"],"SHA-256 "+source["sha256"],"Question "+question]
+    frame_answers=[]
     for index,frame in enumerate(visual_frames(source["mime"],raw)):
         batch=processor(images=frame,text=question,return_tensors="pt")
         if batch.input_ids.shape[-1]>128:
@@ -184,6 +185,9 @@ def understand(root,device,question,source):
             raise ValueError()
         label=f"Sample {index+1}" if source["mime"]=="video/mp4" else "Image"
         lines.append(label+" · "+answer)
+        frame_answers.append(answer)
+    if source["mime"].startswith("video/") and frame_answers:
+        lines.append("Sampled visual evidence summary: "+" ".join(frame_answers))
     if len(lines)==3:
         raise ValueError()
     return "\n".join(lines).encode()
