@@ -37,10 +37,21 @@ begin
   if v_actor is null or private.job_actor_allowed(p_workspace,v_actor) is not true then
     raise exception 'Forbidden' using errcode='42501';
   end if;
-  select * into v_run from private.gemini_chat_runs
-    where id=p_root and workspace_id=p_workspace and actor_id=v_actor
-      and expires_at>clock_timestamp()
-    for update;
+  if p_action='read' then
+    select r.* into v_run
+    from private.gemini_chat_runs r
+    join private.durable_jobs j on j.id=r.id
+    where r.id=p_root and r.workspace_id=p_workspace and r.actor_id=v_actor
+      and r.expires_at>clock_timestamp()
+    for share of r,j;
+  else
+    select r.* into v_run
+    from private.gemini_chat_runs r
+    join private.durable_jobs j on j.id=r.id
+    where r.id=p_root and r.workspace_id=p_workspace and r.actor_id=v_actor
+      and r.expires_at>clock_timestamp()
+    for update of r,j;
+  end if;
   if not found then
     raise exception 'Objective unavailable' using errcode='42501';
   end if;
