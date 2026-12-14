@@ -136,7 +136,7 @@ fun Schedules(api:NativeApi,workspace:String,version:JSONObject?=null){
                 if(submitted)Text("Check schedules below for this version before creating another schedule.")
                 else ScheduleEditor(version,!busy){review(it)}
             }else{
-            Text("Paste a JSON object with title, plan, trigger_kind (interval or webhook), max_runs (1–100) and interval_minutes (15–1440 for intervals). Optional objective_node and objective authorize local inference. Branches may copy earlier outputs. Schedules expire after seven days.")
+            Text("Paste a JSON object with title, plan, trigger_kind (interval or webhook), max_runs (1–100) and interval_minutes (15–1440 for intervals). Optional objective_node and objective authorize local inference. Branches may copy earlier outputs. A branch with a local objective parent can set when to complete or partial. Schedules expire after seven days.")
             OutlinedTextField(draft,{draft=it},minLines=5,maxLines=20,enabled=!busy,label={Text("Schedule JSON")})
             Button({
                 review(draft)

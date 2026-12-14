@@ -920,7 +920,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 '<label>Source node ID<input name="objective_node" maxlength="40"></label>'
                 '<label>Instructions<textarea name="objective" maxlength="600"></textarea></label>'
                 +select('Process the answer','answer_tool',('none','text_stats','sha256'))
-                +'<label>Optional branch array in JSON, instead of an answer tool<textarea name="branches" maxlength="6000"></textarea></label>'
+                +'<label>Optional branch array in JSON, instead of an answer tool (local objective parents accept when: complete or partial)<textarea name="branches" maxlength="6000"></textarea></label>'
                 '<label><input type="checkbox" name="allow_objective" value="yes">Authorize these local objectives and downstream steps for every scheduled run</label></fieldset>')
         if row['role'] != 'viewer':
             content += link(workspace_path(workspace,'library/workflow'),'Private versions and workflow marketplace')

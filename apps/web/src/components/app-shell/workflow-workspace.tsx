@@ -271,12 +271,17 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
               <label>Input<select value={node.parent} onChange={e=>{
                 const parent=Number(e.target.value);
                 const remaining=node.also?.filter(n=>n!==parent);
-                update({...node,parent,also:remaining?.length?remaining:undefined});
+                update({...node,parent,also:remaining?.length?remaining:undefined,when:(!parent||branches[parent-1]?.action==='objective')?node.when:undefined});
               }}>
                 <option value={0}>0 · First objective</option>
                 {branches.slice(0,i).map((source,j)=>(node.action==='objective'||source.action==='objective') &&
                   <option key={j} value={j+1}>{j+1} · {source.action}</option>)}
               </select></label>
+              {(!node.parent||branches[node.parent-1]?.action==='objective')&&<label>Primary objective outcome<select value={node.when??''} onChange={e=>update({...node,when:(e.target.value||undefined) as ScheduleBranch['when']})}>
+                <option value="">Any successful result</option>
+                <option value="complete">Finished without reported incomplete work</option>
+                <option value="partial">Truncated or incomplete result</option>
+              </select></label>}
               {node.action==='objective' && i>0 && <fieldset>
                 <legend>Also require these outputs</legend>
                 {['First objective',...branches.slice(0,i).map(b=>b.action)].map((name,index)=>
@@ -291,7 +296,7 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
               </fieldset>}
               <label>Action<select value={node.action} onChange={e=>{
                 const action=e.target.value as ScheduleBranch['action'];
-                update({parent:node.parent,action,...(action==='objective'?{goal:''}:{})});
+                update({parent:node.parent,action,when:node.when,...(action==='objective'?{goal:''}:{})});
               }}>
                 <option value="objective">Local objective</option>
                 {(!node.parent||branches[node.parent-1]?.action==='objective')&&!feedsTool&&<>

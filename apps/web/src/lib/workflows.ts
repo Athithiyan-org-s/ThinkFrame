@@ -60,6 +60,7 @@ const branch=z.object({
   also:z.array(z.number().int().min(0).max(5)).min(1).max(5).nullish(),
   parent:z.number().int().min(0).max(5),action:z.enum(['objective','text_stats','sha256']),
   goal:z.string().max(400).nullish(),
+  when:z.enum(['complete','partial']).optional(),
 }).strict();
 export type ScheduleBranch=z.infer<typeof branch>;
 export const scheduleHistory=z.object({

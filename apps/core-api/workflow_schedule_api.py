@@ -26,6 +26,7 @@ class ListSchedules(Strict):
 class Branch(Strict):
     also: list[Annotated[int, Field(strict=True,ge=0,le=5)]] | None = Field(default=None,min_length=1,max_length=5)
     parent: int = Field(strict=True,ge=0,le=5)
+    when: Literal["complete","partial"] | None = None
     action: Literal["objective","text_stats","sha256"]
     goal: str | None = Field(default=None,max_length=400,repr=False)
 
@@ -43,7 +44,7 @@ class Branch(Strict):
 
 class BranchRun(Strict):
     ordinal: int = Field(ge=1,le=6)
-    outcome: Literal["queued","capacity_skipped","authorization_expired","source_unavailable","context_too_large"]
+    outcome: Literal["queued","capacity_skipped","authorization_expired","source_unavailable","context_too_large","condition_skipped"]
     job: UUID | None
     state: Literal["queued","running","failed","succeeded","cancelled","reconciliation_required","removed"] | None
 
@@ -70,7 +71,7 @@ class Create(WorkflowPlan):
                 raise ValueError("Invalid branch budget")
             actions = ["objective"]
             for branch in self.branches:
-                if max([branch.parent, *(branch.also or [])]) >= len(actions) or (branch.action != "objective" and actions[branch.parent] != "objective"):
+                if max([branch.parent, *(branch.also or [])]) >= len(actions) or ((branch.action != "objective" or branch.when is not None) and actions[branch.parent] != "objective"):
                     raise ValueError("Invalid branch dependency")
                 actions.append(branch.action)
         if self.answer_tool and (not self.objective_consent or len(self.plan)>7):
@@ -97,7 +98,7 @@ class RunStep(Strict):
     ordinal: int = Field(ge=0, le=7)
     job_id: UUID | None
     outcome: Literal["queued","capacity_skipped","authorization_expired","source_unavailable",
-                     "context_too_large","node_unavailable","answer_unavailable"]
+                     "context_too_large","node_unavailable","answer_unavailable","condition_skipped"]
     state: Literal["queued","running","failed","succeeded","cancelled","reconciliation_required","removed"] | None
     cancel_requested: bool
 

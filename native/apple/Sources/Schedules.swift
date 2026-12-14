@@ -54,7 +54,7 @@ struct Schedules: View {
                         }
                     }
                 } else {
-                Text("Paste a JSON object with title, plan, trigger_kind (interval or webhook), max_runs (1–100) and interval_minutes (15–1440 for intervals). Optional objective_node and objective authorize local inference. Branches may copy earlier outputs. Schedules expire after seven days.")
+                Text("Paste a JSON object with title, plan, trigger_kind (interval or webhook), max_runs (1–100) and interval_minutes (15–1440 for intervals). Optional objective_node and objective authorize local inference. Branches may copy earlier outputs. A branch with a local objective parent can set when to complete or partial. Schedules expire after seven days.")
                 TextField("Schedule JSON",text:$draft,axis:.vertical).lineLimit(5...20)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Review recurring authorization"){ review() }.disabled(draft.isEmpty || draft.utf8.count>48000)
