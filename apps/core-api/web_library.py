@@ -1,5 +1,7 @@
 """Authenticated views of the existing library. Imported templates are inert."""
 import json
+import re
+from hashlib import sha256
 from datetime import date
 from uuid import UUID, uuid4
 
@@ -94,6 +96,8 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
                if workflows_enabled() and key=="workflow" or key!="workflow" and enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED")]
         if enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED"):
             nav.append(link(root(workspace)+"/artifact/boards","Project boards"))
+        if kind=="artifact" and delivery_enabled():
+            nav.append(link(path+"/delivery","Artifact delivery approvals"))
         content = " · ".join(nav)+"<p>Saving and installing only copy data. Inspect the contents before running or sharing.</p>"
         if kind!="artifact":
             content += link(query(path,view="market"),"Workspace marketplace")
@@ -127,6 +131,8 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
                     content += action(request,path+"/run",binding+hidden("run",str(uuid4()))+
                         confirm("Queue this private version once. Local results are stored on the configured database."),"Queue run")
             else:
+                if delivery_enabled():
+                    content += " "+link(query(path+"/delivery",artifact=key,version=revision),"Review external delivery request")
                 content += "<p>Artifact ID "+e(key)+"</p>"
                 content += action(request,path+"/boards/share",binding+
                     input_box("Board ID","board",limit=36)+input_box("Current board revision","board_revision",kind="number",min_value=1,max_value=2147483647)
@@ -312,5 +318,107 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         exact(fields)
         await board(session,workspace,operation,**command)
         return redirect(path if operation=="delete" else query(path,board_id=command["board"]))
+
+    def delivery_enabled():
+        return enabled("THINKFRAME_ARTIFACT_DELIVERY") and enabled("THINKFRAME_APPROVALS_ENABLED")
+
+    async def delivery(session,workspace,op,**params):
+        if not delivery_enabled():
+            raise HTTPException(404,"Artifact delivery is disabled")
+        result=record(await invoke(session,"POST","/v1/library",{
+            "workspace_id":workspace,"operation":"delivery","kind":"artifact","action":op,**params}))
+        entries=rows(result.get("entries"),50)
+        if (result.get("actor_id")!=str(session.user_id) or result.get("workspace_id")!=workspace
+                or type(result.get("admin")) is not bool or (op!="list" and len(entries)!=1)):
+            bad_core()
+        for entry in entries:
+            bound(entry,workspace,params.get("id"))
+            if entry["author"]!=str(session.user_id) and not result["admin"]:
+                bad_core()
+            if not re.fullmatch(r"[a-z0-9.-]{1,253}",entry.get("host","")) or not re.fullmatch(
+                    r"[0-9a-f]{64}",entry.get("digest","")):
+                bad_core()
+        if result.get("body") is not None and (op!="review" or
+                sha256(result["body"].encode()).hexdigest()!=entries[0]["digest"]):
+            bad_core()
+        return result
+
+    @app.get("/app/workspaces/{workspace_id}/library/artifact/delivery")
+    async def inbox(request:Request,workspace_id:UUID,review:UUID|None=None,artifact:UUID|None=None,version:int=0):
+        session,row=await scope(request,workspace_id,"artifact")
+        workspace=str(workspace_id)
+        path=root(workspace)+"/artifact/delivery"
+        if (review and artifact) or (not artifact and version):
+            invalid()
+        data=await delivery(session,workspace,"review",id=str(review)) if review else await delivery(session,workspace,"list")
+        content=link(root(workspace)+"/artifact","My artifacts")+" · "+link(path,"All requests")
+        content+="<p>A different administrator must review the saved version before the author can authorize delivery. Revocation is possible until the worker claims it.</p>"
+        if artifact:
+            history=await versions(session,workspace,"artifact","history",id=str(artifact))
+            if not history or history[0]["revision"]!=version:
+                raise HTTPException(409,"Artifact changed. Review the latest revision.")
+            host=data.get("destination")
+            if not host:
+                return ui(request,"Delivery","<p>No destination is enabled.</p>"+content,row=row)
+            item=history[0]
+            payload=encode(item["content"])
+            content+="<h2>"+e(item["title"])+" · v"+str(version)+"</h2><pre>"+e(payload)+"</pre>"
+            content+="<p>Destination https://"+e(host)+"/thinkframe/artifacts</p>"
+            fields=hidden("id",str(uuid4()))+hidden("artifact",str(artifact))+hidden("revision",str(version))
+            fields+=hidden("host",host)+hidden("content",payload)
+            content+=action(request,path+"/request",fields+confirm("Show this exact version to administrators for delivery review"),"Request approval")
+            return ui(request,"Request artifact review",content,row=row)
+        if not data["entries"]:
+            content+="<p>No retained requests.</p>"
+        for item in data["entries"]:
+            state=item["state"]
+            mine=item["author"]==str(session.user_id)
+            content+="<article><h2>"+e(state)+" · version "+e(item["revision"])+"</h2>"
+            content+="<p>Artifact "+e(item["artifact"])+" · author "+e(item["author"])+" · expires "+e(item["expires_at"])+"</p>"
+            content+="<p>Destination https://"+e(item["host"])+"/thinkframe/artifacts</p>"
+            if state=="accepted":
+                content+="<p>The endpoint returned HTTP success. Downstream processing is unconfirmed.</p>"
+            if state=="unknown":
+                content+="<p>Outcome unknown. The worker will not resend this delivery.</p>"
+            if state in ("pending","approved","queued"):
+                if not review:
+                    content+=link(query(path,review=item["id"]),"Review payload and permissions")
+                else:
+                    fields=hidden("id",item["id"])+hidden("host",item["host"])+hidden("digest",item["digest"])
+                    def decide(op,label):
+                        return action(request,path+"/"+op,fields+confirm(label),label)
+                    if data.get("body"):
+                        content+="<pre>"+e(data["body"])+"</pre><p>SHA-256 "+e(item["digest"])+"</p>"
+                        if not mine and data["admin"] and state=="pending":
+                            content+=decide("approve","Approve this exact payload and destination")
+                        if mine and state=="approved":
+                            content+=decide("queue","Authorize one external delivery to this destination")
+                    else:
+                        content+="<p>The original payload is unavailable.</p>"
+                    if not mine and data["admin"] and state=="pending":
+                        content+=decide("reject","Reject delivery")
+                    content+=decide("revoke","Revoke this request")
+            content+="</article>"
+        return ui(request,"Artifact delivery",content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/library/artifact/delivery/{operation}")
+    async def delivery_action(request:Request,workspace_id:UUID,operation:str):
+        session,_=await scope(request,workspace_id,"artifact")
+        workspace=str(workspace_id)
+        choice(operation,("request","approve","reject","queue","revoke"))
+        fields=await read_form(request,max_bytes=110000)
+        if fields.pop("confirm",None)!="yes":
+            invalid()
+        key=uid(fields.pop("id",None))
+        params={"id":key,"host":text(fields.pop("host",None),253),"consent":True}
+        if operation=="request":
+            exact(fields,"artifact","revision","content")
+            params.update(artifact=uid(fields["artifact"]),revision=integer(fields["revision"],1,100),
+                          content=decode(fields["content"]))
+        else:
+            exact(fields,"digest")
+            params["digest"]=text(fields["digest"],64)
+        await delivery(session,workspace,operation,**params)
+        return redirect(query(root(workspace)+"/artifact/delivery",review=key))
 
     return editor

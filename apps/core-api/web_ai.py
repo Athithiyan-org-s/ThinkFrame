@@ -1510,7 +1510,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         records=rows(await invoke(session,'POST','/v1/approvals',{'operation':'list','workspace_id':workspace},array=True),50)
         content='<p>Share an existing private document with this organization only after another active owner or administrator approves the exact content. Reviewers see document metadata and the content digest, not the private text. The requester must explicitly publish after approval.</p>'
         if row['role']!='viewer':
-            content+=action(request,path+'/request',hidden('id',str(uuid4()))+input_box('Your private document ID','document_id',limit=36)+confirm('I consent to sharing this document with workspace members after approval'),'Request sharing approval')
+            if enabled("THINKFRAME_ARTIFACT_DELIVERY") and enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED"):
+                content+=link(workspace_path(workspace,'library/artifact/delivery'),'Artifact delivery approvals')
+            content+=action(request,path+'/request',hidden('id',str(uuid4()))+input_box('Your private document ID' ,'document_id',limit=36)+confirm('I consent to sharing this document with workspace members after approval'),'Request sharing approval')
         items=[]
         for item in records:
             item=bound(item,workspace)
