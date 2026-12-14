@@ -523,3 +523,7 @@ Explicit mixed graphs can now send only saved model assignments to the existing 
 ### Independent sibling headroom · 2026-12-14
 
 S4/S5: Optional two-sibling admission now checks actual headroom across the five independent scopes, including queued/running work and unresolved claims without double-counting request IDs. It rechecks under the serialized policy write in the same enqueue transaction; later claims still independently enforce quota, consent, lease and budget. Ordinary single-flight admission remains unchanged. Source 3b10072 and f9d1a53. Existing migration history preserved; no application or verification performed.
+
+### Scheduled outcome conditions · 2026-12-14
+
+S5/S6/S7: Scheduled branches support a human-authored complete/partial condition on the primary retained local objective. The worker uses durable finish reason and incomplete-task metadata, not model-written instructions; an unmet condition records condition_skipped without creating work. Existing join, eight-node, authorization, retention, quota and cancellation bounds remain. The Next editor and JSON-based Python and native review surfaces carry the condition. Source 8ed4138. No validation or activation; verified counts unchanged.

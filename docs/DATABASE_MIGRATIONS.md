@@ -60,3 +60,5 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 - `20261214025000_retained_local_recovery.sql` — prepared only. Exact receipt-bound retained evidence copy to a fresh local objective with source locks, current actor/workspace release, explicit digest consent, prefix verification and ordinary durable admission. Requires retained hosted lineage. No migrations applied.
 
 - `20261214026000_hosted_sibling_headroom.sql` — prepared only. Restrictive five-scope headroom check for optional paired admission. Depends on the prepared sibling and capacity policies. Source repair to 20000 fixes its SQL dollar delimiter before any application. No migration applied.
+
+- `20261214027000_scheduled_outcome_conditions.sql` — prepared only. Adds typed conditions and explicit skipped receipts to existing bounded branch scheduling. Depends on 163000 and the retained local result contract. No application.

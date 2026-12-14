@@ -1608,3 +1608,13 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 ## f9d1a53 Optional sibling admission headroom
 
 - `supabase/migrations/20261214026000_hosted_sibling_headroom.sql`
+
+## 8ed4138 Scheduled outcome conditions
+
+- `supabase/migrations/20261214027000_scheduled_outcome_conditions.sql`
+- `apps/core-api/workflow_schedule_api.py`
+- `apps/web/src/lib/workflows.ts`
+- `apps/web/src/components/app-shell/workflow-workspace.tsx`
+- `apps/core-api/web_ai.py`
+- `native/apple/Sources/Schedules.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Schedules.kt`
