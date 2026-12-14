@@ -13,7 +13,16 @@ const contextFields = {
   use_memories: z.boolean(),
 };
 export const routePriority=z.enum(['bound','first','elapsed','tokens','completion']);
+const turnScope={...scope,id,source_id:id,action:z.enum(['edit','continue','regenerate'])};
+const turnFields={...turnScope,prompt:z.string().min(1).max(4000).optional(),max_output:z.number().int().min(1).max(512).optional()};
+const turnDigest=z.string().regex(/^[0-9a-f]{64}$/);
+export const reviewedTurn=z.object({...turnScope,actor_id:id,model_id:z.string().regex(/^models\/[a-zA-Z0-9._-]+$/),
+  prompt:z.string().min(1).max(4000),max_output:z.number().int().min(1).max(512),binding:turnDigest,
+  evidence:turnDigest,destination:z.string(),decision:turnDigest}).strict().refine(v=>
+    v.destination==='https://generativelanguage.googleapis.com/v1beta/'+v.model_id+':streamGenerateContent?alt=sse');
 export const geminiCommand = z.discriminatedUnion('operation', [
+  z.object({...turnFields,operation:z.literal('turn_preview')}).strict(),
+  z.object({...turnFields,operation:z.literal('turn_submit'),decision:turnDigest,consent:z.literal(true)}).strict(),
   z.object({...scope,operation:z.literal('hosted_capacity')}).strict(),
   z.object({ ...scope, operation: z.literal('objective_start'), allow_local_recovery:z.literal(true).optional(), id, task: z.string().min(1).max(2400),
     aggregate_input_limit:z.number().int().min(1).max(3999996).optional(),aggregate_total_limit:z.number().int().min(2).max(4001280).optional(),

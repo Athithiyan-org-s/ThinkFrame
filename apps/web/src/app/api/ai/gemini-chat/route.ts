@@ -5,7 +5,7 @@ import { boundedText } from '@/server/ai/python-offline';
 import { geminiChatAvailable, geminiContextAvailable } from '@/server/ai/python-gemini-chat';
 import { relayRunEvents } from '@/server/ai/run-events';
 import {
-  hostedEffectCapacity, routeChoices, historyIndex, objectiveView, objectiveRecoveryView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
+  reviewedTurn, hostedEffectCapacity, routeChoices, historyIndex, objectiveView, objectiveRecoveryView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
   type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -58,7 +58,14 @@ export async function POST(request: Request) {
     const bound = (row: GeminiRun) =>
       row.workspace_id === command.workspace_id.toLowerCase() && row.actor_id === user.id;
     let data: unknown;
-    if (command.operation==='hosted_capacity'){
+    if(command.operation==='turn_preview'){
+      const view=reviewedTurn.parse(raw);
+      if(view.actor_id!==user.id || view.workspace_id!==command.workspace_id.toLowerCase() ||
+         view.id!==command.id.toLowerCase() || view.source_id!==command.source_id.toLowerCase() ||
+         view.action!==command.action || (command.action==='edit' && view.prompt!==command.prompt) ||
+         (command.action!=='regenerate' && view.max_output!==command.max_output))return error(502);
+      data=view;
+    } else if (command.operation==='hosted_capacity'){
       const view=hostedEffectCapacity.parse(raw);
       if(view.workspace_id!==command.workspace_id.toLowerCase() || view.actor_id!==user.id) return error(502);
       data=view;

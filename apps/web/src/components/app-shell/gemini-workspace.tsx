@@ -5,7 +5,7 @@ import { evidencePreview, localRun } from '@/lib/local-ai';
 import ConversationArchive from './conversation-archive';
 import { watchRun } from '@/lib/run-events';
 import {
-  hostedEffectCapacity, routePriority, routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, objectiveRecoveryView, type ObjectiveRecoveryView, geminiHistory, geminiRun, geminiCancel, geminiForget,
+  reviewedTurn, hostedEffectCapacity, routePriority, routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, objectiveRecoveryView, type ObjectiveRecoveryView, geminiHistory, geminiRun, geminiCancel, geminiForget,
   type GeminiCommand, type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -153,9 +153,13 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
     return () => { abort.abort(); clearTimeout(timer); };
   }, [workspaceId, reload, busy, thread, focused?.id, objective?.root_id, objective?.status, objective?.local_outcome,objective?.reason]);
 
+  const [transfer,setTransfer]=useState<{view:ReturnType<typeof reviewedTurn.parse>,
+    request:Extract<GeminiCommand,{operation:'turn_preview'}>}|null>(null);
+  useEffect(()=>{setTransfer(null)},[workspaceId,source,editing,prompt,maximum]);
   async function send(input: GeminiCommand) {
     if (mutation.current) return;
     mutation.current = true;
+    setTransfer(null);
     setChoices(null);
     setBusy(true);
     setNotice('');
@@ -164,7 +168,10 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
     try {
       const raw = await command(input, abort.signal);
       if (abort.signal.aborted) return;
-      if (input.operation==='hosted_capacity'){
+      if(input.operation==='turn_preview'){
+        setTransfer({view:reviewedTurn.parse(raw),request:input});
+        setNotice('Review the exact transfer before authorizing Gemini.');
+      } else if (input.operation==='hosted_capacity'){
         setCapacity(hostedEffectCapacity.parse(raw));
       } else if (input.operation==='routes'){
         setChoices(routeChoices.parse(raw));
@@ -218,6 +225,10 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         const row = geminiRun.parse(raw);
         setRuns((previous) => [row, ...previous.filter((entry) => entry.id !== row.id)].slice(0, 10));
         if (input.operation === 'submit') setThread(null);
+        if(input.operation==='turn_submit'){
+          setThread({id:row.id,offset:0});setEditing(null);setSource(null);setConsent(false);
+          if(input.action!=='regenerate')setPrompt('');
+        }
         if (input.operation === 'edit' || input.operation === 'continue' || input.operation === 'regenerate')
           setThread({id:row.id, offset:0});
         if (input.operation === 'edit') setEditing(null);
@@ -247,6 +258,17 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         ? 'Compare independently released saved answers without making another provider request.'
         : 'Only your authorized Gemini connection is used. Answers stay withheld until independent zero-cost evidence is recorded.'}</p>
       {notice && <p role="alert">{notice}</p>}
+      {transfer && transfer.request.workspace_id===workspaceId && <section className="feedback" aria-label="Review transfer">
+        <h3>Review {transfer.view.action} request</h3>
+        <p>{transfer.view.destination} · up to {transfer.view.max_output} output tokens</p>
+        <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{transfer.view.prompt}</pre>
+        <details><summary>Source and authorization</summary>
+          <p>Source {transfer.view.source_id}</p><p>Connection {transfer.view.binding}</p><p>Token evidence {transfer.view.evidence}</p>
+        </details>
+        <button type="button" disabled={busy} onClick={()=>void send({...transfer.request,operation:'turn_submit',
+          decision:transfer.view.decision,consent:true})}>Authorize this transfer to Gemini</button>
+        <button type="button" disabled={busy} onClick={()=>setTransfer(null)}>Discard preview</button>
+      </section>}
       <button type="button" className="button-secondary" disabled={busy} onClick={() => setReload((value) => value + 1)}>Refresh history</button>
       {!compare && <details>
         <summary>Hosted capacity and dispatch policy</summary>
@@ -262,9 +284,9 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       {!compare && (
         <form onSubmit={(event) => {
           event.preventDefault();
-          if (!consent || !validCaps || !prompt.trim() || new TextEncoder().encode(prompt).length > (source ? 2000 : 4000)) return;
-          if (editing) void send({ operation:'edit', workspace_id:workspaceId, id:crypto.randomUUID(), source_id:editing, prompt, max_output:maximum, consent:true });
-          else if (source) void send({ operation: 'continue', workspace_id: workspaceId, id: crypto.randomUUID(), source_id: source, prompt, max_output: maximum, consent: true });
+          if ((!consent && !source && !editing) || !validCaps || !prompt.trim() || new TextEncoder().encode(prompt).length > (source ? 2000 : 4000)) return;
+          if (editing) void send({ operation:'turn_preview', action:'edit', workspace_id:workspaceId, id:crypto.randomUUID(), source_id:editing, prompt, max_output:maximum });
+          else if (source) void send({ operation:'turn_preview', action:'continue', workspace_id: workspaceId, id: crypto.randomUUID(), source_id: source, prompt, max_output: maximum });
           else if (new TextEncoder().encode(prompt).length <= 2400)
             void send({ operation: 'objective_start', ...(recover ? {allow_local_recovery:true as const}:{}), ...(inputCap?{aggregate_input_limit:Number(inputCap)}:{}),...(totalCap?{aggregate_total_limit:Number(totalCap)}:{}), workspace_id: workspaceId, id: crypto.randomUUID(), task: prompt, max_output: maximum, consent: true });
           else void send({ operation: 'submit', workspace_id: workspaceId, id: crypto.randomUUID(), prompt, max_output: maximum, consent: true });
@@ -316,8 +338,8 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
               onChange={e=>{setRecover(e.target.checked);setConsent(false);}}/>
               Save and run this objective locally once if Gemini evidence is unavailable before dispatch.
             </label>}
-          <label><input type="checkbox" required checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Send this message to Google Gemini using my authorized connection.</label>
-          <button className="button-primary" disabled={busy || !consent || !validCaps || !prompt.trim()}>Send message</button>
+          {!editing && !source && <label><input type="checkbox" required checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Send this message to Google Gemini using my authorized connection.</label>}
+          <button className="button-primary" disabled={busy || (!consent && !source && !editing) || !validCaps || !prompt.trim()}>{editing||source?'Review transfer':'Send message'}</button>
         </form>
       )}
       {objective && <section aria-label="Objective activity" className="feedback">
@@ -509,8 +531,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
               )}
               {['succeeded','failed','cancelled'].includes(row.state) && row.answer_state !== 'accounting_pending' && (
                 <button type="button" disabled={busy} onClick={() => {
-                  if (window.confirm('Submit the same prompt as a new authorized Gemini request? The original run is retained.'))
-                    void send({ operation: 'regenerate', workspace_id: workspaceId, source_id: row.id, id: crypto.randomUUID(), consent: true });
+                  void send({ operation: 'turn_preview',action:'regenerate', workspace_id: workspaceId, source_id: row.id, id: crypto.randomUUID() });
                 }}>Regenerate</button>
               )}
               {row.state !== 'queued' && row.state !== 'running' && (

@@ -2230,7 +2230,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<p>Continue this turn with bounded prior prompt and answer excerpts saved in the new request.</p>'
                 content+=action(request,path+'/continue',hidden('id',str(uuid4()))+area('New message','prompt',2000)
                     +input_box('Maximum output tokens','max_output',256,kind='number',min_value=1,max_value=512)
-                    +confirm('Send the new message and prior excerpts to Gemini'),'Continue conversation')
+                    +hidden('confirm','yes'),'Review continuation')
         elif result['answer_state']=='accounting_pending':
             content+='<p>The response is held privately until an independent cost receipt is recorded. Refresh this page to check release status.</p>'
         if (row['role']!='viewer' and gemini_chat_enabled()
@@ -2239,7 +2239,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+=action(request,path+'/edit',hidden('id',str(uuid4()))
                 +'<label>Edited prompt<textarea name="prompt" maxlength="4000" required>'+e(result['prompt'])+'</textarea></label>'
                 +input_box('Maximum output tokens','max_output',result['max_output'],kind='number',min_value=1,max_value=512)
-                +confirm('Send the edited prompt as a new saved turn and keep the original'),'Send edited turn')
+                +hidden('confirm','yes'),'Review edited turn')
         if result.get('error_code'):
             content+='<p role="alert">'+e(result['error_code'])+'</p>'
         if result['state'] not in TERMINAL or result['answer_state']=='accounting_pending':
@@ -2251,7 +2251,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     and result['state'] in ('succeeded','failed','cancelled')
                     and result['answer_state']!='accounting_pending'):
                 content+=action(request,path+'/regenerate',hidden('id',str(uuid4()))
-                    +confirm('Submit the same prompt as a new authorized Gemini request; retain the original run'),'Regenerate')
+                    +hidden('confirm','yes'),'Review regeneration')
             content+=action(request,path+'/forget',confirm('Remove this prompt and any saved answer; accounting evidence is retained'),'Forget run')
         return ui(request,'Gemini run',content+'<p>'+link(path,'Refresh status')+'</p>'+link(workspace_path(workspace,'gemini-chat'),'Back to Gemini chat'),row=row)
 
@@ -2346,6 +2346,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             await invoke(session,'POST','/v1/gemini/chats',{'operation':'objective_advance',
                 'workspace_id':str(workspace_id),'root_id':str(run_id),'digest':values['digest'],'consent':True})
             return redirect(workspace_path(str(workspace_id),'gemini-chat/'+str(run_id)))
+        decision=values.pop('decision',None) if operation in ('continue','edit','regenerate') else None
         if operation in ('continue','edit'):
             exact(values,'confirm','id','prompt','max_output')
         elif operation=='reroute':
@@ -2373,6 +2374,26 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                                max_output=integer(values['max_output'],1,512))
             if operation=='reroute':
                 payload.update(model_id=values['model_id'],digest=values['digest'])
+            elif decision is None:
+                del payload['consent']
+                payload.update(operation='turn_preview',action=operation)
+                view=record(await invoke(session,'POST','/v1/gemini/chats',payload))
+                if (view.get('workspace_id'),view.get('actor_id'),view.get('source_id'),view.get('id'),view.get('action'))!=(
+                        workspace,str(session.user_id),identifier,next_id,operation):
+                    bad_core()
+                fields=hidden('id',next_id)+hidden('decision',view['decision'])
+                if operation!='regenerate':
+                    fields+=hidden('prompt',payload['prompt'])+hidden('max_output',str(payload['max_output']))
+                path=workspace_path(workspace,'gemini-chat/'+identifier)
+                content=('<p>'+e(view['destination'])+' · up to '+e(str(view['max_output']))+' output tokens</p>'
+                         +'<pre>'+e(view['prompt'])+'</pre><p>Connection '+e(view['binding'])+'</p>'
+                         +action(request,path+'/'+operation,fields+confirm('Authorize this exact transfer to Gemini'),'Send reviewed request')
+                         +link(path,'Discard preview'))
+                return ui(request,'Review Gemini transfer',content,row=row)
+            else:
+                if not re.fullmatch('[a-f0-9]{64}',decision):
+                    invalid()
+                payload.update(operation='turn_submit',action=operation,decision=decision)
             result=check_gemini_run(await invoke(session,'POST','/v1/gemini/chats',payload),workspace,session,next_id)
             if operation=='reroute' and result['model_id']!=values['model_id']:
                 bad_core()
