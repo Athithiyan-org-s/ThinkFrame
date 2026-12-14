@@ -49,6 +49,31 @@ def bounded_prompt(payload, excerpts, *, maximum_bytes=4000):
     return encode(payload)
 
 
+def share_prompt(payload, excerpts, *, maximum_bytes=4000):
+    """Split serialized UTF-8 capacity equally, redistributing short excerpts."""
+    for record, key, _, _ in excerpts:
+        record[key] = ""
+    remaining = maximum_bytes - len(bounded_prompt(payload, [], maximum_bytes=maximum_bytes).encode())
+    # Cost is additive for string fields. Fill short sources first so that
+    # longer sources can use any remaining space, regardless of source order.
+    def cost(text):
+        return len(encode(text).encode()) - 2
+
+    ordered = sorted(excerpts, key=lambda item: cost(item[2][:item[3]]))
+    for index, (record, key, original, limit) in enumerate(ordered):
+        share = remaining // (len(ordered) - index)
+        low, high = 0, min(len(original), limit)
+        while low < high:
+            mid = (low + high + 1) // 2
+            if cost(original[:mid]) <= share:
+                low = mid
+            else:
+                high = mid - 1
+        record[key] = original[:low]
+        remaining -= cost(record[key])
+    return bounded_prompt(payload, [], maximum_bytes=maximum_bytes)
+
+
 def stage_id(root_id, role):
     return root_id if role == "draft" else uuid5(root_id, SCHEMA + ":" + role)
 

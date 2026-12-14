@@ -12,7 +12,7 @@ import re
 
 from fastapi import HTTPException
 from gemini_objective import root_request
-from gemini_agent import agent_prompt, bounded_prompt, encode, output_limit
+from gemini_agent import agent_prompt, bounded_prompt, encode, output_limit, share_prompt
 from gemini_chat_contracts import ContextDocument, GeminiContextPreview
 from knowledge_api import Citation
 from knowledge_context import authorize_workspace, visible_context, confirm_context
@@ -39,18 +39,9 @@ async def build_preview(upstream, headers, body, actor):
     bounded_prompt(payload, [], maximum_bytes=limit)
     documents, selected_memories = [], []
 
-    def add(source, content):
-        payload["references"].append(source)
-        try:
-            bounded_prompt(payload, [(source, "content", content, 1024)], maximum_bytes=limit)
-        except HTTPException:
-            payload["references"].pop()
-            return False
-        if not source["content"].strip():
-            payload["references"].pop()
-            return False
-        return True
-
+    # Reserve space for both kinds of requested evidence before allowing a
+    # large first hit to use the budget. Keep only the exact references shown.
+    candidates = []
     if body.document_query:
         hits = await rpc(upstream, headers, "search_knowledge_documents",
             {"p_workspace": str(body.workspace_id), "p_query": body.document_query, "p_limit": 20}, list[Citation])
@@ -58,31 +49,57 @@ async def build_preview(upstream, headers, body, actor):
             raise HTTPException(502, "Invalid document search response")
         for hit in hits:
             doc = docs.get(hit.document_id)
-            # Private visibility plus the existing caller-scoped RLS read
-            # implies author ownership. Never copy a shared document.
             if not doc or doc.visibility != "private" or doc.revision != hit.revision:
                 continue
             ref = ContextDocument(document_id=hit.document_id, revision=hit.revision, ordinal=hit.ordinal)
-            if add({"kind": "document", **ref.model_dump(mode="json"), "content": ""}, hit.content):
-                documents.append(ref)
-            if len(documents) >= (2 if body.mode != "chat" else 4):
-                break
+            candidates.append(({"kind": "document", **ref.model_dump(mode="json"), "content": ""}, hit.content, ref))
 
-    for memory in sorted(memories.values(), key=lambda row: (row.created_at, str(row.id)), reverse=True):
-        if memory.visibility != "private" or memory.author_id != actor:
+    if body.use_memories:
+        position = min(1, len(candidates))
+        for memory in sorted(memories.values(), key=lambda row: (row.created_at, str(row.id)), reverse=True):
+            if memory.visibility != "private" or memory.author_id != actor:
+                continue
+            candidates.insert(position, ({"kind": "memory", "id": str(memory.id), "content": ""},
+                                         memory.content, memory))
+            position += 2
+
+    excerpts = []
+    for source, content, ref in candidates:
+        document = source["kind"] == "document"
+        if document and len(documents) >= (4 if body.mode == "chat" else 2):
             continue
-        if add({"kind": "memory", "id": str(memory.id), "content": ""}, memory.content):
-            selected_memories.append(memory)
-        if len(selected_memories) >= (1 if body.mode != "chat" else 2):
-            break
-
+        if not document and len(selected_memories) >= (2 if body.mode == "chat" else 1):
+            continue
+        if not content.strip():
+            continue
+        payload["references"].append(source)
+        trial = [*excerpts, (source, "content", content, 1024)]
+        try:
+            share_prompt(payload, trial, maximum_bytes=limit)
+            # Do not displace a useful excerpt for just an identifier or
+            # whitespace. A short source may fit in its entirety.
+            fits = all(item[key].strip() and
+                       (item[key] == original or len(item[key].encode()) >= 48)
+                       for item, key, original, _ in trial)
+        except HTTPException:
+            fits = False
+        if not fits:
+            payload["references"].pop()
+            continue
+        excerpts = trial
+        if document:
+            documents.append(ref)
+        else:
+            selected_memories.append(ref)
+    # A rejected candidate may have changed the earlier trial's allocation.
+    share_prompt(payload, excerpts, maximum_bytes=limit)
     if not documents and not selected_memories:
         raise HTTPException(409, "No eligible private context fits the request")
     await authorize_workspace(upstream, headers, body.workspace_id, actor)
     await confirm_context(upstream, headers, body.workspace_id, documents, selected_memories, private_only=True)
     task = encode(payload)
     if body.mode == "objective":
-        prompt, maximum = root_request(body.id, task, min(256, body.max_output), adaptive="context-v2")
+        prompt, maximum = root_request(body.id, task, min(256, body.max_output), adaptive="context-v3")
     elif body.mode == "agent":
         prompt = agent_prompt(body.id, task, body.max_output, "draft", [])
         maximum = output_limit(body.max_output, "draft")
