@@ -946,3 +946,88 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/apple/Sources/ConversationFile.swift`
 - `native/apple/Sources/ConversationIndex.swift`
 - `native/apple/Sources/GeminiView.swift`
+
+## ae4d0dc Recognize textless PDFs through a bounded opt-in raster pass in the isolated Rust parser
+
+- `apps/core-api/knowledge_api.py`
+- `apps/core-api/knowledge_ingestion.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/components/app-shell/knowledge-workspace.tsx`
+- `compose.pdf.yaml`
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/variables.tf`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `services/pdf-preview/main.rs`
+
+## 3982a96 Persist workload-weighted specialist reservations and preserve ancestry on nested delegation
+
+- `apps/core-api/local_agent.py`
+
+## 0e4b03c Share Gemini context and synthesis capacity across approved sources with versioned objective replay
+
+- `apps/core-api/gemini_agent.py`
+- `apps/core-api/gemini_context.py`
+- `apps/core-api/gemini_objective.py`
+
+## 84e9838 Decode bounded private MP3 clips on-device for editing, PCM export and speech submission
+
+- `apps/web/public/pcm-worker.js`
+- `apps/web/src/components/app-shell/media-editor.tsx`
+
+## fbe0d5c Route Python Agent Studio through adaptive intake, extend objective capacity across clients and parallelize released comparisons
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/app/app/[module]/page.tsx`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## aee377c Connect Python chat editing, governed route previews and receipt-aware comparisons to shared core commands
+
+- `apps/core-api/web_ai.py`
+
+## add421b Link workspace ORCID identities via scoped OAuth and select public DOIs for consented research
+
+- `apps/core-api/Dockerfile`
+- `apps/core-api/github_profile.py`
+- `apps/core-api/grpc_bridge.py`
+- `apps/core-api/main.py`
+- `apps/core-api/orcid_profile.py`
+- `apps/core-api/public_citation.py`
+- `apps/web/src/app/api/ai/orcid/callback/route.ts`
+- `apps/web/src/app/api/ai/orcid/route.ts`
+- `apps/web/src/app/app/[module]/page.tsx`
+- `apps/web/src/components/app-shell/integrations-workspace.tsx`
+- `apps/web/src/components/app-shell/productivity-workspace.tsx`
+- `apps/web/src/components/app-shell/researcher.tsx`
+- `apps/web/src/lib/orcid.ts`
+- `apps/web/src/server/ai/orcid.ts`
+- `compose.orcid.yaml`
+- `services/api-gateway/gateway.go`
+- `supabase/migrations/20261214001000_researcher_identity.sql`
+
+## 2e7cd5c Surface scoped public researcher works in native studios without transferring browser credentials
+
+- `native/android/app/build.gradle.kts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ResearcherWorks.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/StudioPanel.kt`
+- `native/apple/Config.xcconfig`
+- `native/apple/Info.plist`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ResearcherWorks.swift`
+- `native/apple/Sources/Studios.swift`
+
+## 8e94ab8 Enable owner role restrictions, closed statements and nonpayable seat estimates on Apple and Android
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/Administration.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GovernanceControls.kt`
+- `native/apple/Sources/Administration.swift`
+- `native/apple/Sources/GovernanceControls.swift`

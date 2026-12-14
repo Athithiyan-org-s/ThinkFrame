@@ -451,3 +451,11 @@ S2, S4, S5, S6, S7 and S8 source work includes Python SDK binding and local reco
 [Source after 1bf0620](INTEGRATION_IMPLEMENTATION.md#continuation-after-1bf0620) adds Rust-isolated English OCR, Python structural scheduling, browser media composition, SwiftUI and Compose template and schedule management. Activation and acceptance remain separate.
 
 [Source after 36d7cf5](INTEGRATION_IMPLEMENTATION.md#continuation-after-36d7cf5) includes dedicated production Terraform, scoped Go and gRPC workspace reads, encrypted browser archives and Crossref citations across Python, Next, SwiftUI and Compose. Existing CI and acceptance counts remain unchanged.
+
+### Implementation evidence after cf10913
+
+- S2-05 through S2-07 and S5-01, S5-04, S5-05 cover scoped Gemini context, released comparisons, adaptive intake, specialist reservations, delegation and scan preview in ae4d0dc, 3982a96, 0e4b03c, fbe0d5c and aee377c.
+- S3-02, S4-01, S5-07, S5-08 and S8-01 through S8-02 cover the Rust parser, on-device MP3 worker, ORCID broker and gated ingress in ae4d0dc, 84e9838 and add421b.
+- S7-02 through S7-04 include new mobile objective limits, DOI selection, role editing and internal reporting in fbe0d5c, 2e7cd5c and 8e94ab8.
+
+[Source and activation requirements](INTEGRATION_IMPLEMENTATION.md#continuation-after-cf10913). Verification counts remain unchanged.

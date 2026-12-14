@@ -139,3 +139,7 @@ AAI-02 and AAI-03 now separate the local planning subject from attached referenc
 [Source after 1bf0620](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-1bf0620) extends AAI-03 through AAI-07 with local structural planning, deeper delegation, checkpoint recovery and isolated PNG recognition. AAI-08 includes local creative composition and native marketplace and schedule operations. AAI-09 adds opt-in OCR service configuration. The hosted budget and approval model are unchanged.
 
 [Source after 36d7cf5](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-36d7cf5) adds a scoped DOI lookup for AAI-06 and AAI-08 and separates user-owned transcript continuity from hosted execution state. AAI-09 includes dedicated production Docker Terraform definitions with Go and mTLS for eligible reads. Rollout and acceptance remain separate.
+
+### Source after cf10913
+
+[Implementation and dependencies](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-cf10913) cover AAI-02 and AAI-03 adaptive Python Studio entry, expanded bounded intake and relative workload estimation. AAI-04, AAI-05 and AAI-07 persist specialist allocations, preserve nested ancestors and share fan-in capacity. AAI-06 adds optional offline scan extraction and user-selected researcher citations. AAI-08 and AAI-09 extend native reporting, comparison metrics and infrastructure controls. AAI-01 remains preserved. These changes do not enable concurrent hosted inference, unattended hosted schedules or ambiguous-effect replay.

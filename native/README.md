@@ -126,3 +126,9 @@ Apple and Android projects use the shared library commands for membership, assig
 Agents and workflows share the version library, installation and publishing policy. Review template JSON in the private editor before saving. Only a saved private version can start a run. Publishing, deletion and scheduling are separate actions. Schedule review accepts the definition fields from the browser schedule command without operation, workspace, consent or identity fields. Both clients generate the request ID and present the proposed schedule before submitting. The server binds the current caller and policy. The optional PNG scan attachment uses the same bounded converter as the web interface.
 
 Research Studio can request one bibliographic record by public DOI on an operator-enabled workspace. Clear saved-document selection, review the exact identifier and grant the answer role one lookup. Only bibliographic metadata is returned.
+
+### Optional Research Studio and administration
+
+Use THINKFRAME_ORCID = true in Apple Local.xcconfig or thinkframeOrcid=true in Android Gradle properties only for deployments with the [researcher broker](../docs/migration/INTEGRATION_IMPLEMENTATION.md#orcid-activation). Configure THINKFRAME_BROWSER_ORIGIN or thinkframeBrowserOrigin for the approved HTTPS web origin. The browser completes OAuth in the selected workspace. No OAuth code or provider token is passed to a native app. Refresh the identity in Research Studio to request public DOIs and review a separate Crossref grant.
+
+The same browser origin supports registration and password recovery. Apple and Android also support encrypted .tfc transcripts, private storage transfers and speech jobs. Owner reporting controls are gated by the shared policy and statement services. Prices are in minor currency units. Estimates always have zero due. Platform builds and runtime acceptance are pending.

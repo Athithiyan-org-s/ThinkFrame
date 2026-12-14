@@ -259,3 +259,11 @@ Eligible explicit lists of independent deliverables or a chain separated by “t
 A one-use Research Studio DOI grant identifies one role and a caller-entered public identifier. Python binds the configured workspace and fixed Crossref origin, accepts no redirect or custom endpoint and rechecks the caller around the read. Only bibliographic fields enter untrusted agent evidence. Public lookup cannot be combined with private retrieval. The PostgreSQL journal keeps the invocation outcome without the DOI.
 
 Imported conversation files carry no agent authority. Explicitly selected text becomes an untrusted draft excerpt. Execution and accounting still require the current authenticated session and fresh authorization.
+
+### Allocation and adaptive replay
+
+New local checkpoints store grants in assignment order, including any unused child slot. The coordinator apportions the supporting output budget with a minimum per slot bounded by the request ceiling. Longer briefs, explicit requests for detail and dependencies receive relative weight. A concise request receives lower weight. A final structural child can borrow unused measured predecessor tokens once. Missing evidence cannot fund another call. A dependent leaf can propose a child without dropping the leaf's own ancestors when validating the revised graph.
+
+Gemini bounded-v6 and later and context-v3 share serialized space across dependency excerpts. Short excerpts return their unused space to the remaining sources. Historical versions retain the previous serialization so approved digests remain reproducible. The bounded-v7 plain task envelope reserves room for the complete task, assignment, policy and evidence within the existing provider budget. Oversized planner proposals cannot dispatch an unbounded child. The user still reviews every additional request.
+
+The optional ORCID link is personal attribution. It conveys no workspace role, model authorization, tool capability or autonomous publication right. A user-selected DOI remains subject to the same one-use research grant as a manually entered identifier.

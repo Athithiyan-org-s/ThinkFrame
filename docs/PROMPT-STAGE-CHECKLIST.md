@@ -101,3 +101,7 @@ acceptance is deferred until after Phase 21 implementation.
 [PR 90 source through e3f6cae](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-1bf0620) covers local structural delegation, optional OCR, graphic and instrumental composition, native template installation and schedule controls.
 
 [PR 90 source through d9ee066](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-36d7cf5) includes production infrastructure definitions, encrypted transcript files and one-use research citations. No hosted activation.
+
+### PR 90 implementation continuation after cf10913
+
+[Source evidence](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-cf10913) extends Phases 06 and 08–13 with released metrics, scoped context, objective intake, specialist budgeting and OCR. Phases 15–16 and 18–21 add a bounded MP3 path, researcher attribution, optional infrastructure and native governance. Acceptance and production activation remain separate.
