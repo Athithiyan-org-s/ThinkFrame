@@ -22,7 +22,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_registered_local_job"}
+    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_registered_local_job"}
 
 
 class LocalWorkerStore(WorkerStore):
@@ -83,6 +83,8 @@ def make_handler(rpc,store,worker_id):
 
         async def read():
             value=Context.model_validate_json(await rpc("read_local_ai_context",binding))
+            if json.loads(await rpc("route_still_current",{**binding,"p_evidence":None})) is not True:
+                raise JobFailure("INVALID_LOCAL_CONTEXT")
             if (value.id,value.workspace_id,value.actor_id)!=(job.id,job.workspace_id,job.actor_id):
                 raise JobFailure("INVALID_LOCAL_CONTEXT")
             return value

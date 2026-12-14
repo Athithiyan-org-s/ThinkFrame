@@ -17,7 +17,7 @@ from provider_routing import RouteCandidate, RouteTarget
 from provider_runtime import RuntimeErrorCode
 
 class GeminiChatRPC(WorkerRPC):
-    _names=WorkerRPC._names | {"read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats"}
+    _names=WorkerRPC._names | {"route_still_current","read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats"}
 
 def make_handler(rpc,store,worker_id):
     async def handle(job):
@@ -29,6 +29,8 @@ def make_handler(rpc,store,worker_id):
             if (context.id,context.workspace_id,context.actor_id)!=(job.id,job.workspace_id,job.actor_id):
                 raise ValueError("Context mismatch")
             profile=read_profile(context)
+            if json.loads(await rpc("route_still_current",{**binding,"p_evidence":profile.evidence_sha256})) is not True:
+                raise ValueError("Route revoked")
         except Exception:
             raise JobFailure("GEMINI_EVIDENCE_UNAVAILABLE") from None
         credential=CredentialReference(account_id=context.account.account_id,
@@ -55,6 +57,8 @@ def make_handler(rpc,store,worker_id):
             nonlocal mark_attempted, marked
             if not caller_allowed(job.actor_id,job.workspace_id):
                 raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
+            if json.loads(await rpc("route_still_current",{**binding,"p_evidence":profile.evidence_sha256})) is not True:
+                raise RuntimeErrorCode("CONTEXT_REVOKED")
             mark_attempted=True
             try:
                 marked=await store.mark_effect(job,worker_id)
