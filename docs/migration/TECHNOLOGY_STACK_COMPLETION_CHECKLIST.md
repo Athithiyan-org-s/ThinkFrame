@@ -486,3 +486,7 @@ S5-06/S5-07: hosted Gemini objective plans can now accept one nested dependent s
 ### Source continuation — hosted objective plan revisions · 2026-12-14
 
 S5-06/S5-07: the optional hosted plan ledger stores validated objective manifests, bounded specialist graphs and optimistic revisions independently of the planner answer. The ledger is bound to the root durable job and deletes with that job; it does not become a second execution ledger. The feature flag is default-off and migration 20261214013000 is prepared only. No tests, builds, CI inspection, migration apply or runtime acceptance were performed. Verified counts remain unchanged.
+
+### Source continuation — AAI-06 durable authorization and external effects · 2026-12-14
+
+S4/S5/S7/S8: bind a one-use durable local inspection to the first authorized active task and exact source bytes; require worker fencing, atomic dispatch, and separate revocation. The existing artifact ledger now supports local objective/task-bound export approval and separately authenticated offline receiver receipts with no replay. Python, Rust, web and both native clients carry these source contracts. Prepared migrations 20261214014000 and 20261214015000 remain unapplied; receiver receipt trust material and the destination protocol require operator setup. ORCID source and cursor migration were restored from the previous source commit. Verified task counts and acceptance remain unchanged. No validation commands or hosted changes were performed.

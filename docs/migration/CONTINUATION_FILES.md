@@ -1403,3 +1403,44 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## 907d734 Isolate native ORCID stale-cursor handling
 
 - `native/apple/Sources/ResearcherWorks.swift`
+
+## d020b7a Bind durable local tool grants to fenced task and exact input
+
+- `supabase/migrations/20261214014000_bound_local_tool_grants.sql`
+- `apps/core-api/local_agent.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/tool_registry.py`
+- `services/tool-sandbox/src/main.rs`
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_run_contracts.py`
+- `apps/core-api/local_run_api.py`
+- `apps/core-api/offline_api.py`
+- `apps/web/src/lib/local-ai.ts`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/local-workspace.tsx`
+- `apps/core-api/web_ai.py`
+
+## 1f6d32c Expose fenced local grant revocation in native clients
+
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+
+## a30c54e Bind reviewed external effects to retained objectives and receiver receipts
+
+- `supabase/migrations/20261214015000_objective_action_approvals.sql`
+- `apps/core-api/artifact_dispatch.py`
+- `apps/web/src/lib/library.ts`
+- `apps/web/src/components/app-shell/artifact-delivery.tsx`
+- `apps/web/src/app/api/ai/library/route.ts`
+- `apps/core-api/web_library.py`
+- `native/apple/Sources/DeliveryView.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/DeliveryPanel.kt`
+- `native/apple/Sources/Studios.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/StudioPanel.kt`
+
+## 4c71ce7 Restore ORCID cursor source on current PR tree
+
+- `apps/core-api/orcid_profile.py`
+- `supabase/migrations/20261214012000_orcid_work_cursor.sql`
