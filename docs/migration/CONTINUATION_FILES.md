@@ -1319,3 +1319,29 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `compose.research.yaml`
 - `infra/terraform/local/delivery.tf`
 - `infra/terraform/local/research.tf`
+
+ 
+## 911f558 Implement one-use snapshot-fenced ORCID public works pagination
+
+- `apps/core-api/orcid_profile.py`
+- `supabase/migrations/20261214012000_orcid_work_cursor.sql`
+
+## 85dd5c6 Configure file-backed ORCID continuation signing
+
+- `compose.orcid.yaml`
+- `infra/terraform/local/research.tf`
+- `infra/terraform/local/README.md`
+
+## 1d39c7f Connect ORCID continuation to the Next.js BFF and Researcher selector
+
+- `apps/web/src/app/api/ai/orcid/route.ts`
+- `apps/web/src/lib/orcid.ts`
+- `apps/web/src/server/ai/orcid.ts`
+- `apps/web/src/components/app-shell/researcher.tsx`
+
+## 85a8b67 Add paged ORCID works selectors to SwiftUI and Compose
+
+- `native/apple/Sources/ResearcherWorks.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ResearcherWorks.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
