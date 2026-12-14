@@ -463,7 +463,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                   id: report.id!,
                   objective: '',
                   preference: 'local',
-                  max_output: 0,
+                  max_output: 1,
                   seconds: 300,
                   graph_root: report.graph_root,
                   graph_node: report.graph_node,
