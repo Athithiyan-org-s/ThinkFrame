@@ -18,10 +18,26 @@ from provider_routing import RouteCandidate, RouteTarget
 from provider_runtime import RuntimeErrorCode
 
 class GeminiChatRPC(WorkerRPC):
-    _names=WorkerRPC._names | {"hosted_listener_poll","route_still_current","read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats"}
+    _names=WorkerRPC._names | {"worker_provider_readiness","hosted_listener_poll","route_still_current","read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats"}
 
 class HostedStore(WorkerStore):
     next_poll=0.0
+
+    async def provider_readiness(self):
+        user=UUID(os.environ["AI_GEMINI_LIVE_USER_ID"])
+        workspace=UUID(os.environ["AI_GEMINI_LIVE_WORKSPACE_ID"])
+        model=os.environ["AI_GEMINI_MODEL_ID"]
+        profile=profile_for(model)
+        if (not caller_allowed(user,workspace) or os.getenv("PYTHON_VAULT_RUNTIME_ENABLED")!="true"
+                or os.getenv("PYTHON_GEMINI_LIVE_EXECUTION_ENABLED")!="true"):
+            return {"runtime_configured":0}
+        observed=json.loads(await self._rpc("worker_provider_readiness",{"p_workspace":str(workspace),"p_actor":str(user),
+            "p_account":str(UUID(os.environ["AI_GEMINI_LIVE_ACCOUNT_ID"])),
+            "p_credential":str(UUID(os.environ["AI_GEMINI_LIVE_CREDENTIAL_ID"])),
+            "p_model":model,"p_profile":profile.evidence_sha256,"p_bound":profile.input_tokens_upper_bound}))
+        if not isinstance(observed,dict):
+            raise WorkerUnavailable("Invalid readiness observation")
+        return {**observed,"runtime_configured":1}
 
     async def claim(self,worker,lease_seconds,kinds):
         if monotonic()>=self.next_poll:

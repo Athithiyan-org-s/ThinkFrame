@@ -16,7 +16,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 
-from worker_observability import token
+from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, token
 
 TARGETS = {"core": 8000, "gateway": 8080, "knowledge": 8061,
            "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066}
@@ -68,7 +68,11 @@ def aggregate(name, values):
                 "duration":total(values,time_metric)/(1 if name=="core" else 1000)}
     gauges={metric.removeprefix("thinkframe_worker_ledger_"):int(number)
             for (metric,label),number in values.items() if not label and metric.startswith("thinkframe_worker_ledger_")}
-    return {"ledger":gauges,"attempts":total(values,"thinkframe_worker_attempts_total"),
+    readiness={metric.removeprefix("thinkframe_worker_readiness_"):int(number)
+            for (metric,label),number in values.items() if not label and metric.startswith("thinkframe_worker_readiness_")
+            and metric.removeprefix("thinkframe_worker_readiness_") in READINESS_FLAGS|READINESS_COUNTS|{"available"}
+            and number.is_integer() and 0<=number<=2**53-1}
+    return {"ledger":gauges,"readiness":readiness,"attempts":total(values,"thinkframe_worker_attempts_total"),
             "attention":total(values,"thinkframe_worker_attempts_total",OUTCOME,
                 {"FAILED","RECONCILIATION_REQUIRED","OUTCOME_UNKNOWN","LOST","lease_lost","interrupted"}),
             "poll_errors":total(values,"thinkframe_worker_polls_total",OUTCOME,{"unavailable"}),
@@ -156,9 +160,42 @@ def ledger_rows(name,current):
             yield (name+" "+title,"Attention" if warnings else "Current",", ".join(items),", ".join(warnings))
 
 
+def provider_rows(current):
+    ready=current.get("readiness",{})
+    if ready.get("available")!=1:
+        yield ("gemini readiness","Unavailable","No fresh configured-worker readiness sample",
+               "Restore the scoped readiness RPC; worker liveness is not provider readiness")
+        return
+    labels={"runtime_configured":"Worker runtime configured","binding_current":"Exact owner/credential revision binding",
+        "credential_evidence_current":"Credential verification evidence","account_evidence_current":"Free-account evidence",
+        "billing_evidence_current":"Independent billing attestation","model_evidence_current":"Free-model and policy evidence",
+        "catalog_evidence_current":"Fresh model catalog evidence","health_evidence_current":"Independent account health observation",
+        "worker_binding_current":"Fresh worker profile binding"}
+    for key,label in labels.items():
+        value=ready.get(key)
+        yield ("gemini "+label,"Current" if value==1 else "Attention" if value==0 else "Unavailable",
+               "Current evidence" if value==1 else "Missing, stale or incompatible evidence" if value==0 else "No observation",
+               "" if value==1 else "Review scoped provider evidence before dispatch")
+    for scope in READINESS_SCOPES:
+        requests=ready.get(scope+"_requests_remaining")
+        tokens=ready.get(scope+"_tokens_remaining")
+        available=requests is not None and tokens is not None
+        bound=ready.get("input_upper_bound")
+        sufficient=available and bound is not None and requests>0 and tokens>=bound+1
+        yield ("gemini "+scope+" quota","Current" if sufficient else "Attention" if available else "Unavailable",
+            f"{requests} requests; {tokens} reserved-token headroom" if available else "No unique current quota window",
+            "" if sufficient else "Check quota window and requested input/output allowance")
+    headroom=ready.get("minimum_request_headroom")
+    yield ("gemini minimum headroom","Current" if headroom==1 else "Attention" if headroom==0 else "Unavailable",
+        "One request with one output token only; not authorization or a guarantee of a larger request",
+        "" if headroom==1 else "Review all four quota windows and account remaining requests")
+
+
 def alert_metadata(service,status,detail,issue):
     if status=="Unavailable":
-        return ("critical","restore authenticated telemetry; inspect the exporter, worker and migration 53000")
+        return ("critical","restore authenticated telemetry; inspect the exporter, worker and applicable pressure/readiness migration")
+    if service.startswith("gemini ") and ("scoped provider evidence" in issue or "quota window" in issue):
+        return ("warning","review the exact configured credential, independent attestations and current quota windows; do not dispatch from metrics")
     if "uncertain outcomes" in issue or "Expired work" in issue:
         return ("critical","inspect the durable lease or provider receipt; reconcile uncertain effects before dispatch")
     if "no fresh eligible CPU or GPU listener" in issue:
@@ -220,6 +257,8 @@ async def collect(app):
             view.extend(timer_rows(current))
         elif name!="gateway" and current is not None:
             view.extend(ledger_rows(name,current))
+            if name=="gemini":
+                view.extend(provider_rows(current))
     app.state.previous={n:r for n,r in zip(app.state.names,results) if r is not None}
     app.state.view=view
     app.state.sampled=monotonic()

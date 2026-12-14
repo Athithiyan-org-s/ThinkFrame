@@ -18,6 +18,13 @@ DEVICE_KEYS=frozenset({"cpu_leases","gpu_leases","gpu_devices_in_use","gpu_route
 EXTRA_KEYS={"local_chat":DEVICE_KEYS|{"specialist_waiting","specialist_running"},"neural_media":DEVICE_KEYS,
             "gemini_chat":{"provider_claims","provider_ambiguous"}}
 
+READINESS_FLAGS=frozenset({"runtime_configured","binding_current","credential_evidence_current",
+    "account_evidence_current","billing_evidence_current","model_evidence_current","catalog_evidence_current",
+    "health_evidence_current","worker_binding_current","minimum_request_headroom"})
+READINESS_SCOPES=("provider","model","user","workspace")
+READINESS_COUNTS=frozenset({"input_upper_bound","quota_windows_current","account_requests_remaining"}|
+    {scope+"_"+unit+"_remaining" for scope in READINESS_SCOPES for unit in ("requests","tokens")})
+
 
 class WorkerMetrics:
     def __init__(self, kinds):
@@ -30,6 +37,8 @@ class WorkerMetrics:
         self.last_poll = None
         self.gauges=None
         self.sampled=None
+        self.readiness=None
+        self.readiness_sampled=None
 
     async def observe(self,load):
         kind=self.kinds[0]
@@ -46,6 +55,25 @@ class WorkerMetrics:
             except Exception:
                 # A failed read cannot block the worker or report a false zero.
                 self.gauges=None
+            await asyncio.sleep(15)
+
+    async def observe_readiness(self,load):
+        while True:
+            try:
+                async with asyncio.timeout(3):
+                    values=await load()
+                if (not isinstance(values,dict) or "runtime_configured" not in values
+                    or set(values)-(READINESS_FLAGS|READINESS_COUNTS)
+                    or any(type(v) is not int or not 0<=v<=2**53-1 for v in values.values())
+                    or any(values[k] not in (0,1) for k in READINESS_FLAGS if k in values)
+                    or values.get("quota_windows_current",0)>4
+                    or any((scope+"_requests_remaining" in values)!=(scope+"_tokens_remaining" in values)
+                        for scope in READINESS_SCOPES)):
+                    raise ValueError("Invalid readiness observation")
+                self.readiness=values
+                self.readiness_sampled=monotonic()
+            except Exception:
+                self.readiness=None
             await asyncio.sleep(15)
 
     def poll(self, status):
@@ -89,6 +117,14 @@ class WorkerMetrics:
                 for key,value in sorted(self.gauges.items()):
                     lines.extend([f"# TYPE thinkframe_worker_ledger_{key} gauge",
                                   f"thinkframe_worker_ledger_{key} {value}"])
+        if self.kinds==("gemini_chat",):
+            current=self.readiness is not None and self.readiness_sampled is not None and now-self.readiness_sampled<=45
+            lines.extend(["# TYPE thinkframe_worker_readiness_available gauge",
+                          f"thinkframe_worker_readiness_available {int(current)}"])
+            if current:
+                for key,value in sorted(self.readiness.items()):
+                    lines.extend([f"# TYPE thinkframe_worker_readiness_{key} gauge",
+                                  f"thinkframe_worker_readiness_{key} {value}"])
         return ("\n".join(lines) + "\n").encode("ascii")
 
 
@@ -102,7 +138,7 @@ def token(path):
 
 
 @asynccontextmanager
-async def metrics_listener(metrics,load=None):
+async def metrics_listener(metrics,load=None,readiness_load=None):
     if os.getenv("THINKFRAME_WORKER_METRICS_ENABLED") != "true":
         yield
         return
@@ -149,11 +185,12 @@ async def metrics_listener(metrics,load=None):
 
     server = await asyncio.start_server(request, "127.0.0.1", PORTS[metrics.kinds[0]], limit=8192, backlog=8)
     sample=asyncio.create_task(metrics.observe(load)) if load else None
+    readiness=asyncio.create_task(metrics.observe_readiness(readiness_load)) if readiness_load else None
     try:
         async with server:
             yield
     finally:
-        pending = tuple(active)+((sample,) if sample else ())
+        pending = tuple(active)+((sample,) if sample else ())+((readiness,) if readiness else ())
         for task in pending:
             task.cancel()
         if pending:

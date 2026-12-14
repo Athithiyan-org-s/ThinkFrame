@@ -252,7 +252,7 @@ class DurableWorker:
         if not 0.1 <= poll_seconds <= 5:
             raise ValueError("Invalid polling bound")
         from redis_coordination import wait_for_job
-        async with metrics_listener(self.metrics,self.store.pressure):
+        async with metrics_listener(self.metrics,self.store.pressure,getattr(self.store,"provider_readiness",None)):
             while not stop.is_set():
                 try:
                     worked = await self.run_once()
