@@ -1354,3 +1354,35 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## 0e43092 Harden delegated specialist scope and deduplicate assignments
 
 - `apps/core-api/gemini_objective.py`
+
+## 13dfb5f Persist hosted objective plan revisions behind an opt-in ledger
+
+- `apps/core-api/gemini_objective.py`
+
+## 4bc0dab Persist hosted objective plan revisions behind an opt-in ledger
+
+- `apps/core-api/gemini_chat_api.py`
+
+## 75137ea Persist hosted objective plan revisions behind an opt-in ledger
+
+- `apps/core-api/gemini_chat_contracts.py`
+
+## cb4f616 Persist hosted objective plan revisions behind an opt-in ledger
+
+- `apps/core-api/offline_api.py`
+
+## f5cd3bf Add durable hosted objective plan revision ledger
+
+- `supabase/migrations/20261214013000_gemini_objective_plans.sql`
+
+## 0570dbd Gate persisted hosted objective plans behind migration and operator flag
+
+- `compose.research.yaml`
+
+## 327f03c Gate persisted hosted objective plans behind migration and operator flag
+
+- `infra/terraform/local/research.tf`
+
+## 237c8cd Gate persisted hosted objective plans behind migration and operator flag
+
+- `infra/terraform/local/README.md`
