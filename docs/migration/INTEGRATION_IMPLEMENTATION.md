@@ -462,6 +462,11 @@ The existing PostgreSQL `objective_dispatches` limit of three child slots, expli
 | 327f03c | Adds the Terraform boolean activation control, default false. |
 | 237c8cd | Documents migration-before-activation order and confirms that durable_jobs remains the only execution ledger. |
 
+| e19a078 | Reject malformed dependency arrays before invoking JSON array-length functions. |
+| daa5945 | Bind plan reads and writes to a live durable root job; shared-lock reads and update-lock saves. |
+| 863e689 | Map native HTTP 409 responses to a dedicated pagination conflict without extending the shared API error enum. |
+| 907d734 | SwiftUI ResearcherWorks resets stale continuation state and requests a fresh first page. |
+
 The new plan ledger is disabled by default. Apply the migration only through the authorized migration workflow after disposable-database acceptance; no local or hosted migration was applied. Root-job expiry/forget behavior remains authoritative, and the ledger does not enable post-expiry recovery. One-in-flight hosted admission, three child slots, explicit per-child consent and receipt fencing are unchanged.
 
 ## Resume checkpoint · 2026-12-14
