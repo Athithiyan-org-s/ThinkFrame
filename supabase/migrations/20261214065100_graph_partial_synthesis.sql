@@ -78,6 +78,12 @@ begin
         and left(r.prompt,128) like E'THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: %knowledge%') then
         plan:=null;
       end if;
+      if plan is not null and exists(
+        select 1 from jsonb_array_elements(plan->'tasks') n where n->>'action'='media'
+      ) and not exists(select 1 from private.local_ai_runs r where r.id=p_root
+        and left(r.prompt,128) like E'THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: %media%') then
+        plan:=null;
+      end if;
       status:=case when plan is null then 'invalid' else 'review' end;
     end if;
   end if;
