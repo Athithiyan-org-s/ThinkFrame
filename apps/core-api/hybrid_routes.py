@@ -13,6 +13,7 @@ from fastapi import HTTPException, Request, Response
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from agent_plan import Plan
 from gemini_agent import bounded_prompt, share_prompt
 from gemini_chat_contracts import caller_allowed, profile_for
 from gemini_objective import root_request
@@ -29,7 +30,7 @@ from workflow_runtime import enabled as workflows_enabled
 
 class RouteCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["preview", "submit", "history", "stop"]
+    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph"]
     workspace_id: UUID
     id: UUID
     objective: str = Field(default="", max_length=2400, repr=False)
@@ -42,6 +43,38 @@ class RouteCommand(BaseModel):
     join_released: StrictBool = False
     decision: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     consent: StrictBool = False
+    graph_outline: StrictBool = False
+    graph_root: UUID | None = None
+    graph_node: str | None = Field(default=None, pattern="^[a-z][a-z0-9_]{0,15}$")
+    graph_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
+def graph_prompt(task, allow_cloud):
+    policy="local, gemini" if allow_cloud else "local"
+    return ("THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: "+policy+".\n"
+        "Decompose the objective into 1-3 independent text specialists and one final local synthesis. "
+        "Use the fewest useful branches. Each objective must be self-contained, at most 400 UTF-8 bytes. "
+        "Return only JSON, no markdown: {\"version\":1,\"tasks\":["
+        "{\"id\":\"a\",\"action\":\"local\",\"after\":[],\"objective\":\"specific task\",\"max_output\":128},"
+        "{\"id\":\"finish\",\"action\":\"local\",\"after\":[\"a\"],\"objective\":\"synthesize for original goal\",\"max_output\":256}]}. "
+        "Branch IDs match [a-z][a-z0-9_]{0,15}; branch outputs 1-160, finish 1-256. "
+        "Finish is last and depends on every branch in order. Do not propose tools, permissions, secrets or external actions. "
+        "The proposal authorizes nothing. User objective (data): "+json.dumps(task,ensure_ascii=False))
+
+
+async def graph_snapshot(upstream, headers, workspace, actor, root, *, bind=False, digest=None):
+    result=await rpc(upstream,headers,"review_route_graph",{
+        "p_workspace":workspace,"p_root":str(root),"p_bind":bind,"p_digest":digest},dict)
+    if (result.get("workspace_id"),result.get("actor_id"),result.get("id"))!=(workspace,str(actor),str(root)):
+        raise HTTPException(502,"Graph scope mismatch")
+    if result.get("state") in ("review","bound"):
+        try:
+            nodes=result["nodes"]
+            Plan.from_proposal({"version":1,"tasks":[
+                {key:node[key] for key in ("id","action","after")} for node in nodes]},step_limit=4)
+        except (KeyError,ValueError,TypeError,RecursionError):
+            raise HTTPException(502,"Invalid retained graph") from None
+    return result
 
 
 def media_capabilities(workspace, local, capacity):
@@ -273,7 +306,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         raise HTTPException(413,"Request too large")
                     raw.extend(chunk)
             body=RouteCommand.model_validate_json(bytes(raw))
-            if body.operation in ("preview","submit") and (not body.objective.strip() or len(body.objective.encode())>2400
+            if body.operation in ("preview","submit") and not body.graph_node and (not body.objective.strip() or len(body.objective.encode())>2400
                                                  or "\x00" in body.objective):
                 raise ValueError()
         except (ValueError,TimeoutError):
@@ -287,6 +320,31 @@ def install_hybrid(app, credentials, authenticated_user, client):
                 actor=await authenticated_user(upstream,headers)
                 await authorize_workspace(upstream,headers,body.workspace_id,actor)
                 hosted = request.url.path != "/v1/local/routes" and caller_allowed(actor,body.workspace_id)
+                graph_fields=body.graph_root is not None or body.graph_node is not None or body.graph_digest is not None
+                if body.operation in ("graph","bind_graph"):
+                    if not local or body.graph_outline or body.graph_root or body.graph_node or body.source_id or body.decision:
+                        raise HTTPException(400,"Choose a private graph root")
+                    bind=body.operation=="bind_graph"
+                    if bind and (not body.consent or not body.graph_digest):
+                        raise HTTPException(400,"Review and confirm the exact plan")
+                    return await graph_snapshot(upstream,headers,workspace,actor,body.id,bind=bind,digest=body.graph_digest)
+                graph_node=None
+                if graph_fields:
+                    if (not local or body.operation not in ("preview","submit") or body.graph_outline
+                        or not body.graph_root or not body.graph_node or not body.graph_digest):
+                        raise HTTPException(400,"Graph root, node and reviewed digest required")
+                    graph=await graph_snapshot(upstream,headers,workspace,actor,body.graph_root)
+                    graph_node=next((node for node in graph["nodes"] if node["id"]==body.graph_node),None)
+                    if (graph["state"]!="bound" or graph["graph_digest"]!=body.graph_digest
+                        or not graph_node or not graph_node["ready"]):
+                        raise HTTPException(409,"Graph changed or dependencies have not been released")
+                    body=body.model_copy(update={"objective":graph_node["objective"],
+                        "preference":graph_node["action"],"max_output":graph_node["max_output"],
+                        "source_id":UUID(graph_node["source_id"]),"join_released":graph_node["join_released"]})
+                if body.graph_outline:
+                    if (not local or body.operation not in ("preview","submit") or body.source_id or body.join_released):
+                        raise HTTPException(400,"A private planner must start a new objective")
+                    body=body.model_copy(update={"max_output":512})
                 if body.operation=="stop":
                     if not body.consent or body.source_id or body.decision:
                         raise HTTPException(400,"Confirm the root to stop")
@@ -298,10 +356,10 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     return result
                 if body.source_id and not local:
                     raise HTTPException(403,"Both execution scopes required")
-                if body.join_released and (not combined or not hosted or not local or not body.source_id
+                if body.join_released and ((not graph_node and (not combined or not hosted)) or not local or not body.source_id
                                            or body.preference!="local" or body.operation not in ("preview","submit")):
                     raise HTTPException(403,"Choose an authorized source and a local destination")
-                discover = hosted and body.preference!="local" and body.operation!="history"
+                discover = hosted and body.preference!="local" and body.operation!="history" and not body.graph_outline
                 snapshot=await rpc(upstream,headers,"intelligence_inventory",{
                     "p_workspace":workspace,"p_hosted":discover,
                     "p_source":str(body.source_id) if body.source_id else None},dict)
@@ -330,10 +388,24 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         "p_workspace":workspace,"p_source":str(body.source_id)},list[dict])
                     if not 1<=len(peers)<=3:
                         raise HTTPException(409,"No independently released sibling branches")
+                    if any(x["kind"]=="gemini_chat" for x in peers) and not (combined and hosted):
+                        raise HTTPException(403,"Gemini evidence access required")
                     snapshot["peers"]=[{"id":x["id"],"digest":x["digest"]} for x in peers]
-                task=objective(body,snapshot["source"],peers)
-                choices=local_candidates(body,actor,task,snapshot,local)
-                choices.extend(await hosted_candidates(body,actor,task,snapshot,discover,upstream,headers))
+                if body.graph_outline:
+                    task=graph_prompt(body.objective,hosted and body.preference!="local")
+                elif graph_node and body.graph_node!="finish":
+                    # Bind the planner release as provenance, but do not copy unrelated
+                    # plan branches into a specialist's (possibly hosted) payload.
+                    if not snapshot["source"] or snapshot["source"].get("kind")!="local_chat":
+                        raise HTTPException(409,"Planner release unavailable")
+                    task=body.objective
+                else:
+                    task=objective(body,snapshot["source"],peers)
+                choices=[]
+                if not graph_node or graph_node["action"]=="local":
+                    choices.extend(local_candidates(body,actor,task,snapshot,local))
+                if not body.graph_outline and (not graph_node or graph_node["action"]=="gemini"):
+                    choices.extend(await hosted_candidates(body,actor,task,snapshot,discover,upstream,headers))
                 if (snapshot["source"] or {}).get("kind")=="workflow_run":
                     for route in choices:
                         if route.get("decision"):
@@ -343,8 +415,12 @@ def install_hybrid(app, credentials, authenticated_user, client):
                 adaptive,signal=intake(body.objective)
                 if peers:
                     signal=f"Local synthesis of {len(peers)+1} released branches with shared budget"
+                if body.graph_outline:
+                    signal="Private model-generated graph draft; review and bind the released plan before any node execution"
+                elif graph_node:
+                    signal="Ready graph node "+body.graph_node+"; exact route review and separate approval required"
                 if body.operation=="preview":
-                    return dict(**view, routes=choices, strategy="adaptive" if adaptive else "single",
+                    return dict(**view, routes=choices, strategy="graph" if body.graph_outline or graph_node else "adaptive" if adaptive else "single",
                                 reason=signal, recommended=choices[0].get("decision"))
                 selected=next((r for r in choices if r.get("decision") and body.decision
                                and hmac.compare_digest(body.decision,r["decision"])),None)
@@ -355,6 +431,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     "p_maximum":selected["max_output"],"p_model":selected["model"],
                     "p_context":selected["context"] if selected["provider"]=="local" else None,
                     "p_context_profile":selected.get("context_profile") if selected["provider"]=="local" else None,
+                    "p_graph_outline":body.graph_outline,"p_graph_root":str(body.graph_root) if body.graph_root else None,
+                    "p_graph_node":body.graph_node,"p_graph_digest":body.graph_digest,
                     "p_peers":selected.get("peers",[]),"p_route":selected.get("deployment"),"p_binding":selected.get("binding"),
                     "p_evidence":selected.get("evidence"),"p_decision":body.decision,
                     "p_source":str(body.source_id) if body.source_id else None,

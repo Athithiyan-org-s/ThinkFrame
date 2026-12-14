@@ -99,15 +99,16 @@ function runs(rows:Row[],resource:string){
 function routes(){
   const prompt=field("Objective","",true);
   const choice=select("Available services",["Local only","Both, prefer local","Both, prefer Gemini","Gemini only"]);
+  const graphMode=select("Objective mode",["Direct route","Private model-generated graph"]);
   const source=field("Optional routed run or scheduled occurrence ID");
   const join=select("Source scope",["Selected source","Local synthesis with up to three released sibling branches"]);
   const max=field("Maximum output tokens","256"),cap=field("Optional hosted total ceiling");
   const delay=field("Delay in seconds","0"),seconds=field("Deadline including delay","300");
   text(page,"Preview uses workspace services. Review the exact destination, evidence and allocation before authorizing.");
-  async function preview(history:boolean){
-    const endpoint=source.value.trim() && choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
+  async function preview(history:boolean, graph?:{root:string;node:string;digest:string}){
+    const endpoint=graph?"routes":source.value.trim() && choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
     const request={id:uuid(),preference:["local","auto","gemini","gemini"][choice.selectedIndex],
-      ...(history?{}:{objective:prompt.value,join_released:join.selectedIndex===1,source_id:source.value.trim()||undefined,max_output:Number(max.value),
+      ...(history?{}:graph?{graph_root:graph.root,graph_node:graph.node,graph_digest:graph.digest}:{objective:prompt.value,graph_outline:graphMode.selectedIndex===1,join_released:join.selectedIndex===1,source_id:source.value.trim()||undefined,max_output:Number(max.value),
         seconds:Number(seconds.value),delay:Number(delay.value),aggregate_total_limit:cap.value?Number(cap.value):undefined})};
     const report=await call(endpoint,{...request,operation:history?"history":"preview"});
     if(report.id!==request.id || report.actor_id!==actor || report.workspace_id!==space.value)throw Error();
@@ -144,11 +145,28 @@ function routes(){
       if(h.state==="succeeded"&&!h.budget?.stopped_at)button(node,"Use in new preview",async()=>{
         source.value=h.id;prompt.value="";output.replaceChildren();prompt.focus();
       });
+      if(h.root_id&&h.budget?.graph_requested)button(node,"Review graph",()=>openGraph(h.root_id));
       if(h.root_id&&!h.budget?.stopped_at)button(node,"Stop all branches",async()=>{
         if(window.confirm("Stop all local and hosted branches of "+h.root_id+"?"))
           show(await call(endpoint,{operation:"stop",id:h.root_id,consent:true}));
       });
     }
+  }
+  async function openGraph(root:string,digest?:string){
+    const report=await call("routes",{id:root,operation:digest?"bind_graph":"graph",graph_digest:digest,consent:!!digest});
+    if(report.id!==root||report.actor_id!==actor||report.workspace_id!==space.value)throw Error();
+    output.replaceChildren();text(output,"Reviewed graph · "+report.state);
+    text(output,"Binding a plan grants no inference permission. Every node needs exact review.");
+    if(report.state==="review")button(output,"Bind reviewed plan",async()=>{
+      if(window.confirm("Bind the displayed plan without authorizing any provider request?"))await openGraph(root,report.graph_digest);
+    });
+    for(const n of report.nodes??[]){
+      const panel=card(n.id+" · "+n.action+" · "+n.state);text(panel,n.objective);
+      text(panel,"Dependencies: "+(n.after.join(", ")||"Planner release")+" · output cap "+n.max_output);
+      if(n.job_id)text(panel,n.job_id);
+      if(n.ready)button(panel,"Preview exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
+    }
+    button(output,"Refresh graph",()=>openGraph(root));
   }
   button(page,"Preview routes",()=>preview(false));button(page,"History and resources",()=>preview(true));
 }

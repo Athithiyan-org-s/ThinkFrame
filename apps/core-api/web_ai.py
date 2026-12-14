@@ -1704,6 +1704,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         fields=(hidden('id',str(uuid4()))+area('Objective','objective',2400)
             +'<label>Routing preference<select name="preference"><option value="local">Local only</option>'
              '<option value="auto">Consider both, prefer local</option><option value="gemini">Prefer Gemini</option></select></label>'
+             '<label><input type="checkbox" name="graph_outline" value="yes">Draft a private model-generated graph (512-token planner output)</label>'
              '<label>Optional routed run or workflow occurrence ID<input name="source_id" maxlength="36"></label>'
              '<label><input type="checkbox" name="join_released" value="yes">Include up to three released sibling branches for local synthesis. Choose Local only and a routed source.</label>'
              '<label>Hosted ceiling for root or next allocation<input name="total" type="number" min="2" max="4001280"></label>'
@@ -1729,6 +1730,18 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if values['confirm']!='yes':
                 invalid()
             body={'id':uid(values['stop_root']),'operation':'stop','consent':True}
+        elif 'graph_read' in values:
+            exact(values,'graph_read')
+            body={'id':uid(values['graph_read']),'operation':'graph'}
+        elif 'graph_bind' in values:
+            exact(values,'graph_bind','graph_digest','confirm')
+            if values['confirm']!='yes':
+                invalid()
+            body={'id':uid(values['graph_bind']),'operation':'bind_graph','graph_digest':values['graph_digest'],'consent':True}
+        elif 'graph_node' in values:
+            exact(values,'graph_root','graph_node','graph_digest')
+            body={'id':str(uuid4()),'operation':'preview','graph_root':uid(values['graph_root']),
+                  'graph_node':values['graph_node'],'graph_digest':values['graph_digest']}
         elif 'history' in values:
             exact(values,'history')
             body={'id':str(uuid4()),'operation':'history'}
@@ -1745,9 +1758,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             body.update(operation='submit',decision=values['decision'],consent=True)
         else:
             join=choice(values.pop('join_released','no'),('yes','no'))
+            graph_outline=choice(values.pop('graph_outline','no'),('yes','no'))
             exact(values,'id','objective','source_id','total','seconds','maximum','preference','delay')
             try:
-                body={'id':uid(values['id']),'objective':values['objective'],'preference':values['preference'],'join_released':join=='yes',
+                body={'id':uid(values['id']),'objective':values['objective'],'preference':values['preference'],'join_released':join=='yes','graph_outline':graph_outline=='yes',
                       'source_id':uid(values['source_id']) if values['source_id'] else None,
                       'max_output':int(values['maximum']),'seconds':int(values['seconds']),'delay':int(values['delay']),
                       'aggregate_total_limit':int(values['total']) if values['total'] else None,'operation':'preview'}
@@ -1763,6 +1777,20 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 bad_core()
             destination='local-runs/'+body['id'] if result['kind']=='local_chat' else 'gemini-chat'
             content+='<p>'+e(result['state'])+' · '+e(body['id'])+' · Eligible from '+e(result['available_at'])+'</p>'+link(workspace_path(workspace,destination),'Activity and cancellation')
+        elif body['operation'] in ('graph','bind_graph'):
+            content+='<h2>Reviewed graph · '+e(result['state'])+'</h2><p>Binding the plan authorizes no inference. Review each exact node route separately.</p>'
+            for node in rows(result['nodes'],4):
+                content+='<h3>'+e(node['id']+' · '+node['action']+' · '+node['state'])+'</h3><p>'+e(node['objective'])+'</p>'
+                content+='<p>Dependencies: '+e(', '.join(node['after']) or 'Planner release')+' · Output cap '+e(node['max_output'])+'</p>'
+                if node.get('job_id'):
+                    content+='<p>'+e(node['job_id'])+'</p>'
+                if node['ready']:
+                    content+=action(request,path,hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
+                        +hidden('graph_digest',result['graph_digest']),'Preview exact node route')
+            if result['state']=='review':
+                content+=action(request,path,hidden('graph_bind',body['id'])+hidden('graph_digest',result['graph_digest'])
+                    +confirm('Bind this exact plan without authorizing inference'),'Bind reviewed plan')
+            content+=action(request,path,hidden('graph_read',body['id']),'Refresh graph')
         else:
             if result.get('strategy'):
                 content+='<h2>'+e(result['strategy'])+'</h2><p>'+e(result['reason'])+'</p>'
@@ -1783,6 +1811,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 +(' · root '+x['root_id']+' · revision '+str(x['revision']) if x.get('root_id') else '')
                 +(' · joined '+', '.join(p['id'] for p in x['peers']) if x.get('peers') else ''))
                 for x in rows(result['history'])])
+            for root in sorted({x['root_id'] for x in result['history'] if x.get('root_id') and (x.get('budget') or {}).get('graph_requested')}):
+                content+=action(request,path,hidden('graph_read',root),'Review graph '+root)
             for root in sorted({x['root_id'] for x in result['history'] if x.get('root_id')
                                 and not (x.get('budget') or {}).get('stopped_at')}):
                 content+=action(request,path,hidden('stop_root',root)
