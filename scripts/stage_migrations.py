@@ -13,7 +13,7 @@ HISTORICAL_REPAIRS = {
 }
 REPAIRED_BLOBS = {
     "20261214028000_private_media_formats.sql": "4e6eba59f228a2f2559e58abe1c45b14c8069d81",
-    "20261214029000_objective_aggregate_caps.sql": "23e63ee943f49b23617776d1c1806e13828e289f",
+    "20261214029000_objective_aggregate_caps.sql": "960ca096b679873e89d1b92084b71b19e7904fb5",
 }
 
 
