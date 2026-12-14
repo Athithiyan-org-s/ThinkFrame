@@ -88,6 +88,31 @@ class HistoryEntry(Strict):
     pinned: bool
 
 
+class HostedEffectCapacity(Strict):
+    operation: Literal["hosted_capacity"]
+    workspace_id: UUID
+
+
+class HostedEffectCapacityView(Strict):
+    workspace_id: UUID
+    actor_id: UUID
+    revision: int = Field(ge=0, le=2147483646)
+    enforced: bool
+    policy_valid_until: datetime | None
+    one_in_flight: Literal[True]
+    scope_status: Literal["inactive", "expired", "missing", "blocked", "configured"]
+    own_claimed: int = Field(ge=0)
+    own_uncertain: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def policy_shape(self):
+        if self.enforced != (self.policy_valid_until is not None) or (
+            self.enforced == (self.scope_status == "inactive")
+        ):
+            raise ValueError("Invalid hosted policy status")
+        return self
+
+
 class ListRuns(Strict):
     operation: Literal["list"]
     workspace_id: UUID
@@ -392,7 +417,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveRecovery, ObjectiveForget, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveRecovery, ObjectiveForget, HostedEffectCapacity, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 

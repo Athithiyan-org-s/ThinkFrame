@@ -596,6 +596,25 @@ class NativeApi(context: Context) {
             decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
         }
     }
+    suspend fun hostedEffectCapacity(workspace:String):HostedEffectCapacity {
+        val actor=approvalIdentity()
+        return withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val row=JSONObject(geminiRequest(workspace,JSONObject().put("operation","hosted_capacity")))
+                val enforced=row.getBoolean("enforced")
+                val status=row.getString("scope_status")
+                val validUntil=if(row.isNull("policy_valid_until"))null else row.getString("policy_valid_until")
+                val revision=row.getInt("revision")
+                val claimed=row.getLong("own_claimed")
+                val uncertain=row.getLong("own_uncertain")
+                require(row.getString("workspace_id")==workspace && row.getString("actor_id")==actor &&
+                    row.getBoolean("one_in_flight") && revision>=0 && claimed>=0 && uncertain>=0 &&
+                    status in setOf("inactive","expired","missing","blocked","configured") &&
+                    enforced==(validUntil!=null) && enforced==(status!="inactive"))
+                HostedEffectCapacity(revision,enforced,status,validUntil,claimed,uncertain)
+            }
+        }
+    }
     suspend fun retainedObjective(workspace:String,root:String):RetainedObjective {
         val actor=approvalIdentity()
         val canonical=UUID.fromString(root).toString()
@@ -1123,3 +1142,6 @@ class NativeApi(context: Context) {
         }
     }
 }
+
+data class HostedEffectCapacity(val revision:Int,val enforced:Boolean,val status:String,
+    val validUntil:String?,val claimed:Long,val uncertain:Long)

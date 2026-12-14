@@ -14,6 +14,7 @@ const contextFields = {
 };
 export const routePriority=z.enum(['bound','first','elapsed','tokens','completion']);
 export const geminiCommand = z.discriminatedUnion('operation', [
+  z.object({...scope,operation:z.literal('hosted_capacity')}).strict(),
   z.object({ ...scope, operation: z.literal('objective_start'), allow_local_recovery:z.literal(true).optional(), id, task: z.string().min(1).max(2400),
     max_output: z.number().int().min(1).max(512), consent: z.literal(true) }).strict(),
   z.object({ ...scope, operation: z.literal('objective_stop'), root_id: id }).strict(),
@@ -254,3 +255,14 @@ export const routeChoices=z.object({
     digest:z.string().regex(/^[a-f0-9]{64}$/),input_bound:z.number().int().min(1).max(999999),
   }).strict()).max(16),
 }).strict();
+
+// Advisory actor-scoped policy status, not an execution grant or a quota preview.
+export const hostedEffectCapacity = z.object({
+  ...scope, actor_id:id, revision:z.number().int().min(0).max(2147483646),
+  enforced:z.boolean(),policy_valid_until:z.string().datetime({offset:true}).nullable(),
+  one_in_flight:z.literal(true),
+  scope_status:z.enum(['inactive','expired','missing','blocked','configured']),
+  own_claimed:z.number().int().nonnegative().safe(),
+  own_uncertain:z.number().int().nonnegative().safe(),
+}).strict().refine(row=>row.enforced===(row.policy_valid_until!==null) &&
+  row.enforced===(row.scope_status!=='inactive'));

@@ -14,7 +14,7 @@ from run_events import DurableRunEvents
 from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStart, Command, Compare, Continue, RunAction,
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
-from gemini_chat_contracts import ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectivePlanState, ObjectiveRecovery, ObjectiveForget, ObjectiveRecoveryView
+from gemini_chat_contracts import HostedEffectCapacity, HostedEffectCapacityView, ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectivePlanState, ObjectiveRecovery, ObjectiveForget, ObjectiveRecoveryView
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -36,7 +36,7 @@ def ranking(entry, priority):
 
 def install_gemini_chat_routes(app,credentials,authenticated_user,client):
     streams = DurableRunEvents()
-    @app.post("/v1/gemini/chats",response_model=GeminiRun | list[GeminiRun] | list[HistoryEntry] | GeminiAgentView | GeminiContextPreview | ObjectiveRecoveryView | dict)
+    @app.post("/v1/gemini/chats",response_model=GeminiRun | list[GeminiRun] | list[HistoryEntry] | GeminiAgentView | GeminiContextPreview | ObjectiveRecoveryView | HostedEffectCapacityView | dict)
     async def gemini_chats(request: Request,authorization: Bearer):
         if request.headers.get("content-type","").split(";",1)[0].strip().lower()!="application/json":
             raise HTTPException(400,"JSON required")
@@ -75,10 +75,13 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     return bind(await rpc(upstream, headers, "read_gemini_chat",
                                           {**params, "p_id": str(identifier)}, GeminiRun), identifier)
                 async def submit(identifier, prompt, maximum):
-                    data = bind(await rpc(upstream, headers, "submit_gemini_chat", {
+                    model = os.getenv("AI_GEMINI_MODEL_ID")
+                    if not model or getattr(body,"consent",False) is not True:
+                        raise HTTPException(403,"Explicit Gemini consent required")
+                    data = bind(await rpc(upstream, headers, "submit_authorized_gemini", {
                         **params, "p_id": str(identifier), "p_prompt": prompt,
-                        "p_max_output": maximum}, GeminiRun), identifier)
-                    if (data.prompt, data.max_output) != (prompt, maximum):
+                        "p_max_output": maximum, "p_model": model, "p_consent": True}, GeminiRun), identifier)
+                    if (data.prompt, data.max_output, data.model_id) != (prompt, maximum, model):
                         raise HTTPException(502, "Invalid Gemini request binding")
                     return data
 
@@ -124,6 +127,10 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         view.update(status="blocked", next=None,
                                     reason="stopped" if control.stopped else "missing_request")
                     return view
+
+                if isinstance(body, HostedEffectCapacity):
+                    return bind(await rpc(upstream, headers, "hosted_effect_capacity",
+                                          params, HostedEffectCapacityView))
 
                 if isinstance(body, ObjectiveRecovery):
                     result = await rpc(upstream, headers, "hosted_objective_recovery", {
@@ -340,10 +347,11 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     # Each request remains explicitly consented, independently
                     # queued and independently subject to verified-cost release.
                     if isinstance(body, (Edit, Regenerate, Continue)):
-                        row = bind(await rpc(upstream, headers, "gemini_turn", {
+                        row = bind(await rpc(upstream, headers, "submit_authorized_gemini_turn", {
                             **params, "p_source": str(body.source_id), "p_action": body.operation,
                             "p_id": str(body.id), "p_prompt": prompt, "p_max_output": maximum,
-                            "p_offset": 0,
+                            "p_model": (await read(body.source_id)).model_id if isinstance(body, Edit) else source.model_id,
+                            "p_consent": body.consent,
                         }, GeminiRun), body.id)
                         if (row.prompt, row.max_output) != (prompt, maximum):
                             raise HTTPException(502, "Invalid turn binding")

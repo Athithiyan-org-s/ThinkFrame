@@ -5,7 +5,7 @@ import { boundedText } from '@/server/ai/python-offline';
 import { geminiChatAvailable, geminiContextAvailable } from '@/server/ai/python-gemini-chat';
 import { relayRunEvents } from '@/server/ai/run-events';
 import {
-  routeChoices, historyIndex, objectiveView, objectiveRecoveryView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
+  hostedEffectCapacity, routeChoices, historyIndex, objectiveView, objectiveRecoveryView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
   type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -58,7 +58,11 @@ export async function POST(request: Request) {
     const bound = (row: GeminiRun) =>
       row.workspace_id === command.workspace_id.toLowerCase() && row.actor_id === user.id;
     let data: unknown;
-    if (command.operation==='routes'){
+    if (command.operation==='hosted_capacity'){
+      const view=hostedEffectCapacity.parse(raw);
+      if(view.workspace_id!==command.workspace_id.toLowerCase() || view.actor_id!==user.id) return error(502);
+      data=view;
+    } else if (command.operation==='routes'){
       const choices=routeChoices.parse(raw);
       if(choices.priority!==command.priority ||
           (choices.priority && choices.options.some(o=>o.length_stops===undefined||o.length_stops>o.samples||

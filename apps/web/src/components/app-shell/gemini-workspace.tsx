@@ -5,7 +5,7 @@ import { evidencePreview, localRun } from '@/lib/local-ai';
 import ConversationArchive from './conversation-archive';
 import { watchRun } from '@/lib/run-events';
 import {
-  routePriority, routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, objectiveRecoveryView, type ObjectiveRecoveryView, geminiHistory, geminiRun, geminiCancel, geminiForget,
+  hostedEffectCapacity, routePriority, routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, objectiveRecoveryView, type ObjectiveRecoveryView, geminiHistory, geminiRun, geminiCancel, geminiForget,
   type GeminiCommand, type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -67,6 +67,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
 }) {
   const [priority,setPriority]=useState<ReturnType<typeof routePriority.parse>>('bound');
   const [choices,setChoices]=useState<ReturnType<typeof routeChoices.parse>|null>(null);
+  const [capacity,setCapacity]=useState<ReturnType<typeof hostedEffectCapacity.parse>|null>(null);
   const [objective, setObjective] = useState<ObjectiveView | null>(null);
   const [recovery,setRecovery]=useState<ObjectiveRecoveryView|null>(null);
   const [recoveryId,setRecoveryId]=useState('');
@@ -159,7 +160,9 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
     try {
       const raw = await command(input, abort.signal);
       if (abort.signal.aborted) return;
-      if (input.operation==='routes'){
+      if (input.operation==='hosted_capacity'){
+        setCapacity(hostedEffectCapacity.parse(raw));
+      } else if (input.operation==='routes'){
         setChoices(routeChoices.parse(raw));
       } else if (input.operation === 'browse') {
         const rows = historyIndex.parse(raw);
@@ -241,6 +244,17 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         : 'Only your authorized Gemini connection is used. Answers stay withheld until independent zero-cost evidence is recorded.'}</p>
       {notice && <p role="alert">{notice}</p>}
       <button type="button" className="button-secondary" disabled={busy} onClick={() => setReload((value) => value + 1)}>Refresh history</button>
+      {!compare && <details>
+        <summary>Hosted capacity and dispatch policy</summary>
+        <p>Hosted jobs remain single-flight per actor and workspace. This is a read-only policy snapshot, not permission to send another request.</p>
+        <button type="button" disabled={busy} onClick={()=>{setCapacity(null);void send({operation:'hosted_capacity',workspace_id:workspaceId})}}>Read dispatch policy</button>
+        {capacity && capacity.workspace_id===workspaceId.toLowerCase() && <div className="feedback">
+          <p>Independent gate: {capacity.enforced?'enforced':'inactive'} · revision {capacity.revision} · {capacity.scope_status}</p>
+          {capacity.policy_valid_until && <p>Policy valid until {new Date(capacity.policy_valid_until).toLocaleString()}</p>}
+          <p>Your workspace: {capacity.own_claimed} claimed · {capacity.own_uncertain} uncertain</p>
+          <p>Uncertain requests occupy capacity until independent reconciliation. Policy configuration does not override quotas, consent, or verified-cost evidence.</p>
+        </div>}
+      </details>}
       {!compare && (
         <form onSubmit={(event) => {
           event.preventDefault();

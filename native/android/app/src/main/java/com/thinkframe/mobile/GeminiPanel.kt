@@ -31,6 +31,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var action by remember(workspace.id){mutableStateOf("continue")}
     var history by remember(workspace.id) { mutableStateOf(emptyList<GeminiRun>()) }
     var key by remember(workspace.id) { mutableStateOf("") }
+    var capacity by remember(workspace.id){mutableStateOf<HostedEffectCapacity?>(null)}
     var objective by remember(workspace.id) { mutableStateOf<GeminiObjective?>(null) }
     var retainedObjective by remember(workspace.id){mutableStateOf<RetainedObjective?>(null)}
     var retainedID by remember(workspace.id){mutableStateOf("")}
@@ -205,6 +206,21 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
             }
             Text("One authorized Gemini model. Replies are released only after independent zero-cost verification. No paid fallback.")
+            Text("Hosted jobs remain single-flight. Policy status is not a grant. Uncertain effects occupy capacity until independently reconciled.")
+            OutlinedButton({
+                scope.launch {
+                    busy=true;capacity=null
+                    try {capacity=api.hostedEffectCapacity(workspace.id)}
+                    catch(e:CancellationException){throw e}
+                    catch(_:Exception){notice="Hosted dispatch policy unavailable."}
+                    finally{busy=false}
+                }
+            },enabled=!busy&&available){Text("Read dispatch policy")}
+            capacity?.let{ snapshot->
+                Text("Revision "+snapshot.revision+" · "+snapshot.status)
+                snapshot.validUntil?.let{Text("Valid until "+it)}
+                Text("Your workspace: "+snapshot.claimed+" claimed · "+snapshot.uncertain+" uncertain")
+            }
             if(available&&workspace.role!="viewer"){
                 pending?.let { id->
                     Text("Pending request: "+id)

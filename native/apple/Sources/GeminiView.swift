@@ -19,6 +19,7 @@ struct GeminiView: View {
     @State private var connection: GeminiConnection?
     @State private var history: [GeminiRun] = []
     @State private var key = ""
+    @State private var capacity: HostedEffectCapacity?
     @State private var objective: GeminiObjective?
     @State private var retainedObjective: RetainedGeminiObjective?
     @State private var retainedID = ""
@@ -99,6 +100,22 @@ struct GeminiView: View {
                         Task { await reload() }
                     }
                 }.disabled(busy || pending != nil)
+            }
+            Section("Hosted dispatch policy") {
+                Text("One in-flight request per actor and workspace. Policy status is not a grant. Uncertain effects occupy capacity until independent reconciliation.").font(.caption)
+                Button("Read dispatch policy") {
+                    Task {
+                        busy = true; capacity = nil
+                        defer { busy = false }
+                        do { capacity = try await api.hostedEffectCapacity(workspace: membership.id) }
+                        catch { notice = "Hosted dispatch policy unavailable." }
+                    }
+                }.disabled(busy || !available)
+                if let capacity, capacity.workspace_id == membership.id {
+                    Text("Revision \(capacity.revision) · " + capacity.scope_status)
+                    if let expiry = capacity.policy_valid_until { Text("Valid until " + expiry).font(.caption) }
+                    Text("Your workspace: \(capacity.own_claimed) claimed · \(capacity.own_uncertain) uncertain")
+                }
             }
             Section("Gemini chat") {
                 Text("One explicitly authorized model. Answers remain private until an independent zero-cost receipt permits release. No paid fallback.").font(.footnote)

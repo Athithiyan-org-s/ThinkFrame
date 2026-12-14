@@ -727,6 +727,18 @@ actor NativeAPI {
         return view
     }
 
+    func hostedEffectCapacity(workspace: UUID) async throws -> HostedEffectCapacity {
+        let actor = try await approvalIdentity()
+        let raw = try await geminiRequest(workspace: workspace, values:["operation":"hosted_capacity"])
+        let view = try JSONDecoder().decode(HostedEffectCapacity.self, from:raw)
+        guard view.workspace_id == workspace, view.actor_id == actor, view.one_in_flight,
+              view.revision >= 0, view.own_claimed >= 0, view.own_uncertain >= 0,
+              ["inactive","expired","missing","blocked","configured"].contains(view.scope_status),
+              view.enforced == (view.policy_valid_until != nil),
+              view.enforced == (view.scope_status != "inactive") else { throw APIError.invalidResponse }
+        return view
+    }
+
     func retainedObjective(workspace: UUID, root: UUID) async throws -> RetainedGeminiObjective {
         let actor = try await approvalIdentity()
         let raw = try await geminiRequest(workspace:workspace,values:["operation":"objective_recovery","root_id":root.uuidString.lowercased()])
@@ -1180,4 +1192,16 @@ actor NativeAPI {
             _ = try? await request(url, method: "POST", bearer: old.access, key: publicKey())
         }
     }
+}
+
+struct HostedEffectCapacity: Decodable {
+    let workspace_id: UUID
+    let actor_id: UUID
+    let revision: Int
+    let enforced: Bool
+    let policy_valid_until: String?
+    let one_in_flight: Bool
+    let scope_status: String
+    let own_claimed: Int
+    let own_uncertain: Int
 }

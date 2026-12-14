@@ -1719,6 +1719,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         records=rows(await invoke(session,'POST','/v1/gemini/chats',
             {'operation':'list','workspace_id':workspace},array=True),10)
         content='<p>Uses only your explicitly authorized Gemini connection and configured model. Replies are withheld until independent zero-cost evidence is recorded. No paid fallback or automatic retry.</p>'
+        content+='<p>'+link(workspace_path(workspace,'gemini-capacity'),'Read hosted dispatch policy')+'</p>'
         if row['role']!='viewer':
             content+='<p>Objectives up to 2,400 bytes may begin with a planning call. You approve each subsequent request individually.</p>'
             content+=action(request,path,hidden('id',str(uuid4()))+importer(workspace_id)+area('Prompt','prompt',4000)
@@ -1735,6 +1736,30 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if gemini_context_enabled() and row['role']!='viewer':
             content+='<p>'+link(workspace_path(workspace,'gemini-context'),'Preview private context for a new request')+'</p>'
         return ui(request,'Gemini chat',content,row=row)
+
+    @app.get('/app/workspaces/{workspace_id}/gemini-capacity')
+    async def gemini_capacity_page(request: Request,workspace_id: UUID):
+        session,row=await access(request,workspace_id)
+        workspace=str(workspace_id)
+        if not gemini_chat_enabled():
+            raise HTTPException(404,'Gemini chat disabled')
+        view=record(await invoke(session,'POST','/v1/gemini/chats',
+            {'operation':'hosted_capacity','workspace_id':workspace}))
+        status=view.get('scope_status')
+        if (view.get('workspace_id'),view.get('actor_id'))!=(workspace,str(session.user_id)) or (
+                view.get('one_in_flight') is not True or type(view.get('enforced')) is not bool or
+                status not in ('inactive','expired','missing','blocked','configured') or
+                view['enforced']!=(status!='inactive') or
+                view['enforced']!=(view.get('policy_valid_until') is not None) or
+                any(type(view.get(k)) is not int or view[k]<0 for k in ('revision','own_claimed','own_uncertain'))):
+            bad_core()
+        content='<p>Hosted work remains single-flight per actor and workspace. This read-only snapshot does not authorize execution.</p>'
+        content+='<p>Revision '+e(view['revision'])+' · '+e(status)+'</p>'
+        if view.get('policy_valid_until'):
+            content+='<p>Policy valid until '+e(view['policy_valid_until'])+'</p>'
+        content+='<p>Your workspace: '+e(view['own_claimed'])+' claimed · '+e(view['own_uncertain'])+' uncertain</p>'
+        content+='<p>Uncertain effects occupy capacity until independent reconciliation. Existing quota and consent checks remain mandatory.</p>'
+        return ui(request,'Hosted dispatch policy',content+link(workspace_path(workspace,'gemini-chat'),'Return to Gemini chat'),row=row)
 
     @app.post('/app/workspaces/{workspace_id}/gemini-chat')
     async def gemini_chat_submit(request: Request,workspace_id: UUID):
