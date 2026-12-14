@@ -79,7 +79,8 @@ begin
         or coalesce(task.value->>'role','') not in ('analyze','outline','compose','critique')
         or length(btrim(coalesce(task.value->>'objective',''))) not between 1 and 220
         or jsonb_typeof(task.value->'after') is distinct from 'array'
-        or jsonb_array_length(task.value->'after')>2
+        or case when jsonb_typeof(task.value->'after')='array'
+                then jsonb_array_length(task.value->'after')>2 else false end
     ) then
       raise exception 'Invalid objective task' using errcode='22023';
     end if;
