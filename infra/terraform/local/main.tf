@@ -189,11 +189,11 @@ locals {
       "local-worker" = {
         network = "host"
         command = ["python","-m","local_run_worker"]
-        env = merge(local.worker_base, local.local_flags, local.local_token_env, {
+        env = merge(local.worker_base,local.worker_metrics_env, local.local_flags, local.local_token_env, {
           THINKFRAME_LOCAL_WORKER_SUPABASE_URL = var.supabase_origin
           THINKFRAME_LOCAL_WORKER_SERVICE_ROLE_KEY_FILE = "/run/secrets/worker-role"
         })
-        mounts = concat(local.redis_mount,local.token_mount,local.registry_mount,
+        mounts = concat(local.redis_mount,local.metrics_mount,local.token_mount,local.registry_mount,
           var.enable_tools && var.durable_tool_grants ? [{source=var.tool_socket_dir,target="/run/thinkframe/tools",ro=true}] : [],[
           {source=lookup(var.worker_secret_files,"local-worker",""),target="/run/secrets/worker-role",ro=true}
         ])
@@ -218,13 +218,13 @@ locals {
       "workflow-worker" = {
         network = "host"
         command = ["python","-m","workflow_worker"]
-        env = merge(local.worker_base,local.local_flags,{
+        env = merge(local.worker_base,local.worker_metrics_env,local.local_flags,{
           THINKFRAME_WORKFLOW_CHECKPOINTS = tostring(var.workflow_checkpoints)
           THINKFRAME_MEDIA_STORAGE_ENABLED = local.speech_flags.THINKFRAME_MEDIA_STORAGE_ENABLED
           THINKFRAME_WORKFLOW_WORKER_SUPABASE_URL = var.supabase_origin
           THINKFRAME_WORKFLOW_WORKER_SERVICE_ROLE_KEY_FILE = "/run/secrets/worker-role"
         })
-        mounts = concat(local.redis_mount,[
+        mounts = concat(local.redis_mount,local.metrics_mount,[
           {source=var.tool_socket_dir,target="/run/thinkframe/tools",ro=true},
           {source=lookup(var.worker_secret_files,"workflow-worker",""),target="/run/secrets/worker-role",ro=true}
         ])
@@ -245,11 +245,11 @@ locals {
       "knowledge-worker" = {
         network = "host"
         command = ["python","-m","semantic_worker"]
-        env = merge(local.worker_base,local.local_flags,{
+        env = merge(local.worker_base,local.worker_metrics_env,local.local_flags,{
           THINKFRAME_KNOWLEDGE_WORKER_SUPABASE_URL = var.supabase_origin
           THINKFRAME_KNOWLEDGE_WORKER_SERVICE_ROLE_KEY_FILE = "/run/secrets/worker-role"
         })
-        mounts = concat(local.redis_mount,[
+        mounts = concat(local.redis_mount,local.metrics_mount,[
           {source=lookup(var.worker_secret_files,"knowledge-worker",""),target="/run/secrets/worker-role",ro=true}
         ])
         memory = 512
@@ -295,7 +295,7 @@ locals {
       memory = 64
     }
   } : {}
-  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.browser_service, local.browser_edge_service, local.speech_services, local.neural_services)
+  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.browser_service, local.browser_edge_service, local.speech_services, local.neural_services, local.operations_service)
 }
 
 resource "docker_image" "service" {

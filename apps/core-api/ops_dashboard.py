@@ -1,5 +1,7 @@
 """Local-only, read-only operator dashboard. No database or provider access."""
 import asyncio
+from collections import deque
+import json
 import base64
 import hmac
 import html
@@ -12,7 +14,7 @@ from datetime import datetime, timezone
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 
 from worker_observability import token
 
@@ -167,6 +169,42 @@ def describe(name, current, prior):
     return "Ready",f"{attempts:.0f} attempts; {current['active']:.0f} active; {errors:.0f} poll errors","; ".join(alerts)
 
 
+async def collect(app):
+    async with httpx.AsyncClient(trust_env=False,follow_redirects=False,timeout=3) as client:
+        results=await asyncio.gather(*(scrape(client,n,app.state.scrape_key) for n in app.state.names))
+    view=[]
+    for name,current in zip(app.state.names,results):
+        view.append((name,*describe(name,current,app.state.previous.get(name))))
+        if name=="core" and current is not None:
+            view.extend(timer_rows(current))
+        elif name!="gateway" and current is not None:
+            view.extend(ledger_rows(name,current))
+    app.state.previous={n:r for n,r in zip(app.state.names,results) if r is not None}
+    app.state.view=view
+    app.state.sampled=monotonic()
+    app.state.observed_at=datetime.now(timezone.utc).isoformat()
+    issues={(name,issue) for name,_,_,issue in view if issue}
+    # Missing telemetry is never interpreted as recovery of outstanding alerts.
+    missing={name.split()[0] for name,status,_,_ in view if status=="Unavailable"}
+    issues.update((name,issue) for name,issue in app.state.issues if name.split()[0] in missing)
+    for name,issue in sorted(issues ^ app.state.issues):
+        event={"time":app.state.observed_at,"service":name,
+               "state":"opened" if (name,issue) in issues else "cleared","reason":issue}
+        app.state.events.appendleft(event)
+        print(json.dumps(event,separators=(",",":")),flush=True)
+    app.state.issues=issues
+
+
+async def monitor(app):
+    while True:
+        try:
+            await collect(app)
+        except Exception:
+            # Leave the previous sample timestamp unchanged.
+            print('{"service":"operations","state":"collection_failed"}',flush=True)
+        await asyncio.sleep(15)
+
+
 @asynccontextmanager
 async def lifespan(app):
     names=os.getenv("THINKFRAME_OPS_WORKERS","").split(",")
@@ -178,16 +216,24 @@ async def lifespan(app):
     app.state.operator_key=token(os.environ["THINKFRAME_OPS_TOKEN_FILE"])
     if hmac.compare_digest(app.state.scrape_key,app.state.operator_key):
         raise RuntimeError("Operator and scrape tokens must differ")
-    app.state.lock=asyncio.Lock()
+    app.state.observed_at=None
+    app.state.events=deque(maxlen=64)
+    app.state.issues=set()
     app.state.previous={}
     app.state.view=[]
     app.state.sampled=0.0
-    yield
+    task=asyncio.create_task(monitor(app))
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
 
 
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 
+@app.get("/internal/alerts",response_class=JSONResponse)
 @app.get("/",response_class=HTMLResponse)
 async def dashboard(request: Request):
     headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
@@ -200,21 +246,15 @@ async def dashboard(request: Request):
     if len(auth)!=1 or not hmac.compare_digest(auth[0].encode(),expected):
         return PlainTextResponse("Operator authentication required",401,
             headers={**headers,"WWW-Authenticate":'Basic realm="ThinkFrame local operations", charset="UTF-8"'})
-    async with app.state.lock:
-        if monotonic()-app.state.sampled>=5 or not app.state.view:
-            async with httpx.AsyncClient(trust_env=False,follow_redirects=False,timeout=3) as client:
-                results=await asyncio.gather(*(scrape(client,n,app.state.scrape_key) for n in app.state.names))
-            view=[]
-            for name,current in zip(app.state.names,results):
-                view.append((name,*describe(name,current,app.state.previous.get(name))))
-                if name=="core" and current is not None:
-                    view.extend(timer_rows(current))
-                elif name!="gateway" and current is not None:
-                    view.extend(ledger_rows(name,current))
-            app.state.previous={n:r for n,r in zip(app.state.names,results) if r is not None}
-            app.state.view=view
-            app.state.sampled=monotonic()
-        rows="".join("<tr>"+"".join("<td>"+html.escape(str(x))+"</td>" for x in row)+"</tr>" for row in app.state.view)
+    stale=not app.state.sampled or monotonic()-app.state.sampled>45
+    if request.url.path=="/internal/alerts":
+        return JSONResponse({"sampled_at":app.state.observed_at,"stale":stale,
+            "active":[{"service":name,"reason":issue} for name,issue in sorted(app.state.issues)],
+            "transitions":list(app.state.events)},headers=headers,status_code=503 if stale else 200)
+    rows="".join("<tr>"+"".join("<td>"+html.escape(str(x))+"</td>" for x in row)+"</tr>" for row in app.state.view)
+    if stale:
+        rows='<tr><td colspan="4">Snapshot unavailable or stale. Do not infer recovery.</td></tr>'+rows
+    transitions="".join("<li>"+html.escape(" · ".join(event.values()))+"</li>" for event in app.state.events)
     return HTMLResponse("""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>ThinkFrame operations</title>
 <style>body{font:16px system-ui,sans-serif;margin:2rem;color:#172033;background:#f7f8fa}
@@ -223,7 +263,7 @@ td,th{text-align:left;padding:.8rem;border-bottom:1px solid #d7dce3}
 a{color:#174ea6}p{line-height:1.5}div{overflow-x:auto}</style>
 <main><h1>ThinkFrame operations</h1><p>Authenticated local metrics only. Ready means the exporter responded,
 not that inference, database writes, or external services are verified.</p>
-<p><a href="/">Refresh snapshot</a> (minimum interval: 5 seconds)</p>
+<p><a href="/">Refresh snapshot</a> · Collected every 15 seconds</p>
 <div><table><thead><tr><th>Service</th><th>Exporter</th><th>Current gauges and interval changes</th><th>Alerts</th></tr></thead><tbody>"""
         +rows+"""</tbody></table></div><p>Thresholds: 5% server errors or 2-second mean latency over at least 10 requests;
-worker attempt and poll failures; idle polling stalled after 30 seconds. Device figures describe registered routes and active leases. Hardware utilization is not measured. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p></main></html>""",headers=headers)
+worker attempt and poll failures; idle polling stalled after 30 seconds. Device figures describe registered routes and active leases. Hardware utilization is not measured. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p><h2>Recent alert changes</h2><ul>"""+transitions+"""</ul></main></html>""",headers=headers)
