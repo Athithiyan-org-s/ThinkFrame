@@ -198,7 +198,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             self.reply(401,{"error":"unauthorized"});return
         if self.path=="/health":
-            self.reply(200,{"status":"ok","model":MODEL})
+            self.reply(200,{"status":"ok","model":MODEL,"context":self.server.engine.context})
         else:
             self.reply(404,{"error":"not_found"})
 

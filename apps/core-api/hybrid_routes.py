@@ -116,7 +116,7 @@ def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
     if not reason:
         signed = [str(actor), body.model_dump(mode="json", exclude={"operation","consent","decision"}),
                   provider, model, prompt, maximum, facts.get("deployment"), facts.get("binding"),
-                  facts.get("evidence"), facts.get("source_digest"), facts.get("destination"), budget, facts.get("hosted_tokens")]
+                  facts.get("evidence"), facts.get("source_digest"), facts.get("destination"), budget, facts.get("hosted_tokens"), facts.get("context")]
         record.update(prompt=prompt, decision=sha256(json.dumps(signed, sort_keys=True,
                       separators=(",", ":")).encode()).hexdigest(),
                       reason="Review exact transfer and authorize Gemini" if provider == "gemini"
@@ -145,12 +145,17 @@ def local_candidates(body, actor, task, inventory, local):
                 matches.append((listener,route))
         for listener,route in matches or [(None,None)]:
             reason = None
+            context=listener.get("context") if listener else None
             if not enabled() or "local_chat" in inventory["denied"]:
                 reason = "Local execution disabled for this workspace or role"
             elif not listener:
                 reason = "No fresh registered worker for this approved artifact"
             elif not listener["available"] or inventory["local_active"] >= 2:
                 reason = "Local capacity busy"
+            elif type(context) is not int or not 128<=context<=4096:
+                reason = "Current model context unavailable"
+            elif len(task.encode()) + body.max_output + 96 > context:
+                reason = "Objective and output exceed conservative context allowance"
             elif body.max_output > profile.max_output or len(task.encode()) > 2000:
                 reason = "Local objective or output exceeds deployment limit"
             rows.append(candidate(body,actor,"local",route.alias if route else profile.name,
@@ -158,7 +163,7 @@ def local_candidates(body, actor, task, inventory, local):
                 deployment=route.model_dump() if route else None,destination="Registered local worker",
                 health=("ready" if listener["available"] else "busy") if listener else "unavailable",
                 slots=listener["slots"] if listener else 0,observed=listener["observed"] if listener else None,
-                context=4096,source_digest=(inventory["source"] or {}).get("digest")))
+                context=context,source_digest=(inventory["source"] or {}).get("digest")))
     return rows or [candidate(body,actor,"local","Local text",None,body.max_output,
                               "No approved local deployment for this workspace")]
 
@@ -303,6 +308,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                 result=await rpc(upstream,headers,"submit_intelligence_route",{
                     "p_workspace":workspace,"p_id":str(body.id),"p_prompt":selected["prompt"],
                     "p_maximum":selected["max_output"],"p_model":selected["model"],
+                    "p_context":selected["context"] if selected["provider"]=="local" else None,
                     "p_route":selected.get("deployment"),"p_binding":selected.get("binding"),
                     "p_evidence":selected.get("evidence"),"p_decision":body.decision,
                     "p_source":str(body.source_id) if body.source_id else None,

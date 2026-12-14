@@ -22,7 +22,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_text_capacity"}
+    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity"}
 
 
 class LocalWorkerStore(WorkerStore):
@@ -38,13 +38,14 @@ class LocalWorkerStore(WorkerStore):
             raise WorkerUnavailable("Registered local claim only")
         try:
             route,workspaces=eligible_deployment_routes()
-            if await self.listener.health()!="ready":
+            context=await self.listener.listener_context()
+            if context is None:
                 raise WorkerUnavailable("Registered listener unavailable")
         except (ValueError,OSError,KeyError,RecursionError):
             raise WorkerUnavailable("Registered deployment unavailable") from None
-        job=await self._job("claim_text_capacity",{
+        job=await self._job("claim_profiled_text_capacity",{
             "p_worker":str(worker),"p_lease_seconds":lease_seconds,
-            "p_route":route.model_dump(mode="json"),"p_workspaces":workspaces,
+            "p_route":route.model_dump(mode="json"),"p_workspaces":workspaces,"p_context":context,
             "p_slots":2 if route.engine=="llama.cpp" and os.getenv("THINKFRAME_LOCAL_INFERENCE_SLOTS")=="2" else 1})
         if job and (job.state!="running" or job.kind!="local_chat" or str(job.workspace_id) not in workspaces
                     or job.fence<1 or not 1<=job.attempt<=job.max_attempts or job.effect_started

@@ -58,7 +58,7 @@ def model_token():
 async def require_listener(client, alias, key):
     """Confirm the registered alias before sending any workspace text."""
     if alias == MODEL:
-        return
+        return 4096
     engine = os.getenv("THINKFRAME_LOCAL_ENGINE")
     endpoint = "/v1/models" if engine == "llama.cpp" else "/health"
     async with asyncio.timeout(3), client.stream("GET",endpoint,headers={
@@ -79,6 +79,12 @@ async def require_listener(client, alias, key):
         matched = data.get("status")=="ok" and data.get("model")==alias
     if not matched:
         raise LocalUnavailable("LOCAL_PROFILE_UNAVAILABLE")
+    # llama-server runs with at most 4096 tokens per slot. Limit this by
+    # training context as well. Transformers reports the loaded engine limit.
+    context=entries[0].get("meta",{}).get("n_ctx_train") if engine=="llama.cpp" else data.get("context")
+    if type(context) is not int or context<128:
+        raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
+    return min(context,4096)
 
 
 class LocalInference:
@@ -89,28 +95,33 @@ class LocalInference:
     async def health(self) -> Literal["disabled","ready","unavailable"]:
         if not enabled():
             return "disabled"
+        return "ready" if await self.listener_context() else "unavailable"
+
+    async def listener_context(self) -> int | None:
+        if not enabled():
+            return None
         try:
             alias=wire_model()
             key=model_token()
             async with asyncio.timeout(3),httpx.AsyncClient(
                 base_url=ORIGIN,trust_env=False,follow_redirects=False,timeout=2) as client:
-                await require_listener(client,alias,key)
+                context=await require_listener(client,alias,key)
                 async with client.stream("GET","/health",headers={
                     "Authorization":"Bearer "+key,"Accept-Encoding":"identity",
                 }) as response:
                     if response.status_code!=200:
-                        return "unavailable"
+                        return None
                     raw=bytearray()
                     async for chunk in response.aiter_bytes():
                         if len(raw)+len(chunk)>4096:
-                            return "unavailable"
+                            return None
                         raw.extend(chunk)
                 result=json.loads(raw)
                 if isinstance(result,dict) and result.get("status")=="ok" and result.get("model",alias)==alias:
-                    return "ready"
+                    return context
         except (LocalUnavailable,TimeoutError,httpx.HTTPError,ValueError,TypeError,KeyError,AttributeError,RecursionError):
             pass
-        return "unavailable"
+        return None
 
     async def execute(self, request: LocalChatRequest, *, expected_route: ModelRoute | None = None, reauthorize=None):
         if not enabled():
@@ -132,7 +143,9 @@ class LocalInference:
             async with asyncio.timeout(60), self.capacity, httpx.AsyncClient(
                 base_url=ORIGIN, trust_env=False, follow_redirects=False,
                 timeout=httpx.Timeout(60, connect=2)) as client:
-                await require_listener(client,alias,key)
+                context=await require_listener(client,alias,key)
+                if request.max_output_tokens>=context:
+                    raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
                 if reauthorize is not None:
                     await reauthorize()
                 if active_route(request.workspace_id,request.max_output_tokens)!=route:
@@ -162,7 +175,7 @@ class LocalInference:
                     raise ValueError
                 if type(usage["completion_tokens"]) is not int or not 1 <= usage["completion_tokens"] <= request.max_output_tokens:
                     raise ValueError
-                if type(usage["prompt_tokens"]) is not int or usage["prompt_tokens"] + usage["completion_tokens"] > 4096:
+                if type(usage["prompt_tokens"]) is not int or usage["prompt_tokens"] + usage["completion_tokens"] > context:
                     raise ValueError
                 return LocalChatResult(text=message["content"], finish_reason=choice["finish_reason"],
                     prompt_tokens=usage["prompt_tokens"], completion_tokens=usage["completion_tokens"])
