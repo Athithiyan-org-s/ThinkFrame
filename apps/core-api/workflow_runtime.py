@@ -177,6 +177,7 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                 raise JobFailure("WORKFLOW_INPUT_LIMIT")
             if node.tool=="knowledge_search":
                 try:
+                    await authorize(job.workspace_id)
                     payload=json.loads(raw)
                     data=json.loads(await rpc("search_bound_knowledge",{
                         **binding,"p_query":payload["query"]}))
