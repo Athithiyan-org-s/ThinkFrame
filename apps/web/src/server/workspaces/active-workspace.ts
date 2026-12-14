@@ -20,8 +20,7 @@ export async function getActiveWorkspaceId() {
   );
   if (python) {
     if (python.status === 401) redirect('/login');
-    if (python.status !== 200)
-      throw new Error('Active workspace unavailable');
+    if (python.status !== 200) throw new Error('Active workspace unavailable');
     return python.activeWorkspaceId;
   }
   if (requested) {

@@ -42,12 +42,20 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const coreUrl = process.env.PYTHON_CORE_URL;
   if (coreUrl && process.env.PYTHON_CORE_WRITES_ENABLED === 'true') {
-    const { data: { session }, error } = await s.auth.getSession();
+    const {
+      data: { session },
+      error,
+    } = await s.auth.getSession();
     if (error || !session || session.user.id !== user.id)
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const input = await readMutationBody(request);
     if (!input.ok) return input.response;
-    return updatePythonProfile(coreUrl, user.id, session.access_token, input.body);
+    return updatePythonProfile(
+      coreUrl,
+      user.id,
+      session.access_token,
+      input.body,
+    );
   }
   if (pythonPrimary()) return pythonUnavailable();
   const b = await request.json().catch(() => null);

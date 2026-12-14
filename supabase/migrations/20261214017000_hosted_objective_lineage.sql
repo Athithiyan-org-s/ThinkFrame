@@ -79,7 +79,7 @@ create function private.submit_confirmed_gemini_child_impl(p_root uuid,p_id uuid
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); base private.gemini_chat_runs%rowtype; root_job private.durable_jobs%rowtype;
   root_payload jsonb; payload jsonb; n text; maximum integer; support_limit integer; source_item jsonb;
-  source_id uuid; source_task text; refs uuid[]:='{}'::uuid[]; d private.objective_dispatches%rowtype;
+  source_id uuid; source_task text; refs uuid[]:='{}'::uuid[]; existing_dispatch private.objective_dispatches%rowtype;
   reserved integer; support_reserved integer; result jsonb; child_count integer;
 begin
   if actor is null or not private.job_actor_allowed(p_workspace,actor) or p_consent is distinct from true
@@ -137,10 +137,11 @@ begin
   if not (array_remove(refs,p_root) @> p_sources and p_sources @> array_remove(refs,p_root)) then
     raise exception 'Dependency set changed' using errcode='23505';
   end if;
-  select * into d from private.objective_dispatches where root=p_root and child=p_id;
+  select * into existing_dispatch from private.objective_dispatches where root=p_root and child=p_id;
   if found then
-    if d.consent_digest is distinct from p_digest or d.node is distinct from n or d.max_output is distinct from p_max_output
-       or d.sources is distinct from p_sources or not exists(select 1 from private.gemini_chat_runs
+    if existing_dispatch.consent_digest is distinct from p_digest or existing_dispatch.node is distinct from n
+       or existing_dispatch.max_output is distinct from p_max_output or existing_dispatch.sources is distinct from p_sources
+       or not exists(select 1 from private.gemini_chat_runs
           where id=p_id and prompt=p_prompt and expires_at>clock_timestamp()) then
       raise exception 'Child already consumed or forgotten' using errcode='23505';
     end if;
@@ -214,7 +215,7 @@ begin
           for share of q,r;
         if not found or source.value->>'answer_state' is distinct from 'available' then return 'CONTEXT_REVOKED'; end if;
       end loop;
-    elsif exists(select 1 from private.objective_dispatches where child=p_id) then
+    elsif exists(select 1 from private.objective_dispatches d where d.child=p_id) then
       -- No trusted lineage for an old mapped child. Never infer a new grant.
       return 'CONTEXT_REVOKED';
     end if;

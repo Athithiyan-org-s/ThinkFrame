@@ -504,7 +504,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         documents = rows(await command(session, '/v1/knowledge', workspace, 'documents'))
         ingests = rows(await command(session, '/v1/knowledge', workspace, 'ingests'))
         memories = rows(await command(session, '/v1/knowledge', workspace, 'memories'))
-        filing = rows(await command(session,'/v1/knowledge',workspace,'filing'))
+        filing = rows(await command(session, '/v1/knowledge', workspace, 'filing')) if documents else []
         folders = {uid(item.get('document_id'),upstream=True):item['collection'] for item in filing}
         if len(folders)!=len(filing):
             bad_core()
@@ -579,7 +579,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         elif operation == 'remember':
             exact(values, 'content', 'visibility', 'days')
             uid(await command(session, '/v1/knowledge', workspace, operation, content=text(values['content'], 1024), visibility=choice(values['visibility'], ('private', 'workspace')), retention_days=integer(values['days'], 1, 90)), upstream=True)
-        else:
+        elif operation in ('forget_document', 'forget_memory'):
             exact(values, 'id', 'confirm')
             if values['confirm'] != 'yes':
                 invalid()

@@ -2,7 +2,6 @@
 
 Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATION.md) explains each commit.
 
-
 ## b689f86 Bind saved objectives to visible document revisions and memory digests at worker authorization
 
 - `apps/core-api/local_api.py`
@@ -225,7 +224,6 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `apps/web/src/server/ai/github-profile.ts`
 - `compose.github-profile.yaml`
 - `supabase/migrations/20261213113000_github_profile_sync.sql`
-
 
 # Implementation after 967fa29
 
@@ -1320,7 +1318,6 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `infra/terraform/local/delivery.tf`
 - `infra/terraform/local/research.tf`
 
- 
 ## 911f558 Implement one-use snapshot-fenced ORCID public works pagination
 
 - `apps/core-api/orcid_profile.py`
@@ -1346,7 +1343,6 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/android/app/src/main/java/com/thinkframe/mobile/ResearcherWorks.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
 
- 
 ## 9147199 Extend hosted adaptive delegation to a bounded third specialist
 
 - `apps/core-api/gemini_objective.py`
@@ -1387,7 +1383,6 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 
 - `infra/terraform/local/README.md`
 
- 
 ## e19a078 Fail closed on malformed objective dependency arrays
 
 - `supabase/migrations/20261214013000_gemini_objective_plans.sql`
@@ -1706,6 +1701,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `services/model-training/README.md`
 
 ## 4696705 feat(routing): bind scoped capability previews and reviewed handoffs to fenced objective queues
+
 - `apps/core-api/Dockerfile`
 - `apps/core-api/gemini_chat_worker.py`
 - `apps/core-api/grpc_bridge.py`
@@ -1717,6 +1713,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214034000_route_decisions.sql`
 
 ## b4422bd feat(clients): review objective routes, resource limits and exact evidence transfers across clients
+
 - `apps/core-api/web_ai.py`
 - `apps/web/src/app/api/ai/routes/route.ts`
 - `apps/web/src/app/app/[module]/page.tsx`
@@ -1730,6 +1727,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/desktop/index.html`
 
 ## daa1ca5 feat(media): fence private neural generation with pinned offline models and atomic artifact receipts
+
 - `apps/core-api/Dockerfile`
 - `apps/core-api/Dockerfile.public-web`
 - `apps/core-api/durable_worker.py`
@@ -1751,6 +1749,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214035000_neural_media.sql`
 
 ## ec49f8c feat(media): manage approved generation jobs, private previews and exports across clients
+
 - `apps/core-api/web_media.py`
 - `apps/web/src/components/app-shell/media-editor.tsx`
 - `apps/web/src/components/app-shell/neural-panel.tsx`
@@ -1764,6 +1763,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/apple/Sources/NeuralMedia.swift`
 
 ## df34066 feat(compute): place text and generation jobs using live scoped devices and lease-backed slots
+
 - `apps/core-api/hybrid_routes.py`
 - `apps/core-api/local_api.py`
 - `apps/core-api/local_run_worker.py`
@@ -1774,18 +1774,21 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214036000_compute_capacity.sql`
 
 ## 6de303a feat(gemini): require live credential-bound route evidence and recheck lineage at dispatch
+
 - `apps/core-api/gemini_chat_worker.py`
 - `apps/core-api/hybrid_routes.py`
 - `apps/core-api/offline_api.py`
 - `supabase/migrations/20261214037000_route_readiness.sql`
 
 ## 911895f feat(infra): wire isolated neural workers into Terraform and the operator dashboard
+
 - `apps/core-api/ops_dashboard.py`
 - `infra/terraform/local/main.tf`
 - `infra/terraform/local/neural.tf`
 - `infra/terraform/local/variables.tf`
 
 ## 97d9870 feat(billing): add revisioned seat plans and non-collectible usage invoices with owner review
+
 - `apps/core-api/Dockerfile`
 - `apps/core-api/billing.py`
 - `apps/core-api/grpc_bridge.py`
@@ -1796,6 +1799,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214038000_workspace_billing.sql`
 
 ## 2190780 feat(admin): review seat terms and manage internal invoices on web and native clients
+
 - `apps/core-api/web_ai.py`
 - `apps/web/src/app/api/ai/billing/route.ts`
 - `apps/web/src/components/app-shell/billing-panel.tsx`
@@ -1808,23 +1812,27 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/apple/Sources/NativeAPI.swift`
 
 ## 3bf3f1d feat(marketplace): track scoped installs and protect private edits during template upgrades
+
 - `apps/core-api/library_api.py`
 - `apps/core-api/offline_api.py`
 - `supabase/migrations/20261214039000_template_installations.sql`
 
 ## ec88c53 feat(web): search workspace templates and review tracked installation changes
+
 - `apps/core-api/web_library.py`
 - `apps/web/src/app/api/ai/library/route.ts`
 - `apps/web/src/components/app-shell/installations.tsx`
 - `apps/web/src/components/app-shell/project-library.tsx`
 
 ## 42d2448 feat(native): review template permissions and installation history on Apple and Android
+
 - `native/android/app/src/main/java/com/thinkframe/mobile/Installations.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/Templates.kt`
 - `native/apple/Sources/Installations.swift`
 - `native/apple/Sources/Templates.swift`
 
 ## 8c73b09 feat(knowledge): isolate Office parsing and extract reviewed embedded images and mixed PDF text
+
 - `apps/core-api/knowledge_api.py`
 - `apps/core-api/knowledge_ingestion.py`
 - `apps/core-api/public_web_assets/import-document.js`
@@ -1841,24 +1849,29 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `services/pdf-preview/main.rs`
 
 ## 6cb16a2 Restore aggregate cap expressions and stage first replay without modifying historical SQL
+
 - `scripts/stage_migrations.py`
 - `supabase/migrations/20261214040000_hosted_budget_repair.sql`
 
 ## f6014d0 Bind reviewed model handoffs to a shared root with immutable token allocations and ancestry checks
+
 - `apps/core-api/hybrid_routes.py`
 - `supabase/migrations/20261214041000_shared_route_roots.sql`
 
 ## 343e95b Show shared allocations and chain reviewed evidence on web and native clients
+
 - `apps/core-api/web_ai.py`
 - `apps/web/src/components/app-shell/route-chooser.tsx`
 - `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
 - `native/apple/Sources/ObjectiveRouting.swift`
 
 ## 43f2c30 Repair the retained WAV and AIFF admission expression in the offline migration chain
+
 - `scripts/stage_migrations.py`
 - `supabase/migrations/20261214042000_private_formats_repair.sql`
 
 ## 1cdc38c Run scoped BLIP visual questions over private uploads and sampled MP4 frames in the offline worker
+
 - `apps/core-api/hybrid_routes.py`
 - `apps/core-api/neural_media.py`
 - `apps/core-api/neural_worker.py`
@@ -1866,6 +1879,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214043000_private_vision.sql`
 
 ## 0aa21ad Select private media versions and read or export visual evidence across clients
+
 - `apps/core-api/offline_api.py`
 - `apps/core-api/web_media.py`
 - `apps/web/src/components/app-shell/neural-panel.tsx`
@@ -1874,6 +1888,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/apple/Sources/NeuralMedia.swift`
 
 ## 9816a93 Stop linked route branches and reauthorize retained evidence at specialist dispatch
+
 - `apps/core-api/hybrid_routes.py`
 - `apps/core-api/offline_api.py`
 - `apps/core-api/web_ai.py`
@@ -1883,6 +1898,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214044000_route_stop.sql`
 
 ## e7badf8 Bind optional Terraform GPU services and training resumes to approved physical devices
+
 - `compose.neural-cuda.yaml`
 - `infra/terraform/local/README.md`
 - `infra/terraform/local/accelerators.tf`
@@ -1892,6 +1908,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `services/model-training/train.py`
 
 ## 1c708ec Account for retained CPU and CUDA lease intervals across worker fences in capacity reports
+
 - `apps/core-api/usage.py`
 - `apps/core-api/web_ai.py`
 - `apps/web/src/components/app-shell/execution-budget.tsx`
@@ -1901,6 +1918,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214045000_compute_occupancy.sql`
 
 ## 7f2fbae Release reviewed workflow occurrences through the existing time-bounded local and Gemini queues
+
 - `apps/core-api/hybrid_routes.py`
 - `apps/core-api/web_ai.py`
 - `apps/web/src/components/app-shell/route-chooser.tsx`
@@ -1909,28 +1927,33 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214046000_scheduled_route_release.sql`
 
 ## e12a743 Add Rust-owned desktop Auth rotation, OS keyring opt-in and caller-scoped HTTPS requests
+
 - `native/desktop/src-tauri/Cargo.toml`
 - `native/desktop/src-tauri/src/main.rs`
 - `native/desktop/src-tauri/src/session.rs`
 
 ## 80d98fb Connect native desktop workspace controls to reviewed routes, Chat, tools, private media and administration
+
 - `native/desktop/index.html`
 - `native/desktop/src/main.ts`
 - `native/desktop/src/style.css`
 - `native/desktop/src/workspace.ts`
 
 ## 3c3228a Manage schedules, sync decisions, enterprise policies and activity alerts from Tauri
+
 - `native/desktop/index.html`
 - `native/desktop/src-tauri/src/main.rs`
 - `native/desktop/src-tauri/src/session.rs`
 - `native/desktop/src/workspace.ts`
 
 ## dce16c1 Stream caller-bound desktop run snapshots and review exact hosted specialist requests
+
 - `native/desktop/src-tauri/src/main.rs`
 - `native/desktop/src-tauri/src/session.rs`
 - `native/desktop/src/workspace.ts`
 
 ## ad9c38d Manage workspace membership and scoped role changes on desktop, Apple and Android clients
+
 - `native/android/app/src/main/java/com/thinkframe/mobile/Administration.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
 - `native/apple/Sources/Administration.swift`
@@ -1939,31 +1962,37 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/desktop/src/workspace.ts`
 
 ## a19c030 Preview exact Gemini thread transfers and fence reviewed turns against credential and source changes
+
 - `apps/core-api/gemini_chat_api.py`
 - `apps/core-api/gemini_chat_contracts.py`
 - `apps/core-api/offline_api.py`
 - `supabase/migrations/20261214047000_reviewed_turns.sql`
 
 ## f4c0495 Review serialized chat excerpts and connection identity in both web clients
+
 - `apps/core-api/web_ai.py`
 - `apps/web/src/app/api/ai/gemini-chat/route.ts`
 - `apps/web/src/components/app-shell/gemini-workspace.tsx`
 - `apps/web/src/lib/gemini-chat.ts`
 
 ## 4d306cf Require a scoped chat turn preview before Apple and Android follow-ups
+
 - `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
 - `native/apple/Sources/GeminiView.swift`
 - `native/apple/Sources/NativeAPI.swift`
 
 ## f03baca Manage Gemini threads and compare independently released answers in Tauri
+
 - `native/desktop/index.html`
 - `native/desktop/src/workspace.ts`
 
 ## 948d8c5 Disambiguate retained Gemini rows at bounded queue admission
+
 - `supabase/migrations/20261214048000_gemini_queue_scope.sql`
 
 ## d273645 Bind registered local route review and lease admission to loaded context limits
+
 - `apps/core-api/hybrid_routes.py`
 - `apps/core-api/local_inference.py`
 - `apps/core-api/local_run_worker.py`
@@ -1971,11 +2000,13 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214049000_loaded_model_context.sql`
 
 ## f379bb6 Join released sibling branches locally with transitive source and revision guards
+
 - `apps/core-api/hybrid_routes.py`
 - `apps/core-api/offline_api.py`
 - `supabase/migrations/20261214050000_route_fan_in.sql`
 
 ## cac3d71 Offer local sibling synthesis and explicit excerpt review on all route choosers
+
 - `apps/core-api/web_ai.py`
 - `apps/web/src/components/app-shell/route-chooser.tsx`
 - `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
@@ -1983,10 +2014,12 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/desktop/src/workspace.ts`
 
 ## 0320f6e Apply loaded model limits to streaming usage and disable implicit GGUF context shifts
+
 - `apps/core-api/local_token_stream.py`
 - `services/local-inference/entrypoint.sh`
 
 ## 5449a96 Stage digest-reviewed GGUF and Transformers registration, scope reduction and retirement
+
 - `apps/core-api/local_registry.py`
 - `compose.model-registry.yaml`
 - `services/model-training/Dockerfile.promotion`
@@ -1994,6 +2027,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `services/model-training/select_bundle.py`
 
 ## 473eb3b Process private images, audio and clips offline and support reviewed image-to-image diffusion
+
 - `apps/core-api/hybrid_routes.py`
 - `apps/core-api/neural_media.py`
 - `apps/core-api/neural_worker.py`
@@ -2003,6 +2037,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214051000_private_media_transforms.sql`
 
 ## c896eef Select compatible private media and offline operations in web and native clients
+
 - `apps/core-api/web_media.py`
 - `apps/web/src/components/app-shell/neural-panel.tsx`
 - `apps/web/src/lib/workflows.ts`
@@ -2011,6 +2046,7 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/desktop/src/workspace.ts`
 
 ## 634a518 Bind input digests to private media receipts and search retained visual answers without a shadow index
+
 - `apps/core-api/neural_media.py`
 - `apps/core-api/neural_worker.py`
 - `apps/core-api/offline_api.py`
@@ -2021,45 +2057,43 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214052000_media_provenance.sql`
 
 ## d1f0d19 Expose reviewed input provenance, media search and local playback in native workspaces
+
 - `apps/core-api/neural_media.py`
 - `native/android/app/src/main/java/com/thinkframe/mobile/NeuralMedia.kt`
 - `native/apple/Sources/NeuralMedia.swift`
 - `native/desktop/src/workspace.ts`
 
-
 ## Operator alert severity and bounded local notification integration
+
 - apps/core-api/ops_dashboard.py — severity-bearing queue, lease, specialist, Gemini ambiguity and exporter alerts; explicit operator actions; deduplicated lifecycle transitions; bounded 64-event history; five-minute per-alert local journal cooldown with immediate clear notifications; authenticated severity/action API projection; reserved-versus-occupied resource labels.
 - supabase/migrations/20261214053000_worker_pressure.sql — existing aggregate pressure contract consumed by the dashboard; no migration change in this increment.
 - Runtime provider credential/quota readiness and physical utilization are deliberately not inferred where the source contract does not provide those measurements.
 
-
 ## Tauri inline playback of verified private video results
+
 - `native/desktop/src/workspace.ts` — renders verified MP4 receipts with an inline controls-enabled video player using a temporary object URL; revokes media resources when the result panel closes or is removed.
 
-
 ## Media implementation refinements after the composite route commit
+
 - The optional caption payload is nested under the exact source-bound video input envelope; the worker publishes the separate caption digest through the existing fenced receipt boundary.
 - The neural worker health wire contract remains backward compatible; the generator only advertises video-understanding when the pinned CPU speech socket identity matches, and rechecks that identity before transcription.
 - The offline neural registry explicitly accepts the video-understanding family. The output includes a bounded sampled visual evidence summary; it is not full temporal reasoning.
 - Offline decoding uses the pinned `imageio-ffmpeg==0.5.1` package. Subtitle cue intervals are clipped to the supported twenty-second window.
 
-
 ## Loaded-runtime context enforcement
+
 - `apps/core-api/local_inference.py` — typed runtime profile, authenticated capacity discovery, exact template input reservation and pinned calls.
 - `apps/core-api/local_token_stream.py` — same profile and reservation, authorization after waiting for capacity, pinned adaptive synthesis.
 - `services/model-training/serve.py` — loaded context metadata and non-generating input count endpoint.
 - `apps/core-api/local_agent.py` — model context-aware planning and evidence budgeting without trimming the original objective.
 
-
 ## Registered loaded-context binding · 2026-12-14
 
 Source commits `70f394e65e859d59349e7ad1b50cdfd28a8c04db` and `419816f078cddd2efcd8638647b165eef3cbadac`. AAI-03/04/05/07/08/09. Runtime profiles and exact input reservations extend the existing 49000 registry. Forward migration 20261214055000_context_profile_binding.sql is prepared. Updated local_run_worker.py, specialist_worker.py, hybrid_routes.py and all five route previews, including Next.js, Python web, desktop, SwiftUI and Compose. No validation or activation performed. The original remote head did not contain migration 54000 or the documented composite-media code; the missing media source is not complete. Existing 4,096 platform ceiling remains.
 
-
 ## Private media restoration and timed captions · 2026-12-14
 
 Source commits `6f26e1b3fd13d24f61368e4868a1fc3295f06b19` and `d18e09275fa6303865586cc6bf1e28f1e622662b` supersede the earlier missing-media checkpoint. The existing 54000 migration name is now present on the remote integration branch; 56000 extends its source-bound ledger with SRT/VTT artifacts. Approved workspace-bound BLIP plus CPU speech routes combine bounded sampled-frame evidence, local transcription and optional private subtitle sidecars. Independent source versions and digests fence publication. Supported private media now includes FLAC, Ogg, M4A and Matroska, in addition to the earlier formats. Fixed offline audio presets add denoise, speech filtering, leading-silence removal and a three-second clip. The existing imageio-ffmpeg 0.6.0 pin is retained for the neural image and added to speech inference; no unapproved models were downloaded. Caption-only routes use a registered CPU recognizer's emitted CTC word offsets and actual convolutional stride, group bounded monotonic cues, and fail closed when offsets are unavailable. These are decoded-audio-relative timings, not verified dialogue or a guarantee of alignment to every container's video timeline. The five clients can select caption sidecars and preview/export receipt-verified SRT/VTT artifacts; source and output remain private with the existing expiry and erasure controls. Phases 16, 17 and 20, AAI-06/07/08 and S2/S6/S7 remain In Progress. No runtime validation, tests, CI inspection, hosted migration, deployment or activation performed. Next: automatic reviewed mixed-model graph scheduling; full timeline/long-file media processing and hardware/runtime acceptance remain open.
-
 
 ## Reviewed mixed-model objective graph · 2026-12-14
 
@@ -2070,7 +2104,6 @@ Source commit `0ce19ac7ccac26993da8a8f160b45282b7a9b45f` and prepared migration 
 Implementation-only source increments: `6a9f72c01067cd7b6eb9f17bae3978e41f8a7aef` adds forward migration `20261214058000_provider_readiness_metrics.sql` and extends Gemini worker/pressure observations and the private operations dashboard with current credential and worker binding, independent account/free-model/billing/health evidence, and provider/model/user/workspace request and token window headroom. Absent, stale or incomplete evidence is unavailable; metrics do not authorize or dispatch inference. `18df720869accdfab83825b10b942e51bcf409b2` adds the optional authenticated loopback host exporter (8067) for measured CPU activity, memory and visible NVIDIA device utilization/VRAM, with no tenant or device UUID labels. The systemd service requires operator-configured credentials, host driver access and explicit activation; select `hardware` in the operations dashboard worker list. Measured values are distinct from allocation reservations.
 
 `473212705b4ebd15a573fbdf716b774a1cfb22dd` adds decoder-observed frame presentation timestamps and bounded ordered visual samples, optional real tokenizer language metadata, and audio PTS association only when the resampled PCM clock and contiguous decoded sample count are verified. Subtitle sidecar alignment remains explicitly unverified; repeated sampled answers are not continuous scene recognition. Existing source, output, speech deployment and processor digests, 4 MiB input/20-second audio limits, private receipts and cancellation boundaries remain. Re-registration of the changed approved codec artifact is required for activation; no model or service was activated. Caption revision editing, broader mixed graph scheduling/recovery, complete compute/governance accounting and other outstanding phase source work remain open. No validation, migration replay, CI inspection, deployment or hosted calls were performed.
-
 
 ## Exact loaded-tokenizer route preview · 2026-12-14
 

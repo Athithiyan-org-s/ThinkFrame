@@ -82,19 +82,19 @@ optimization. Existing Supabase Auth, RLS, Storage and Realtime remain in place.
 
 ## 3. Building blocks
 
-| Component | Responsibility | Required technology |
-| --- | --- | --- |
-| Objective intake | Authenticate, validate scope, persist objective and constraints | Python/FastAPI/Pydantic |
-| Master orchestrator | Assess, plan, select, delegate, monitor, revise, finish | Python custom engine and agent SDK |
-| Capability registry | Versioned role templates, tool scopes, model capabilities | Python/PostgreSQL |
-| Plan validator | Schema, bounded graph, capabilities, budget, policy | Python/Pydantic |
-| Multi-agent scheduler | Fan-out/fan-in, dependencies and bounded revisions | Python/LangGraph |
-| Execution workers | Leases, fenced commits, cancellation, restart recovery | Python/Go, Redis, PostgreSQL |
-| Model gateway | Caller-owned credential, eligibility, atomic quota reservation | Python/Gemini BYOK |
-| Memory and evidence | Scoped retrieval, source references, durable artifacts | Supabase/pgvector/Storage |
-| Tool boundary | Authorization, approvals, isolated execution | Python policy/Rust sandbox |
-| Quality and synthesis | Acceptance criteria, evidence checks, unified response | Python, governed model gateway |
-| Activity delivery | Redacted execution events, reconnect, cancel, approvals | HTTPS/SSE or Realtime |
+| Component             | Responsibility                                                  | Required technology                |
+| --------------------- | --------------------------------------------------------------- | ---------------------------------- |
+| Objective intake      | Authenticate, validate scope, persist objective and constraints | Python/FastAPI/Pydantic            |
+| Master orchestrator   | Assess, plan, select, delegate, monitor, revise, finish         | Python custom engine and agent SDK |
+| Capability registry   | Versioned role templates, tool scopes, model capabilities       | Python/PostgreSQL                  |
+| Plan validator        | Schema, bounded graph, capabilities, budget, policy             | Python/Pydantic                    |
+| Multi-agent scheduler | Fan-out/fan-in, dependencies and bounded revisions              | Python/LangGraph                   |
+| Execution workers     | Leases, fenced commits, cancellation, restart recovery          | Python/Go, Redis, PostgreSQL       |
+| Model gateway         | Caller-owned credential, eligibility, atomic quota reservation  | Python/Gemini BYOK                 |
+| Memory and evidence   | Scoped retrieval, source references, durable artifacts          | Supabase/pgvector/Storage          |
+| Tool boundary         | Authorization, approvals, isolated execution                    | Python policy/Rust sandbox         |
+| Quality and synthesis | Acceptance criteria, evidence checks, unified response          | Python, governed model gateway     |
+| Activity delivery     | Redacted execution events, reconnect, cancel, approvals         | HTTPS/SSE or Realtime              |
 
 Orchestrator, planner, verifier and synthesizer are responsibilities, not
 mandatory additional inference agents for every request. A logical agent is
@@ -289,7 +289,6 @@ Knowledge retrieval uses the actor session and optional personal filing filter. 
 
 The private retrieval query applies RLS, personal collection membership when selected, ownership, visibility and expiry before ranking. Distinct documents contribute their highest-ranked excerpt first. The shared serialized budget then limits the evidence shown for consent. Artifact delivery uses a different authorization path. A model cannot request, approve or release a transfer on the user's behalf.
 
- 
 ### Hosted objective plan persistence
 
 When enabled after migration acceptance, the Python objective reader stores the validated manifest and bounded specialist graph in a private PostgreSQL plan ledger. Every adaptive revision is optimistic and bound to the root job, caller, workspace and manifest digest. This ledger stores plan metadata only; `durable_jobs` remains the sole execution and claim authority. It does not change the serialized hosted admission, per-child consent, quota or receipt rules. The feature flag remains off until the forward migration is applied and accepted.
@@ -321,7 +320,6 @@ Phases 06, 09, 13, 17 and 20, AAI-03/04/05/06/07/08 and S2/S5/S6/S7 now include 
 ### Private media operations
 
 Phases 12, 16, 17 and 20, AAI-06/07/08 and S2/S6/S7 include scoped offline processing, source receipts and retained visual answer search in five clients. [Source records and open work](../migration/INTEGRATION_IMPLEMENTATION.md#private-processing-checkpoint). No runtime acceptance recorded.
-
 
 ## Registered loaded-context binding · 2026-12-14
 

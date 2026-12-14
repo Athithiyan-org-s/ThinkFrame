@@ -68,7 +68,11 @@ export async function GET(request: Request) {
       return response;
     }
     if (pythonPrimary())
-      return error('NOT_FOUND', 'Legacy catalog is disabled in Python-primary mode.', 404);
+      return error(
+        'NOT_FOUND',
+        'Legacy catalog is disabled in Python-primary mode.',
+        404,
+      );
     const { data, error: membershipError } = await supabase
       .from('workspace_members')
       .select('workspace_id')

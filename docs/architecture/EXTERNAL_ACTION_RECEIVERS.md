@@ -3,10 +3,10 @@
 This source extension reuses the artifact approval ledger, not the Rust pure-tool
 sandbox or an agent-controlled HTTP client. Supported actions:
 
-| Action | Fixed HTTPS POST path | Reference receiver effect |
-| --- | --- | --- |
-| deliver_artifact_v1 | /thinkframe/artifacts | Existing artifact receiver protocol |
-| create_work_item_v1 | /thinkframe/work-items | Create one open work item with the approved saved text |
+| Action                   | Fixed HTTPS POST path      | Reference receiver effect                               |
+| ------------------------ | -------------------------- | ------------------------------------------------------- |
+| deliver_artifact_v1      | /thinkframe/artifacts      | Existing artifact receiver protocol                     |
+| create_work_item_v1      | /thinkframe/work-items     | Create one open work item with the approved saved text  |
 | publish_review_notice_v1 | /thinkframe/review-notices | Publish one unread notice in the private receiver inbox |
 
 No action is automatically enabled. No arbitrary URL, header, credentials,

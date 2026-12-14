@@ -1,6 +1,9 @@
 // Retained scheduler URLs; discovery and publication are Python-owned.
 import 'server-only';
-import { directAiCatalogSchema, type DirectProviderId } from '@ai-platform/contracts';
+import {
+  directAiCatalogSchema,
+  type DirectProviderId,
+} from '@ai-platform/contracts';
 import { jsonError, jsonSuccess } from '@ai-platform/shared';
 import { z } from 'zod';
 import { privateCoreOrigin } from './python-core';
@@ -76,8 +79,8 @@ export async function runPythonCatalogMaintenance(
       (!('models' in value.data) ||
         value.data.providerId !== provider ||
         value.data.totalDiscovered !== value.data.models.length ||
-        new Set(value.data.models.map((model) => model.providerModelId)).size !==
-          value.data.totalDiscovered)
+        new Set(value.data.models.map((model) => model.providerModelId))
+          .size !== value.data.totalDiscovered)
     )
       throw new Error('Catalog identity mismatch');
     const result = jsonSuccess(value.data, { requestId });

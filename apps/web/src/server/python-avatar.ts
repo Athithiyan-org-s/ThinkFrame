@@ -9,7 +9,10 @@ import { readTransportJson } from './python-json';
 // can allocate memory; Python owns the actual image signature policy.
 export async function readAvatarMultipart(request: Request) {
   const type = request.headers.get('content-type') ?? '';
-  if (!type.toLowerCase().startsWith('multipart/form-data;') || type.length > 256)
+  if (
+    !type.toLowerCase().startsWith('multipart/form-data;') ||
+    type.length > 256
+  )
     return null;
   const reader = request.body?.getReader();
   if (!reader) return null;
@@ -29,7 +32,9 @@ export async function readAvatarMultipart(request: Request) {
       bytes.set(chunk, offset);
       offset += chunk.byteLength;
     }
-    return await new Response(bytes, { headers: { 'Content-Type': type } }).formData();
+    return await new Response(bytes, {
+      headers: { 'Content-Type': type },
+    }).formData();
   } catch {
     return null;
   } finally {
@@ -89,7 +94,9 @@ export async function mutatePythonAvatar(
       );
     if (!response.ok) {
       const parsed = failure.safeParse(value);
-      const invalidImage = z.object({ detail: z.literal('PNG/JPEG/WebP up to 2 MB only') }).safeParse(value);
+      const invalidImage = z
+        .object({ detail: z.literal('PNG/JPEG/WebP up to 2 MB only') })
+        .safeParse(value);
       if (response.status === 400 && invalidImage.success)
         return NextResponse.json(
           { error: invalidImage.data.detail },
@@ -117,9 +124,7 @@ export async function mutatePythonAvatar(
       return unknown();
     }
     const parsed =
-      method === 'POST'
-        ? uploaded.safeParse(value)
-        : removed.safeParse(value);
+      method === 'POST' ? uploaded.safeParse(value) : removed.safeParse(value);
     if (response.status !== 200 || !parsed.success) return unknown();
     if (
       'avatarPath' in parsed.data &&
@@ -136,7 +141,6 @@ export async function mutatePythonAvatar(
     return unknown();
   }
 }
-
 
 // The existing response shape is retained; ownership and signing are Python-owned.
 export async function readPythonAvatar(

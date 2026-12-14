@@ -20,19 +20,32 @@ export default async function Dashboard() {
 
   const cookieStore = await cookies();
   const selectedWorkspace = cookieStore.get('active-workspace')?.value;
-  const pythonEnabled = pythonPrimary() || process.env.PYTHON_DASHBOARD_READS_ENABLED === 'true';
+  const primary = pythonPrimary();
+  const pythonEnabled =
+    primary || process.env.PYTHON_DASHBOARD_READS_ENABLED === 'true';
   async function loadProfile() {
-    if (pythonEnabled) {
+    const origin = process.env.PYTHON_CORE_URL;
+    if (primary || origin) {
       try {
-        const origin = process.env.PYTHON_CORE_URL;
-        const { data: { session }, error } = await supabase.auth.getSession();
+        const {
+          data: { session },
+          error,
+        } = await supabase.auth.getSession();
         if (!origin || error || !session || session.user.id !== user!.id)
           return { data: null, error: true };
-        const response = await readPythonProfile(origin, user!.id, session.access_token);
+        const response = await readPythonProfile(
+          origin,
+          user!.id,
+          session.access_token,
+        );
         if (response.status !== 200) return { data: null, error: true };
-        const parsed = z.object({
-          profile: z.object({ display_name: z.string().nullable() }).nullable(),
-        }).safeParse(await response.json());
+        const parsed = z
+          .object({
+            profile: z
+              .object({ display_name: z.string().nullable() })
+              .nullable(),
+          })
+          .safeParse(await response.json());
         return parsed.success
           ? { data: parsed.data.profile, error: false }
           : { data: null, error: true };
@@ -41,7 +54,11 @@ export default async function Dashboard() {
       }
     }
     return Promise.resolve(
-      supabase.from('profiles').select('display_name').eq('user_id', user!.id).maybeSingle(),
+      supabase
+        .from('profiles')
+        .select('display_name')
+        .eq('user_id', user!.id)
+        .maybeSingle(),
     ).catch(() => ({ data: null, error: true }));
   }
   const { data: profile, error: profileError } = await loadProfile();

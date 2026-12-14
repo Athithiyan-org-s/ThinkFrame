@@ -141,7 +141,6 @@ provider entitlement remain open. Python writes remain disabled by default;
 no new executable provider, production deployment or hosted mutation is
 approved. No code or workflow changed in this documentation update.
 
-
 ## ADR-010 implementation boundary
 
 PR #87 is the functional migration branch. The earlier slices above are

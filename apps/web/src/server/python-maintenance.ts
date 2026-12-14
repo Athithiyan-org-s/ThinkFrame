@@ -102,7 +102,9 @@ export async function runPythonRecovery(request: Request, requestId: string) {
     const value = z
       .object({ data: recovery, requestId: z.literal(requestId) })
       .strict()
-      .parse(await callMaintenance(request, '/internal/ai/recovery', requestId));
+      .parse(
+        await callMaintenance(request, '/internal/ai/recovery', requestId),
+      );
     response = jsonSuccess(value.data, { requestId });
   } catch {
     // No automatic replay after a possibly committed operation.

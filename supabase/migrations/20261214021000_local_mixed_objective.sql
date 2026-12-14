@@ -108,7 +108,7 @@ begin
        or jsonb_array_length(node->'after')>2 then
       raise exception 'Invalid assignment identity' using errcode='22023';
     end if;
-    for dependency in select value from jsonb_array_elements_text(node->'after') as d(value) loop
+    for dependency in select d.value from jsonb_array_elements_text(node->'after') as d(value) loop
       if dependency is null or not dependency=any(known) or dependency=any(deps) then
         raise exception 'Invalid assignment dependency' using errcode='22023';
       end if;

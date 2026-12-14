@@ -29,6 +29,7 @@ $$;
 -- their full independently reserved bound until an exact receipt is present.
 create function private.hosted_objective_budget_snapshot(w uuid,a uuid,root_id uuid,claim_id uuid)
 returns jsonb language plpgsql volatile set search_path='' as $$
+<<budget>>
 declare
   root private.gemini_chat_runs%rowtype; r private.gemini_chat_runs%rowtype;
   parent private.durable_jobs%rowtype; j private.durable_jobs%rowtype;
@@ -63,7 +64,9 @@ begin
   support:=case when node='answer' then 0 else 3*least(256,maximum) end;
   slots:=case when node='answer' then 1 else 4 end;
   if maximum not between 1 and 512
-    or root.max_output<>case when node='answer' then maximum else least(256,maximum) end
+    or root.max_output <> (
+      case when node = 'answer' then maximum else least(256,maximum) end
+    )
     or (manifest ? 'support_budget' and manifest->'support_budget' is distinct from to_jsonb(support)) then
     return null;
   end if;
@@ -143,7 +146,7 @@ begin
     -- An existing anchor is immutable; never substitute a changed profile.
     if not exists(select 1 from private.hosted_objective_budget_anchors x where x.root_id=root.id
         and (x.root_created_at,x.manifest_digest,x.root_token_ceiling,x.input_limit,x.total_limit)=
-        (parent.created_at,digest,root_ceiling,input_limit,total_limit)) then return null; end if;
+        (parent.created_at,digest,root_ceiling,budget.input_limit,budget.total_limit)) then return null; end if;
   end if;
   return jsonb_build_object('workspace_id',w,'actor_id',a,'root_id',root.id,
     'input_limit',input_limit,'total_limit',total_limit,

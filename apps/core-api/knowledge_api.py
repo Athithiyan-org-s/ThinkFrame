@@ -216,9 +216,14 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                 elif isinstance(body,KnowledgeRemember):
                     name,shape="remember_preference",UUID
                     params.update(p_content=body.content,p_visibility=body.visibility,p_retention_days=body.retention_days)
+                elif isinstance(body, KnowledgeForget) and op == "forget_document":
+                    name, shape = "forget_knowledge_document", bool
+                    params["p_document"] = str(body.id)
+                elif isinstance(body, KnowledgeForget) and op == "forget_memory":
+                    name, shape = "forget_preference", bool
+                    params["p_memory"] = str(body.id)
                 else:
-                    name,shape=("forget_knowledge_document",bool) if op=="forget_document" else ("forget_preference",bool)
-                    params["p_document" if op=="forget_document" else "p_memory"]=str(body.id)
+                    raise HTTPException(400, "Unsupported knowledge operation")
                 data=await rpc(upstream,headers,name,params,shape)
                 if isinstance(data,list) and len(data)>(20 if op=="search" else 100):
                     raise HTTPException(502,"Invalid bounded result")

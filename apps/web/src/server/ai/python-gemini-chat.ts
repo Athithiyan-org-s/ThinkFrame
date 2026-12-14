@@ -10,5 +10,8 @@ export function geminiChatAvailable() {
 }
 
 export function geminiContextAvailable() {
-  return geminiChatAvailable() && process.env.THINKFRAME_GEMINI_CONTEXT_ENABLED === 'true';
+  return (
+    geminiChatAvailable() &&
+    process.env.THINKFRAME_GEMINI_CONTEXT_ENABLED === 'true'
+  );
 }

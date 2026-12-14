@@ -51,15 +51,25 @@
             !allowed.has(data.state) ||
             typeof data.output !== 'string' ||
             data.output.length > 131072 ||
-            (gemini && !['not_available', 'accounting_pending', 'available'].includes(data.answer_state))
+            (gemini &&
+              !['not_available', 'accounting_pending', 'available'].includes(
+                data.answer_state,
+              ))
           ) {
             throw new Error();
           }
           failures = 0;
-          status.textContent = 'State: ' + data.state +
-            (gemini && data.answer_state === 'accounting_pending' ? ' — awaiting independent cost verification' : '');
+          status.textContent =
+            'State: ' +
+            data.state +
+            (gemini && data.answer_state === 'accounting_pending'
+              ? ' — awaiting independent cost verification'
+              : '');
           output.textContent = data.output;
-          if (terminal.has(data.state) && data.answer_state !== 'accounting_pending') {
+          if (
+            terminal.has(data.state) &&
+            data.answer_state !== 'accounting_pending'
+          ) {
             stop('State: ' + data.state + '. Refresh for complete details.');
           }
         } catch {

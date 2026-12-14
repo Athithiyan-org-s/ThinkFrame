@@ -72,13 +72,19 @@ export async function PATCH(request: Request, context: Context) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const { workspaceId } = await context.params;
   if (process.env.PYTHON_WORKSPACE_MUTATIONS_ENABLED === 'true') {
-    const { data: { session }, error } = await supabase.auth.getSession();
+    const {
+      data: { session },
+      error,
+    } = await supabase.auth.getSession();
     if (error || !session || session.user.id !== user.id)
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const input = await readMutationBody(request);
     if (!input.ok) return input.response;
     return updatePythonWorkspaceSettings(
-      process.env.PYTHON_CORE_URL ?? '', session.access_token, workspaceId, input.body,
+      process.env.PYTHON_CORE_URL ?? '',
+      session.access_token,
+      workspaceId,
+      input.body,
     );
   }
   if (pythonPrimary()) return pythonUnavailable();

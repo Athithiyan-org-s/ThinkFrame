@@ -1,97 +1,319 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {neuralView,type NeuralView} from '@/lib/workflows';
+import { useEffect, useState } from 'react';
+import { neuralView, type NeuralView } from '@/lib/workflows';
 
-export default function NeuralPanel({workspace}:{workspace:string}){
-  const [view,setView]=useState<NeuralView>();
-  const [query,setQuery]=useState('');
-  const [busy,setBusy]=useState(false);
-  const [notice,setNotice]=useState('');
-  const [preview,setPreview]=useState<{url:string;mime:string;name:string;text?:string}>();
-  const [pending,setPending]=useState<string>();
-  useEffect(()=>()=>{if(preview) URL.revokeObjectURL(preview.url);},[preview]);
-  async function run(action:string,id?:string,settings?:object){
-    if(busy)return;
+export default function NeuralPanel({ workspace }: { workspace: string }) {
+  const [view, setView] = useState<NeuralView>();
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [preview, setPreview] = useState<{
+    url: string;
+    mime: string;
+    name: string;
+    text?: string;
+  }>();
+  const [pending, setPending] = useState<string>();
+  useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview.url);
+    },
+    [preview],
+  );
+  async function run(action: string, id?: string, settings?: object) {
+    if (busy) return;
     setPreview(undefined);
     setBusy(true);
     setNotice('Contacting private media worker…');
-    if(action==='submit')setPending(id);
-    try{
-      const response=await fetch('/api/ai/workflows',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({workspace_id:workspace,operation:'neural_media',action,id,consent:['submit','erase'].includes(action),...settings})});
-      if(!response.ok)throw Error();
-      const data=neuralView.parse((await response.json()).data);
-      if(data.workspace_id!==workspace)throw Error();
-      if(action==='read'){
-        const job=data.jobs[0];
-        if(!job?.data||!job.receipt||job.id!==id)throw Error();
-        const {mime}=job.receipt;
-        const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(job.data),c=>c.charCodeAt(0))],{type:mime}));
-        setPreview({url,mime,name:id+'.'+(mime==='text/plain'?'txt':mime==='application/x-subrip'?'srt':mime.split('/')[1]),
-          text:['text/plain','application/x-subrip','text/vtt'].includes(mime)?new TextDecoder().decode(Uint8Array.from(atob(job.data),c=>c.charCodeAt(0))):undefined});
+    if (action === 'submit') setPending(id);
+    try {
+      const response = await fetch('/api/ai/workflows', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspace_id: workspace,
+          operation: 'neural_media',
+          action,
+          id,
+          consent: ['submit', 'erase'].includes(action),
+          ...settings,
+        }),
+      });
+      if (!response.ok) throw Error();
+      const data = neuralView.parse((await response.json()).data);
+      if (data.workspace_id !== workspace) throw Error();
+      if (action === 'read') {
+        const job = data.jobs[0];
+        if (!job?.data || !job.receipt || job.id !== id) throw Error();
+        const { mime } = job.receipt;
+        const url = URL.createObjectURL(
+          new Blob([Uint8Array.from(atob(job.data), (c) => c.charCodeAt(0))], {
+            type: mime,
+          }),
+        );
+        setPreview({
+          url,
+          mime,
+          name:
+            id +
+            '.' +
+            (mime === 'text/plain'
+              ? 'txt'
+              : mime === 'application/x-subrip'
+                ? 'srt'
+                : mime.split('/')[1]),
+          text: ['text/plain', 'application/x-subrip', 'text/vtt'].includes(
+            mime,
+          )
+            ? new TextDecoder().decode(
+                Uint8Array.from(atob(job.data), (c) => c.charCodeAt(0)),
+              )
+            : undefined,
+        });
         setNotice('Digest checked against the private receipt.');
-      }else{
-        if(action==='submit'||action==='list')setPending(undefined);
-        setView(action==='submit'&&view?{...data,jobs:[...data.jobs,...view.jobs.filter(j=>j.id!==id)]}:data);
-        setNotice(action==='submit'?'Queued. Refresh to see the result.':'Current private jobs');
+      } else {
+        if (action === 'submit' || action === 'list') setPending(undefined);
+        setView(
+          action === 'submit' && view
+            ? {
+                ...data,
+                jobs: [...data.jobs, ...view.jobs.filter((j) => j.id !== id)],
+              }
+            : data,
+        );
+        setNotice(
+          action === 'submit'
+            ? 'Queued. Refresh to see the result.'
+            : 'Current private jobs',
+        );
       }
-    }catch{setNotice('Action unconfirmed. Refresh before submitting another request.');}
-    finally{setBusy(false);}
+    } catch {
+      setNotice(
+        'Action unconfirmed. Refresh before submitting another request.',
+      );
+    } finally {
+      setBusy(false);
+    }
   }
-  return <section><h3>Private generation and processing</h3>
-    <p>Offline generation is capability-gated. Video understanding combines sampled frames, a local audio transcript and optional SRT/VTT captions in one source-bound result when the registered CPU speech model is available. Timed SRT/VTT captions require an approved CPU speech deployment reporting CTC word offsets. Timings are relative to the decoded audio and are not verified subtitles. Private results expire within 24 hours.</p>
-    <button type="button" disabled={busy} onClick={()=>void run('list')}>Refresh models and jobs</button>
-    <form onSubmit={e=>{e.preventDefault();void run('list',undefined,{query:query.trim()})}}>
-      <label>Search retained prompts, filenames and visual answers<input type="search" value={query} required maxLength={100} onChange={e=>setQuery(e.target.value)}/></label>
-      <button disabled={busy||!query.trim()}>Find private results</button>
-    </form>
-    <p role="status">{notice} {pending}</p>
-    {view&&!view.jobs.length&&<p>No matching retained jobs.</p>}
-    {view?.deployments.map(route=><details key={route.family+route.digest}><summary>{route.family} · {route.model} · {route.revision}</summary>
-      <p style={{overflowWrap:'anywhere'}}>{route.device} · {route.memory_mib} MiB · {route.digest}</p>
-      <form onSubmit={e=>{
-        e.preventDefault();
-        const fields=new FormData(e.currentTarget);
-        void run('submit',crypto.randomUUID(),{route,source:fields.get('source')||undefined,
-          caption_source:fields.get('caption_source')||undefined,prompt:fields.get('prompt'),seed:Number(fields.get('seed'))});
-      }}>
-        {view.inputs[route.family]&&<>
-          <p>Choose a private upload up to 4 MiB. Video understanding samples frames and transcribes supported audio locally.</p>
-          <label>Private source<select required name="source"><option value="">Choose a file</option>
-            {view.sources.filter(s=>view.inputs[route.family]?.includes(s.mime)).map(source=><option key={source.token} value={source.token}>{source.title} · {source.mime} · {source.object}</option>)}
-          </select></label>
-          {route.family==='video-understanding'&&<label>Optional subtitle or caption file<select name="caption_source">
-            <option value="">No sidecar captions</option>
-            {view.sources.filter(s=>['text/vtt','application/x-subrip'].includes(s.mime)).map(source=>
-              <option key={source.token} value={source.token}>{source.title} · {source.mime}</option>)}
-          </select></label>}
-          </>}
-        {view.presets[route.family]?<label>Offline operation<select required name="prompt">
-          <option value="">Select an operation</option>
-          {view.presets[route.family]?.map(name=><option key={name} value={name}>{name}</option>)}
-        </select></label>:<>
-        <label>Question, prompt or speech text<input name="prompt" required maxLength={512}/></label>
-        <label>Seed<input name="seed" type="number" min={0} max={2147483647} required defaultValue={0}/></label></>}
-        <button disabled={busy||!!pending}>{view.inputs[route.family]?'Process this private upload':'Authorize private generation with this model'}</button>
+  return (
+    <section>
+      <h3>Private generation and processing</h3>
+      <p>
+        Offline generation is capability-gated. Video understanding combines
+        sampled frames, a local audio transcript and optional SRT/VTT captions
+        in one source-bound result when the registered CPU speech model is
+        available. Timed SRT/VTT captions require an approved CPU speech
+        deployment reporting CTC word offsets. Timings are relative to the
+        decoded audio and are not verified subtitles. Private results expire
+        within 24 hours.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void run('list')}>
+        Refresh models and jobs
+      </button>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run('list', undefined, { query: query.trim() });
+        }}
+      >
+        <label>
+          Search retained prompts, filenames and visual answers
+          <input
+            type="search"
+            value={query}
+            required
+            maxLength={100}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <button disabled={busy || !query.trim()}>Find private results</button>
       </form>
-    </details>)}
-    {view?.jobs.map(job=><article key={job.id} style={{overflowWrap:'anywhere'}}>
-      <h4>{job.route.model} · {job.state} · attempt {job.attempt}</h4>
-      <p>{job.id} · Seed {job.seed} · Expires {job.expires_at} {job.error}</p>
-      {job.receipt&&<><p>{job.receipt.operation} · {job.receipt.mime} · {job.receipt.bytes} bytes · {job.receipt.sha256}</p>
-        {job.receipt.source_sha256&&<details><summary>Source version</summary><p>{job.receipt.source_token}</p><p>SHA-256 {job.receipt.source_sha256}</p></details>}
-        {job.receipt.caption_sha256&&<details><summary>Caption sidecar version</summary><p>{job.receipt.caption_source_token}</p><p>SHA-256 {job.receipt.caption_sha256}</p></details>}
-        <button type="button" disabled={busy} onClick={()=>void run('read',job.id)}>Preview and export</button></>}
-      {['queued','running'].includes(job.state)?
-        <button type="button" disabled={busy} onClick={()=>void run('cancel',job.id)}>Cancel job</button>:
-        <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Erase this private prompt and result?'))void run('erase',job.id);}}>Erase</button>}
-    </article>)}
-    {preview&&<div>
-      {preview.text?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.text}</pre>:preview.mime==='image/png'?<img src={preview.url} alt="Generated private preview"/>:
-       preview.mime==='audio/wav'?<audio controls src={preview.url}/>:<video controls src={preview.url}/>}
-      <a href={preview.url} download={preview.name}>Download private copy</a>
-      <button type="button" onClick={()=>setPreview(undefined)}>Close preview</button>
-    </div>}
-  </section>;
+      <p role="status">
+        {notice} {pending}
+      </p>
+      {view && !view.jobs.length && <p>No matching retained jobs.</p>}
+      {view?.deployments.map((route) => (
+        <details key={route.family + route.digest}>
+          <summary>
+            {route.family} · {route.model} · {route.revision}
+          </summary>
+          <p style={{ overflowWrap: 'anywhere' }}>
+            {route.device} · {route.memory_mib} MiB · {route.digest}
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fields = new FormData(e.currentTarget);
+              void run('submit', crypto.randomUUID(), {
+                route,
+                source: fields.get('source') || undefined,
+                caption_source: fields.get('caption_source') || undefined,
+                prompt: fields.get('prompt'),
+                seed: Number(fields.get('seed')),
+              });
+            }}
+          >
+            {view.inputs[route.family] && (
+              <>
+                <p>
+                  Choose a private upload up to 4 MiB. Video understanding
+                  samples frames and transcribes supported audio locally.
+                </p>
+                <label>
+                  Private source
+                  <select required name="source">
+                    <option value="">Choose a file</option>
+                    {view.sources
+                      .filter((s) =>
+                        view.inputs[route.family]?.includes(s.mime),
+                      )
+                      .map((source) => (
+                        <option key={source.token} value={source.token}>
+                          {source.title} · {source.mime} · {source.object}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                {route.family === 'video-understanding' && (
+                  <label>
+                    Optional subtitle or caption file
+                    <select name="caption_source">
+                      <option value="">No sidecar captions</option>
+                      {view.sources
+                        .filter((s) =>
+                          ['text/vtt', 'application/x-subrip'].includes(s.mime),
+                        )
+                        .map((source) => (
+                          <option key={source.token} value={source.token}>
+                            {source.title} · {source.mime}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+              </>
+            )}
+            {view.presets[route.family] ? (
+              <label>
+                Offline operation
+                <select required name="prompt">
+                  <option value="">Select an operation</option>
+                  {view.presets[route.family]?.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <>
+                <label>
+                  Question, prompt or speech text
+                  <input name="prompt" required maxLength={512} />
+                </label>
+                <label>
+                  Seed
+                  <input
+                    name="seed"
+                    type="number"
+                    min={0}
+                    max={2147483647}
+                    required
+                    defaultValue={0}
+                  />
+                </label>
+              </>
+            )}
+            <button disabled={busy || !!pending}>
+              {view.inputs[route.family]
+                ? 'Process this private upload'
+                : 'Authorize private generation with this model'}
+            </button>
+          </form>
+        </details>
+      ))}
+      {view?.jobs.map((job) => (
+        <article key={job.id} style={{ overflowWrap: 'anywhere' }}>
+          <h4>
+            {job.route.model} · {job.state} · attempt {job.attempt}
+          </h4>
+          <p>
+            {job.id} · Seed {job.seed} · Expires {job.expires_at} {job.error}
+          </p>
+          {job.receipt && (
+            <>
+              <p>
+                {job.receipt.operation} · {job.receipt.mime} ·{' '}
+                {job.receipt.bytes} bytes · {job.receipt.sha256}
+              </p>
+              {job.receipt.source_sha256 && (
+                <details>
+                  <summary>Source version</summary>
+                  <p>{job.receipt.source_token}</p>
+                  <p>SHA-256 {job.receipt.source_sha256}</p>
+                </details>
+              )}
+              {job.receipt.caption_sha256 && (
+                <details>
+                  <summary>Caption sidecar version</summary>
+                  <p>{job.receipt.caption_source_token}</p>
+                  <p>SHA-256 {job.receipt.caption_sha256}</p>
+                </details>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run('read', job.id)}
+              >
+                Preview and export
+              </button>
+            </>
+          )}
+          {['queued', 'running'].includes(job.state) ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run('cancel', job.id)}
+            >
+              Cancel job
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Erase this private prompt and result?'))
+                  void run('erase', job.id);
+              }}
+            >
+              Erase
+            </button>
+          )}
+        </article>
+      ))}
+      {preview && (
+        <div>
+          {preview.text ? (
+            <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {preview.text}
+            </pre>
+          ) : preview.mime === 'image/png' ? (
+            <img src={preview.url} alt="Generated private preview" />
+          ) : preview.mime === 'audio/wav' ? (
+            <audio controls src={preview.url} />
+          ) : (
+            <video controls src={preview.url} />
+          )}
+          <a href={preview.url} download={preview.name}>
+            Download private copy
+          </a>
+          <button type="button" onClick={() => setPreview(undefined)}>
+            Close preview
+          </button>
+        </div>
+      )}
+    </section>
+  );
 }

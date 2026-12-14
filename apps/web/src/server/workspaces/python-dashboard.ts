@@ -115,10 +115,19 @@ export async function loadPythonDashboard(
   if (sessionError || !session || session.user.id !== userId)
     return unavailable();
 
-  const python = await pythonActiveWorkspace(client, userId, requested ?? null, 'resolve');
+  const python = await pythonActiveWorkspace(
+    client,
+    userId,
+    requested ?? null,
+    'resolve',
+  );
   if (python) {
     if (python.status !== 200) return unavailable();
-    return readPythonDashboard(origin, session.access_token, python.activeWorkspaceId);
+    return readPythonDashboard(
+      origin,
+      session.access_token,
+      python.activeWorkspaceId,
+    );
   }
 
   // Preserve the active cookie only if the caller still has membership.

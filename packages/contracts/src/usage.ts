@@ -48,7 +48,8 @@ const usageRecord = z
         record.cost_status === 'unknown' && values.every((v) => v === null)
       );
     if (
-      (record.cost_status !== 'zero_reported' && record.cost_status !== 'zero_verified') ||
+      (record.cost_status !== 'zero_reported' &&
+        record.cost_status !== 'zero_verified') ||
       record.input_tokens === null ||
       record.output_tokens === null ||
       record.total_tokens === null

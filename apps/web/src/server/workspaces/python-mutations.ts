@@ -99,7 +99,9 @@ async function mutate<T>(
       return failure(outcomeUnknown, 503);
     }
     if (response.status !== 200) return failure(outcomeUnknown, 503);
-    const parsed = schema.safeParse(await readTransportJson(response, 128 * 1024));
+    const parsed = schema.safeParse(
+      await readTransportJson(response, 128 * 1024),
+    );
     if (!parsed.success || !validate(parsed.data))
       return failure(outcomeUnknown, 503);
     return NextResponse.json(parsed.data, {

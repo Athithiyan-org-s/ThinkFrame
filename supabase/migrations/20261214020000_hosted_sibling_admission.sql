@@ -103,7 +103,7 @@ grant execute on function private.configure_gemini_siblings(uuid,uuid,integer,in
   to thinkframe_gemini_capacity_operator;
 
 create function private.gemini_sibling_policy_current(w uuid,u uuid,a uuid,c uuid,m text,r integer,g integer)
-returns boolean language sql volatile security definer set search_path='' as $
+returns boolean language sql volatile security definer set search_path='' as $$
   select exists(select 1 from private.gemini_sibling_policies p
       join private.gemini_effect_policy ep on ep.singleton and ep.revision=p.capacity_revision
       join private.ai_gemini_owner_connections own on own.workspace_id=p.workspace_id and own.user_id=p.actor_id

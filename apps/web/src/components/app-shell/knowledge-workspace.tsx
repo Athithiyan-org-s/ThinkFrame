@@ -27,10 +27,10 @@ export default function KnowledgeWorkspace({
   canWrite: boolean;
   semantic?: boolean;
 }) {
-  const [includeImages,setIncludeImages]=useState(false);
-  const [filing,setFiling]=useState<Record<string,string>>({});
-  const [collection,setCollection]=useState('');
-  const collections=Array.from(new Set(Object.values(filing))).sort();
+  const [includeImages, setIncludeImages] = useState(false);
+  const [filing, setFiling] = useState<Record<string, string>>({});
+  const [collection, setCollection] = useState('');
+  const collections = Array.from(new Set(Object.values(filing))).sort();
   const [docs, setDocs] = useState<Docs>([]);
   const [jobs, setJobs] = useState<Jobs>([]);
   const [memories, setMemories] = useState<Memories>([]);
@@ -40,9 +40,9 @@ export default function KnowledgeWorkspace({
   const [visibility, setVisibility] = useState<'private' | 'workspace'>(
     'private',
   );
-  const [media, setMedia] = useState<'text/plain' | 'text/markdown' | 'text/csv' | 'application/json'>(
-    'text/plain',
-  );
+  const [media, setMedia] = useState<
+    'text/plain' | 'text/markdown' | 'text/csv' | 'application/json'
+  >('text/plain');
   const [query, setQuery] = useState('');
   const [method, setMethod] = useState<'text' | 'vector'>('text');
   const [preference, setPreference] = useState('');
@@ -87,13 +87,19 @@ export default function KnowledgeWorkspace({
       if (item.operation === 'memories') setMemories(item.data);
     }
   }, [command]);
-  const refreshFiling=useCallback(async()=>{
-    const response=await command({operation:'filing'});
-    if(response.operation==='filing'){
-      setFiling(Object.fromEntries(response.data.map(row=>[row.document_id,row.collection])));
+  const refreshFiling = useCallback(async () => {
+    const response = await command({ operation: 'filing' });
+    if (response.operation === 'filing') {
+      setFiling(
+        Object.fromEntries(
+          response.data.map((row) => [row.document_id, row.collection]),
+        ),
+      );
     }
-  },[command]);
-  useEffect(()=>{void refreshFiling().catch(()=>setFiling({}));},[refreshFiling]);
+  }, [command]);
+  useEffect(() => {
+    void refreshFiling().catch(() => setFiling({}));
+  }, [refreshFiling]);
   useEffect(() => {
     void refresh().catch(() => setError('Knowledge is unavailable.'));
   }, [refresh]);
@@ -111,23 +117,41 @@ export default function KnowledgeWorkspace({
   }
   async function upload(file: File) {
     if (file.size > 32768)
-      throw new Error(
-        'Select a document no larger than 32 KiB.',
-      );
+      throw new Error('Select a document no larger than 32 KiB.');
     if (/\.(docx|odt|pdf|png|xlsx|pptx)$/i.test(file.name)) {
-      const kind = /\.pptx$/i.test(file.name)?'pptx':/\.xlsx$/i.test(file.name)?'xlsx':/\.png$/i.test(file.name)?'png':/\.pdf$/i.test(file.name) ? 'pdf' : /\.docx$/i.test(file.name) ? 'docx' : 'odt';
+      const kind = /\.pptx$/i.test(file.name)
+        ? 'pptx'
+        : /\.xlsx$/i.test(file.name)
+          ? 'xlsx'
+          : /\.png$/i.test(file.name)
+            ? 'png'
+            : /\.pdf$/i.test(file.name)
+              ? 'pdf'
+              : /\.docx$/i.test(file.name)
+                ? 'docx'
+                : 'odt';
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const result = await command({operation:'office_preview', include_images:includeImages, kind, content:btoa(String.fromCharCode(...bytes))});
-      if (result.operation !== 'office_preview') throw new Error('Document conversion failed.');
+      const result = await command({
+        operation: 'office_preview',
+        include_images: includeImages,
+        kind,
+        content: btoa(String.fromCharCode(...bytes)),
+      });
+      if (result.operation !== 'office_preview')
+        throw new Error('Document conversion failed.');
       setContent(result.data);
-      setTitle(file.name.slice(0,160));
+      setTitle(file.name.slice(0, 160));
       setMedia('text/plain');
       setVisibility('private');
-      setNotice('Review extracted body text before saving. Review cell values and slide text. Review any OCR excerpts. Formatting, formulas, notes and executable objects are omitted.');
+      setNotice(
+        'Review extracted body text before saving. Review cell values and slide text. Review any OCR excerpts. Formatting, formulas, notes and executable objects are omitted.',
+      );
       return;
     }
     if (!/\.(txt|md|csv|json)$/i.test(file.name))
-      throw new Error('Only .txt, .md, .csv, .json, .png, .pdf, .docx, .pptx, .xlsx and .odt files are supported.');
+      throw new Error(
+        'Only .txt, .md, .csv, .json, .png, .pdf, .docx, .pptx, .xlsx and .odt files are supported.',
+      );
     const text = new TextDecoder('utf-8', {
       fatal: true,
       ignoreBOM: true,
@@ -135,9 +159,13 @@ export default function KnowledgeWorkspace({
     setTitle(file.name.slice(0, 160));
     setContent(text);
     setMedia(
-      file.name.toLowerCase().endsWith('.csv') ? 'text/csv' :
-      file.name.toLowerCase().endsWith('.json') ? 'application/json' :
-      file.name.toLowerCase().endsWith('.md') ? 'text/markdown' : 'text/plain',
+      file.name.toLowerCase().endsWith('.csv')
+        ? 'text/csv'
+        : file.name.toLowerCase().endsWith('.json')
+          ? 'application/json'
+          : file.name.toLowerCase().endsWith('.md')
+            ? 'text/markdown'
+            : 'text/plain',
     );
   }
   async function ingest() {
@@ -186,13 +214,21 @@ export default function KnowledgeWorkspace({
           }}
         >
           <h3>Add document</h3>
-          <p>
-            32 KiB UTF-8 document limit. Documents expire after 30 days.
-          </p>
-          <label><input type="checkbox" checked={includeImages} onChange={e=>setIncludeImages(e.target.checked)}/>
-            Include English OCR for up to three embedded DOCX, ODT or PPTX PNGs. Full images can include hidden or cropped text.</label>
+          <p>32 KiB UTF-8 document limit. Documents expire after 30 days.</p>
           <label>
-            Text, Markdown, CSV, JSON, DOCX, PPTX, XLSX, ODT, PDF or PNG. Optional English OCR supports PNG and scanned and mixed pages in PDFs up to three pages long. Review extracted text for missing content and errors.
+            <input
+              type="checkbox"
+              checked={includeImages}
+              onChange={(e) => setIncludeImages(e.target.checked)}
+            />
+            Include English OCR for up to three embedded DOCX, ODT or PPTX PNGs.
+            Full images can include hidden or cropped text.
+          </label>
+          <label>
+            Text, Markdown, CSV, JSON, DOCX, PPTX, XLSX, ODT, PDF or PNG.
+            Optional English OCR supports PNG and scanned and mixed pages in
+            PDFs up to three pages long. Review extracted text for missing
+            content and errors.
             <input
               type="file"
               accept=".txt,.md,.csv,.json,.docx,.odt,.pdf,.png,.pptx,.xlsx"
@@ -204,8 +240,12 @@ export default function KnowledgeWorkspace({
             />
           </label>
           <label>
-            {['text/csv','application/json'].includes(media) &&
-              <span>Structured files are indexed as readable text. Both the upload and converted text must fit 32 KiB.</span>}
+            {['text/csv', 'application/json'].includes(media) && (
+              <span>
+                Structured files are indexed as readable text. Both the upload
+                and converted text must fit 32 KiB.
+              </span>
+            )}
             Document title
             <input
               required
@@ -262,65 +302,109 @@ export default function KnowledgeWorkspace({
       )}
       <section>
         <h3>Documents</h3>
-        <label>My collection
-          <select value={collection} onChange={event=>{setCollection(event.target.value);setCitations([]);}}>
+        <label>
+          My collection
+          <select
+            value={collection}
+            onChange={(event) => {
+              setCollection(event.target.value);
+              setCitations([]);
+            }}
+          >
             <option value="">All visible documents</option>
-            {collections.map(label=><option key={label}>{label}</option>)}
+            {collections.map((label) => (
+              <option key={label}>{label}</option>
+            ))}
           </select>
         </label>
-        <p>Filing changes only your view. Search ranks results within the selected collection.</p>
-        <datalist id="collection-labels">{collections.map(label=><option key={label} value={label}/>)}</datalist>
+        <p>
+          Filing changes only your view. Search ranks results within the
+          selected collection.
+        </p>
+        <datalist id="collection-labels">
+          {collections.map((label) => (
+            <option key={label} value={label} />
+          ))}
+        </datalist>
         {docs.length === 0 && <p>No accessible documents.</p>}
         <ul>
-          {docs.filter(d=>!collection || filing[d.id]===collection).map((d) => (
-            <li key={d.id}>
-              <strong>{d.title}</strong> — {d.visibility};{' '}
-              {jobs.find((j) => j.document_id === d.id)?.state ?? 'stored'}
-              <form key={filing[d.id]??''} onSubmit={event=>{
-                event.preventDefault();
-                const label=String(new FormData(event.currentTarget).get('collection')??'').trim();
-                void perform(async()=>{
-                  await command({operation:'file', document_id:d.id, collection:label||null});
-                  await refreshFiling();setCollection('');setCitations([]);
-                });
-              }}>
-                <label>Personal collection<input name="collection" list="collection-labels" maxLength={80}
-                  placeholder="Blank removes filing" defaultValue={filing[d.id]??''}/></label>
-                <button disabled={busy}>Save collection</button>
-              </form>
-              <p>Expires {new Date(d.expires_at).toLocaleString()}</p>
-              {canWrite && (
-                <button
-                  className="button-secondary"
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm('Remove this document and its chunks?'))
-                      void perform(async () => {
-                        const res = await command({
-                          operation: 'forget_document',
-                          id: d.id,
-                        });
-                        if (res.operation !== 'forget_document' || !res.data)
-                          throw new Error(
-                            'Document cannot be removed by this account.',
-                          );
-                        setCitations([]);
-                        await refresh();
+          {docs
+            .filter((d) => !collection || filing[d.id] === collection)
+            .map((d) => (
+              <li key={d.id}>
+                <strong>{d.title}</strong> — {d.visibility};{' '}
+                {jobs.find((j) => j.document_id === d.id)?.state ?? 'stored'}
+                <form
+                  key={filing[d.id] ?? ''}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const label = String(
+                      new FormData(event.currentTarget).get('collection') ?? '',
+                    ).trim();
+                    void perform(async () => {
+                      await command({
+                        operation: 'file',
+                        document_id: d.id,
+                        collection: label || null,
                       });
+                      await refreshFiling();
+                      setCollection('');
+                      setCitations([]);
+                    });
                   }}
                 >
-                  Remove document
-                </button>
-              )}
-            </li>
-          ))}
+                  <label>
+                    Personal collection
+                    <input
+                      name="collection"
+                      list="collection-labels"
+                      maxLength={80}
+                      placeholder="Blank removes filing"
+                      defaultValue={filing[d.id] ?? ''}
+                    />
+                  </label>
+                  <button disabled={busy}>Save collection</button>
+                </form>
+                <p>Expires {new Date(d.expires_at).toLocaleString()}</p>
+                {canWrite && (
+                  <button
+                    className="button-secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        window.confirm('Remove this document and its chunks?')
+                      )
+                        void perform(async () => {
+                          const res = await command({
+                            operation: 'forget_document',
+                            id: d.id,
+                          });
+                          if (res.operation !== 'forget_document' || !res.data)
+                            throw new Error(
+                              'Document cannot be removed by this account.',
+                            );
+                          setCitations([]);
+                          await refresh();
+                        });
+                    }}
+                  >
+                    Remove document
+                  </button>
+                )}
+              </li>
+            ))}
         </ul>
       </section>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void perform(async () => {
-            const res = await command({ operation: 'search', query, method, ...(collection?{collection}:{}) });
+            const res = await command({
+              operation: 'search',
+              query,
+              method,
+              ...(collection ? { collection } : {}),
+            });
             if (res.operation === 'search') setCitations(res.data);
           });
         }}

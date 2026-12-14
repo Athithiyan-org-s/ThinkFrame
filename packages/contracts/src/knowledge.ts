@@ -5,9 +5,22 @@ const visibility = z.enum(['private', 'workspace']);
 const id = z.string().uuid();
 const timestamp = z.string().datetime({ offset: true });
 export const knowledgeCommandSchema = z.discriminatedUnion('operation', [
-  workspace.extend({operation:z.literal('office_preview'),include_images:z.boolean().optional(),kind:z.enum(['docx','odt','pdf','png','xlsx','pptx']),content:z.string().min(1).max(43692)}).strict(),
-  workspace.extend({operation:z.literal('filing')}).strict(),
-  workspace.extend({operation:z.literal('file'),document_id:id,collection:z.string().min(1).max(80).nullable()}).strict(),
+  workspace
+    .extend({
+      operation: z.literal('office_preview'),
+      include_images: z.boolean().optional(),
+      kind: z.enum(['docx', 'odt', 'pdf', 'png', 'xlsx', 'pptx']),
+      content: z.string().min(1).max(43692),
+    })
+    .strict(),
+  workspace.extend({ operation: z.literal('filing') }).strict(),
+  workspace
+    .extend({
+      operation: z.literal('file'),
+      document_id: id,
+      collection: z.string().min(1).max(80).nullable(),
+    })
+    .strict(),
   workspace.extend({ operation: z.literal('documents') }).strict(),
   workspace.extend({ operation: z.literal('ingests') }).strict(),
   workspace.extend({ operation: z.literal('memories') }).strict(),
@@ -17,7 +30,12 @@ export const knowledgeCommandSchema = z.discriminatedUnion('operation', [
       id,
       title: z.string().min(1).max(160),
       visibility,
-      media_type: z.enum(['text/plain', 'text/markdown', 'text/csv', 'application/json']),
+      media_type: z.enum([
+        'text/plain',
+        'text/markdown',
+        'text/csv',
+        'application/json',
+      ]),
       content: z.string().min(1).max(32768),
     })
     .strict(),
@@ -25,7 +43,7 @@ export const knowledgeCommandSchema = z.discriminatedUnion('operation', [
     .extend({
       operation: z.literal('search'),
       query: z.string().min(1).max(256),
-      collection:z.string().min(1).max(80).optional(),
+      collection: z.string().min(1).max(80).optional(),
       method: z.enum(['text', 'vector']),
     })
     .strict(),
@@ -86,9 +104,25 @@ export const memorySchema = z
   })
   .strict();
 export const knowledgeResponseSchema = z.discriminatedUnion('operation', [
-  z.object({operation:z.literal('office_preview'),data:z.string().min(1).max(32768)}).strict(),
-  z.object({operation:z.literal('filing'),data:z.array(z.object({document_id:id,collection:z.string().min(1).max(80)}).strict()).max(100)}).strict(),
-  z.object({operation:z.literal('file'),data:z.boolean()}).strict(),
+  z
+    .object({
+      operation: z.literal('office_preview'),
+      data: z.string().min(1).max(32768),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('filing'),
+      data: z
+        .array(
+          z
+            .object({ document_id: id, collection: z.string().min(1).max(80) })
+            .strict(),
+        )
+        .max(100),
+    })
+    .strict(),
+  z.object({ operation: z.literal('file'), data: z.boolean() }).strict(),
   z
     .object({
       operation: z.literal('documents'),
