@@ -1959,3 +1959,36 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 ## f03baca Manage Gemini threads and compare independently released answers in Tauri
 - `native/desktop/index.html`
 - `native/desktop/src/workspace.ts`
+
+## 948d8c5 Disambiguate retained Gemini rows at bounded queue admission
+- `supabase/migrations/20261214048000_gemini_queue_scope.sql`
+
+## d273645 Bind registered local route review and lease admission to loaded context limits
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/local_inference.py`
+- `apps/core-api/local_run_worker.py`
+- `services/model-training/serve.py`
+- `supabase/migrations/20261214049000_loaded_model_context.sql`
+
+## f379bb6 Join released sibling branches locally with transitive source and revision guards
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/offline_api.py`
+- `supabase/migrations/20261214050000_route_fan_in.sql`
+
+## cac3d71 Offer local sibling synthesis and explicit excerpt review on all route choosers
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/route-chooser.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
+- `native/apple/Sources/ObjectiveRouting.swift`
+- `native/desktop/src/workspace.ts`
+
+## 0320f6e Apply loaded model limits to streaming usage and disable implicit GGUF context shifts
+- `apps/core-api/local_token_stream.py`
+- `services/local-inference/entrypoint.sh`
+
+## 5449a96 Stage digest-reviewed GGUF and Transformers registration, scope reduction and retirement
+- `apps/core-api/local_registry.py`
+- `compose.model-registry.yaml`
+- `services/model-training/Dockerfile.promotion`
+- `services/model-training/change_registry.py`
+- `services/model-training/select_bundle.py`

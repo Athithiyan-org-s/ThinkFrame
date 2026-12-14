@@ -53,3 +53,11 @@ Migration 20261214044000 adds `stop` with a root UUID in `id` and explicit `cons
 20261214045000 reports retained claim intervals starting in the current UTC month. Time is capped at lease expiry. Concurrent slots count separately. Occupancy does not measure hardware utilization or imply a charge.
 
 After 20261214046000 the optional `delay` field is seconds after admission. Reserve at least 35 seconds of the total deadline for Gemini or 30 for local work. No consent is renewed by waiting. The optional source can be an authorized scheduled workflow occurrence ID from the preceding 15 minutes. Only the configured objective node is considered. Its bounded output, schedule revision and occurrence are reviewed together. Each submitted request is a separate decision. Halting the schedule stops linked trees. Later workers must reauthorize predecessor evidence. Existing worker polling observes PostgreSQL release times even when a Redis wakeup arrives early.
+
+## Model context and local synthesis
+
+Use 20261214048000–50000 in sequence after reviewed turns. Apply the documented first replay procedure for older source. The local Transformers listener reports the loaded position limit capped at 4096. Registered llama.cpp uses the smaller of the training limit and configured slot size. Missing or stale context prevents route admission. The preview charges one unit per serialized UTF-8 byte plus 96 for framing and includes the requested output. This is a conservative estimate. The actual tokenizer and model still determine whether inference fits. Do not treat an observed available slot as a reservation.
+
+With access to both services, choose a completed routed branch, set preference to local and set `join_released` to true on both preview and submission. Only retained, successful releases under the same parent and root qualify. The newest three eligible siblings are included. The preview displays the actual excerpts and IDs. A changed set requires a new decision. Joined excerpts are never sent directly to Gemini. A subsequent transfer of the local answer needs independent review. No replay when an input becomes unavailable.
+
+See the [inventory handoff](../../services/model-training/README.md#inventory-changes) for non-activating registration, scope restriction and retirement.

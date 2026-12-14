@@ -198,3 +198,19 @@ receipt, changed inventory, model digest or device prevents selection. No
 service restart, migration, training or hosted provider request occurs in
 this utility. This is a local operator handoff, not a remote model marketplace
 or dynamic multi-device load balancer.
+
+### Inventory changes
+
+Use the offline model-registry profile from `compose.model-registry.yaml`. Mount an immutable review directory at `/inputs` and a separate private output root writable by UID 65532 at `/outputs`. Supply the command arguments below to the profile. Use the independent digests of the current inventory and the review. For a first registration, pin an inventory with an empty profiles array.
+
+```text
+--operation register --inventory /inputs/inventory.json --inventory-sha256 <current-digest>
+--review /inputs/review.json --review-sha256 <review-digest>
+--bundle /inputs/bundle --output /outputs/new-revision
+```
+
+The reviewed JSON must contain exactly `operation`, `inventory_sha256`, `artifact_sha256`, `approved_for_inventory` set to true, `review_reference` and `profile`. Registration also requires `license_review`. A profile specifies name, revision, engine, digest, devices, max_output and workspaces as in the pinned local registry. For Transformers, supply the approved inference bundle and its manifest digest. For llama.cpp, supply a directory containing model.gguf and its file digest. Registration requires a new digest.
+
+Omit the bundle for `restrict` and `retire`. Restrictions keep model identity and reduce at least one grant or the output ceiling. Retirement requires a null profile and removes one artifact. Retiring the last artifact produces an empty inventory. Keep the registry configured so the listener fails closed. An empty inventory does not authorize a legacy deployment.
+
+Use a new output directory. Only a final inventory-receipt.json alongside inventory.json constitutes a handoff. Secure these files as workspace access records. Compare the prior digest with the current independently pinned inventory before operator rollout. Drain affected work, revoke old worker access and distribute the new pinned inventory and digest together. Never infer rollout from creation of a handoff. Historical artifacts and billing records remain untouched.

@@ -654,3 +654,15 @@ GitHub confirmed draft PR #90 at `f03baca` (see [commit and file ledger](CONTINU
 - [ ] Next address model-specific context publication in local_inference.py and hybrid_routes.py. Preserve existing registered route identity, admission, local-only access and live worker fencing. Cross-engine automation beyond individual approvals and native parity remain open.
 
 Implementation only. No validation commands, database changes, platform acceptance, activation or deployment.
+
+## Model lifecycle and synthesis checkpoint
+
+GitHub confirmed PR #90 at `5449a963746388e959fb25cf1f7cc39a2efe37bf`. The [file ledger](CONTINUATION_FILES.md) records individual changes. The [offline first replay prerequisite](#migration-replay-prerequisite) still applies.
+
+- [x] `948d8c5` prepares 20261214048000 to remove a PL/pgSQL row alias conflict in 20000 without changing the capacity policy.
+- [x] `d273645` and `0320f6e` prepare 49000 after 48000, extending registered listener observations, route consent and lease checks. Roll out the listener and registered worker together. Missing context information blocks new registered routes.
+- [x] `f379bb6` and `cac3d71` prepare 50000 after 49000. Local synthesis can include up to three released sibling legs in addition to the selected branch. The API shares the excerpt budget. PostgreSQL checks the ordered set and digests, inherited source retention and root status. Both web clients and all three native clients offer explicit preview.
+- [x] `5449a96` adds a disconnected registry handoff for reviewed local model registration, restrictions and retirement. Activation and drain remain operator-controlled.
+- [ ] Next extend bounded private media transformations through the private job and receipt path. Continue adaptive placement, safe fallback, enterprise controls, specialist scheduling, native parity and the remaining roadmap. Live model and hardware availability, credential activation and signed external evidence are separate.
+
+No validation commands or hosted migrations run. Acceptance, activation and deployment pending.
