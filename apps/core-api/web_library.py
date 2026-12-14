@@ -91,6 +91,48 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             fields += area("Template JSON","content",32000,encode(content))
         return action(request,path+"/save",fields,"Save private revision" if revision else "Save private copy")
 
+    @app.post("/app/workspaces/{workspace_id}/library/{kind}/installations")
+    async def installations(request:Request,workspace_id:UUID,kind:str):
+        session,row=await scope(request,workspace_id,kind)
+        choice(kind,("agent","workflow"))
+        values=await read_form(request)
+        workspace=str(workspace_id)
+        path=root(workspace)+"/"+kind+"/installations"
+        command={"operation":"installations","kind":kind,"workspace_id":workspace,
+            "query":values.get("search",""),"action":choice(values.get("view"),("catalog","installed")),
+            "offset":integer(values.get("offset","0"),0,30000)}
+        if "change" in values:
+            if values.get("confirm")!="yes":
+                invalid()
+            cmd=decode(values["change"])
+            cmd["consent"]=True
+            command["change"]=cmd
+        result=record(await invoke(session,"POST","/v1/library",command))
+        if (result.get("workspace_id"),result.get("actor_id"),result.get("kind"))!=(workspace,str(session.user_id),kind):
+            bad_core()
+        fields=hidden("search",command["query"])+hidden("view",command["action"])
+        content=market_search(request,path)+"<p>Private copies inherit no credentials, permissions or execution grants. Detach keeps all copies. Uninstall removes unchanged copies.</p>"
+        for item in rows(result["entries"],10):
+            pub=item.get("publication") or {}
+            content+="<details><summary>"+e(pub.get("title","Installation"))+" · "+e(item["compatibility"])+"</summary>"
+            content+="<pre>"+e(json.dumps({k:v for k,v in item.items() if k!="actions"},indent=2))+"</pre>"
+            for offer in rows(item["actions"],2):
+                offer.update(id=str(uuid4()))
+                offer.setdefault("copy_id",str(uuid4()))
+                content+=action(request,path,fields+hidden("offset",str(command["offset"]))+hidden("change",encode(offer))
+                    +confirm("Confirm exact version "+str(offer["source_revision"])),e(offer["operation"]))
+            content+="</details>"
+        for delta,title in ((-10,"Previous"),(10,"Next")):
+            start=command["offset"]+delta
+            if 0<=start<=30000 and (delta<0 or len(result["entries"])==10):
+                content+=action(request,path,fields+hidden("offset",str(start)),title)
+        content+="<details><summary>Installation history</summary><pre>"+e(json.dumps(result["history"],indent=2))+"</pre></details>"
+        return ui(request,"Template manager",content,row=row)
+
+    def market_search(request,path):
+        fields=select("View","view",["catalog","installed"])+'<label>Title, project or copy ID<input name="search" maxlength="80"></label>'
+        return action(request,path,fields,"Search templates and installations")
+
     @app.get("/app/workspaces/{workspace_id}/library/{kind}")
     async def library(request:Request,workspace_id:UUID,kind:str,view:str="browse",item:UUID|None=None,offset:int=0):
         session,row = await scope(request,workspace_id,kind)
@@ -110,6 +152,7 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             nav.append(link(path+"/delivery","Artifact delivery approvals"))
         content = " · ".join(nav)+"<p>Saving and installing only copy data. Inspect the contents before running or sharing.</p>"
         if kind!="artifact":
+            content += market_search(request,path+"/installations")
             content += link(query(path,view="market"),"Workspace marketplace")
         if view=="browse":
             content += "<details><summary>Create or import</summary>"+editor(request,workspace,kind)+"</details>"

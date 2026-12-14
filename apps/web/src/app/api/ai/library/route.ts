@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import { deliveryCommand, inboxSchema, boardAction, boardView, libraryCommand, versions } from '@/lib/library';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 import { configuredSameOrigin } from '@/server/request-origin';
@@ -6,6 +7,14 @@ import { privateCoreOrigin } from '@/server/python-core';
 import { localMode } from '@/server/ai/python-local';
 import { workflowsAvailable } from '@/server/ai/python-workflows';
 
+const installations=z.object({
+  operation:z.literal('installations'),workspace_id:z.string().uuid(),kind:z.enum(['agent','workflow']),
+  action:z.enum(['catalog','installed']),query:z.string().max(80),offset:z.number().int().min(0).max(30000),
+  change:z.object({operation:z.enum(['install','upgrade','uninstall','detach']),id:z.string().uuid(),
+    copy_id:z.string().uuid(),publisher:z.string().uuid(),source_id:z.string().uuid(),
+    source_revision:z.number().int(),copy_revision:z.number().int(),fingerprint:z.string().regex(/^[0-9a-f]{64}$/),
+    consent:z.literal(true)}).strict().optional()
+}).strict();
 const headers = { 'Cache-Control': 'no-store' };
 const fail = (status: number) => Response.json({ error: 'Library operation unavailable' }, { status, headers });
 
@@ -13,7 +22,7 @@ export async function POST(request: Request) {
   if (!configuredSameOrigin(request, process.env.NEXT_PUBLIC_APP_URL)) return fail(403);
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') return fail(400);
   try {
-    const cmd = libraryCommand.or(boardAction).or(deliveryCommand).parse(JSON.parse(await boundedText(request, 65536)));
+    const cmd = libraryCommand.or(boardAction).or(deliveryCommand).or(installations).parse(JSON.parse(await boundedText(request, 65536)));
     if (cmd.kind === 'workflow' ? !workflowsAvailable() : !localMode()) return fail(404);
     const client = await createSupabaseServerClient();
     const { data: { user }, error } = await client.auth.getUser();
@@ -28,6 +37,16 @@ export async function POST(request: Request) {
     if (response.status !== 200) {
       await response.body?.cancel();
       return fail([400,401,403,404,409,413,422,429].includes(response.status) ? response.status : 503);
+    }
+    if(cmd.operation==='installations'){
+      const data=JSON.parse(await boundedText(response,1048576));
+      if(data.workspace_id!==cmd.workspace_id.toLowerCase()||data.actor_id!==user.id||data.kind!==cmd.kind||
+        !Array.isArray(data.entries)||data.entries.length>10)return fail(502);
+      for(const item of data.entries){
+        if(item.grants_inherited!==false || (item.publication && (item.publication.workspace_id!==data.workspace_id||
+          item.publication.kind!==data.kind||item.publication.published!==true)))return fail(502);
+      }
+      return Response.json({data},{headers});
     }
     if(cmd.operation==='delivery'){
       const data=inboxSchema.parse(JSON.parse(await boundedText(response,262144)));
