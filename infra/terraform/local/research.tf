@@ -39,15 +39,15 @@ variable "browser_tls" {
 }
 
 variable "orcid" {
-  type = object({ client_id=string, client_secret_file=string, broker_dsn_file=string })
+  type = object({ client_id=string, client_secret_file=string, broker_dsn_file=string, cursor_secret_file=string })
   default = null
-  description = "Public ORCID client ID and host file references for a dedicated login and client secret."
+  description = "Public ORCID client ID and dedicated client, broker and cursor-signing host file references."
   validation {
     condition = var.orcid==null ? true : (
       var.browser_tls!=null && var.local_model!=null &&
       can(regex("^APP-[A-Za-z0-9]{12,32}$",var.orcid.client_id)) &&
-      length(distinct([var.orcid.client_secret_file,var.orcid.broker_dsn_file]))==2 &&
-      alltrue([for file in [var.orcid.client_secret_file,var.orcid.broker_dsn_file]:
+      length(distinct([var.orcid.client_secret_file,var.orcid.broker_dsn_file,var.orcid.cursor_secret_file]))==3 &&
+      alltrue([for file in [var.orcid.client_secret_file,var.orcid.broker_dsn_file,var.orcid.cursor_secret_file]:
         can(regex("^/[^\\r\\n]+$",file)) && abspath(file)==file &&
         !contains(values(var.worker_secret_files),file) &&
         !contains([try(var.browser_tls.pem_file,""),try(var.browser_tls.config_file,""),
@@ -83,9 +83,11 @@ locals {
     THINKFRAME_ORCID_CLIENT_ID = var.orcid.client_id
     THINKFRAME_ORCID_CLIENT_SECRET_FILE = "/run/secrets/orcid-client"
     THINKFRAME_ORCID_DSN_FILE = "/run/secrets/orcid-broker"
+    THINKFRAME_ORCID_CURSOR_SECRET_FILE = "/run/secrets/orcid-cursor"
   })
   orcid_mounts = var.orcid==null ? [] : [
     {source=var.orcid.client_secret_file,target="/run/secrets/orcid-client",ro=true},
-    {source=var.orcid.broker_dsn_file,target="/run/secrets/orcid-broker",ro=true}
+    {source=var.orcid.broker_dsn_file,target="/run/secrets/orcid-broker",ro=true},
+    {source=var.orcid.cursor_secret_file,target="/run/secrets/orcid-cursor",ro=true}
   ]
 }

@@ -1,17 +1,14 @@
 """Researcher attribution. Never use an ORCID iD to authorize workspace access."""
-import base64
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime
 from hashlib import sha256
-import hmac
 import json
 import os
 import re
 import secrets
-import time
 from typing import Literal
 from urllib.parse import urlencode, urlsplit
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import HTTPException, Request
 import httpx
@@ -34,8 +31,6 @@ class Command(BaseModel):
     revision: int | None = Field(default=None, ge=0, le=2147483646)
     state: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{43}$", repr=False)
     code: SecretStr | None = Field(default=None, max_length=256)
-    cursor: str | None = Field(default=None, max_length=2048,
-                                pattern=r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$", repr=False)
 
 
 class Work(BaseModel):
@@ -52,24 +47,6 @@ class Status(BaseModel):
     linked_at: datetime | None = None
     authorize_url: str | None = None
     works: list[Work] | None = Field(default=None, max_length=10)
-    next_cursor: str | None = Field(default=None, max_length=2048)
-
-
-class Continuation(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-    version: Literal[1]
-    nonce: UUID
-    actor_id: UUID
-    workspace_id: UUID
-    revision: int = Field(ge=0, le=2147483646)
-    researcher: str = Field(pattern=IDENTIFIER)
-    snapshot_modified: int = Field(ge=0)
-    snapshot_count: int | None = Field(default=None, ge=0)
-    page: int = Field(ge=0, le=1000000)
-    group_index: int = Field(ge=0, le=1000000)
-    summary_index: int = Field(ge=0, le=1000000)
-    issued_at: int = Field(ge=0)
-    expires_at: int = Field(ge=0)
 
 
 def checked_id(value):
@@ -84,143 +61,38 @@ def checked_id(value):
     return value
 
 
-WORKS_PAGE_SIZE = 10
-WORKS_RESPONSE_LIMIT = 1048576
-CURSOR_TTL_SECONDS = 900
-
-
-def _cursor_key():
-    name = "THINKFRAME_ORCID_CURSOR_SECRET"
-    if not os.getenv(name + "_FILE") or os.getenv(name):
-        raise ValueError("ORCID cursor signing file is required")
-    secret = worker_secret(name)
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", secret):
-        raise ValueError("Invalid ORCID cursor secret")
-    return secret.encode("ascii")
-
-
-def _encode_cursor(cursor, key):
-    payload = json.dumps(cursor.model_dump(mode="json"), separators=(",", ":"), sort_keys=True).encode()
-    encoded = base64.urlsafe_b64encode(payload).rstrip(b"=").decode("ascii")
-    signature = hmac.new(key, encoded.encode("ascii"), sha256).digest()
-    signed = base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
-    token = encoded + "." + signed
-    if len(token) > 2048:
-        raise ValueError("ORCID continuation is too large")
-    return token
-
-
-def _decode_cursor(token, key):
-    if not isinstance(token, str) or len(token) > 2048 or not re.fullmatch(
-            r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}", token):
-        raise HTTPException(400, "Invalid continuation")
-    encoded, supplied = token.split(".", 1)
-    expected = base64.urlsafe_b64encode(
-        hmac.new(key, encoded.encode("ascii"), sha256).digest()
-    ).rstrip(b"=").decode("ascii")
-    if not hmac.compare_digest(supplied, expected):
-        raise HTTPException(400, "Invalid continuation")
-    try:
-        raw = base64.b64decode(encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True)
-        cursor = Continuation.model_validate_json(raw)
-    except Exception:
-        raise HTTPException(400, "Invalid continuation") from None
-    now = int(time.time())
-    if (cursor.expires_at - cursor.issued_at != CURSOR_TTL_SECONDS
-            or cursor.issued_at > now + 30 or cursor.expires_at <= now):
-        raise HTTPException(409, "Continuation expired")
-    return cursor
-
-
-async def public_works(http, researcher, page=0, group_index=0, summary_index=0,
-                       expected_modified=None, expected_count=None, check_snapshot=False):
-    url = "https://pub.orcid.org/v3.0/" + checked_id(researcher) + "/works?" + urlencode({
-        "page": page, "page-size": WORKS_PAGE_SIZE,
-    })
-    # Public works only. Never attach or forward an OAuth access token.
+async def public_works(http, researcher):
+    url = "https://pub.orcid.org/v3.0/" + checked_id(researcher) + "/works"
+    # Public works only. Do not transmit the authentication token.
     async with http.stream("GET", url, headers={"Accept": "application/vnd.orcid+json",
                                                 "Accept-Encoding": "identity"}) as response:
         if response.status_code != 200 or response.headers.get("content-encoding", "identity") != "identity":
             raise ValueError()
         raw = bytearray()
         async for part in response.aiter_raw():
-            if len(raw) + len(part) > WORKS_RESPONSE_LIMIT:
+            if len(raw) + len(part) > 1048576:
                 raise ValueError()
             raw.extend(part)
     record = json.loads(raw)
-    if not isinstance(record, dict) or record.get("path") != "/" + researcher + "/works":
+    if record.get("path") != "/" + researcher + "/works":
         raise ValueError()
-    modified_record = record.get("last-modified-date")
-    modified = modified_record.get("value") if isinstance(modified_record, dict) else None
-    if isinstance(modified, bool) or not isinstance(modified, int) or modified < 0:
-        raise ValueError()
-    count = record.get("num-found")
-    if count is not None and (isinstance(count, bool) or not isinstance(count, int) or count < 0):
-        raise ValueError()
-    if check_snapshot and (modified != expected_modified or count != expected_count):
-        raise HTTPException(409, "Public works snapshot changed")
-    groups = record.get("group", [])
-    if not isinstance(groups, list) or len(groups) > WORKS_PAGE_SIZE:
-        raise ValueError()
-    if group_index > len(groups) or (groups and group_index == len(groups)):
-        raise HTTPException(409, "Public works continuation changed")
-    more_pages = ((page + 1) * WORKS_PAGE_SIZE < count) if count is not None else len(groups) == WORKS_PAGE_SIZE
-    found = []
-    seen = set()
-
-    def work_from_summary(summary):
-        if not isinstance(summary, dict) or summary.get("visibility") != "PUBLIC":
-            return None
-        title_data = summary.get("title")
-        title_data = title_data.get("title") if isinstance(title_data, dict) else None
-        title = title_data.get("value") if isinstance(title_data, dict) else None
-        if not isinstance(title, str):
-            return None
-        title = " ".join(title.split())[:240]
-        if not title or not title.isprintable():
-            return None
-        external = summary.get("external-ids")
-        identifiers = external.get("external-id", []) if isinstance(external, dict) else []
-        if not isinstance(identifiers, list):
-            raise ValueError()
-        for identifier in identifiers:
-            if not isinstance(identifier, dict):
+    found = {}
+    for group in record["group"]:
+        for summary in group["work-summary"]:
+            if summary.get("visibility") != "PUBLIC":
                 continue
-            doi = identifier.get("external-id-value")
-            if (identifier.get("external-id-type") == "doi"
-                    and identifier.get("external-id-relationship") == "self"
-                    and isinstance(doi, str) and re.fullmatch(DOI_PATTERN, doi)):
-                return Work(title=title, doi=doi)
-        return None
-
-    for current_group in range(group_index, len(groups)):
-        group = groups[current_group]
-        if not isinstance(group, dict):
-            raise ValueError()
-        summaries = group.get("work-summary", [])
-        if not isinstance(summaries, list):
-            raise ValueError()
-        first_summary = summary_index if current_group == group_index else 0
-        if first_summary > len(summaries):
-            raise HTTPException(409, "Public works continuation changed")
-        for current_summary in range(first_summary, len(summaries)):
-            work = work_from_summary(summaries[current_summary])
-            if work is None or work.doi.lower() in seen:
+            title = " ".join(summary["title"]["title"]["value"].split())[:240]
+            if not title or not title.isprintable():
                 continue
-            seen.add(work.doi.lower())
-            found.append(work)
-            if len(found) == WORKS_PAGE_SIZE:
-                if current_summary + 1 < len(summaries):
-                    position = (page, current_group, current_summary + 1)
-                elif current_group + 1 < len(groups):
-                    position = (page, current_group + 1, 0)
-                elif more_pages:
-                    position = (page + 1, 0, 0)
-                else:
-                    position = None
-                return found, position, modified, count
-    position = (page + 1, 0, 0) if more_pages else None
-    return found, position, modified, count
+            for identifier in (summary.get("external-ids") or {}).get("external-id", []):
+                doi = identifier.get("external-id-value")
+                if (identifier.get("external-id-type") == "doi"
+                        and identifier.get("external-id-relationship") == "self"
+                        and isinstance(doi, str) and re.fullmatch(DOI_PATTERN, doi)):
+                    found.setdefault(doi.lower(), Work(title=title, doi=doi))
+                    if len(found) == 10:
+                        return list(found.values())
+    return list(found.values())
 
 
 async def manage(body, actor, authorize):
@@ -236,25 +108,6 @@ async def manage(body, actor, authorize):
         finally:
             await db.close(timeout=1)
 
-    async def cursor_action(action, token, cursor):
-        await authorize()
-        db = await profile_connection(config)
-        try:
-            value = await db.fetchval(
-                "select private.orcid_work_cursor($1,$2,$3,$4,$5,$6)",
-                body.workspace_id, actor, action, cursor.revision,
-                sha256(token.encode("ascii")).hexdigest(),
-                datetime.fromtimestamp(cursor.expires_at, timezone.utc),
-            )
-            if value is not True:
-                if action == "consume":
-                    raise HTTPException(409, "Continuation already used or expired")
-                raise HTTPException(503, "Continuation unavailable")
-        finally:
-            await db.close(timeout=1)
-
-    if body.operation != "works" and body.cursor is not None:
-        raise HTTPException(400, "Continuation is only valid for public works")
     if body.operation in ("status", "disconnect"):
         return await call(body.operation, body.revision)
     async with httpx.AsyncClient(timeout=6, trust_env=False, follow_redirects=False,
@@ -263,37 +116,10 @@ async def manage(body, actor, authorize):
             link = await call("status")
             if not link.researcher or body.revision != link.revision:
                 raise HTTPException(409, "Refresh researcher identity")
-            key = _cursor_key()
-            cursor = _decode_cursor(body.cursor, key) if body.cursor else None
-            if cursor and (cursor.actor_id != actor or cursor.workspace_id != body.workspace_id
-                           or cursor.revision != link.revision or cursor.researcher != link.researcher):
-                raise HTTPException(409, "Researcher identity changed")
-            if cursor:
-                await cursor_action("consume", body.cursor, cursor)
-            page, group_index, summary_index = (
-                (cursor.page, cursor.group_index, cursor.summary_index) if cursor else (0, 0, 0)
-            )
-            works, position, modified, count = await public_works(
-                http, link.researcher, page, group_index, summary_index,
-                cursor.snapshot_modified if cursor else None,
-                cursor.snapshot_count if cursor else None,
-                check_snapshot=cursor is not None,
-            )
+            works = await public_works(http, link.researcher)
             if await call("status") != link:
                 raise HTTPException(409, "Researcher identity changed")
-            next_cursor = None
-            if position:
-                issued_at = int(time.time())
-                next_state = Continuation(
-                    version=1, nonce=uuid4(), actor_id=actor, workspace_id=body.workspace_id,
-                    revision=link.revision, researcher=link.researcher,
-                    snapshot_modified=modified, snapshot_count=count,
-                    page=position[0], group_index=position[1], summary_index=position[2],
-                    issued_at=issued_at, expires_at=issued_at + CURSOR_TTL_SECONDS,
-                )
-                next_cursor = _encode_cursor(next_state, key)
-                await cursor_action("issue", next_cursor, next_state)
-            return link.model_copy(update={"works": works, "next_cursor": next_cursor})
+            return link.model_copy(update={"works": works})
         callback = os.environ["THINKFRAME_ORCID_CALLBACK"]
         client_id = os.environ["THINKFRAME_ORCID_CLIENT_ID"]
         secret = worker_secret("THINKFRAME_ORCID_CLIENT_SECRET")
