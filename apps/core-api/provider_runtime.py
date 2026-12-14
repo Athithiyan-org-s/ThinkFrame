@@ -186,7 +186,7 @@ async def count_gemini_payload(
     headers.pop("Accept-Encoding",None)
     url=f"https://generativelanguage.googleapis.com/v1beta/{model_id}:countTokens"
     try:
-        response=await client.post(url,json={"generateContentRequest":prepared.body},
+        response=await client.post(url,json={"generateContentRequest":{**prepared.body,"model":model_id}},
                                    headers=headers,timeout=timeout_seconds)
     except (httpx.TimeoutException,httpx.NetworkError):
         return None
