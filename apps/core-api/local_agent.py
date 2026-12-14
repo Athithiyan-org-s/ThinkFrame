@@ -54,7 +54,7 @@ class Specialist(Strict):
     id: TaskId
     role: Specialty
     objective: str = Field(min_length=1, max_length=220, repr=False)
-    after: list[TaskId] = Field(max_length=1)
+    after: list[TaskId] = Field(max_length=2)
 
 
 DELEGATION_INSTRUCTION = (
@@ -140,15 +140,33 @@ def structured_graph(text: str, policy: AgentPolicy) -> LocalGraph | None:
         return None
     tasks = []
     for part in parts:
+        # An explicit sequence marker in a numbered list forms a barrier.
+        # Earlier independent assignments stay independent.
+        after = [tasks[-1].id] if tasks and ordered else []
+        if tasks and not ordered:
+            marker = re.match(r"^(?:then|finally|after both|using both results)[,:]?\s+",part,re.I)
+            if marker:
+                if "both" in marker.group().lower() and len(tasks)<2:
+                    return None
+                after = [task.id for task in tasks]
+                part = part[marker.end():].strip()
         role = roles.get(part.split(" ",1)[0].lower())
         if (role not in policy.roles or not 5 <= len(part) <= 220
                 or any(task.objective.casefold()==part.casefold() for task in tasks)):
             return None
-        if not ordered and re.search(r"\b(?:previous|above|then|it|that|result|their|its)\b",part,re.I):
+        if not ordered and not after and re.search(r"\b(?:previous|above|then|it|that|result|their|its)\b",part,re.I):
             return None
         tasks.append(Specialist(id=f"part_{len(tasks)+1}",role=role,objective=part,
-                                after=[tasks[-1].id] if tasks and ordered else []))
+                                after=after))
     return LocalGraph(tasks=tasks)
+
+
+def recovery_task(original, policy):
+    """Use one unspent slot for a shorter independent method on unusable output."""
+    role = next((role for role in policy.roles if role != original.role), original.role)
+    return Specialist(id="recovery" if original.id!="recovery" else "reassign",role=role,
+        objective=clip("Provide only the essential elements: "+original.objective,220),
+        after=list(original.after))
 
 
 def expand_structured(checkpoint, policy: AgentPolicy) -> LocalGraph | None:
@@ -156,6 +174,11 @@ def expand_structured(checkpoint, policy: AgentPolicy) -> LocalGraph | None:
     tasks = checkpoint.proposal.tasks
     if len(tasks)!=2 or checkpoint.previous_proposal:
         return None
+    # A concrete unusable response is distinct from an ambiguous timeout.
+    # Reassignment retains the prerequisites, never the failed call's grant.
+    for task in tasks:
+        if task.id in checkpoint.unusable and set(task.after)<=set(checkpoint.outputs):
+            return LocalGraph(tasks=[*tasks,recovery_task(task,policy)])
     for task in reversed(tasks):
         if any(task.id in other.after for other in tasks):
             continue
@@ -681,39 +704,39 @@ async def execute_local_plan(
             ], limit, MAX_RESULT_BYTES if task.action == "finalize" else SUPPORT_OUTPUT_BYTES,
                 node=None if task.action == "finalize" else task.task_id)
 
-        batch_outputs = {}
-        missed = list(checkpoint.missed)
-        unusable = list(checkpoint.unusable)
-
         async def observe(task):
             try:
-                batch_outputs[task.task_id] = await execute_task(task)
+                return task.task_id, await execute_task(task), False
             except JobFailure as failure:
                 if task.task_id == "answer" or failure.code not in {
                     "LOCAL_MODEL_UNAVAILABLE", "LOCAL_OUTPUT_LIMIT",
                 }:
                     raise
-                missed.append(task.task_id)
-                if failure.code == "LOCAL_OUTPUT_LIMIT":
-                    unusable.append(task.task_id)
+                return task.task_id, None, failure.code == "LOCAL_OUTPUT_LIMIT"
 
-        # A cancellation, lease failure, or permission change aborts the
-        # entire wave. Only ordinary specialist unavailability is recoverable.
+        # Only the coordinator advances the checkpoint. In-process specialists
+        # have no other durable copy. Commit each finished sibling before
+        # waiting for the rest. Distributed workers commit their own receipts
+        # and must retain a single root revision for the whole wave.
         running = [asyncio.create_task(observe(task)) for task in active]
         try:
-            await asyncio.gather(*running)
+            for finished in asyncio.as_completed(running):
+                key, reply, unusable = await finished
+                checkpoint = checkpoint.update(
+                    started=[k for k in checkpoint.started if k!=key],
+                    outputs=checkpoint.outputs | ({key:reply} if reply is not None else {}),
+                    missed=sorted([*checkpoint.missed,key]) if reply is None else checkpoint.missed,
+                    unusable=sorted([*checkpoint.unusable,key]) if unusable else checkpoint.unusable,
+                )
+                if save and delegate is None:
+                    await save(checkpoint)
+            if save and delegate is not None and active:
+                await save(checkpoint)
         finally:
             for operation in running:
                 if not operation.done():
                     operation.cancel()
             await asyncio.gather(*running, return_exceptions=True)
-
-        checkpoint = checkpoint.update(
-            outputs=checkpoint.outputs | batch_outputs, missed=sorted(missed),
-            unusable=sorted(unusable), started=[],
-        )
-        if save:
-            await save(checkpoint)
 
     async def run_graph(graph):
         known = {task.task_id for task in graph.tasks}
@@ -757,12 +780,7 @@ async def execute_local_plan(
     if (slots > 1 and len(assignments) == 1 and checkpoint.unusable
             and checkpoint.previous_proposal is None and "answer" not in checkpoint.outputs):
         original = checkpoint.proposal.tasks[0]
-        recovery = Specialist(
-            id="recovery" if original.id != "recovery" else "reassign",
-            role=next((role for role in policy.roles if role != original.role), original.role),
-            objective=clip("Provide only the essential elements: " + original.objective, 220),
-            after=[],
-        )
+        recovery = recovery_task(original,policy)
         revision = Proposal(tasks=[original, recovery])
         checkpoint = checkpoint.update(
             proposal=revision.model_dump(), previous_proposal=checkpoint.proposal.model_dump(),
