@@ -3,7 +3,8 @@ from hashlib import sha256
 import json
 from uuid import uuid5
 from typing import NamedTuple
-from local_agent import AgentPolicy, structured_graph, expand_released_pair
+from local_agent import (AgentPolicy, Delegation, LocalGraph, Specialist,
+                         structured_graph, expand_released_pair)
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -54,6 +55,28 @@ def structured_tasks(task, maximum, version):
 
 def may_request_child(tasks, key):
     return len(tasks)==2 and all(key not in item.after for item in tasks)
+
+
+def expand_hosted(proposal, node, text):
+    """Validate one bounded hierarchical specialist without changing queue admission."""
+    if len(proposal.tasks) >= 3 or not any(task.id == node for task in proposal.tasks):
+        return None
+    if any(node in task.after for task in proposal.tasks):
+        return None
+    try:
+        request = Delegation.model_validate_json(text)
+        if not request.evidence.strip() or not request.objective.strip():
+            return None
+        used = {task.id for task in proposal.tasks}
+        child_id = next((candidate for candidate in ("delegate", "child", "child2")
+                         if candidate not in used), None)
+        if child_id is None:
+            return None
+        child = Specialist(id=child_id, objective=request.objective,
+                           role=request.delegate, after=[node])
+        return LocalGraph(tasks=[*proposal.tasks, child])
+    except ValidationError:
+        return None
 
 
 FOLLOW_UP = (DELEGATION_INSTRUCTION +
@@ -144,7 +167,10 @@ def dispatch(root, manifest, task, assignments, completed):
         limited=[key for key in sorted(task.dependencies) if truncated(manifest,completed[key])]
         if limited:
             payload["instruction"]+=" Incomplete excerpts: "+", ".join(limited)
-    if specialist and len(assignments) == 1 and manifest.get("delegation"):
+    can_delegate = (specialist is not None and len(assignments) < 3
+                    and not any(task.task_id in other.after
+                                for other in assignments.values()))
+    if can_delegate and manifest.get("delegation"):
         payload["instruction"] += DELEGATION_INSTRUCTION
     if manifest.get("delegation") in REASSESS:
         if specialist and len(assignments) == 1:
@@ -252,7 +278,7 @@ async def objective_view(root, read):
         if manifest.get("delegation") and task.task_id != "answer":
             revision = None
             if manifest.get("intake") not in MEASURED or not truncated(manifest, row):
-                revision = proposal.expand(task.task_id, row.answer)
+                revision = expand_hosted(proposal, task.task_id, row.answer)
             if not revision and manifest.get("delegation") in REASSESS:
                 revision = adapt(proposal, assignments[task.task_id], row, manifest)
             if revision and fits(revision):
