@@ -7,9 +7,9 @@ select ok(not has_table_privilege('service_role','private.ai_gemini_project_atte
 select ok(not has_table_privilege('authenticated','private.ai_gemini_project_attestations','select'),'users cannot read project proof');
 select ok(not has_function_privilege('authenticated','private.reserve_ai_gemini_execution(uuid,uuid,uuid,text,uuid,uuid)','execute'),'users cannot reserve via private helper');
 
-insert into auth.users(id,email,raw_user_meta_data) values
- ('b1b1b1b1-b1b1-41b1-81b1-b1b1b1b1b1b1','gemini-owner@example.test','{}'),
- ('b2b2b2b2-b2b2-42b2-82b2-b2b2b2b2b2b2','gemini-other@example.test','{}');
+insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
+ ('b1b1b1b1-b1b1-41b1-81b1-b1b1b1b1b1b1','gemini-owner@example.test',now(),'{}'),
+ ('b2b2b2b2-b2b2-42b2-82b2-b2b2b2b2b2b2','gemini-other@example.test',null,'{}');
 insert into public.ai_free_accounts(id,provider_id)
 values('b3b3b3b3-b3b3-43b3-83b3-b3b3b3b3b3b3','gemini');
 create temp table gemini_test_binding(id uuid primary key);
