@@ -400,6 +400,8 @@ class StatementResponse(BaseModel):
 
 
 def install_execution_policy(app, credentials, authenticated_user, client):
+    from billing import install_billing
+    install_billing(app,credentials,authenticated_user,client)
     import asyncio
     import os
     from offline_api import Bearer, rpc
