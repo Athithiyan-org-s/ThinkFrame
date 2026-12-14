@@ -162,10 +162,13 @@ def expand_structured(checkpoint, policy: AgentPolicy) -> LocalGraph | None:
         result = checkpoint.outputs.get(task.id)
         if not result:
             continue
-        single = Proposal(tasks=[task])
+        # Parse the leaf's delegation in isolation, then validate the new
+        # child in the original graph, where its ancestors are present.
+        leaf = task.model_copy(update={"after": []})
+        single = Proposal(tasks=[leaf])
         revision = single.expand(task.id,result.text) if result.finish_reason=="stop" else None
         if not revision:
-            revision = revise_incomplete(single,task,result.text,result.finish_reason=="length",policy.roles)
+            revision = revise_incomplete(single,leaf,result.text,result.finish_reason=="length",policy.roles)
         if revision and policy.permits(revision):
             child = revision.tasks[-1]
             if not any(t.objective.casefold()==child.objective.casefold() and t.role==child.role for t in tasks):
@@ -251,6 +254,11 @@ class Checkpoint(Strict):
     missed: list[TaskId] = Field(default_factory=list, max_length=3)
     unusable: list[TaskId] = Field(default_factory=list, max_length=3)
     previous_proposal: Proposal | None = None
+    # Positional grants survive a restart and an append-only revision. Missing
+    # grants identify older runs that must keep their original equal split.
+    reservations: list[Annotated[int, Field(ge=1, le=256)]] | None = Field(
+        default=None, min_length=1, max_length=3,
+    )
 
     def update(self, **changes):
         return Checkpoint.model_validate(self.model_dump() | changes)
@@ -447,6 +455,35 @@ def revise_incomplete(proposal, assignment, text, truncated, roles):
     )])
 
 
+def reserve_specialists(tasks, slots: int, support: int, maximum: int) -> list[int] | None:
+    """Bound a wave and its possible follow-up before dispatching any work."""
+    if not tasks:
+        return None
+    cap = min(256, maximum)
+    floor = min(96, cap)
+    available = min(support, cap * slots) - floor * slots
+    if len(tasks) > slots or available < 0:
+        raise JobFailure("INVALID_AGENT_POLICY")
+    # Estimate relative output demand, never permissions or tool costs.
+    # Reserve the minimum for a possible child, even when its role is unknown.
+    weights = []
+    for task in tasks:
+        size = min(3, len(task.objective.split()) // 10)
+        detail = bool(re.search(r"\b(?:detailed|comprehensive|examples|trade-offs?|alternatives)\b",
+                                task.objective, re.I))
+        concise = bool(re.search(r"\b(?:brief|short|concise|one sentence)\b", task.objective, re.I))
+        weights.append(1 if concise else 2 + size + 2 * detail + len(task.after)
+                       + int(task.role in ("analyze", "compose")))
+    weights.extend([1] * (slots - len(tasks)))
+    grants = [floor] * slots
+    # Weighted fair allocation with deterministic ties. At most 480 units.
+    for _ in range(available):
+        candidates = [i for i in range(slots) if grants[i] < cap]
+        index = min(candidates, key=lambda i: (grants[i] - floor + 1) / weights[i])
+        grants[index] += 1
+    return grants
+
+
 def needs_planning(request: LocalChatRequest, mode: Mode) -> bool:
     """Use the conservative fast path for ordinary chat and scarce output budgets."""
     if len(request.messages) > 2 or request.max_output_tokens < 64:
@@ -499,7 +536,10 @@ async def execute_local_plan(
     if checkpoint is None and slots and needs_planning(request,mode):
         structured = structured_graph(request.messages[-1].content,policy)
         if structured:
-            checkpoint = Checkpoint(proposal=structured,structured=True)
+            checkpoint = Checkpoint(
+                proposal=structured, structured=True,
+                reservations=reserve_specialists(structured.tasks, 3, policy.support_tokens, request.max_output_tokens),
+            )
             if save:
                 await save(checkpoint)
     if checkpoint is None:
@@ -525,7 +565,10 @@ async def execute_local_plan(
                         proposal = LocalGraph(tasks=suggested.tasks)
             except ValidationError:
                 pass
-        checkpoint = Checkpoint(proposal=proposal, planning=planning)
+        checkpoint = Checkpoint(
+            proposal=proposal, planning=planning,
+            reservations=reserve_specialists(proposal.tasks, slots, support, request.max_output_tokens),
+        )
         if save:
             await save(checkpoint)
 
@@ -537,6 +580,12 @@ async def execute_local_plan(
         step_limit = min(256, request.max_output_tokens, policy.support_tokens // slots)
     if not policy.permits(checkpoint.proposal) or len(checkpoint.proposal.tasks) > slots:
         raise JobFailure("INVALID_AGENT_POLICY")
+    grants = checkpoint.reservations
+    if grants is not None:
+        capacity = policy.support_tokens if checkpoint.structured else support
+        if (len(grants) != slots or sum(grants) > capacity
+                or max(grants) > request.max_output_tokens):
+            raise JobFailure("INVALID_AGENT_RESERVATIONS")
     if "answer" in checkpoint.started:
         raise JobFailure("LOCAL_FINALIZATION_INTERRUPTED")
     if checkpoint.started:
@@ -598,13 +647,22 @@ async def execute_local_plan(
                     directive += ' If blocked, return only {"unresolved":"specific remaining question"}.'
                     directive += " Eligible roles: " + ", ".join(policy.roles) + "."
                 objective = assignments[task.task_id].objective
-                limit = step_limit
+                ids = list(assignments)
+                limit = grants[ids.index(task.task_id)] if grants else step_limit
                 # Once the predecessor has a committed measured reply, use
                 # genuinely unused tokens for dependent work only. A missed or
                 # ambiguous step still consumes the full reservation.
-                if not checkpoint.structured and task.dependencies and all(key in checkpoint.outputs for key in task.dependencies):
+                if task.dependencies and all(key in checkpoint.outputs for key in task.dependencies):
                     spent = sum(checkpoint.outputs[key].completion_tokens for key in task.dependencies)
-                    limit = min(256, request.max_output_tokens, support-spent)
+                    if not checkpoint.structured:
+                        # Two specialist slots, at most one dependent.
+                        limit = min(256, request.max_output_tokens, support - spent)
+                    elif grants:
+                        # In a chain only the last child may borrow. Otherwise
+                        # the same measured savings could be handed out twice.
+                        if len(ids) == slots and task.task_id == ids[-1]:
+                            savings = sum(grants[ids.index(key)] for key in task.dependencies) - spent
+                            limit = min(256, request.max_output_tokens, limit + max(0, savings))
             if org_directive:
                 directive += "\n" + org_directive
             directive = clip(directive, 768)
