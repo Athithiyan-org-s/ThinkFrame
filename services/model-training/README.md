@@ -148,3 +148,53 @@ An operator may set THINKFRAME_LOCAL_GPU_UUID for either local engine, THINKFRAM
 Use the optional training argument --last-blocks N with 1–8 final blocks and at least one frozen preceding block. Supported base architectures have exactly one PyTorch ModuleList at layers, h or encoder.layer. Shared parameters between frozen and selected blocks are refused. Embeddings and tied output projections stay frozen. Independent task heads train with the selected blocks. Without this option training uses the existing full profile.
 
 Epoch manifests bind this choice to the approved input digests. Resume must request the same block count and match the optimizer layout and runtime. All existing whole-model parameter, checkpoint byte, device and execution ceilings still apply. Saved weights are complete models. A reviewer must independently approve the completed causal model manifest before promotion. Deploy compatible readers first.
+
+
+### Reviewed promotion and rollback handoff
+
+After creating and independently approving an immutable inference bundle, an
+operator may prepare a **non-activating** selection with
+`services/model-training/select_bundle.py`. It verifies both the presently
+selected and target Transformers bundle, their exact approved model manifests,
+safe serving metadata, the same digest-pinned registry and device. A rollback
+selects an already retained approved prior bundle; it never recreates deleted
+weights, trains again or modifies old manifests.
+
+The independent selection approval JSON contains exactly
+`operation` (`promote` or `rollback`), `current_manifest_sha256`,
+`target_manifest_sha256`, `inventory_sha256`, `device`,
+`device_identity` (`cpu` or the full canonical GPU UUID),
+`approved_for_selection` (true) and a bounded printable `review_reference`.
+Pin the approval file digest separately. The target cannot expand the
+current registry workspace grant or maximum output in this handoff.
+
+Prepare a new private directory (canonical absolute Linux paths, no shell
+interpolation):
+
+```sh
+python services/model-training/select_bundle.py \
+  --operation rollback \
+  --current-bundle /srv/thinkframe/models/current \
+  --current-sha256 <current-approved-manifest-digest> \
+  --target-bundle /srv/thinkframe/models/previous \
+  --target-sha256 <previous-approved-manifest-digest> \
+  --inventory /srv/thinkframe/approved-inventory.json \
+  --inventory-sha256 <approved-inventory-digest> \
+  --approval /srv/thinkframe/selection-review.json \
+  --approval-sha256 <selection-review-digest> \
+  --device cpu --output /srv/thinkframe/reviewed-rollback
+```
+
+The handoff writes `selection.env` for the existing Transformers and registry
+Compose overlays and publishes `selection-receipt.json` last, including the
+environment digest, selected registry scope and explicit `activated:false`.
+For CUDA supply `--device cuda --gpu-uuid <physical-GPU-UUID>`; keep the
+separately approved allocator ceiling and shared device lock configuration.
+Do not treat the generated file as an activation command. An operator must
+check that the current selection is still current, independently authorize
+the change, drain affected workers and restart compatible listeners/workers
+together. Old bound jobs cannot be replayed against the new alias. A missing
+receipt, changed inventory, model digest or device prevents selection. No
+service restart, migration, training or hosted provider request occurs in
+this utility. This is a local operator handoff, not a remote model marketplace
+or dynamic multi-device load balancer.
