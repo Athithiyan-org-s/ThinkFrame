@@ -494,3 +494,7 @@ S4/S5/S7/S8: bind a one-use durable local inspection to the first authorized act
 ### Source continuation — hosted plan integrity and retained lineage · 2026-12-14
 
 S5-06/S5-07/S7-02/S7-03: b16be3e prepares 20261214016000 and 20261214017000, repairs plan integrity against the durable root, binds each independently consented child to root/role/task/source/output ceiling, protects dispatch against unavailable evidence, and exposes metadata-only recovery after root expiry and explicit exact-group forget in Next, Python, SwiftUI and Compose. Old serialized admission remains unchanged; no concurrent hosted activation. The plan ledger remains opt-in. Both SQL files are prepared only. No acceptance checks were run; verified counts remain unchanged.
+
+### Source continuation — independent hosted effect policy · 2026-12-14
+
+S3/S5/S7: c12228c adds 20261214018000, operator-only time-limited capacity policy over provider, model, workspace, user and account, exact consent binding at submit, serialized quota-claim and fenced dispatch checks, and caller-scoped policy/uncertain-effect counters via the existing Go/gRPC route in Python, Next, SwiftUI and Compose. Capacity policy defaults off; current single-flight admission remains in force. No migration apply, operator activation, deployment, testing or acceptance was performed.

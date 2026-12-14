@@ -1469,3 +1469,18 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/apple/Sources/GeminiView.swift`
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+
+## c12228c Add independent hosted effect capacity and exact dispatch consent
+
+- `supabase/migrations/20261214018000_hosted_effect_capacity.sql`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/lib/gemini-chat.ts`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/GeminiView.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
