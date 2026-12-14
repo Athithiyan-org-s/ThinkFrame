@@ -633,6 +633,9 @@ async def execute_local_plan(
     stream_answer: Callable[[LocalChatRequest, PromptMeasurement], Awaitable[LocalChatResult]] | None = None,
     delegate: Callable[[str, LocalChatRequest, PromptMeasurement], Awaitable[LocalChatResult]] | None = None,
     reserve_prompt: Callable[[str, LocalChatRequest, PromptMeasurement], Awaitable[None]] | None = None,
+    dispatch_prompt: Callable[[str, LocalChatRequest, PromptMeasurement], Awaitable[None]] | None = None,
+    settle_prompt: Callable[[str, LocalChatRequest, PromptMeasurement, LocalChatResult], Awaitable[None]] | None = None,
+    uncertain_prompt: Callable[[str, PromptMeasurement], Awaitable[None]] | None = None,
     explicit_plan: ExplicitGraph | None = None,
     execute_tool_node: Callable[[ToolAssignment], Awaitable[PureToolResult]] | None = None,
 ) -> LocalPlanResult:
@@ -666,13 +669,40 @@ async def execute_local_plan(
                 if reservation_id is None:
                     raise JobFailure("LOCAL_PROMPT_RESERVATION_ID_REQUIRED")
                 await reserve_prompt(reservation_id,prompt,measurement)
-            if stream_answer and max_bytes == MAX_RESULT_BYTES:
-                result = await stream_answer(prompt,measurement)
-            elif delegate and node:
+            if delegate and node:
+                # The remote specialist owns its preflight, dispatch and SQL
+                # settlement transitions for this already-reserved node.
                 result = await delegate(node,prompt,measurement)
             else:
-                result = await execute_bound_step(
-                    lambda: runtime.execute(prompt,expected_measurement=measurement))
+                dispatched=False
+                try:
+                    if dispatch_prompt is not None:
+                        if reservation_id is None:
+                            raise JobFailure("LOCAL_PROMPT_RESERVATION_ID_REQUIRED")
+                        await dispatch_prompt(reservation_id,prompt,measurement)
+                        dispatched=True
+                    if stream_answer and max_bytes == MAX_RESULT_BYTES:
+                        result = await stream_answer(prompt,measurement)
+                    else:
+                        result = await execute_bound_step(
+                            lambda: runtime.execute(prompt,expected_measurement=measurement))
+                except BaseException:
+                    if dispatched and uncertain_prompt is not None:
+                        try:
+                            await uncertain_prompt(reservation_id,measurement)
+                        except Exception:
+                            pass
+                    raise
+                if dispatched and settle_prompt is not None:
+                    try:
+                        await settle_prompt(reservation_id,prompt,measurement,result)
+                    except Exception:
+                        if uncertain_prompt is not None:
+                            try:
+                                await uncertain_prompt(reservation_id,measurement)
+                            except Exception:
+                                pass
+                        raise
         except LocalUnavailable as error:
             code=str(error)
             if code not in {"LOCAL_CONTEXT_EXCEEDED","LOCAL_CONTEXT_CHANGED","LOCAL_ROUTE_CHANGED",
