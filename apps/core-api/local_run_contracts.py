@@ -113,12 +113,19 @@ class ReadCancel(Strict):
     id: UUID
 
 
+class RevokeTool(Strict):
+    operation: Literal["revoke_tool"]
+    workspace_id: UUID
+    id: UUID
+    consent: Literal[True]
+
+
 class ListRuns(Strict):
     operation: Literal["list"]
     workspace_id: UUID
 
 
-Command = Annotated[Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | ListRuns,Field(discriminator="operation")]
+Command = Annotated[Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | RevokeTool | ListRuns,Field(discriminator="operation")]
 
 
 class LocalActivity(Strict):
@@ -139,6 +146,10 @@ class LocalRun(DurableJob):
     grant: AnswerToolGrant | None = None
     tool_invocation: UUID | None = None
     tool_state: Literal["requested","returned","rejected"] | None = None
+    tool_task_id: TaskId | None = None
+    tool_payload_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    tool_dispatched_at: datetime | None = None
+    tool_revoked_at: datetime | None = None
     policy: AgentPolicy | None = None
     knowledge_refs: list[KnowledgeRef] | None = Field(default=None, min_length=1, max_length=6)
     mode: Mode
@@ -153,6 +164,10 @@ class LocalRun(DurableJob):
     def result_scope(self):
         if ((self.tool_state is None) != (self.tool_invocation is None)
                 or self.tool_state and self.grant is None
+                or (self.tool_task_id is None) != (self.tool_payload_digest is None)
+                or self.tool_task_id and (self.grant is None or self.tool_invocation is None)
+                or self.tool_dispatched_at and (self.tool_task_id is None or self.tool_revoked_at is not None)
+                or self.tool_revoked_at and self.grant is None
                 or self.grant and (not self.policy or self.mode!="team" or self.parent_id)):
             raise ValueError("Invalid durable grant binding")
         if (self.state == "succeeded") != (self.result is not None):

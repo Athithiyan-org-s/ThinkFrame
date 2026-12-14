@@ -127,7 +127,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
       } else {
         const row = localRun.parse(raw);
         setRuns((previous) => [row, ...previous.filter((entry) => entry.id !== row.id)].slice(0, 10));
-        setPrompt(''); setParent(null);
+        if(input.operation!=='revoke_tool'){setPrompt(''); setParent(null);}
       }
     } catch {
       if (!abort.signal.aborted) setNotice('Operation not confirmed. Refresh before submitting again. No automatic retry.');
@@ -251,8 +251,16 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         {runs.map((row) => <article className="feedback" key={row.id}>
           <p role="status">{row.state.replaceAll('_', ' ')}</p>
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.prompt}</pre>
-          {row.grant && <p>{row.grant.agent} · {row.grant.tool} · {row.tool_state ?? (active(row)?'available':'unused')}
-            {row.tool_invocation && ' · '+row.tool_invocation}</p>}
+          {row.grant && <>
+            <p>{row.grant.agent} · {row.grant.tool} · {row.tool_revoked_at?'revoked':row.tool_dispatched_at && row.tool_state==='requested'?'outcome unresolved':row.tool_state ?? (active(row)?'available':'unused')}
+              {row.tool_task_id && ' · assignment '+row.tool_task_id}
+              {row.tool_invocation && ' · '+row.tool_invocation}</p>
+            {active(row) && !row.tool_revoked_at && !row.tool_dispatched_at &&
+              (!row.tool_invocation || (row.tool_task_id && row.tool_state==='requested')) &&
+              <button type="button" disabled={busy} onClick={()=>{
+                if(window.confirm('Revoke the unused tool permission?'))void send({operation:'revoke_tool',workspace_id:workspaceId,id:row.id,consent:true});
+              }}>Revoke tool permission</button>}
+          </>}
           {active(row) && row.activity && <ul aria-label="Agent activity">
             {row.activity.map(task=><li key={task.id}>{task.role} · {task.state}</li>)}
           </ul>}

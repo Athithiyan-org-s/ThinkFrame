@@ -25,6 +25,8 @@ struct Request {
     invocation_id: String,
     name: String,
     input: String,
+    #[serde(default)]
+    input_digest: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -45,6 +47,11 @@ fn execute(req: &Request) -> Result<Value, &'static str> {
     if !canonical_uuid(&req.invocation_id) ||
         req.input.len() > MAX_INPUT {
         return Err("INVALID_INPUT");
+    }
+    if let Some(digest) = &req.input_digest {
+        if digest != &format!("{:x}", Sha256::digest(req.input.as_bytes())) {
+            return Err("INVALID_INPUT");
+        }
     }
     match req.name.as_str() {
         "text_stats" => Ok(json!({

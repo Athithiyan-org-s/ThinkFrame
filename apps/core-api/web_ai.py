@@ -1165,7 +1165,16 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 for ref in rows(result['knowledge_refs'],6)])
         if result.get('grant'):
             grant=record(result['grant'])
-            content+='<p>Inspection · '+e(grant['agent'])+' · '+e(grant['tool'])+' · '+e(result.get('tool_state') or 'No recorded invocation')+'</p>'
+            state = ('revoked' if result.get('tool_revoked_at') else
+                     'outcome unresolved' if result.get('tool_dispatched_at') and result.get('tool_state')=='requested'
+                     else result.get('tool_state') or 'No recorded invocation')
+            content+='<p>Inspection · '+e(grant['agent'])+' · '+e(grant['tool'])+' · '+e(state)+'</p>'
+            if result.get('tool_task_id'):
+                content+='<p>Assignment '+e(result['tool_task_id'])+'</p>'
+            if (result['state'] not in TERMINAL and not result.get('tool_revoked_at')
+                    and not result.get('tool_dispatched_at') and (not result.get('tool_invocation')
+                    or result.get('tool_task_id') and result.get('tool_state')=='requested')):
+                content+=action(request,path+'/revoke_tool',confirm('Revoke this unused inspection permission'),'Revoke tool permission')
         if result['state'] not in TERMINAL and result.get('activity'):
             activity = rows(result['activity'], 4)
             content += '<h2>Current agent activity</h2>' + listing([
@@ -1223,7 +1232,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
 
     @app.post('/app/workspaces/{workspace_id}/local-runs/{run_id}/{operation}')
     async def local_run_action(request: Request,workspace_id: UUID,run_id: UUID,operation: str):
-        operation=choice(operation,('cancel','forget'))
+        operation=choice(operation,('cancel','forget','revoke_tool'))
         values=await read_form(request)
         exact(values,'confirm')
         if values['confirm']!='yes':
@@ -1231,7 +1240,12 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         session,_=await access(request,workspace_id)
         workspace,identifier=str(workspace_id),str(run_id)
         await local_run_read(session,workspace,identifier)
-        result=record(await invoke(session,'POST','/v1/local/runs',{'operation':operation,'workspace_id':workspace,'id':identifier}))
+        result=record(await invoke(session,'POST','/v1/local/runs',{'operation':operation,'workspace_id':workspace,'id':identifier,
+            **({'consent':True} if operation=='revoke_tool' else {})}))
+        if operation=='revoke_tool':
+            if result.get('id')!=identifier or result.get('workspace_id')!=workspace or not result.get('tool_revoked_at'):
+                bad_core()
+            return redirect(workspace_path(workspace,'local-runs/'+identifier))
         if operation=='forget':
             if result.get('removed') is not True:
                 raise HTTPException(409,'Run was not removed')

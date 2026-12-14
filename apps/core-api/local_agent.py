@@ -528,6 +528,7 @@ async def execute_local_plan(
     answer_reference: str | None = None,
     policy: AgentPolicy | None = None,
     tool_for: Callable[[str], Awaitable[str | None]] | None = None,
+    bound_tool_for: Callable[[str, str], Awaitable[str | None]] | None = None,
     stream_answer: Callable[[LocalChatRequest], Awaitable[LocalChatResult]] | None = None,
     delegate: Callable[[str, LocalChatRequest], Awaitable[LocalChatResult]] | None = None,
 ) -> LocalPlanResult:
@@ -642,7 +643,9 @@ async def execute_local_plan(
             await save(checkpoint)
 
         async def execute_task(task):
-            granted = await tool_for("answer" if task.task_id == "answer" else task.action) if tool_for else None
+            role = "answer" if task.task_id == "answer" else task.action
+            granted = (await bound_tool_for(role, task.task_id) if bound_tool_for else
+                       await tool_for(role) if tool_for else None)
             if task.action == "chat":
                 messages = list(request.messages)
                 if granted or answer_reference:

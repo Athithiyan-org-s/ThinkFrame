@@ -95,6 +95,7 @@ export async function POST(request: Request) {
     } else {
       const row = localRun.parse(raw);
       if (!bound(row) || row.id !== command.id.toLowerCase()) return error(502);
+      if (command.operation === 'revoke_tool' && (!row.grant || !row.tool_revoked_at)) return error(502);
       if (command.operation === 'released_evidence') {
         const evidence = JSON.parse(row.prompt);
         if (row.mode !== 'team' || row.parent_id !== null || row.max_output !== 512 ||

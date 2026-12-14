@@ -1,5 +1,6 @@
 """Typed low-risk tool boundary. Caller data is never executable code."""
 import asyncio
+from hashlib import sha256
 import json
 import os
 import re
@@ -43,6 +44,7 @@ class ToolRequest(BaseModel):
     workspace_id: UUID
     name: ToolName
     input: str = Field(max_length=16384, repr=False)
+    payload_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class ToolResult(BaseModel):
@@ -72,12 +74,16 @@ class ToolRegistry:
         if not enabled():
             raise ToolUnavailable("TOOL_DISABLED")
         request = ToolRequest.model_validate(request.model_dump())
-        if len(request.input.encode("utf-8")) > CAPABILITIES[request.name].input_bytes:
+        input_bytes = request.input.encode("utf-8")
+        if (len(input_bytes) > CAPABILITIES[request.name].input_bytes
+                or (request.payload_digest is not None and
+                    sha256(input_bytes).hexdigest() != request.payload_digest)):
             raise ToolUnavailable("INVALID_INPUT")
         async with asyncio.timeout(4), self.capacity:
             await authorize(request.workspace_id)
             body = json.dumps({"invocation_id": str(request.invocation_id),
-                "name": request.name, "input": request.input}, ensure_ascii=False,
+                "name": request.name, "input": request.input,
+                **({"input_digest": request.payload_digest} if request.payload_digest else {})}, ensure_ascii=False,
                 separators=(",", ":")).encode()
             if len(body) > MAX_FRAME:
                 raise ToolUnavailable("INVALID_INPUT")

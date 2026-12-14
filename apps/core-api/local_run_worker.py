@@ -1,6 +1,7 @@
 """Private, single-slot local AI worker; never calls a hosted model or database."""
 import asyncio
 import base64
+from hashlib import sha256
 import json
 import logging
 import os
@@ -20,7 +21,7 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"consume_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
+    _names = WorkerRPC._names | {"consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
 
 
 class StoredCheckpoint(Strict):
@@ -70,38 +71,51 @@ def make_handler(rpc,store,worker_id):
                 raise JobFailure("LOCAL_TOOL_DISABLED")
             consumed = False
 
-            async def tool_for(role):
+            async def tool_for(role, task):
                 nonlocal consumed
                 if consumed or not grant or role != grant.agent:
                     return None
                 consumed = True
                 invocation = uuid4()
-                args = {**binding,"p_agent":role,"p_tool":grant.tool,"p_invocation":str(invocation)}
+                args = {**binding,"p_agent":role,"p_task":task,"p_tool":grant.tool,
+                        "p_invocation":str(invocation)}
+                digest = None
+                dispatched = False
 
                 async def transition(state):
-                    reply = json.loads(await rpc("consume_local_tool",{**args,"p_state":state}))
-                    if state=="requested" and reply=={"state":"spent"}:
+                    reply = json.loads(await rpc("consume_bound_local_tool",{
+                        **args,"p_state":state,"p_digest":digest}))
+                    if state=="requested" and reply in ({"state":"spent"},{"state":"revoked"}):
                         return None
-                    if reply.get("invocation")!=str(invocation) or reply.get("state")!=state:
+                    if (reply.get("invocation")!=str(invocation) or reply.get("state")!=state
+                            or reply.get("agent_id")!=task
+                            or not re.fullmatch(r"[a-f0-9]{64}", reply.get("payload_digest") or "")
+                            or (digest is not None and reply["payload_digest"]!=digest)):
                         raise JobOutcomeUnknown
                     return reply
 
                 async def check(workspace):
+                    nonlocal dispatched
                     if workspace!=context.workspace_id:
                         raise JobFailure("INVALID_LOCAL_CONTEXT")
                     await authorize()
+                    await transition("authorize" if dispatched else "dispatch")
+                    dispatched = True
 
                 receipt = await transition("requested")
                 if receipt is None:
                     # A previous attempt reserved this permission. Never replay it.
                     return None
                 prompt=receipt.get("prompt")
+                digest=receipt["payload_digest"]
                 if (not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())>2000
+                        or sha256(prompt.encode()).hexdigest()!=digest
                         or not context.messages[-1].content.startswith(prompt)):
                     raise JobFailure("INVALID_LOCAL_CONTEXT")
                 try:
                     response = await registry.execute(ToolRequest(invocation_id=invocation,
-                        workspace_id=context.workspace_id,name=grant.tool,input=prompt),authorize=check)
+                        workspace_id=context.workspace_id,name=grant.tool,input=prompt,
+                        payload_digest=digest),authorize=check)
                 except (ToolUnavailable, TimeoutError):
                     # Dispatch may have occurred. Keep the spent request unresolved.
                     raise JobFailure("LOCAL_TOOL_UNAVAILABLE") from None
@@ -159,7 +173,7 @@ def make_handler(rpc,store,worker_id):
                 workspace_id=job.workspace_id, messages=context.messages,
                 max_output_tokens=context.max_output,
             ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
-                tool_for=tool_for if grant else None, delegate=delegate if distributed() else None)
+                bound_tool_for=tool_for if grant else None, delegate=delegate if distributed() else None)
         except WorkerUnavailable:
             # The fenced checkpoint may have committed before transport failed.
             # Leave the existing lease eligible for bounded recovery.

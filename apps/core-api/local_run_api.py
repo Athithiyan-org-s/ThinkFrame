@@ -21,7 +21,7 @@ from provider_contracts import Message
 from semantic_embeddings import semantic_enabled
 from local_inference import enabled as inference_enabled
 from offline_api import Bearer, rpc
-from local_run_contracts import durable_grants_enabled, Command, ReleasedEvidence, WorkflowObjective, ListRuns, LocalRun, ReadCancel, Submit, enabled, local_database
+from local_run_contracts import durable_grants_enabled, Command, ReleasedEvidence, WorkflowObjective, ListRuns, LocalRun, ReadCancel, RevokeTool, Submit, enabled, local_database
 from run_events import DurableRunEvents
 
 COMMAND = TypeAdapter(Command)
@@ -31,7 +31,7 @@ class ToolHistory(BaseModel):
     workspace_id: UUID
 
 
-CLIENT_COMMAND = TypeAdapter(Annotated[ToolHistory | Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | ListRuns | DirectCommand, Field(discriminator="operation")])
+CLIENT_COMMAND = TypeAdapter(Annotated[ToolHistory | Submit | ReleasedEvidence | WorkflowObjective | ReadCancel | RevokeTool | ListRuns | DirectCommand, Field(discriminator="operation")])
 
 
 def install_local_run_routes(app,credentials,authenticated_user,client,execute_direct=None):
@@ -202,6 +202,12 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                     if (data.mode,data.prompt,data.max_output,data.parent_id)!=(body.mode,body.prompt,body.max_output,body.parent_id):
                         raise HTTPException(502,"Invalid local request binding")
                     return data
+                if isinstance(body, RevokeTool):
+                    result=bind(await rpc(upstream,headers,"revoke_local_tool",
+                        {**params,"p_consent":body.consent},LocalRun))
+                    if not result.tool_revoked_at or not result.grant:
+                        raise HTTPException(502,"Invalid grant revocation")
+                    return result
                 data=bind(await rpc(upstream,headers,"read_local_ai_run",params,LocalRun))
                 if body.operation=="cancel":
                     status=await rpc(upstream,headers,"cancel_durable_job",params,str)

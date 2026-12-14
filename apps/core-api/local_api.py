@@ -87,6 +87,10 @@ class JournalEntry(BaseModel):
     agent: Literal["answer","analyze","compose","outline","critique"]
     tool: Literal["text_stats","sha256","line_diff","github_public","crossref_work","datacite_record"]
     state: Literal["requested","returned","rejected"]
+    objective_id: UUID | None = None
+    agent_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,23}$")
+    payload_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    dispatched_at: datetime | None = None
 
 
 async def journal(upstream, headers, workspace, actor, event=None):

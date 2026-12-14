@@ -25,6 +25,8 @@ const observedGrant=answerGrant.extend({tool:z.enum(['sha256','text_stats','line
 export const toolHistory=z.array(observedGrant.extend({
   id, actor_id:id, workspace_id:id, created_at:z.string(),
   state:z.enum(['requested','returned','rejected']),
+  objective_id:id.nullish(), agent_id:z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/).nullish(),
+  payload_digest:z.string().regex(/^[a-f0-9]{64}$/).nullish(), dispatched_at:z.string().nullish(),
 }).strict()).max(50);
 export type AnswerTool = z.infer<typeof answerGrant>['tool'];
 
@@ -52,6 +54,7 @@ export const localCommand = z.discriminatedUnion('operation', [
   }).strict(),
   z.object({ ...scope, operation: z.literal('read'), id }).strict(),
   z.object({ ...scope, operation: z.literal('cancel'), id }).strict(),
+  z.object({ ...scope, operation: z.literal('revoke_tool'), id, consent:z.literal(true) }).strict(),
   z.object({ ...scope, operation: z.literal('forget'), id }).strict(),
 ]);
 export type LocalCommand = z.infer<typeof localCommand>;
@@ -149,6 +152,9 @@ export const localRun = z.object({
   policy:agentPolicy.nullish(),
   grant:answerGrant.nullish(), tool_invocation:id.nullish(),
   tool_state:z.enum(['requested','returned','rejected']).nullish(),
+  tool_task_id:z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/).nullish(),
+  tool_payload_digest:z.string().regex(/^[a-f0-9]{64}$/).nullish(),
+  tool_dispatched_at:z.string().nullish(), tool_revoked_at:z.string().nullish(),
   id,
   workspace_id: id,
   actor_id: id,
