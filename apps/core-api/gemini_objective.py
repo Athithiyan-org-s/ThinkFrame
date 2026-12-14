@@ -205,7 +205,7 @@ def adapt(proposal, assignment, row, manifest):
                              truncated(manifest, row), list(SPECIALTIES))
 
 
-async def objective_view(root, read):
+async def objective_view(root, read, read_plan=None, save_plan=None):
     try:
         manifest = json.loads(root.prompt)
         if (root.prompt, root.max_output) != root_request(
@@ -230,8 +230,26 @@ async def objective_view(root, read):
 
     if not observe(manifest["node"], manifest.get("role",manifest["node"]), root) or manifest["node"] == "answer":
         return view
+
+    # Persist the validated graph separately from the retained planner response.
+    # durable_jobs remains the sole execution/claim ledger; this row stores only
+    # the bounded plan revision and is deleted with its root job.
+    manifest_digest = sha256(root.prompt.encode()).hexdigest()
+    plan_state = await read_plan(manifest, manifest_digest) if read_plan else None
+    if plan_state and (plan_state.root_id != root.id or
+                       plan_state.workspace_id != root.workspace_id or
+                       plan_state.actor_id != root.actor_id or
+                       plan_state.manifest_digest != manifest_digest or
+                       plan_state.manifest != manifest):
+        raise HTTPException(409, "Objective plan binding changed")
+
     structured=manifest.get("intake") in STRUCTURED_POLICIES
-    if structured:
+    if plan_state:
+        try:
+            proposal = LocalGraph.model_validate(plan_state.plan)
+        except ValidationError:
+            raise HTTPException(409, "Persisted objective plan is invalid") from None
+    elif structured:
         proposal=structured_tasks(manifest["task"],manifest["maximum"],manifest["intake"])
     else:
         try:
@@ -250,7 +268,17 @@ async def objective_view(root, read):
         return all(len(encode(item.objective).encode()) <= 480 for item in candidate.tasks)
 
     if not fits(proposal):
+        if plan_state:
+            raise HTTPException(409, "Persisted objective plan exceeds current bounds")
         proposal = Proposal(tasks=[])
+    if save_plan and plan_state is None:
+        plan_state = await save_plan(0, manifest, manifest_digest, proposal.model_dump(mode="json"))
+
+    async def persist(candidate):
+        nonlocal plan_state
+        if save_plan:
+            plan_state = await save_plan(plan_state.revision, manifest, manifest_digest,
+                                         candidate.model_dump(mode="json"))
     graph = proposal.graph()
     assignments = {item.id: item for item in proposal.tasks}
     completed = {manifest["node"]:root} if structured else {}
@@ -279,6 +307,7 @@ async def objective_view(root, read):
                         AgentPolicy(roles=list(SPECIALTIES),support_tokens=768,parallelism=1))
             if revision and len(encode(revision.tasks[-1].objective).encode())<=480:
                 proposal=revision
+                await persist(proposal)
                 graph=proposal.graph()
                 assignments={item.id:item for item in revision.tasks}
         if manifest.get("delegation") and task.task_id != "answer":
@@ -289,6 +318,7 @@ async def objective_view(root, read):
                 revision = adapt(proposal, assignments[task.task_id], row, manifest)
             if revision and fits(revision):
                 proposal = revision
+                await persist(proposal)
                 graph = revision.graph()
                 assignments = {item.id:item for item in revision.tasks}
     return view
