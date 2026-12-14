@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import CryptoKit
 
 let previewExtensions = ["docx","odt","pdf","png","xlsx","pptx"]
 
@@ -34,6 +35,8 @@ struct LocalAgentStep: Decodable {
     let role: String
     let task_id: String?
     let after: [String]?
+    let tool: String?
+    let invocation_id: UUID?
 }
 
 struct ChatReply: Decodable {
@@ -41,6 +44,7 @@ struct ChatReply: Decodable {
     let cost_status: String
     let steps: [LocalAgentStep]?
     let incomplete_tasks: [String]?
+    let explicit: Bool?
 }
 struct LocalCompletion: Decodable {
     let model: String
@@ -58,7 +62,7 @@ struct ObjectiveActivity: Decodable, Identifiable {
     var valid: Bool {
         id.range(of: "^[a-z][a-z0-9_-]{0,23}$", options: .regularExpression) != nil &&
         ["pending", "running", "completed", "incomplete", "skipped"].contains(state) &&
-        ["chat", "draft", "review", "finalize", "analyze", "outline", "critique", "compose"].contains(role)
+        ["chat", "draft", "review", "finalize", "analyze", "outline", "critique", "compose", "tool"].contains(role)
     }
 }
 
@@ -89,7 +93,75 @@ struct LocalToolGrant:Decodable,Equatable {
     }
 }
 
+struct LocalMixedNode: Codable, Equatable, Identifiable {
+    let id: String
+    let role: String
+    let after: [String]
+    let objective: String?
+    let agent: String?
+    let tool: String?
+    let consent: Bool?
+}
+struct LocalMixedPlan: Codable, Equatable {
+    let explicit: Bool
+    let tasks: [LocalMixedNode]
+    static let example = """
+{"explicit":true,"tasks":[{"id":"inspect","role":"tool","agent":"analyze","tool":"text_stats","after":[],"consent":true},{"id":"review","role":"analyze","objective":"Explain the inspection results","after":["inspect"]},{"id":"digest","role":"tool","agent":"answer","tool":"sha256","after":["review"],"consent":true}]}
+"""
+    func valid(_ policy: LocalPolicy?) -> Bool {
+        guard explicit, let policy, policy.valid, (1...3).contains(tasks.count),
+              tasks.contains(where: { $0.role == "tool" }),
+              tasks.filter({$0.role != "tool"}).count <= policy.support_tokens else { return false }
+        var seen = Set<String>()
+        for node in tasks {
+            guard node.id.range(of:"^[a-z][a-z0-9_-]{0,23}$",options:.regularExpression) != nil,
+                  !["plan","answer"].contains(node.id), !seen.contains(node.id), node.after.count <= 2,
+                  Set(node.after).count == node.after.count, Set(node.after).isSubset(of:seen) else { return false }
+            if node.role == "tool" {
+                guard node.objective == nil, node.consent == true, let agent=node.agent, let tool=node.tool,
+                      LocalToolGrant(agent:agent,tool:tool).allowed(policy) else {return false}
+            } else {
+                guard policy.roles.contains(node.role), let objective=node.objective,
+                      !objective.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty, objective.unicodeScalars.count <= 220,
+                      node.agent == nil, node.tool == nil, node.consent == nil else {return false}
+            }
+            seen.insert(node.id)
+        }
+        return true
+    }
+    static func parse(_ json:String, policy:LocalPolicy) -> LocalMixedPlan? {
+        guard json.utf8.count <= 8192,
+              let plan=try? JSONDecoder().decode(Self.self,from:Data(json.utf8)), plan.valid(policy),
+              let raw=try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any],
+              Set(raw.keys)==Set(["explicit","tasks"]), let nodes=raw["tasks"] as? [[String:Any]],
+              nodes.allSatisfy({Set($0.keys)==Set(($0["role"] as? String)=="tool"
+                  ? ["id","role","after","agent","tool","consent"] : ["id","role","after","objective"])})
+        else {return nil}
+        return plan
+    }
+}
+struct LocalNodeToolActivity: Decodable, Identifiable {
+    let task_id, agent, tool, payload_digest, expires_at, state: String
+    let invocation_id: UUID?
+    let dispatched_at, revoked_at: String?
+    var id: String { task_id }
+    var canRevoke: Bool { ["available","requested"].contains(state) && dispatched_at == nil && revoked_at == nil }
+    var label: String { state == "requested" && dispatched_at != nil ? "outcome unresolved" : state }
+    func valid(node:LocalMixedNode,digest:String) -> Bool {
+        node.id == task_id && node.agent == agent && node.tool == tool && payload_digest == digest &&
+        ["available","requested","returned","rejected","revoked","expired"].contains(state) &&
+        (!["requested","returned","rejected"].contains(state) || invocation_id != nil) &&
+        (dispatched_at == nil || invocation_id != nil) &&
+        ((state == "revoked") == (revoked_at != nil)) &&
+        (revoked_at == nil || dispatched_at == nil) &&
+        (state != "returned" || dispatched_at != nil)
+    }
+}
+
 struct LocalRun: Decodable, Identifiable {
+    let explicit_plan: LocalMixedPlan?
+    let node_tool_activity: [LocalNodeToolActivity]?
+
     let grant:LocalToolGrant?
     let tool_state:String?
     let tool_invocation:UUID?
@@ -114,6 +186,20 @@ struct LocalRun: Decodable, Identifiable {
     let error_code: String?
     var active: Bool { state == "queued" || state == "running" }
     func validate(workspace: UUID) throws {
+        if let plan=explicit_plan {
+            let nodes=plan.tasks.filter{$0.role=="tool"}
+            let grants=node_tool_activity ?? []
+            let digest=SHA256.hash(data:Data(prompt.utf8)).map{String(format:"%02x",$0)}.joined()
+            guard mode=="team", grant==nil, parent_id==nil, plan.valid(policy), grants.count==nodes.count,
+                  zip(grants,nodes).allSatisfy({$0.0.valid(node:$0.1,digest:digest)}),
+                  result == nil || result?.explicit == true else {throw APIError.invalidResponse}
+            if let result {
+                for step in result.steps ?? [] where step.role=="tool" {
+                    guard grants.contains(where:{$0.task_id==step.task_id && $0.tool==step.tool &&
+                        $0.invocation_id==step.invocation_id && $0.state=="returned"}) else {throw APIError.invalidResponse}
+                }
+            }
+        } else if node_tool_activity != nil || result?.explicit == true {throw APIError.invalidResponse}
         guard grant?.allowed(policy) ?? true, (tool_invocation==nil)==(tool_state==nil),
               tool_state.map({grant != nil && ["requested","returned","rejected"].contains($0)}) ?? true,
               (tool_task_id == nil) == (tool_payload_digest == nil),
@@ -582,7 +668,7 @@ actor NativeAPI {
         for row in values { try row.validate(workspace: workspace) }
         return values
     }
-    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false, collection: String = "", policy: LocalPolicy? = nil, grant:LocalToolGrant? = nil) async throws -> LocalRun {
+    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false, collection: String = "", policy: LocalPolicy? = nil, grant:LocalToolGrant? = nil, explicitPlan:LocalMixedPlan? = nil) async throws -> LocalRun {
         guard ["chat","team"].contains(mode), !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               prompt.utf8.count <= (mode == "team" ? 2000 : 4000), mode == "chat" || parent == nil else { throw APIError.configuration }
         var body: [String: Any] = ["operation":"submit","id":id.uuidString.lowercased(),"mode":mode,"prompt":prompt,"max_output":256]
@@ -597,6 +683,10 @@ actor NativeAPI {
             guard grant.allowed(policy) else {throw APIError.configuration}
             body["grant"]=["agent":grant.agent,"tool":grant.tool]
         }
+        if let explicitPlan {
+            guard mode=="team", parent==nil, grant==nil, explicitPlan.valid(policy) else {throw APIError.configuration}
+            body["explicit_plan"]=try JSONSerialization.jsonObject(with:JSONEncoder().encode(explicitPlan))
+        }
         if documents && !collection.isEmpty {
             guard collection.count <= 80 else { throw APIError.configuration }
             body["collection"] = collection
@@ -605,7 +695,7 @@ actor NativeAPI {
         let data = try await localRunRequest(workspace: workspace, values: body)
         let row = try JSONDecoder().decode(LocalRun.self, from: data)
         try row.validate(workspace: workspace)
-        guard row.id == id, row.mode == mode, row.grant == grant, row.policy == policy, row.parent_id == parent, row.prompt == prompt,
+        guard row.id == id, row.mode == mode, row.grant == grant, row.explicit_plan == explicitPlan, row.policy == policy, row.parent_id == parent, row.prompt == prompt,
               (documents || memories) == !(row.knowledge_refs ?? []).isEmpty,
               row.knowledge_refs?.allSatisfy({ $0.kind == "document" ? documents : memories }) ?? true else { throw APIError.invalidResponse }
         return row
@@ -621,6 +711,16 @@ actor NativeAPI {
         let row = try JSONDecoder().decode(LocalRun.self, from:data)
         try row.validate(workspace:workspace)
         guard row.id == run.id, row.actor_id == run.actor_id, row.prompt == run.prompt, row.grant == run.grant, row.tool_revoked_at != nil else { throw APIError.invalidResponse }
+    }
+    func revokeLocalNodeTool(workspace:UUID,run:LocalRun,task:String) async throws {
+        guard run.active, run.node_tool_activity?.contains(where:{$0.task_id==task && $0.canRevoke}) == true,
+              try await approvalIdentity()==run.actor_id else {throw APIError.denied}
+        let data=try await localRunRequest(workspace:workspace,values:["operation":"revoke_node_tool","id":run.id.uuidString.lowercased(),"task_id":task,"consent":true])
+        let row=try JSONDecoder().decode(LocalRun.self,from:data)
+        try row.validate(workspace:workspace)
+        guard row.id==run.id, row.actor_id==run.actor_id, row.prompt==run.prompt, row.explicit_plan==run.explicit_plan,
+              row.node_tool_activity?.contains(where:{$0.task_id==task && $0.state=="revoked"})==true,
+              try await approvalIdentity()==run.actor_id else {throw APIError.invalidResponse}
     }
     func forgetLocalRun(workspace: UUID, id: UUID) async throws {
         let data = try await localRunRequest(workspace: workspace, values: ["operation":"forget","id":id.uuidString.lowercased()])

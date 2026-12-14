@@ -194,6 +194,10 @@ struct LocalRunsView: View {
     @State private var tool = ""
     @State private var recipient = "answer"
     @State private var confirmInspection=false
+    @State private var mixed=false
+    @State private var mixedJSON=LocalMixedPlan.example
+    @State private var revokeTask:String?
+    private var mixedPlan:LocalMixedPlan? { mixed && mode=="team" ? LocalMixedPlan.parse(mixedJSON,policy:policy) : nil }
     @State private var collection = ""
     @State private var documents = false
     @State private var memories = false
@@ -221,7 +225,7 @@ struct LocalRunsView: View {
                 if busy { ProgressView() }
                 if available && membership.role != "viewer" {
                     Picker("Mode", selection: $mode) { Text("Chat").tag("chat"); Text("Team").tag("team") }
-                        .onChange(of: mode) { _, _ in tool="";recipient="answer"; parent = nil; pendingID = UUID() }
+                        .onChange(of: mode) { _, _ in tool="";recipient="answer";mixed=false; parent = nil; pendingID = UUID() }
                     if mode == "team" {
                         DisclosureGroup("Allowed specialists and budget") {
                             ForEach(LocalPolicy.specialties,id:\.self) { role in
@@ -233,6 +237,14 @@ struct LocalRunsView: View {
                             Stepper("Parallel slots \(policy.parallelism)",value:$policy.parallelism,in:1...2)
                             Text("The planner may use fewer specialists. Zero support tokens or no roles requests one direct answer.").font(.caption)
                         }.disabled(busy).onChange(of:policy) { _,_ in tool="";recipient="answer"; pendingID = UUID() }
+                        Toggle("Explicit model and tool graph",isOn:$mixed)
+                            .disabled(busy).onChange(of:mixed){_,_ in tool="";pendingID=UUID()}
+                        if mixed {
+                            Text("Edit up to three ordered nodes. Tool nodes inspect only the exact original prompt. The final answer is added automatically.").font(.caption)
+                            TextEditor(text:$mixedJSON).frame(minHeight:160).font(.system(.caption,design:.monospaced))
+                                .disabled(busy).onChange(of:mixedJSON){_,_ in pendingID=UUID()}
+                            if mixedPlan==nil {Text("Invalid graph or specialist policy.").foregroundStyle(.secondary)}
+                        } else {
                         DisclosureGroup("One-time sandbox access") {
                             Picker("Recipient",selection:$recipient){
                                 ForEach(["answer"]+policy.roles,id:\.self){Text($0).tag($0)}
@@ -246,6 +258,7 @@ struct LocalRunsView: View {
                             if tool=="line_diff"{Text("Separate two versions with a line containing --- revised ---")}
                             Text("Only the first matching role may inspect this prompt. No retrieved content is sent to the tool.")
                         }.disabled(busy)
+                        }
                     }
                     if let parent {
                         Text("Continuing: " + parent.uuidString)
@@ -268,13 +281,13 @@ struct LocalRunsView: View {
                         }
                     }
                     Button("Queue run") {
-                        if mode=="team" && !tool.isEmpty {confirmInspection=true}
+                        if mode=="team" && (mixed || !tool.isEmpty) {confirmInspection=true}
                         else {Task {await submit()}}
-                    }.alert("Authorize one inspection?",isPresented:$confirmInspection){
+                    }.alert("Authorize the selected tool permissions?",isPresented:$confirmInspection){
                         Button("Queue and authorize"){Task {await submit()}}
                         Button("Cancel",role:.cancel){}
-                    }message:{Text(recipient+" · "+tool+"\n"+prompt)}
-                        .disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (mode == "team" ? 2000 : 4000))
+                    }message:{Text((mixed ? mixedJSON : recipient+" · "+tool)+"\n\nExact tool input:\n"+prompt)}
+                        .disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (mode == "team" ? 2000 : 4000) || (mixed && mode=="team" && mixedPlan==nil))
                 }
             }
             ForEach(history) { run in
@@ -284,7 +297,15 @@ struct LocalRunsView: View {
                         Text(grant.agent+" · "+grant.tool+" · "+(run.tool_revoked_at != nil ? "revoked" : (run.tool_state ?? (run.active ? "available":"unused"))))
                         if let task=run.tool_task_id {Text("Assignment: "+task).font(.caption)}
                         if let invocation=run.tool_invocation {Text(invocation.uuidString).font(.caption)}
-                        if run.canRevokeTool { Button("Revoke unused permission", role:.destructive) { revoke = run }.disabled(busy) }
+                        if run.canRevokeTool { Button("Revoke unused permission", role:.destructive) { revokeTask=nil;revoke = run }.disabled(busy) }
+                    }
+                    ForEach(run.node_tool_activity ?? []) { item in
+                        Text(item.task_id+" · "+item.agent+" · "+item.tool+" · "+item.label)
+                        Text("Payload "+item.payload_digest+" · Expires "+item.expires_at).font(.caption)
+                        if let invocation=item.invocation_id {Text(invocation.uuidString).font(.caption)}
+                        if run.active && item.canRevoke {
+                            Button("Revoke "+item.task_id,role:.destructive){revokeTask=item.task_id;revoke=run}.disabled(busy)
+                        }
                     }
                     ForEach(Array((run.knowledge_refs ?? []).enumerated()), id: \.offset) { _, ref in
                         Text(ref.kind + " · " + ref.id.uuidString).font(.caption)
@@ -333,7 +354,7 @@ struct LocalRunsView: View {
             }
         } message: { Text("The saved prompt and result will be removed if the run has no active dependent work.") }
         .confirmationDialog("Revoke this unused tool permission?", isPresented: Binding(get:{revoke != nil},set:{if !$0 {revoke=nil}}), titleVisibility:.visible) {
-            Button("Revoke",role:.destructive) { if let run=revoke { revoke=nil; Task { await revokeTool(run) } } }
+            Button("Revoke",role:.destructive) { if let run=revoke { let task=revokeTask;revoke=nil;revokeTask=nil; Task { await revokeTool(run,task:task) } } }
             Button("Cancel",role:.cancel) { revoke=nil }
         }
     }
@@ -372,6 +393,7 @@ struct LocalRunsView: View {
         catch { history = []; available = false; notice = "Saved local AI is unavailable or access was denied." }
     }
     @MainActor private func submit() async {
+        guard !mixed || mode != "team" || mixedPlan != nil else {return}
         busy = true
         defer { busy = false }
         do {
@@ -379,16 +401,21 @@ struct LocalRunsView: View {
                 documents:parent == nil && documents,memories:parent == nil && memories,
                 collection:collection.trimmingCharacters(in:.whitespacesAndNewlines),
                 policy:mode == "team" ? policy : nil,
-                grant:mode=="team" && !tool.isEmpty ? LocalToolGrant(agent:recipient,tool:tool) : nil)
+                grant:mode=="team" && !mixed && !tool.isEmpty ? LocalToolGrant(agent:recipient,tool:tool) : nil,
+                explicitPlan:mixedPlan)
             tool="";recipient="answer"
             documents = false; memories = false; collection = ""
             prompt = ""; parent = nil; pendingID = UUID()
             await reload()
         } catch { notice = "Run outcome unavailable. Refresh before changing or retrying the request." }
     }
-    @MainActor private func revokeTool(_ run:LocalRun) async {
+    @MainActor private func revokeTool(_ run:LocalRun,task:String?) async {
         busy=true; defer {busy=false}
-        do {try await api.revokeLocalTool(workspace:membership.id,run:run); await reload()}
+        do {
+            if let task {try await api.revokeLocalNodeTool(workspace:membership.id,run:run,task:task)}
+            else {try await api.revokeLocalTool(workspace:membership.id,run:run)}
+            await reload()
+        }
         catch {notice="Revocation outcome unavailable. Refresh before retrying."}
     }
     @MainActor private func change(_ run: LocalRun, forget: Bool) async {
