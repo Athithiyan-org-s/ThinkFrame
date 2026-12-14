@@ -35,8 +35,8 @@ The backup helper uses Linux Python 3.13 and /usr/bin/age. It streams a second e
 On a separately approved isolated Linux host, run as an unprivileged user with a private 0700 output directory and a separate 0600 noninteractive age identity. Use the following command only for disposable filesystem recovery.
 
 ```bash
-python3 -I media_snapshot.py --dump-sha256 "$APPROVED_DUMP_HASH" unpack \\
-  --archive "$MEDIA_CIPHERTEXT" --media-sha256 "$APPROVED_MEDIA_HASH" \\
+python3 -I media_snapshot.py --dump-sha256 "$APPROVED_DUMP_HASH" unpack \
+  --archive "$MEDIA_CIPHERTEXT" --media-sha256 "$APPROVED_MEDIA_HASH" \
   --identity "$PRIVATE_AGE_KEY_PATH" --destination "$DISPOSABLE_DIRECTORY" --confirm-disposable
 ```
 
