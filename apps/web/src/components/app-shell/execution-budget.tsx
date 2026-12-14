@@ -144,6 +144,17 @@ function CapacityPanel({workspaceId}:{workspaceId:string}){
     <p role="status">{message}</p>
     {report&&<>
       <p>{report.day} UTC · {report.month_admitted} admissions this month · highest daily admissions by one member today {report.peak_member}</p>
+      {report.compute && <section aria-label="Compute occupancy">
+        <h4>Registered compute</h4>
+        <p>Retained leases started this UTC month. Reserved time excludes utilization measurements and charges.</p>
+        {!report.compute.length?<p>No recorded leases.</p>:<>
+          <ul>{report.compute.map(r=><li key={r.workload+r.device_class}>
+            {r.workload} · {r.device_class} · {r.attempts} attempts · {r.active} active · {r.succeeded} succeeded · {r.interrupted} interrupted · {r.lease_ms} ms reserved
+          </li>)}</ul>
+          <a download="thinkframe-compute.json" href={'data:application/json,'+encodeURIComponent(JSON.stringify({
+            workspace_id:report.workspace_id,day:report.day,compute:report.compute}))}>Export occupancy</a>
+        </>}
+      </section>}
       {report.daily_counts && <section aria-label="Month to date admissions">
         <p role="status">Workspace capacity · {report.status?.replaceAll('_',' ')} · {report.remaining_today??'uncapped'} remaining today · {report.remaining_month??'uncapped'} remaining this month</p>
         {report.even_daily_share!=null && <p>Splitting the remaining monthly allowance evenly from now through month end gives {report.even_daily_share} jobs per day, rounded down.</p>}

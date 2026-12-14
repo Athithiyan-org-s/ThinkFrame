@@ -764,8 +764,25 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             settled = record(result['settled_usage'])
             content += '<p>Reported total tokens: ' + e(settled.get('total_tokens')) + '</p>'
         content += '<h2>Recent accounting records</h2>' + listing([e(item.get('reserved_at')) + ' · ' + e(item.get('execution_state')) for item in rows(result.get('history'), 25)])
+        content+=link(workspace_path(workspace_id,'compute'),'Compute allocation history')
         content+=link(workspace_path(workspace_id,'billing'),'Internal plans and invoices')
         return ui(request, 'Workspace usage', content, row=row)
+
+    @app.get('/app/workspaces/{workspace_id}/compute')
+    async def compute_page(request:Request,workspace_id:UUID):
+        session,row=await access(request,workspace_id,admin=True)
+        if not enabled('PYTHON_USAGE_READS_ENABLED'):
+            raise HTTPException(404,'Usage disabled')
+        workspace=str(workspace_id)
+        report=record(await invoke(session,'POST','/v1/execution-policy',
+            {'workspace_id':workspace,'scope':'capacity','timeline':True}))
+        if report.get('workspace_id')!=workspace:
+            bad_core()
+        content='<p>Retained claims started this UTC month through '+e(report['day'])+'. Lease time counts reserved slots. Hardware utilization and charges are excluded.</p>'
+        content+=listing([e(x['workload']+' · '+x['device_class']+' · '+str(x['attempts'])+' attempts · '
+          +str(x['active'])+' active · '+str(x['succeeded'])+' succeeded · '+str(x['interrupted'])
+          +' interrupted · '+str(x['lease_ms'])+' ms reserved') for x in rows(report['compute'],4)])
+        return ui(request,'Compute allocations',content+link(workspace_path(workspace_id,'usage'),'Usage'),row=row)
 
     @app.get('/app/workspaces/{workspace_id}/billing')
     async def billing_page(request:Request,workspace_id:UUID):

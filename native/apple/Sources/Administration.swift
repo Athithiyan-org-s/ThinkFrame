@@ -122,6 +122,13 @@ struct Administration: View {
                     if raw["even_daily_share"] is Int {rows.append("Even daily share through month end · "+quota("even_daily_share"))}
                     rows.append("Workspace ceilings warn at 90%. Member, role and provider limits still apply.")
                     for (i,n) in counts.enumerated().reversed().prefix(7){rows.append("Day "+String(i+1)+" UTC · "+String(n)+" admissions")}
+                    rows.append("Retained leases started this UTC month · reserved time only")
+                    for item in records("compute"){
+                        let title=value(item,"workload")+" · "+value(item,"device_class")
+                        let counts=value(item,"attempts")+" attempts · "+value(item,"active")+" active"
+                        let outcomes=value(item,"succeeded")+" succeeded · "+value(item,"interrupted")+" interrupted"
+                        rows.append([title,counts,outcomes,value(item,"lease_ms")+" ms reserved"].joined(separator:" · "))
+                    }
                     for item in records("roles"){
                         rows.append(value(item,"role")+" · "+value(item,"calls")+" calls · "+value(item,"outputs")+" output tokens")
                     }

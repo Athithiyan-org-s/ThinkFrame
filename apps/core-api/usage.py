@@ -224,7 +224,19 @@ class Capacity(BaseModel):
     history: list[CapacityChange] = Field(max_length=10)
 
 
+class ComputeOccupancy(BaseModel):
+    model_config=ConfigDict(extra="forbid",strict=True)
+    workload: Literal["local_chat","neural_media"]
+    device_class: Literal["cpu","cuda"]
+    attempts: int = Field(ge=1)
+    active: int = Field(ge=0)
+    succeeded: int = Field(ge=0)
+    interrupted: int = Field(ge=0)
+    lease_ms: int = Field(ge=0)
+
+
 class LedgerWindow(Capacity):
+    compute: list[ComputeOccupancy] = Field(max_length=4)
     daily_counts: list[Annotated[int,Field(strict=True,ge=0)]] = Field(min_length=1,max_length=31)
     daily_ceiling: int | None = Field(ge=0,le=100000)
 
@@ -238,6 +250,10 @@ class CapacityWindow(LedgerWindow):
 
 def capacity_window(report: LedgerWindow):
     today=date.fromisoformat(report.day)
+    slots=report.compute
+    if len({(r.device_class,r.workload) for r in slots})!=len(slots) or any(
+            r.succeeded+r.active+r.interrupted>r.attempts for r in slots):
+        raise HTTPException(502,"Invalid compute occupancy")
     counts=report.daily_counts
     if len(counts)!=today.day or sum(counts)!=report.month_admitted:
         raise HTTPException(502,"Inconsistent capacity ledger")

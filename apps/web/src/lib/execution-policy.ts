@@ -7,6 +7,8 @@ const capacity=read.extend({scope:z.literal('capacity'),timeline:z.boolean().opt
 const ceilings={revision:count,monthly:count.max(3100000).nullable(),member_daily:limit};
 export const capacityReport=read.extend({
   status:z.enum(['uncapped','available','near_limit','paused','exhausted']).optional(),
+  compute:z.array(z.object({workload:z.enum(['local_chat','neural_media']),device_class:z.enum(['cpu','cuda']),
+    attempts:count,active:count,succeeded:count,interrupted:count,lease_ms:count}).strict()).max(4).optional(),
   daily_counts:z.array(count).min(1).max(31).optional(),daily_ceiling:limit.optional(),
   remaining_today:count.nullish(),remaining_month:count.nullish(),even_daily_share:count.nullish(),
   ...ceilings,day:z.string(),can_edit:z.boolean(),month_admitted:count,peak_member:count,

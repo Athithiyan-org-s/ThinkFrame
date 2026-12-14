@@ -91,6 +91,11 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
                             "Even daily share through month end · "+quota("even_daily_share"),
                             "Workspace ceilings warn at 90%. Member, role and provider limits still apply.")+
                             (0 until counts.length()).reversed().take(7).map{i->"Day "+(i+1)+" UTC · "+counts.getLong(i)+" admissions"}+
+                            listOf("Retained leases started this UTC month · reserved time only")+
+                            values("compute").map{it.getString("workload")+" · "+it.getString("device_class")+" · "+
+                                it.getLong("attempts")+" attempts · "+it.getLong("active")+" active · "+
+                                it.getLong("succeeded")+" succeeded · "+it.getLong("interrupted")+" interrupted · "+
+                                it.getLong("lease_ms")+" ms reserved"}+
                             values("roles").map{it.getString("role")+" · "+it.getLong("calls")+" calls · "+it.getLong("outputs")+" output tokens"}
                     }
                     "Roles"->{
