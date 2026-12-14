@@ -2042,3 +2042,10 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - The neural worker health wire contract remains backward compatible; the generator only advertises video-understanding when the pinned CPU speech socket identity matches, and rechecks that identity before transcription.
 - The offline neural registry explicitly accepts the video-understanding family. The output includes a bounded sampled visual evidence summary; it is not full temporal reasoning.
 - Offline decoding uses the pinned `imageio-ffmpeg==0.5.1` package. Subtitle cue intervals are clipped to the supported twenty-second window.
+
+
+## Loaded-runtime context enforcement
+- `apps/core-api/local_inference.py` — typed runtime profile, authenticated capacity discovery, exact template input reservation and pinned calls.
+- `apps/core-api/local_token_stream.py` — same profile and reservation, authorization after waiting for capacity, pinned adaptive synthesis.
+- `services/model-training/serve.py` — loaded context metadata and non-generating input count endpoint.
+- `apps/core-api/local_agent.py` — model context-aware planning and evidence budgeting without trimming the original objective.
