@@ -22,6 +22,13 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from worker_secret import worker_secret
 
 
+ExternalAction = Literal["create_work_item_v1", "publish_review_notice_v1"]
+ACTION_PATHS = {
+    "create_work_item_v1": "/thinkframe/work-items",
+    "publish_review_notice_v1": "/thinkframe/review-notices",
+}
+
+
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -41,12 +48,17 @@ class Delivery(Record):
     objective_id: UUID | None = None
     agent_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,23}$")
     binding_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    external_action: ExternalAction | None = None
 
     @model_validator(mode="after")
     def scope(self):
         if ((self.objective_id is None) != (self.agent_id is None)
                 or self.objective_id is not None and self.action != "request"
-                or self.binding_digest is not None and self.action not in ("approve","reject","queue","revoke")):
+                or self.binding_digest is not None and self.action not in ("approve","reject","queue","revoke")
+                or self.external_action is not None and (
+                    self.action not in ("request","approve","reject","queue","revoke")
+                    or self.action == "request" and self.objective_id is None
+                    or self.action != "request" and self.binding_digest is None)):
             raise ValueError("Invalid action binding")
         return self
 
@@ -71,6 +83,7 @@ class Entry(Record):
     objective_id: UUID | None = None
     agent_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,23}$")
     binding_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    external_action: ExternalAction | None = None
     receipt_id: UUID | None = None
     receipt_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     receipt_outcome: Literal["applied","not_applied"] | None = None
@@ -83,6 +96,7 @@ class Entry(Record):
                 or len({self.receipt_id is None,self.receipt_digest is None,
                         self.receipt_outcome is None,self.receipt_observed_at is None}) != 1
                 or self.receipt_id is not None and self.state not in ("accepted","unknown")
+                or self.external_action is not None and self.objective_id is None
                 or self.reviewer == self.author):
             raise ValueError("Invalid authorization evidence")
         return self
@@ -93,6 +107,7 @@ class Inbox(Record):
     workspace_id: UUID
     admin: bool
     destination: str | None
+    enabled_actions: list[ExternalAction] | None = Field(default=None, max_length=2)
     body: str | None = Field(repr=False, max_length=32000)
     entries: list[Entry] = Field(max_length=50)
 
@@ -108,11 +123,12 @@ class Inbox(Record):
             entry = self.entries[0]
             if (entry.author != actor or entry.artifact != cmd.artifact or entry.revision != cmd.revision
                     or entry.host != cmd.host or entry.objective_id != cmd.objective_id
-                    or entry.agent_id != cmd.agent_id):
+                    or entry.agent_id != cmd.agent_id or entry.external_action != cmd.external_action):
                 return False
         elif cmd.action in ("approve","reject","queue","revoke"):
             entry = self.entries[0]
-            if entry.digest != cmd.digest or entry.host != cmd.host or entry.binding_digest != cmd.binding_digest:
+            if (entry.digest != cmd.digest or entry.host != cmd.host or entry.binding_digest != cmd.binding_digest
+                    or entry.external_action != cmd.external_action):
                 return False
         return self.body is None or (
             cmd.action == "review" and hashlib.sha256(self.body.encode()).hexdigest() == self.entries[0].digest
@@ -137,18 +153,21 @@ def connection():
                            statement_cache_size=0)
 
 
-async def consume(workspace, host, address, key):
+async def consume(workspace, host, address, key, effect=None, receipt_key=None):
     db = await connection()
     try:
         # This autocommitted claim is never replayed, including on process exit.
-        raw = await db.fetchval("select private.take_artifact($1,$2)", workspace, host)
+        if effect is not None and (effect not in ACTION_PATHS or receipt_key is None):
+            raise ValueError("External action not configured")
+        raw = (await db.fetchval("select private.take_external_action($1,$2,$3)", workspace, host, effect)
+               if effect is not None else await db.fetchval("select private.take_artifact($1,$2)", workspace, host))
         if not raw:
             return False
         job = json.loads(raw)
         identifier = UUID(job["id"])
         claim = UUID(job["claim"])
         data = job["body"].encode()
-        if (job["host"] != host or job["workspace"] != str(workspace) or len(data) > 32000
+        if (job.get("external_action") != effect or job["host"] != host or job["workspace"] != str(workspace) or len(data) > 32000
                 or hashlib.sha256(data).hexdigest() != job["digest"]):
             raise ValueError("Mismatched artifact")
         timestamp = str(int(time.time()))
@@ -167,16 +186,53 @@ async def consume(workspace, host, address, key):
             headers.update({"X-ThinkFrame-Action-Binding":binding,"X-ThinkFrame-Workspace":str(workspace),
                             "X-ThinkFrame-Signature-Version":"2",
                             "X-ThinkFrame-Signature":hmac.digest(key,signed,"sha256").hex()})
+        route = "/thinkframe/artifacts"
+        if effect is not None:
+            if binding is None:
+                raise ValueError("Missing action binding")
+            route = ACTION_PATHS[effect]
+            signed = (timestamp+"."+str(identifier)+"."+str(workspace)+"."+binding+"."+effect+".").encode()+data
+            headers.update({"X-ThinkFrame-Action":effect,"X-ThinkFrame-Signature-Version":"3",
+                            "X-ThinkFrame-Signature":hmac.digest(key,signed,"sha256").hex()})
         accepted = False
+        receipt = None
+        receipt_digest = None
         try:
             # Pin the destination address, verify the hostname with TLS and never follow redirects.
             async with asyncio.timeout(8), httpx.AsyncClient(trust_env=False, follow_redirects=False) as http:
-                async with http.stream("POST", f"https://{address}/thinkframe/artifacts", headers=headers,
+                async with http.stream("POST", f"https://{address}{route}", headers=headers,
                                        extensions={"sni_hostname":host}, content=data) as response:
-                    accepted = 200 <= response.status_code < 300
-        except (TimeoutError, httpx.HTTPError):
+                    if effect is None:
+                        accepted = 200 <= response.status_code < 300
+                    elif 200 <= response.status_code < 300:
+                        if response.headers.get("Content-Encoding", "identity") != "identity":
+                            raise ValueError("Unsupported receipt encoding")
+                        raw = bytearray()
+                        async for chunk in response.aiter_raw(chunk_size=4096):
+                            raw.extend(chunk)
+                            if len(raw)>8192:
+                                raise ValueError("Receipt too large")
+                        candidate, candidate_digest = verify_receipt(bytes(raw), workspace, host, receipt_key)
+                        if (candidate.delivery_id != identifier or candidate.binding_digest != binding
+                                or candidate.payload_digest != job["digest"]):
+                            raise ValueError("Receipt binding mismatch")
+                        receipt, receipt_digest = candidate, candidate_digest
+                        accepted = receipt.outcome == "applied"
+        except (TimeoutError, httpx.HTTPError, ValueError, TypeError):
             pass
-        await db.execute("select private.finish_artifact($1,$2,$3)", identifier, claim, accepted)
+        if receipt is not None:
+            # A verified receipt and completion settle atomically. Failure of
+            # this transaction leaves the original claim uncertain, never queued.
+            observed = datetime.fromtimestamp(receipt.observed_at_ms/1000,tz=timezone.utc)
+            async with db.transaction():
+                await db.execute("select private.finish_artifact($1,$2,$3)", identifier, claim, accepted)
+                recorded = await db.fetchval("select private.record_artifact_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+                    workspace,host,identifier,receipt.payload_digest,binding,receipt.receipt_id,
+                    receipt.outcome,observed,receipt_digest)
+                if recorded is not True:
+                    raise RuntimeError("Receipt not recorded")
+        else:
+            await db.execute("select private.finish_artifact($1,$2,$3)", identifier, claim, accepted)
         return True
     finally:
         await db.close(timeout=1)
@@ -194,16 +250,25 @@ class ReceiverReceipt(Record):
     observed_at_ms: int = Field(strict=True,gt=0,le=253402300799999)
 
 
-def read_receipt(path: str, workspace: UUID, host: str):
-    """Verify bounded offline evidence; never contact the receiver."""
+def independent_receipt_key():
+    """The receiver's authentication key must not be the outgoing signing key."""
     if not os.getenv("THINKFRAME_RECEIPT_KEY_FILE") or os.getenv("THINKFRAME_RECEIPT_KEY"):
         raise ValueError("Receiver receipt key must be mounted separately")
     receipt_key = worker_secret("THINKFRAME_RECEIPT_KEY").encode("ascii")
     delivery_key = worker_secret("THINKFRAME_DELIVERY_KEY").encode("ascii")
     if len(receipt_key)<32 or hmac.compare_digest(receipt_key,delivery_key):
         raise ValueError("Independent receiver key required")
+    return receipt_key
+
+
+def read_receipt(path: str, workspace: UUID, host: str):
+    """Verify bounded offline evidence; never contact the receiver."""
     with Path(path).open("rb") as stream:
         raw = stream.read(8193)
+    return verify_receipt(raw, workspace, host, independent_receipt_key())
+
+
+def verify_receipt(raw: bytes, workspace: UUID, host: str, receipt_key: bytes):
     if len(raw)>8192:
         raise ValueError("Receipt too large")
     def unique(pairs):
@@ -254,10 +319,15 @@ async def main():
     if (not address.is_global or address.is_multicast or len(key) < 32 or len(host) > 253
             or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host)):
         raise RuntimeError("Invalid destination or signing key")
+    configured = os.getenv("THINKFRAME_DELIVERY_ACTION", "deliver_artifact_v1")
+    if configured != "deliver_artifact_v1" and configured not in ACTION_PATHS:
+        raise RuntimeError("Unknown external action")
+    effect = None if configured == "deliver_artifact_v1" else configured
+    receipt_key = independent_receipt_key() if effect else None
     while True:
         try:
             async with asyncio.timeout(18):
-                handled = await consume(workspace, host, address, key)
+                handled = await consume(workspace, host, address, key, effect, receipt_key)
             await asyncio.sleep(2 if handled else 15)
         except Exception:
             logging.warning("Artifact delivery unavailable")
