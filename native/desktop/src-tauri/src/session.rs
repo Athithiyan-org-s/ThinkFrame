@@ -1,0 +1,177 @@
+// Local launcher only. No bearer, refresh token, arbitrary URL or headers over IPC.
+use reqwest::{Client,RequestBuilder,redirect::Policy};
+use serde_json::{Value,json};
+use std::time::{Duration,Instant};
+use tauri::{State,WebviewWindow,async_runtime::Mutex};
+use url::Url;
+
+struct Tokens {
+    access:String,
+    refresh:String,
+    actor:String,
+    target:String,
+    expires:Instant,
+    persistent:bool,
+}
+#[derive(Default)]
+pub(crate) struct DesktopSession(Mutex<Option<Tokens>>);
+
+struct Service {
+    auth:String,
+    api:String,
+    public_key:String,
+    http:Client,
+}
+const UNAVAILABLE:&str="Service unavailable. Check activity before retrying.";
+const INVALID:&str="Sign in again";
+const SECURE:&str="Secure storage unavailable";
+
+fn origin(key:&str)->Result<String,String>{
+    let url=Url::parse(&std::env::var(key).map_err(|_|"Origin missing")?).map_err(|_|"Invalid origin")?;
+    if url.scheme()!="https" || !url.username().is_empty() || url.password().is_some()
+        || url.path()!="/" || url.query().is_some() || url.fragment().is_some() || url.host_str().is_none(){
+        return Err("Approved HTTPS origins required".into());
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
+fn uuid(s:&str)->bool{
+    s.len()==36 && s.bytes().enumerate().all(|(i,b)| if [8,13,18,23].contains(&i){b==b'-'}
+        else {b.is_ascii_hexdigit() && !b.is_ascii_uppercase()})
+}
+
+async fn read(request:RequestBuilder,max:usize)->Result<Value,String>{
+    let mut response=request.send().await.map_err(|_|UNAVAILABLE)?;
+    if response.status().as_u16()==401 {return Err(INVALID.into());}
+    if !response.status().is_success() || response.content_length().is_some_and(|n| n>max as u64)
+        || response.headers().get("content-type").and_then(|h|h.to_str().ok())
+            .and_then(|s|s.split(';').next())!=Some("application/json"){
+        return Err(UNAVAILABLE.into());
+    }
+    let mut bytes=Vec::new();
+    while let Some(part)=response.chunk().await.map_err(|_|UNAVAILABLE)?{
+        if bytes.len()+part.len()>max{return Err(UNAVAILABLE.into());}
+        bytes.extend_from_slice(&part);
+    }
+    serde_json::from_slice(&bytes).map_err(|_|UNAVAILABLE.into())
+}
+
+impl Service {
+    fn new()->Result<Self,String>{
+        let public_key=std::env::var("THINKFRAME_DESKTOP_SUPABASE_PUBLISHABLE_KEY").map_err(|_|"Missing public key")?;
+        if !public_key.starts_with("sb_publishable_") || public_key.len()>512{return Err("Public Auth key required".into());}
+        let http=Client::builder().redirect(Policy::none()).https_only(true).no_proxy()
+            .timeout(Duration::from_secs(35)).connect_timeout(Duration::from_secs(6))
+            .build().map_err(|_|UNAVAILABLE)?;
+        Ok(Self{auth:origin("THINKFRAME_DESKTOP_SUPABASE_ORIGIN")?,
+            api:origin("THINKFRAME_DESKTOP_API_ORIGIN")?,public_key,http})
+    }
+    fn target(&self)->String{format!("{} | {}",self.auth,self.api)}
+    fn entry(&self)->Result<keyring::Entry,String>{
+        keyring::Entry::new("com.thinkframe.desktop.refresh.v1",&self.target()).map_err(|_|SECURE.into())
+    }
+    fn clear(&self)->Result<(),String>{
+        match self.entry()?.delete_credential(){
+            Ok(())|Err(keyring::Error::NoEntry)=>Ok(()),
+            _=>Err(SECURE.into())
+        }
+    }
+    async fn exchange(&self,grant:&str,payload:Value,persistent:bool,expected:Option<&str>)->Result<Tokens,String>{
+        let value=read(self.http.post(format!("{}/auth/v1/token?grant_type={}",self.auth,grant))
+            .header("apikey",&self.public_key).json(&payload),65536).await?;
+        let access=value["access_token"].as_str().ok_or(INVALID)?;
+        let refresh=value["refresh_token"].as_str().ok_or(INVALID)?;
+        let actor=value["user"]["id"].as_str().ok_or(INVALID)?;
+        let ttl=value["expires_in"].as_u64().ok_or(INVALID)?;
+        if !uuid(actor) || expected.is_some_and(|id|id!=actor) || !(60..=86400).contains(&ttl)
+            || !(16..=16384).contains(&access.len()) || !(8..=2048).contains(&refresh.len())
+            || value["user"]["email_confirmed_at"].as_str().is_none(){return Err(INVALID.into());}
+        if persistent{
+            self.entry()?.set_password(&json!({"actor":actor,"refresh":refresh}).to_string()).map_err(|_|SECURE)?;
+        }
+        Ok(Tokens{access:access.into(),refresh:refresh.into(),actor:actor.into(),target:self.target(),
+            expires:Instant::now()+Duration::from_secs(ttl-30),persistent})
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_auth(window:WebviewWindow,state:State<'_,DesktopSession>,
+    action:String,email:Option<String>,password:Option<String>,remember:Option<bool>)->Result<Value,String>{
+    super::local_launcher(&window)?;
+    let mut saved=state.0.lock().await;
+    let service=Service::new()?;
+    if action=="configuration" {return Ok(json!({"auth":service.auth,"api":service.api}));}
+    if action=="logout" {
+        let prior=saved.take();
+        let mut revoked=false;
+        let cleared=service.clear().is_ok();
+        if let Some(old)=prior.filter(|t|t.target==service.target()){
+            revoked=service.http.post(format!("{}/auth/v1/logout?scope=local",service.auth))
+                .header("apikey",&service.public_key).bearer_auth(old.access).send().await
+                .is_ok_and(|r|r.status().is_success());
+        }
+        return Ok(json!({"revoked":revoked,"cleared":cleared}));
+    }
+    if saved.is_some(){return Err("Sign out before changing accounts".into());}
+    let session=match action.as_str(){
+        "login"=>{
+            let name=email.ok_or(INVALID)?;
+            let secret=password.ok_or(INVALID)?;
+            if name.len()>320 || secret.len()>1024 || secret.is_empty(){return Err(INVALID.into());}
+            service.exchange("password",json!({"email":name,"password":secret}),remember==Some(true),None).await?
+        }
+        "resume"=>{
+            let item:Value=serde_json::from_str(&service.entry()?.get_password().map_err(|_|SECURE)?).map_err(|_|SECURE)?;
+            service.clear()?;
+            service.exchange("refresh_token",json!({"refresh_token":item["refresh"].as_str().ok_or(INVALID)?}),
+                true,Some(item["actor"].as_str().ok_or(INVALID)?)).await?
+        }
+        _=>return Err(INVALID.into())
+    };
+    let reply=json!({"actor":session.actor});
+    *saved=Some(session);
+    Ok(reply)
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopSession>,
+    actor:String,resource:String,workspace:Option<String>,mut payload:Value)->Result<Value,String>{
+    super::local_launcher(&window)?;
+    let service=Service::new()?;
+    let mut saved=state.0.lock().await;
+    let session=saved.as_ref().ok_or(INVALID)?;
+    if session.target!=service.target() || session.actor!=actor{return Err(INVALID.into());}
+    if Instant::now()>=session.expires {
+        let old=saved.take().ok_or(INVALID)?;
+        if old.persistent{service.clear()?;}
+        *saved=Some(service.exchange("refresh_token",json!({"refresh_token":old.refresh}),old.persistent,Some(&actor)).await?);
+    }
+    let token=&saved.as_ref().ok_or(INVALID)?.access;
+    let identity=read(service.http.get(format!("{}/auth/v1/user",service.auth)).header("apikey",&service.public_key)
+        .bearer_auth(token),65536).await?;
+    if identity["id"]!=actor || !identity["email_confirmed_at"].is_string(){return Err(INVALID.into());}
+    if resource=="workspaces"{
+        let result=read(service.http.get(format!("{}/v1/workspaces",service.api)).bearer_auth(token),1048576).await?;
+        let rows=result["workspaces"].as_array().ok_or(UNAVAILABLE)?;
+        if rows.len()>1000 || !rows.iter().all(|row|row["status"]=="active" &&
+            row["workspace_id"].as_str().is_some_and(uuid)){return Err(UNAVAILABLE.into());}
+        return Ok(result);
+    }
+    let path=match resource.as_str(){
+        "local"=>"/v1/local/runs","gemini"=>"/v1/gemini/chats","approvals"=>"/v1/approvals",
+        "localRoutes"=>"/v1/local/routes","routes"=>"/v1/intelligence/routes","hostedRoutes"=>"/v1/gemini/routes",
+        "knowledge"=>"/v1/knowledge","workflow"=>"/v1/workflows","schedules"=>"/v1/workflow-schedules",
+        "library"=>"/v1/library","capacity"=>"/v1/execution-policy","billing"=>"/v1/billing",
+        _=>return Err("Unknown service".into())
+    };
+    let w=workspace.filter(|id|uuid(id)).ok_or(INVALID)?;
+    if payload.to_string().len()>65536{return Err("Request too large".into());}
+    payload.as_object_mut().ok_or(UNAVAILABLE)?.insert("workspace_id".into(),json!(w));
+    let result=read(service.http.post(format!("{}{}",service.api,path)).bearer_auth(token).json(&payload),2097152).await?;
+    let scoped=|v:&Value|v.get("workspace_id").is_none_or(|id|id==&w)
+        && v.get("actor_id").is_none_or(|id|id==&actor);
+    if !scoped(&result) || result.as_array().is_some_and(|items|!items.iter().all(scoped)){
+        return Err(UNAVAILABLE.into());
+    }
+    Ok(result)
+}

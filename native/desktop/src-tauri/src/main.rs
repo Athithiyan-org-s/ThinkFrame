@@ -4,6 +4,7 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder}
 use tauri::webview::NewWindowResponse;
 use url::Url;
 mod preferences;
+mod session;
 #[cfg(feature = "signed-updates")]
 mod updates;
 
@@ -113,18 +114,20 @@ async fn clear_workspace_data(window: WebviewWindow, app: AppHandle, confirmed: 
 }
 
 fn main() {
-    let builder = tauri::Builder::default().manage(preferences::PreferencesLock::default());
+    let builder = tauri::Builder::default().manage(session::DesktopSession::default()).manage(preferences::PreferencesLock::default());
     #[cfg(feature = "signed-updates")]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
+        session::desktop_auth,session::desktop_request,
             workspace_origin, open_workspace, clear_workspace_data,
             preferences::read_preferences,preferences::save_preferences,preferences::clear_preferences,
             updates::updates_configured,updates::check_release,updates::install_release
         ]);
     #[cfg(not(feature = "signed-updates"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        session::desktop_auth,session::desktop_request,
         workspace_origin,open_workspace,clear_workspace_data,preferences::read_preferences,
         preferences::save_preferences,preferences::clear_preferences,updates_configured
     ]);
