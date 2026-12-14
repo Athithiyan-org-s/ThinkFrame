@@ -1484,3 +1484,15 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/apple/Sources/GeminiView.swift`
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+
+## 2f3604e Require explicit consent for every hosted Gemini effect
+
+- `supabase/migrations/20261214019000_gemini_consent_boundary.sql`
+
+## b17d68e Remove legacy unconsented Gemini write RPCs
+
+- `apps/core-api/offline_api.py`
+
+## 412fd0d Add default-off hosted sibling admission
+
+- `supabase/migrations/20261214020000_hosted_sibling_admission.sql`
