@@ -1,6 +1,8 @@
 """Private text transport and execution rehearsal. Live inference stays disabled."""
 
 import asyncio
+from hashlib import sha256
+import json
 import re
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import aclosing
@@ -159,6 +161,53 @@ class SyntheticTextTransport:
 
 
 @dataclass(frozen=True, slots=True)
+class ProviderTokenMeasurement:
+    """Provider countTokens result bound to the exact final GenerateContent payload."""
+    model_id: str
+    payload_digest: str
+    input_tokens: int
+    exact: bool = True
+
+
+async def count_gemini_payload(
+    client: httpx.AsyncClient, prepared: PreparedText, model_id: str,
+    *, timeout_seconds: float,
+) -> ProviderTokenMeasurement | None:
+    """Count the exact text GenerateContent body; None means unsupported, not zero."""
+    if (not isinstance(model_id,str) or not re.fullmatch(r"models/[a-zA-Z0-9._-]+",model_id)
+            or not prepared.url.startswith("https://generativelanguage.googleapis.com/v1beta/")
+            or not prepared.url.endswith(":streamGenerateContent?alt=sse")
+            or not isinstance(prepared.body,dict)):
+        raise RuntimeErrorCode("INVALID_REQUEST")
+    canonical=json.dumps(prepared.body,ensure_ascii=False,separators=(",",":"),sort_keys=True)
+    digest=sha256(canonical.encode("utf-8")).hexdigest()
+    headers={**prepared.headers,"Accept":"application/json"}
+    headers.pop("Accept-Encoding",None)
+    url=f"https://generativelanguage.googleapis.com/v1beta/{model_id}:countTokens"
+    try:
+        response=await client.post(url,json={"generateContentRequest":prepared.body},
+                                   headers=headers,timeout=timeout_seconds)
+    except (httpx.TimeoutException,httpx.NetworkError):
+        return None
+    if response.status_code in (400,404,405,415,501):
+        return None
+    if response.status_code in (401,403):
+        raise RuntimeErrorCode("PROVIDER_AUTH_FAILED")
+    if response.status_code==429:
+        raise RuntimeErrorCode("PROVIDER_RATE_LIMITED")
+    if response.status_code!=200:
+        return None
+    try:
+        value=response.json()
+        count=value.get("totalTokens") if type(value) is dict else None
+        if type(count) is not int or not 0<=count<=2**53-1:
+            return None
+        return ProviderTokenMeasurement(model_id=model_id,payload_digest=digest,input_tokens=count)
+    except (ValueError,TypeError,AttributeError):
+        return None
+
+
+@dataclass(frozen=True, slots=True)
 class RehearsalMetrics:
     """Redacted synthetic measurements, never actual billed usage or health."""
     elapsed_ms: int
@@ -168,6 +217,9 @@ class RehearsalMetrics:
     observed_usage: TokenUsage | None
     dispatch_attempted: bool
     reconciliation_required: bool
+    provider_input_tokens: int | None = None
+    provider_input_digest: str | None = None
+    provider_input_exact: bool = False
 
 
 @dataclass(frozen=True, slots=True)
