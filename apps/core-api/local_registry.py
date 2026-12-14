@@ -56,9 +56,9 @@ def configured():
     return "THINKFRAME_LOCAL_REGISTRY_FILE" in os.environ or "THINKFRAME_LOCAL_REGISTRY_SHA256" in os.environ
 
 
-def inventory(workspace: UUID) -> list[Profile]:
+def approved_inventory() -> Inventory:
     if not configured():
-        return []
+        raise ValueError("No registered inventory")
     path = Path(os.environ.get("THINKFRAME_LOCAL_REGISTRY_FILE",""))
     if not path.is_absolute() or path.is_symlink() or not path.is_file():
         raise ValueError("Missing model inventory")
@@ -66,7 +66,13 @@ def inventory(workspace: UUID) -> list[Profile]:
         raw = stream.read(65537)
     if len(raw)>65536 or hashlib.sha256(raw).hexdigest()!=os.getenv("THINKFRAME_LOCAL_REGISTRY_SHA256"):
         raise ValueError("Local inventory changed")
-    rows = Inventory.model_validate(json.loads(raw, object_pairs_hook=unique))
+    return Inventory.model_validate(json.loads(raw, object_pairs_hook=unique))
+
+
+def inventory(workspace: UUID) -> list[Profile]:
+    if not configured():
+        return []
+    rows=approved_inventory()
     return [Profile.model_validate(row.model_dump(exclude={"workspaces"}))
             for row in rows.profiles if str(workspace) in row.workspaces]
 
@@ -147,3 +153,19 @@ def wire_model(workspace: UUID | None = None, maximum: int = 1) -> str:
 def specialist_identity():
     return {"alias":wire_model(),"inventory_digest":os.environ["THINKFRAME_LOCAL_REGISTRY_SHA256"] if configured() else None}
 
+
+
+def eligible_deployment_routes():
+    """Only advertise the approved workspaces of the one deployed listener.
+    The worker never supplies a new artifact, device or endpoint from a job.
+    """
+    rows=approved_inventory()
+    profiles=[p for p in rows.profiles if permitted(p)]
+    if len(profiles)!=1:
+        raise ValueError("No approved active deployment")
+    profile=profiles[0]
+    engine,digest,device,identity=deployment_identity()
+    route=RegisteredRoute(alias=route_alias(engine,digest,device,identity),engine=engine,
+        artifact_digest=digest,inventory_digest=os.environ["THINKFRAME_LOCAL_REGISTRY_SHA256"],
+        revision=profile.revision,device=device,device_identity=identity,max_output=profile.max_output)
+    return route,profile.workspaces

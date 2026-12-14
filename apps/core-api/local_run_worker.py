@@ -15,14 +15,42 @@ from specialist_worker import collect, distributed
 from local_agent import Checkpoint, Strict, PureToolResult, ToolAssignment, execute_local_plan
 from durable_worker import DurableWorker, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore, WorkerUnavailable
 from local_inference import BoundLocalInference, LocalChatRequest, LocalInference, LocalUnavailable
-from local_registry import ROUTE, active_route
+from local_registry import ROUTE, active_route, configured, eligible_deployment_routes
 from tool_registry import CAPABILITIES, ToolRegistry, ToolRequest, ToolUnavailable, enabled as tools_enabled
 from local_run_contracts import durable_grants_enabled, Context, enabled, local_database
 from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route"}
+    _names = WorkerRPC._names | {"consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_registered_local_job"}
+
+
+class LocalWorkerStore(WorkerStore):
+    """Route-filter the shared queue before consuming a lease."""
+    def __init__(self,rpc):
+        super().__init__(rpc)
+        self.listener=LocalInference()
+
+    async def claim(self,worker,lease_seconds,kinds):
+        if not configured():
+            return await super().claim(worker,lease_seconds,kinds)
+        if kinds!=("local_chat",):
+            raise WorkerUnavailable("Registered local claim only")
+        try:
+            route,workspaces=eligible_deployment_routes()
+            if await self.listener.health()!="ready":
+                raise WorkerUnavailable("Registered listener unavailable")
+        except (ValueError,OSError,KeyError,RecursionError):
+            raise WorkerUnavailable("Registered deployment unavailable") from None
+        job=await self._job("claim_registered_local_job",{
+            "p_worker":str(worker),"p_lease_seconds":lease_seconds,
+            "p_route":route.model_dump(mode="json"),"p_workspaces":workspaces})
+        if job and (job.state!="running" or job.kind!="local_chat" or str(job.workspace_id) not in workspaces
+                    or job.fence<1 or not 1<=job.attempt<=job.max_attempts or job.effect_started
+                    or job.cancel_requested or job.lease_until is None or job.lease_until.tzinfo is None
+                    or job.deadline.tzinfo is None or job.lease_until>job.deadline or job.result is not None):
+            raise WorkerUnavailable("Invalid registered claim")
+        return job
 
 
 class StoredCheckpoint(Strict):
@@ -311,7 +339,7 @@ async def main():
     async with httpx.AsyncClient(base_url=origin,headers={"apikey":key,"Authorization":"Bearer "+key},
                                 trust_env=False,follow_redirects=False,timeout=10) as client:
         rpc=LocalRPC(client)
-        store=WorkerStore(rpc)
+        store=LocalWorkerStore(rpc)
         worker_id=uuid4()
         worker=DurableWorker(store,{"local_chat":make_handler(rpc,store,worker_id)},lease_seconds=30,worker_id=worker_id)
         # Retention is enforced by read/context RPCs. Physical cleanup is an

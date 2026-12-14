@@ -116,6 +116,7 @@ begin
     elsif p_action='erase' then
       if job.state in ('queued','running') then raise exception 'Cancel first' using errcode='42501'; end if;
       update private.tool_workflow_runs set media_expires_at=clock_timestamp(),plan='[]'::jsonb where id=p_id;
+      delete from private.workflow_progress where job_id=p_id;
       update private.durable_jobs set result=null where id=p_id;
     end if;
   end if;

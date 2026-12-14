@@ -74,7 +74,7 @@ returns jsonb language sql stable security invoker set search_path='' as $$
         from private.local_node_tool_grants g
         where g.objective_id=(r).id and g.workspace_id=(j).workspace_id and g.actor_id=(j).actor_id
       )) end || case when (r).model_route is null then '{}'::jsonb else jsonb_build_object('model_route',(r).model_route) end
-$;
+$$;
 
 create or replace function private.local_specialist_impl(p_op text,p_worker uuid,p_id uuid,p_fence bigint,
   p_node text,p_claim uuid,p_data jsonb)
