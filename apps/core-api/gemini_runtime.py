@@ -1,6 +1,8 @@
 """Claim-bound Gemini streaming; live dispatch requires a separately enabled operator scope."""
 
 import asyncio
+from hashlib import sha256
+import json
 import os
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import aclosing
@@ -23,6 +25,7 @@ from runtime_vault import ClaimQuery, RuntimeVaultBroker, RuntimeVaultError
 
 T = TypeVar("T")
 BeforeDispatch = Callable[[], Awaitable[None]]
+RecordTokenCount = Callable[[dict[str, object]], Awaitable[None]]
 HoldAnswer = Callable[[str, str, TokenUsage, int, int], Awaitable[None]]
 
 
@@ -93,6 +96,7 @@ async def execute_claimed_gemini(
     request: ExecutionRequest, candidate: RouteCandidate,
     health: Mapping[HealthScope, AccountHealth], *, rpc: TrustedQuotaRPC,
     cancel: asyncio.Event | None = None, before_dispatch: BeforeDispatch | None = None,
+    record_token_count: RecordTokenCount | None = None,
     hold_answer: HoldAnswer | None = None,
 ) -> RehearsalResult:
     """Private worker entry point. No mock dependencies or caller-supplied transport.
@@ -103,14 +107,17 @@ async def execute_claimed_gemini(
     """
     return await _execute_claimed_gemini(request, candidate, health, rpc=rpc,
         claim_query=None, transport=None, cancel=cancel, clock=lambda: datetime.now(UTC),
-        before_dispatch=before_dispatch, hold_answer=hold_answer)
+        before_dispatch=before_dispatch, record_token_count=record_token_count,
+        hold_answer=hold_answer)
 
 
 async def _execute_claimed_gemini(
     request: ExecutionRequest, candidate: RouteCandidate, health: Mapping[HealthScope, AccountHealth],
     *, rpc: TrustedQuotaRPC, claim_query: ClaimQuery | None, transport: httpx.MockTransport | None,
     cancel: asyncio.Event | None, clock: Callable[[], datetime],
-    before_dispatch: BeforeDispatch | None = None, hold_answer: HoldAnswer | None = None,
+    before_dispatch: BeforeDispatch | None = None,
+    record_token_count: RecordTokenCount | None = None,
+    hold_answer: HoldAnswer | None = None,
 ) -> RehearsalResult:
     live = transport is None and claim_query is None
     if not live and (type(transport) is not httpx.MockTransport or not callable(claim_query)):
@@ -121,6 +128,8 @@ async def _execute_claimed_gemini(
     except Exception:
         raise RuntimeErrorCode("INVALID_REQUEST") from None
     if live and not _live_scope(request, candidate):
+        raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
+    if live and (before_dispatch is None or record_token_count is None):
         raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
     if hold_answer is not None and (not live or before_dispatch is None):
         raise RuntimeErrorCode("INVALID_REQUEST")
@@ -218,6 +227,35 @@ async def _execute_claimed_gemini(
                             provider_input_exact=True
                             if measured.input_tokens>bound:
                                 raise RuntimeErrorCode("TOKEN_CEILING_EXCEEDED")
+                        account=candidate.account
+                        model_evidence=candidate.evidence
+                        if account is None or model_evidence is None:
+                            raise RuntimeErrorCode("FREE_PROVIDER_NOT_VERIFIED")
+                        route_revision=sha256(json.dumps({
+                            "model":request.model.model_dump(mode="json"),
+                            "account":account.model_dump(mode="json"),
+                            "evidence":model_evidence.model_dump(mode="json"),
+                        },sort_keys=True,separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
+                        payload_digest=sha256(json.dumps(prepared.body,sort_keys=True,
+                            separators=(",",":"),ensure_ascii=False).encode("utf-8")).hexdigest()
+                        evidence={
+                            "status":"exact" if measured is not None else "unavailable",
+                            "method":"models.countTokens.generateContentRequest",
+                            "request_digest":payload_digest,
+                            "response_digest":measured.response_digest if measured is not None else None,
+                            "counted_tokens":measured.input_tokens if measured is not None else None,
+                            "counted_at":datetime.now(UTC).isoformat(),
+                            "modality":"text_only",
+                            "coverage":list(measured.coverage) if measured is not None else [],
+                            "model_revision":model_evidence.verified_at.isoformat(),
+                            "credential_revision":account.credential_verified_at.isoformat(),
+                            "route_revision":route_revision,
+                            "unavailable_reason":None if measured is not None else "unsupported_or_unavailable",
+                            "model_id":request.model.model_id,
+                        }
+                        if record_token_count is None:
+                            raise RuntimeErrorCode("TOKEN_EVIDENCE_UNAVAILABLE")
+                        await record_token_count(evidence)
                         check_cancel()
                         if live and before_dispatch is not None:
                             await before_dispatch()
