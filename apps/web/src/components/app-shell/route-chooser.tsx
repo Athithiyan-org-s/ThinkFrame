@@ -4,10 +4,10 @@ import { useState } from 'react';
 
 type Item = { provider:string; model:string; state:string; reason:string; destination?:string;
   deployment?:unknown; health?:string; context?:number; remaining?:number; slots?:number; profile?:unknown;
-  prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string };
+  allocation?:string; prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string };
 type Report = { routes?:Item[]; strategy?:string; reason?:string; recommended?:string;
   capabilities:{name:string; state:string; reason:string}[];
-  history:{id:string; model:string; kind:string; state:string; source_id?:string; created_at:string}[] };
+  history:{id:string; model:string; kind:string; state:string; root_id?:string; revision?:number; source_id?:string; created_at:string}[] };
 type Input = {workspace_id:string; id:string; preference:string; objective:string; source_id?:string;
   max_output:number; seconds:number; aggregate_total_limit?:number};
 
@@ -37,7 +37,7 @@ export default function RouteChooser({workspace}:{workspace:string}) {
     } finally { setBusy(false); }
   }
   return <details id="routes"><summary>Choose an execution route</summary>
-    <p>Previewing uses workspace services only. A transfer includes the displayed excerpt from one completed standalone request. Each subsequent request needs separate approval.</p>
+    <p>Previewing uses workspace services only. A transfer includes the displayed excerpt from one completed request. Each handoff needs separate approval and draws from the same root budget.</p>
     <form onChange={()=>{setReport(undefined);setStatus('');}} onSubmit={event=>{
       event.preventDefault();
       const data=new FormData(event.currentTarget);
@@ -51,7 +51,7 @@ export default function RouteChooser({workspace}:{workspace:string}) {
           <option value="auto">Consider both, prefer local</option><option value="gemini">Consider both, prefer Gemini</option></select></label>
         <label>Optional source run ID<input name="source" maxLength={36}/></label>
         <label>Output tokens<input name="output" type="number" min={1} max={512} defaultValue={256} required/></label>
-        <label>Hosted total token ceiling<input name="total" type="number" min={2} max={4001280}/></label>
+        <label>Hosted ceiling for root or next allocation<input name="total" type="number" min={2} max={4001280}/></label>
         <label>Queue and execution deadline in seconds<input name="seconds" type="number" min={30} max={300} defaultValue={300} required/></label>
         <button>Preview routes</button>
         <button type="button" onClick={()=>void send({workspace_id:workspace,id:crypto.randomUUID(),objective:'',preference:'local',max_output:256,seconds:300},'history')}>Refresh history and capabilities</button>
@@ -61,6 +61,7 @@ export default function RouteChooser({workspace}:{workspace:string}) {
     {report?.routes?.map((item,i)=><article key={i}>
       <h3 style={{overflowWrap:'anywhere'}}>{item.provider} · {item.model}</h3>
       <p>{item.state} · {item.reason} {item.decision && item.decision===report.recommended && '· Recommended'}</p>
+      {item.allocation && <p>{item.allocation}</p>}
       <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify({destination:item.destination,profile:item.profile,
         deployment:item.deployment,health:item.health,slots:item.slots,context:item.context,output:item.max_output,
         remaining:item.remaining,inputBound:item.input_bound,evidenceExpires:item.expires},null,2)}</pre>
@@ -70,6 +71,6 @@ export default function RouteChooser({workspace}:{workspace:string}) {
     </article>)}
     {report && <><h3>Specialized services</h3><ul>{report.capabilities.map(c=><li key={c.name}>{c.name} · {c.state} · {c.reason}</li>)}</ul>
       <h3>Recent decisions</h3>{!report.history.length && <p>No retained decisions.</p>}
-      <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id}</li>)}</ol></>}
+      <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id} {h.root_id && ' · root '+h.root_id+' · revision '+h.revision}</li>)}</ol></>}
   </details>;
 }

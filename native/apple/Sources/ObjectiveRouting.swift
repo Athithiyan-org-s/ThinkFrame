@@ -3,7 +3,7 @@ import SwiftUI
 private struct RouteReport: Decodable {
     struct Candidate: Decodable {
         let model, provider, state, reason: String
-        let decision, prompt, destination, health: String?
+        let decision, prompt, destination, health, allocation: String?
         let context, slots, remaining, input_bound, max_output: Int?
         let deployment: Deployment?
         struct Deployment: Decodable {
@@ -14,7 +14,8 @@ private struct RouteReport: Decodable {
     struct Entry: Decodable, Identifiable {
         let id: UUID
         let model, state, created_at: String
-        let source_id: UUID?
+        let source_id, root_id: UUID?
+        let revision: Int?
     }
     let workspace_id, actor_id, id: UUID
     let decision, state, strategy, reason: String?
@@ -44,6 +45,7 @@ struct ObjectiveRouting: View {
                 ForEach(Array((snapshot.routes ?? []).enumerated()), id: \.offset) { _, route in
                     Section(route.model) {
                         Text(route.state + " · " + route.reason)
+                        if let allocation = route.allocation { Text(allocation) }
                         if let deployment = route.deployment {
                             Text([deployment.engine, deployment.revision, deployment.device_identity,
                                   deployment.artifact_digest, route.health ?? ""].joined(separator: " · "))
@@ -67,8 +69,12 @@ struct ObjectiveRouting: View {
                     ForEach(snapshot.history ?? []) { entry in
                         Text(entry.model + " · " + entry.state + " · " + entry.created_at)
                         Text(entry.id.uuidString).textSelection(.enabled)
-                        if entry.state == "succeeded" && entry.source_id == nil {
+                        if let root = entry.root_id {
+                            Text("Root \(root.uuidString) · revision \(entry.revision ?? 0)").textSelection(.enabled)
+                        }
+                        if entry.state == "succeeded" {
                             Button("Select source for a new preview") {
+                                if preference == "hosted" { preference = "gemini" }
                                 source = entry.id.uuidString.lowercased(); report = nil; objective = ""
                             }
                         }
@@ -77,15 +83,16 @@ struct ObjectiveRouting: View {
             } else {
                 TextField("Objective", text: $objective)
                 TextField("Optional completed source ID", text: $source)
+                    .onChange(of: source) { value in if !value.isEmpty && preference == "hosted" { preference = "gemini" } }
                 Picker("Route policy", selection: $preference) {
                     Text("Local only").tag("local")
                     Text("Both, prefer local").tag("auto")
                     Text("Both, prefer Gemini").tag("gemini")
-                    Text("Gemini only").tag("hosted")
+                    if source.isEmpty { Text("Gemini only").tag("hosted") }
                 }
                 Stepper("Output tokens \(output)", value: $output, in: 1...512)
                 Stepper("Deadline \(seconds) seconds", value: $seconds, in: 30...300, step: 5)
-                TextField("Optional hosted total tokens", text: $ceiling)
+                TextField("Hosted ceiling for root or next allocation", text: $ceiling)
                 Button("Preview exact request") { Task { await send("preview") } }.disabled(objective.isEmpty)
             }
             Button("Refresh history and capabilities") { Task { await send("history") } }
@@ -112,7 +119,7 @@ struct ObjectiveRouting: View {
                 body["aggregate_total_limit"] = parsed
             }
             if let digest { body["decision"] = digest; body["consent"] = true }
-            let channel = preference == "hosted" ? "hostedRoutes" : (preference == "local" && source.isEmpty ? "localRoutes" : "routes")
+            let channel = preference == "hosted" && source.isEmpty ? "hostedRoutes" : (preference == "local" && source.isEmpty ? "localRoutes" : "routes")
             let data = try await api.templateCommand(workspace, actor, channel, body)
             let result = try JSONDecoder().decode(RouteReport.self, from:data)
             guard result.id == id, result.actor_id == actor, result.workspace_id == workspace,

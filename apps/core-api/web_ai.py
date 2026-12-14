@@ -1688,7 +1688,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             +'<label>Routing preference<select name="preference"><option value="local">Local only</option>'
              '<option value="auto">Consider both, prefer local</option><option value="gemini">Prefer Gemini</option></select></label>'
              '<label>Optional completed source ID<input name="source_id" maxlength="36"></label>'
-             '<label>Hosted total token ceiling<input name="total" type="number" min="2" max="4001280"></label>'
+             '<label>Hosted ceiling for root or next allocation<input name="total" type="number" min="2" max="4001280"></label>'
             +input_box('Output tokens','maximum',256,kind='number',min_value=1,max_value=512)
             +input_box('Deadline in seconds','seconds',300,kind='number',min_value=30,max_value=300))
         return ('<details><summary>Choose an execution route</summary>'+action(request,path,fields,'Preview routes')
@@ -1747,7 +1747,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         +hidden('decision',option['decision'])+confirm('Authorize exactly this request and destination'),
                         'Send to Gemini' if option['provider']=='gemini' else 'Run locally')
             content+='<h2>Specialized services</h2>'+listing([e(x['name']+' · '+x['state']+' · '+x['reason']) for x in rows(result['capabilities'])])
-            content+='<h2>Recent decisions</h2>'+listing([e(x['model']+' · '+x['id']+' · '+x['state']+' · '+x['created_at'])
+            content+='<h2>Recent decisions</h2>'+listing([e(x['model']+' · '+x['id']+' · '+x['state']+' · '+x['created_at']
+                +(' · root '+x['root_id']+' · revision '+str(x['revision']) if x.get('root_id') else ''))
                 for x in rows(result['history'])])
         return ui(request,'Objective routing',content,row=row)
 

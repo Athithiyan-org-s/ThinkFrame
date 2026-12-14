@@ -49,7 +49,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(digest!=null)body.put("decision",digest).put("consent",true)
                 val endpoint=when {
                     preference=="local" && source.isBlank()->"localRoutes"
-                    preference=="hosted"->"hostedRoutes"
+                    preference=="hosted" && source.isBlank()->"hostedRoutes"
                     else->"routes"
                 }
                 val result=JSONObject(api.templateCommand(workspace,actor,endpoint,body))
@@ -74,13 +74,13 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         val view=report
         if(view==null && !busy){
             OutlinedTextField(objective,{objective=it},label={Text("Objective")})
-            OutlinedTextField(source,{source=it},label={Text("Optional completed source ID")})
-            listOf("local" to "Local only","auto" to "Both, prefer local","gemini" to "Both, prefer Gemini","hosted" to "Gemini only").forEach{(key,label)->
+            OutlinedTextField(source,{source=it;if(it.isNotBlank() && preference=="hosted")preference="gemini"},label={Text("Optional completed source ID")})
+            listOf("local" to "Local only","auto" to "Both, prefer local","gemini" to "Both, prefer Gemini","hosted" to "Gemini only").filter { it.first!="hosted" || source.isBlank() }.forEach{(key,label)->
                 Row { RadioButton(preference==key,{preference=key}); Text(label) }
             }
             OutlinedTextField(seconds,{seconds=it},label={Text("Deadline in seconds (30 to 300)")})
             OutlinedTextField(maximum,{maximum=it},label={Text("Output tokens (1 to 512)")})
-            OutlinedTextField(total,{total=it},label={Text("Optional hosted total tokens")})
+            OutlinedTextField(total,{total=it},label={Text("Hosted ceiling for root or next allocation")})
             Button({send("preview")},enabled=objective.isNotBlank()){Text("Preview exact request")}
         }
         OutlinedButton({send("history")},enabled=!busy){Text("Refresh history and capabilities")}
@@ -91,7 +91,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     val r=routes.getJSONObject(i)
                     Text(r.getString("model")+" · "+r.getString("state"))
                     Text(r.getString("reason"))
-                    listOf("destination","health","deployment","context","max_output","slots","remaining","input_bound").forEach { key->
+                    listOf("allocation","destination","health","deployment","context","max_output","slots","remaining","input_bound").forEach { key->
                         if(!r.isNull(key))Text(key+" · "+r.get(key).toString())
                     }
                     if(!r.isNull("decision")){
@@ -110,8 +110,9 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 repeat(rows.length()){i->
                     val h=rows.getJSONObject(i)
                     SelectionContainer { Text(h.getString("id")+" · "+h.getString("model")+" · "+h.getString("created_at")+" · "+h.getString("state")) }
-                    if(h.getString("state")=="succeeded" && h.isNull("source_id")){
-                        OutlinedButton({source=h.getString("id");objective="";report=null}){Text("Use source in next preview")}
+                    if(!h.isNull("root_id"))Text("Root "+h.getString("root_id")+" · revision "+h.getInt("revision"))
+                    if(h.getString("state")=="succeeded"){
+                        OutlinedButton({source=h.getString("id");if(preference=="hosted")preference="gemini";objective="";report=null}){Text("Use source in next preview")}
                     }
                 }
             }
