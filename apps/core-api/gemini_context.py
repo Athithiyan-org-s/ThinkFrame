@@ -4,7 +4,8 @@ Preview never dispatches. Confirmation recomputes the exact payload using
 the caller JWT and requires a matching digest. Only caller-private sources
 are eligible; shared workspace records are deliberately excluded. On
 confirmation, the copied excerpt becomes part of the caller's durable
-prompt, independent of subsequent edits/deletion of its original source.
+prompt. The effect barrier rechecks source availability before dispatch.
+Deletion does not remove an already approved historical copy.
 """
 import hashlib
 import os
@@ -43,8 +44,10 @@ async def build_preview(upstream, headers, body, actor):
     # large first hit to use the budget. Keep only the exact references shown.
     candidates = []
     if body.document_query:
-        name,params=await search_parameters(body.document_query,body.method,body.collection)
-        hits=await rpc(upstream,headers,name,{"p_workspace":str(body.workspace_id),**params},list[Citation])
+        _,params=await search_parameters(body.document_query,body.method,body.collection)
+        hits=await rpc(upstream,headers,"private_context_search",{
+            "p_workspace":str(body.workspace_id),"p_query":None,"p_embedding":None,
+            "p_collection":None,"p_version":None,**params},list[Citation])
         if len(hits) > 20 or len({(hit.document_id, hit.revision, hit.ordinal) for hit in hits}) != len(hits):
             raise HTTPException(502, "Invalid document search response")
         for hit in hits:
