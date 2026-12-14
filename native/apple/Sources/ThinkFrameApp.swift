@@ -191,6 +191,9 @@ struct LocalRunsView: View {
     @State private var prompt = ""
     @State private var mode = "chat"
     @State private var policy = LocalPolicy()
+    @State private var tool = ""
+    @State private var recipient = "answer"
+    @State private var confirmInspection=false
     @State private var collection = ""
     @State private var documents = false
     @State private var memories = false
@@ -217,7 +220,7 @@ struct LocalRunsView: View {
                 if busy { ProgressView() }
                 if available && membership.role != "viewer" {
                     Picker("Mode", selection: $mode) { Text("Chat").tag("chat"); Text("Team").tag("team") }
-                        .onChange(of: mode) { _, _ in parent = nil; pendingID = UUID() }
+                        .onChange(of: mode) { _, _ in tool="";recipient="answer"; parent = nil; pendingID = UUID() }
                     if mode == "team" {
                         DisclosureGroup("Allowed specialists and budget") {
                             ForEach(LocalPolicy.specialties,id:\.self) { role in
@@ -228,7 +231,20 @@ struct LocalRunsView: View {
                             Stepper("Support tokens up to \(policy.support_tokens)",value:$policy.support_tokens,in:0...768,step:64)
                             Stepper("Parallel slots \(policy.parallelism)",value:$policy.parallelism,in:1...2)
                             Text("The planner may use fewer specialists. Zero support tokens or no roles requests one direct answer.").font(.caption)
-                        }.disabled(busy).onChange(of:policy) { _,_ in pendingID = UUID() }
+                        }.disabled(busy).onChange(of:policy) { _,_ in tool="";recipient="answer"; pendingID = UUID() }
+                        DisclosureGroup("One-time sandbox access") {
+                            Picker("Recipient",selection:$recipient){
+                                ForEach(["answer"]+policy.roles,id:\.self){Text($0).tag($0)}
+                            }.onChange(of:recipient){_,_ in tool="";pendingID=UUID()}
+                            Picker("Inspect this prompt once",selection:$tool){
+                                Text("No access").tag("")
+                                Text("Text statistics").tag("text_stats")
+                                Text("SHA-256").tag("sha256")
+                                Text("Count changed lines").tag("line_diff")
+                            }.onChange(of:tool){_,_ in pendingID=UUID()}
+                            if tool=="line_diff"{Text("Separate two versions with a line containing --- revised ---")}
+                            Text("Only the first matching role may inspect this prompt. No retrieved content is sent to the tool.")
+                        }.disabled(busy)
                     }
                     if let parent {
                         Text("Continuing: " + parent.uuidString)
@@ -250,13 +266,23 @@ struct LocalRunsView: View {
                             Text("Requires local semantic retrieval. Saved responses can retain excerpts after expiry.").font(.caption)
                         }
                     }
-                    Button("Queue run") { Task { await submit() } }
+                    Button("Queue run") {
+                        if mode=="team" && !tool.isEmpty {confirmInspection=true}
+                        else {Task {await submit()}}
+                    }.alert("Authorize one inspection?",isPresented:$confirmInspection){
+                        Button("Queue and authorize"){Task {await submit()}}
+                        Button("Cancel",role:.cancel){}
+                    }message:{Text(recipient+" · "+tool+"\n"+prompt)}
                         .disabled(busy || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (mode == "team" ? 2000 : 4000))
                 }
             }
             ForEach(history) { run in
                 Section(run.mode.capitalized + " · " + run.state) {
                     Text(run.prompt)
+                    if let grant=run.grant {
+                        Text(grant.agent+" · "+grant.tool+" · "+(run.tool_state ?? (run.active ? "available":"unused")))
+                        if let invocation=run.tool_invocation {Text(invocation.uuidString).font(.caption)}
+                    }
                     ForEach(Array((run.knowledge_refs ?? []).enumerated()), id: \.offset) { _, ref in
                         Text(ref.kind + " · " + ref.id.uuidString).font(.caption)
                         if let ordinal = ref.ordinal, let revision = ref.revision {
@@ -345,7 +371,9 @@ struct LocalRunsView: View {
             _ = try await api.submitLocalRun(workspace: membership.id,id: pendingID,prompt: prompt,mode: mode,parent: parent,
                 documents:parent == nil && documents,memories:parent == nil && memories,
                 collection:collection.trimmingCharacters(in:.whitespacesAndNewlines),
-                policy:mode == "team" ? policy : nil)
+                policy:mode == "team" ? policy : nil,
+                grant:mode=="team" && !tool.isEmpty ? LocalToolGrant(agent:recipient,tool:tool) : nil)
+            tool="";recipient="answer"
             documents = false; memories = false; collection = ""
             prompt = ""; parent = nil; pendingID = UUID()
             await reload()

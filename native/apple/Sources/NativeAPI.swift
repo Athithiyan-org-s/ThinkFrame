@@ -78,7 +78,18 @@ struct LocalPolicy: Codable, Equatable {
     }
 }
 
+struct LocalToolGrant:Decodable,Equatable {
+    let agent,tool:String
+    func allowed(_ policy:LocalPolicy?)->Bool {
+        guard let policy else {return false}
+        return (agent=="answer" || policy.roles.contains(agent)) && ["sha256","text_stats","line_diff"].contains(tool)
+    }
+}
+
 struct LocalRun: Decodable, Identifiable {
+    let grant:LocalToolGrant?
+    let tool_state:String?
+    let tool_invocation:UUID?
     let policy: LocalPolicy?
     let knowledge_refs: [LocalCitation]?
     let activity: [ObjectiveActivity]?
@@ -95,7 +106,9 @@ struct LocalRun: Decodable, Identifiable {
     let error_code: String?
     var active: Bool { state == "queued" || state == "running" }
     func validate(workspace: UUID) throws {
-        guard policy.map({ $0.valid && mode == "team" }) ?? true,
+        guard grant?.allowed(policy) ?? true, (tool_invocation==nil)==(tool_state==nil),
+              tool_state.map({grant != nil && ["requested","returned","rejected"].contains($0)}) ?? true,
+              policy.map({ $0.valid && mode == "team" }) ?? true,
               id == resource_id, workspace_id == workspace, kind == "local_chat",
               (knowledge_refs?.count ?? 0) <= 6,
               knowledge_refs?.allSatisfy({ ref in
@@ -468,7 +481,7 @@ actor NativeAPI {
         for row in values { try row.validate(workspace: workspace) }
         return values
     }
-    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false, collection: String = "", policy: LocalPolicy? = nil) async throws -> LocalRun {
+    func submitLocalRun(workspace: UUID, id: UUID, prompt: String, mode: String, parent: UUID?, documents: Bool = false, memories: Bool = false, collection: String = "", policy: LocalPolicy? = nil, grant:LocalToolGrant? = nil) async throws -> LocalRun {
         guard ["chat","team"].contains(mode), !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               prompt.utf8.count <= (mode == "team" ? 2000 : 4000), mode == "chat" || parent == nil else { throw APIError.configuration }
         var body: [String: Any] = ["operation":"submit","id":id.uuidString.lowercased(),"mode":mode,"prompt":prompt,"max_output":256]
@@ -479,6 +492,10 @@ actor NativeAPI {
             body["policy"] = ["roles":policy.roles, "support_tokens":policy.support_tokens,
                               "parallelism":policy.parallelism] as [String:Any]
         }
+        if let grant {
+            guard grant.allowed(policy) else {throw APIError.configuration}
+            body["grant"]=["agent":grant.agent,"tool":grant.tool]
+        }
         if documents && !collection.isEmpty {
             guard collection.count <= 80 else { throw APIError.configuration }
             body["collection"] = collection
@@ -487,7 +504,7 @@ actor NativeAPI {
         let data = try await localRunRequest(workspace: workspace, values: body)
         let row = try JSONDecoder().decode(LocalRun.self, from: data)
         try row.validate(workspace: workspace)
-        guard row.id == id, row.mode == mode, row.policy == policy, row.parent_id == parent, row.prompt == prompt,
+        guard row.id == id, row.mode == mode, row.grant == grant, row.policy == policy, row.parent_id == parent, row.prompt == prompt,
               (documents || memories) == !(row.knowledge_refs ?? []).isEmpty,
               row.knowledge_refs?.allSatisfy({ $0.kind == "document" ? documents : memories }) ?? true else { throw APIError.invalidResponse }
         return row

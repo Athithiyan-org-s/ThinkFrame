@@ -37,6 +37,7 @@ locals {
     THINKFRAME_SCHEDULED_OBJECTIVES = tostring(var.enable_scheduled_objectives)
     THINKFRAME_LOCAL_INFERENCE_ENABLED = tostring(local.local_model_enabled)
     THINKFRAME_LOCAL_DURABLE_ENABLED   = tostring(local.durable_enabled)
+    THINKFRAME_DURABLE_TOOL_GRANTS = tostring(local.durable_enabled && var.enable_tools && var.durable_tool_grants)
     THINKFRAME_LANGGRAPH_ENABLED       = tostring(try(var.local_model.langgraph, false))
     THINKFRAME_WORKFLOWS_ENABLED       = tostring(var.enable_workflows)
     THINKFRAME_WORKFLOW_SCHEDULES_ENABLED = tostring(var.enable_workflow_schedules)
@@ -191,7 +192,8 @@ locals {
           THINKFRAME_LOCAL_WORKER_SUPABASE_URL = var.supabase_origin
           THINKFRAME_LOCAL_WORKER_SERVICE_ROLE_KEY_FILE = "/run/secrets/worker-role"
         })
-        mounts = concat(local.redis_mount,local.token_mount,local.registry_mount,[
+        mounts = concat(local.redis_mount,local.token_mount,local.registry_mount,
+          var.enable_tools && var.durable_tool_grants ? [{source=var.tool_socket_dir,target="/run/thinkframe/tools",ro=true}] : [],[
           {source=lookup(var.worker_secret_files,"local-worker",""),target="/run/secrets/worker-role",ro=true}
         ])
         memory = 512

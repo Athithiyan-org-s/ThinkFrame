@@ -200,6 +200,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
 fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack: () -> Unit) {
     val scope=rememberCoroutineScope()
     var policy by remember(workspace.id) { mutableStateOf(LocalPolicy()) }
+    var recipient by remember(workspace.id,policy){mutableStateOf("answer")}
+    var tool by remember(workspace.id,policy,recipient){mutableStateOf("")}
     var collection by remember(workspace.id) { mutableStateOf("") }
     var documents by remember(workspace.id) { mutableStateOf(false) }
     var memories by remember(workspace.id) { mutableStateOf(false) }
@@ -207,6 +209,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
     var prompt by remember(workspace.id) { mutableStateOf("") }
     var team by remember(workspace.id) { mutableStateOf(false) }
     var parent by remember(workspace.id) { mutableStateOf<String?>(null) }
+    var consent by remember(workspace.id,prompt,team,policy,recipient,tool){mutableStateOf(false)}
     var pendingId by remember(workspace.id) { mutableStateOf(java.util.UUID.randomUUID().toString()) }
     var available by remember(workspace.id) { mutableStateOf(false) }
     var busy by remember(workspace.id) { mutableStateOf(false) }
@@ -284,6 +287,17 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                         Text("Allow two independent specialists in parallel")
                     }
                     Text("Zero support tokens or no roles requests one direct answer.")
+                    Text("One-time sandbox inspection of this prompt")
+                    (listOf("answer")+policy.roles).forEach{ role->
+                        FilterChip(recipient==role,{recipient=role;pendingId=java.util.UUID.randomUUID().toString()},
+                            {Text(role)},enabled=!busy)
+                    }
+                    listOf("","text_stats","sha256","line_diff").forEach{ name->
+                        FilterChip(tool==name,{tool=name;pendingId=java.util.UUID.randomUUID().toString()},
+                            {Text(name.ifEmpty{"No tool access"})},enabled=!busy)
+                    }
+                    if(tool=="line_diff")Text("Separate two versions with a line containing --- revised ---")
+                    Text("The first matching role can include findings in its answer. Retrieved content stays outside the inspection.")
                 }
                 if (parent!=null) {
                     Text("Continuing previous turn")
@@ -298,12 +312,18 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                     if(documents||memories)Text("Requires local semantic retrieval. Saved responses can retain excerpts after expiry.")
                 }
                 OutlinedTextField(prompt,{prompt=it;pendingId=java.util.UUID.randomUUID().toString()},label={Text("Message")},modifier=Modifier.fillMaxWidth(),enabled=!busy)
+                if(team && tool.isNotEmpty())Row{
+                    Checkbox(consent,{consent=it},enabled=!busy)
+                    Text("Allow "+recipient+" to use "+tool+" once on this prompt.")
+                }
                 Button({
                     scope.launch {
                         busy=true
                         try {
                             api.submitLocalRun(workspace.id,pendingId,prompt,if(team)"team" else "chat",parent,
-                                parent==null&&documents,parent==null&&memories,collection.trim(),if(team)policy else null)
+                                parent==null&&documents,parent==null&&memories,collection.trim(),if(team)policy else null,
+                                if(team&&tool.isNotEmpty()&&consent)LocalToolGrant(recipient,tool) else null)
+                            recipient="answer";tool="";consent=false
                             documents=false; memories=false; collection=""
                             prompt="";parent=null;pendingId=java.util.UUID.randomUUID().toString()
                             reload()
@@ -311,7 +331,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                         catch(_:Exception) { notice="Run outcome unavailable. Refresh before retrying." }
                         finally { busy=false }
                     }
-                },enabled=!busy&&prompt.isNotBlank()&&prompt.encodeToByteArray().size<=(if(team)2000 else 4000)) { Text("Queue local run") }
+                },enabled=!busy&&(!team||tool.isEmpty()||consent)&&prompt.isNotBlank()&&prompt.encodeToByteArray().size<=(if(team)2000 else 4000)) { Text("Queue local run") }
             }
         }
         items(history,key={it.id}) { run ->
@@ -319,6 +339,10 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(run.mode+" · "+run.state,style=MaterialTheme.typography.titleMedium)
                     Text(run.prompt)
+                    run.grant?.let { g ->
+                        Text(g.agent+" · "+g.tool+" · "+(run.toolState?:if(run.active)"available" else "unused"))
+                        run.invocation?.let{Text(it)}
+                    }
                     run.answer?.let { SelectionContainer { Text(it) } }
                     run.citations.forEach { Text(it) }
                     if (run.answer == null) run.activity.forEach { step -> Text(step) }

@@ -261,3 +261,9 @@ variable "workflow_checkpoints" {
   default = false
   description = "Save each pure workflow node after installing the workflow_progress migration"
 }
+
+variable "durable_tool_grants" {
+  type = bool
+  default = false
+  description = "Enable one-use prompt inspection by the local coordinator after the durable_tool_grants migration"
+}

@@ -35,7 +35,14 @@ data class LocalPolicy(
     fun encode()=JSONObject().put("roles",JSONArray(roles)).put("support_tokens",supportTokens).put("parallelism",parallelism)
 }
 
-data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList(), val citations: List<String> = emptyList()) {
+data class LocalToolGrant(val agent:String,val tool:String){
+    init {
+        require((agent=="answer"||agent in LocalPolicy.specialties)&&tool in listOf("text_stats","sha256","line_diff"))
+    }
+}
+
+data class LocalRun(val id: String,val mode: String,val state: String,val prompt: String,val answer: String?,val error: String?,val actor: String, val agentRoles: List<String>, val incompleteTasks: Int, val activity: List<String> = emptyList(), val citations: List<String> = emptyList(),
+    val grant:LocalToolGrant?=null,val toolState:String?=null,val invocation:String?=null) {
     val active: Boolean get() = state == "queued" || state == "running"
 }
 
@@ -253,10 +260,15 @@ class NativeApi(context: Context) {
                 }
             }
         } ?: emptyList()
+        val grant=row.optJSONObject("grant")?.let{LocalToolGrant(it.getString("agent"),it.getString("tool"))}
+        val toolState=if(row.isNull("tool_state"))null else row.getString("tool_state")
+        val invocation=if(row.isNull("tool_invocation"))null else UUID.fromString(row.getString("tool_invocation")).toString()
+        require((toolState==null)==(invocation==null) && (grant==null || mode=="team") &&
+            (toolState==null || grant!=null && toolState in listOf("requested","returned","rejected")))
         return LocalRun(
             id, mode, state, prompt, answer,
             row.optString("error_code").takeUnless { it == "null" || it.isEmpty() },
-            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations
+            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation
         )
     }
     suspend fun localRuns(workspace: String): List<LocalRun> = withContext(Dispatchers.IO) {
@@ -268,7 +280,7 @@ class NativeApi(context: Context) {
             results
         }
     }
-    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false,collection:String="",policy:LocalPolicy?=null): LocalRun = withContext(Dispatchers.IO) {
+    suspend fun submitLocalRun(workspace: String,id: String,prompt: String,mode: String,parent: String?, documents:Boolean=false, memories:Boolean=false,collection:String="",policy:LocalPolicy?=null,grant:LocalToolGrant?=null): LocalRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(mode in setOf("chat","team") && prompt.isNotBlank() &&
                 prompt.encodeToByteArray().size<=(if (mode=="team") 2000 else 4000) && (mode=="chat" || parent==null))
@@ -283,6 +295,10 @@ class NativeApi(context: Context) {
                 require(mode=="team")
                 body.put("policy",policy.encode())
             }
+            if(grant!=null){
+                require(policy!=null && (grant.agent=="answer" || grant.agent in policy.roles))
+                body.put("grant",JSONObject().put("agent",grant.agent).put("tool",grant.tool))
+            }
             parent?.let { body.put("parent_id",UUID.fromString(it).toString()) }
             val row=JSONObject(localRunRequest(workspace,body))
             val value=decodeLocalRun(row,workspace)
@@ -291,7 +307,7 @@ class NativeApi(context: Context) {
                 require(roles.length()<=4)
                 LocalPolicy(List(roles.length()){ index -> roles.getString(index) },it.getInt("support_tokens"),it.getInt("parallelism"))
             }
-            require(actual==policy && (documents||memories)==value.citations.isNotEmpty())
+            require(actual==policy && value.grant==grant && (documents||memories)==value.citations.isNotEmpty())
             require(value.id==id && value.mode==mode && value.prompt==prompt &&
                 (if (row.isNull("parent_id")) null else row.getString("parent_id"))==parent)
             value
