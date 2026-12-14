@@ -61,9 +61,9 @@ const nodeToolActivity=answerGrant.extend({task_id:taskId,payload_digest:digest,
 export const evidencePreview=z.object({...scope,id,actor_id:id,prompt:z.string().min(1).max(2000),
   digest:z.string().regex(/^[0-9a-f]{64}$/)}).strict();
 export const localCommand = z.discriminatedUnion('operation', [
-  z.object({ ...scope,operation:z.literal('evidence_preview'),id,sources:z.array(id).min(1).max(3),
+  z.object({ ...scope,operation:z.literal('evidence_preview'),id,sources:z.array(id).min(1).max(3),recovery_root:id.optional(),
     objective:z.string().min(1).max(400),consent:z.literal(false)}).strict(),
-  z.object({ ...scope, operation:z.literal('released_evidence'),id,digest:z.string().regex(/^[0-9a-f]{64}$/), sources:z.array(id).min(1).max(3),
+  z.object({ ...scope, operation:z.literal('released_evidence'),id,digest:z.string().regex(/^[0-9a-f]{64}$/), sources:z.array(id).min(1).max(3),recovery_root:id.optional(),
     objective:z.string().min(1).max(400), consent:z.literal(true) }).strict(),
   z.object({ ...scope, operation:z.literal('workflow_objective'), id, workflow_id:id,
     node:z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/), objective:z.string().min(1).max(600),

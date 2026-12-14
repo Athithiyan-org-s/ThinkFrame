@@ -82,6 +82,7 @@ class ReleasedEvidence(Strict):
     workspace_id: UUID
     id: UUID
     sources: list[UUID] = Field(min_length=1, max_length=3)
+    recovery_root: UUID | None = None
     objective: str = Field(min_length=1, max_length=400, repr=False)
     consent: bool = Field(strict=True)
 
@@ -90,7 +91,9 @@ class ReleasedEvidence(Strict):
         if self.operation == "evidence_preview" and (self.consent or self.digest):
             raise ValueError("Preview cannot submit evidence")
         if ((self.operation == "released_evidence" and not self.consent) or not self.objective.strip() or len(self.objective.encode()) > 400
-                or len(set(self.sources)) != len(self.sources) or self.id in self.sources):
+                or len(set(self.sources)) != len(self.sources) or self.id in self.sources
+                or self.recovery_root is not None and (self.id == self.recovery_root
+                    or self.operation == "released_evidence" and not self.digest)):
             raise ValueError("Invalid transfer")
         return self
 

@@ -59,6 +59,7 @@ export async function POST(request: Request) {
       const evidence=JSON.parse(preview.prompt);
       if(preview.actor_id!==user.id||preview.workspace_id!==command.workspace_id.toLowerCase()||
           preview.id!==command.id.toLowerCase()||evidence.objective!==command.objective||
+          evidence.recovery_root!==command.recovery_root?.toLowerCase()||
           evidence.sources.length!==command.sources.length||
           command.sources.some((id,i)=>evidence.sources[i]?.id!==id.toLowerCase())) return error(502);
       data=preview;
@@ -101,7 +102,8 @@ export async function POST(request: Request) {
       if (command.operation === 'released_evidence') {
         const evidence = JSON.parse(row.prompt);
         if (row.mode !== 'team' || row.parent_id !== null || row.max_output !== 512 ||
-            evidence.objective !== command.objective || evidence.sources.length !== command.sources.length ||
+            evidence.objective !== command.objective || evidence.recovery_root!==command.recovery_root?.toLowerCase() ||
+            evidence.sources.length !== command.sources.length ||
             command.sources.some((id,i)=>evidence.sources[i]?.id !== id.toLowerCase())) return error(502);
       }
       if (command.operation === 'workflow_objective' &&

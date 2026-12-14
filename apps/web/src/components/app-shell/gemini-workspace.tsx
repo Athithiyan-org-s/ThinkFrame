@@ -369,6 +369,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
             {row.receipt_id && <p>Receipt {row.receipt_id}</p>}
             <button type="button" disabled={busy} onClick={()=>void send({operation:'read',workspace_id:workspaceId,id:row.id})}>Open retained request</button>
           </div>)}
+          {localEvidence && <RetainedSynthesis key={recovery.root_id+':'+recovery.entries.map(row=>row.id+row.receipt_id).join()} workspaceId={workspaceId} recovery={recovery} disabled={busy}/>}
           {recovery.root_status==='retained' && <button type="button" disabled={busy}
             onClick={()=>void send({operation:'objective_read',workspace_id:workspaceId,root_id:recovery.root_id})}>Open retained root</button>}
           <button type="button" disabled={busy||recovery.entries.some(row=>!['succeeded','failed','cancelled'].includes(row.state)||row.answer_state==='accounting_pending')} onClick={()=>{
@@ -541,7 +542,19 @@ function SiblingApproval({batch,busy,onApprove}:{
   </fieldset>;
 }
 
-function LocalSynthesis({workspaceId,sources}:{workspaceId:string;sources:string[]}) {
+function RetainedSynthesis({workspaceId,recovery,disabled}:{workspaceId:string;recovery:ObjectiveRecoveryView;disabled:boolean}){
+  const [selected,setSelected]=useState<string[]>([]);
+  const eligible=recovery.entries.filter(row=>row.answer_state==='available'&&row.receipt_id!==null);
+  return <fieldset disabled={disabled}><legend>Start a new local objective from retained evidence</legend>
+    <p>Choose up to three independently verified retained answers. Supply a new objective; the expired root will not be reconstructed or replayed.</p>
+    {eligible.map(row=><label key={row.id}><input type="checkbox" checked={selected.includes(row.id)}
+      disabled={selected.length>=3&&!selected.includes(row.id)}
+      onChange={event=>setSelected(ids=>event.target.checked?[...ids,row.id]:ids.filter(id=>id!==row.id))}/>{row.node} · {row.id}</label>)}
+    {selected.length>0&&<LocalSynthesis key={selected.join()} workspaceId={workspaceId} sources={selected} recoveryRoot={recovery.root_id}/>}
+  </fieldset>
+}
+
+function LocalSynthesis({workspaceId,sources,recoveryRoot}:{workspaceId:string;sources:string[];recoveryRoot?:string}) {
   const [task,setTask]=useState(sources.length>1 ? 'Compare the answers and explain material differences.' : 'Review the answer for unsupported claims.');
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
@@ -554,7 +567,7 @@ function LocalSynthesis({workspaceId,sources}:{workspaceId:string;sources:string
     try{
       const response=await fetch('/api/ai/local',{method:'POST',cache:'no-store',signal:AbortSignal.timeout(16000),
         headers:{'Content-Type':'application/json'},body:JSON.stringify({
-          id,workspace_id:workspaceId,sources,objective:task,
+          id,workspace_id:workspaceId,sources,objective:task,...(recoveryRoot?{recovery_root:recoveryRoot}:{}),
           ...(preview?{operation:'released_evidence',digest:preview.digest,consent:true}
             :{operation:'evidence_preview',consent:false}),
         })});
