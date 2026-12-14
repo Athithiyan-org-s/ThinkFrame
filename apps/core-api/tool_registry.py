@@ -98,20 +98,7 @@ class ToolRegistry:
                         raise ValueError("Invalid tool error")
                 else:
                     data = result.data
-                    if request.name == "sha256":
-                        valid = set(data) == {"sha256"} and isinstance(data["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", data["sha256"])
-                    elif request.name == "text_stats":
-                        valid = set(data) == {"bytes", "characters", "words", "lines"} and all(
-                            type(v) is int and 0 <= v <= 16384 for v in data.values())
-                    elif request.name == "line_diff":
-                        valid = (set(data) == {"added","removed","unchanged"}
-                                 and all(type(n) is int and 0 <= n <= 512 for n in data.values())
-                                 and max(data["added"],data["removed"]) + data["unchanged"] <= 512)
-                    elif request.name == "media_info":
-                        valid = valid_media_result(data)
-                    else:
-                        valid = set(data) == {"keys"} and isinstance(data["keys"], list) and len(data["keys"]) <= 128 and all(
-                            isinstance(k, str) and len(k.encode()) <= 256 for k in data["keys"])
+                    valid = valid_tool_result(request.name, data)
                     if not valid:
                         raise ValueError("Invalid tool result")
                 await authorize(request.workspace_id)
@@ -152,3 +139,24 @@ def valid_media_result(data: dict) -> bool:
         type(metadata[key]) is int and low <= metadata[key] <= high
         for key, (low, high) in ranges.items()
     )
+
+
+def valid_tool_result(name: ToolName, data: object) -> bool:
+    """Use the same result boundary for fresh and checkpointed pure tools."""
+    if not isinstance(data, dict) or name not in CAPABILITIES:
+        return False
+    if name == "sha256":
+        valid = set(data) == {"sha256"} and isinstance(data["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", data["sha256"])
+    elif name == "text_stats":
+        valid = set(data) == {"bytes", "characters", "words", "lines"} and all(
+            type(v) is int and 0 <= v <= 16384 for v in data.values())
+    elif name == "line_diff":
+        valid = (set(data) == {"added","removed","unchanged"}
+                 and all(type(n) is int and 0 <= n <= 512 for n in data.values())
+                 and max(data["added"],data["removed"]) + data["unchanged"] <= 512)
+    elif name == "media_info":
+        valid = valid_media_result(data)
+    else:
+        valid = set(data) == {"keys"} and isinstance(data["keys"], list) and len(data["keys"]) <= 128 and all(
+            isinstance(k, str) and len(k.encode()) <= 256 for k in data["keys"])
+    return bool(valid)

@@ -6,8 +6,8 @@ import re
 from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator, StrictInt, StrictStr
-from durable_worker import JobFailure, WorkerUnavailable
-from tool_registry import ToolName, ToolRegistry, ToolRequest, ToolUnavailable
+from durable_worker import JobFailure, JobOutcomeUnknown, WorkerUnavailable
+from tool_registry import ToolName, ToolRegistry, ToolRequest, ToolUnavailable, valid_tool_result
 
 
 def enabled():
@@ -82,6 +82,33 @@ class WorkflowContext(WorkflowPlan):
     actor_id: UUID
 
 
+def skipped(node, results):
+    return bool((node.when and not node.when.satisfied(results[node.when.node]))
+                or (node.from_node and results[node.from_node].get("skipped") is True))
+
+
+def restore(context, snapshot):
+    if not isinstance(snapshot, dict) or set(snapshot) - {node.id for node in context.plan}:
+        raise JobFailure("INVALID_WORKFLOW_CHECKPOINT")
+    accepted = {}
+    for node in context.plan:
+        if node.id not in snapshot:
+            continue
+        if ((node.from_node and node.from_node not in accepted)
+                or (node.when and node.when.node not in accepted)):
+            raise JobFailure("INVALID_WORKFLOW_DEPENDENCIES")
+        output = snapshot[node.id]
+        if skipped(node, accepted):
+            if not isinstance(output,dict) or set(output)!={"skipped"} or output["skipped"] is not True:
+                raise JobFailure("INVALID_WORKFLOW_SKIP")
+        elif not valid_tool_result(node.tool, output):
+            raise JobFailure("INVALID_WORKFLOW_OUTPUT")
+        accepted[node.id] = output
+    if len(json.dumps(accepted,ensure_ascii=True).encode())>48000:
+        raise JobFailure("WORKFLOW_RESULT_LIMIT")
+    return accepted
+
+
 def make_workflow_handler(rpc,store,worker_id):
     registry = ToolRegistry()
 
@@ -102,10 +129,24 @@ def make_workflow_handler(rpc,store,worker_id):
             if current != context:
                 raise JobFailure("WORKFLOW_CONTEXT_CHANGED")
 
-        results = {}
+        durable = os.getenv("THINKFRAME_WORKFLOW_CHECKPOINTS") == "true"
+
+        async def checkpoint(node=None, output=None):
+            try:
+                snapshot = json.loads(await rpc("workflow_checkpoint", {
+                    **binding, "p_node": node, "p_output": output,
+                }))
+            except WorkerUnavailable:
+                # The commit may already be durable. A new lease must read it
+                # before selecting work, never infer absence from a timeout.
+                raise JobOutcomeUnknown from None
+            return restore(context, snapshot)
+
+        results = await checkpoint() if durable else {}
+        lock = asyncio.Lock()
+
         async def execute(node):
-            if (node.when and not node.when.satisfied(results[node.when.node])
-                    or node.from_node and results[node.from_node].get("skipped") is True):
+            if skipped(node, results):
                 return {"skipped": True}
             raw = node.input if node.input is not None else json.dumps(
                 results[node.from_node],sort_keys=True,separators=(",",":"),ensure_ascii=False
@@ -123,25 +164,37 @@ def make_workflow_handler(rpc,store,worker_id):
                 raise JobFailure(result.error)
             return result.data
 
-        remaining = list(context.plan)
+        async def commit_node(node):
+            output = await execute(node)
+            async with lock:
+                expected = restore(context, {**results, node.id:output})
+                if durable:
+                    saved = await checkpoint(node.id, output)
+                    if saved != expected:
+                        raise JobOutcomeUnknown
+                results[node.id] = output
+
+        remaining = [node for node in context.plan if node.id not in results]
         while remaining:
             ready = [node for node in remaining
                      if (not node.from_node or node.from_node in results)
                      and (not node.when or node.when.node in results)][:2]
             if not ready:
                 raise JobFailure("INVALID_WORKFLOW_CONTEXT")
-            wave = [asyncio.create_task(execute(node)) for node in ready]
+            wave = [asyncio.create_task(commit_node(node)) for node in ready]
             try:
-                replies = await asyncio.gather(*wave)
+                replies = await asyncio.gather(*wave,return_exceptions=True)
             finally:
                 for pending in wave:
                     if not pending.done():
                         pending.cancel()
                 await asyncio.gather(*wave,return_exceptions=True)
+            if any(isinstance(reply,JobOutcomeUnknown) for reply in replies):
+                raise JobOutcomeUnknown
             for node,reply in zip(ready,replies,strict=True):
-                results[node.id] = reply
+                if isinstance(reply,BaseException):
+                    raise reply
                 remaining.remove(node)
-            if len(json.dumps(results,ensure_ascii=True).encode())>48000:
-                raise JobFailure("WORKFLOW_RESULT_LIMIT")
-        return {"nodes":results}
+        await authorize(job.workspace_id)
+        return {"nodes":{node.id:results[node.id] for node in context.plan}}
     return run

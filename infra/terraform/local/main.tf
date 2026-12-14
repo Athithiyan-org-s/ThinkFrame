@@ -216,6 +216,7 @@ locals {
         network = "host"
         command = ["python","-m","workflow_worker"]
         env = merge(local.worker_base,local.local_flags,{
+          THINKFRAME_WORKFLOW_CHECKPOINTS = tostring(var.workflow_checkpoints)
           THINKFRAME_WORKFLOW_WORKER_SUPABASE_URL = var.supabase_origin
           THINKFRAME_WORKFLOW_WORKER_SERVICE_ROLE_KEY_FILE = "/run/secrets/worker-role"
         })

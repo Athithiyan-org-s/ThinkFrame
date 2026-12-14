@@ -255,3 +255,9 @@ variable "pdf_ocr" {
   type = bool
   default = false
 }
+
+variable "workflow_checkpoints" {
+  type = bool
+  default = false
+  description = "Save each pure workflow node after installing the workflow_progress migration"
+}
