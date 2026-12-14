@@ -14,7 +14,7 @@ from run_events import DurableRunEvents
 from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStart, Command, Compare, Continue, RunAction,
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
-from gemini_chat_contracts import ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance
+from gemini_chat_contracts import ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectivePlanState
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -83,7 +83,32 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     return data
 
                 async def current_objective(root):
-                    view = await objective_view(root, read)
+                    if os.getenv("THINKFRAME_GEMINI_OBJECTIVE_PLAN_LEDGER") == "true":
+                        async def plan_call(action, revision=None, plan=None, shape=ObjectivePlanState):
+                            manifest = json.loads(root.prompt)
+                            digest = sha256(root.prompt.encode()).hexdigest()
+                            state = await rpc(upstream, headers, "gemini_objective_plan", {
+                                **params, "p_root": str(root.id), "p_action": action,
+                                "p_revision": revision, "p_manifest_digest": digest,
+                                "p_manifest": manifest, "p_plan": plan,
+                            }, shape)
+                            if state is not None and (
+                                state.root_id != root.id or state.workspace_id != root.workspace_id
+                                or state.actor_id != root.actor_id or state.manifest_digest != digest
+                                or state.manifest != manifest
+                            ):
+                                raise HTTPException(502, "Invalid objective plan scope")
+                            return state
+
+                        async def read_plan(manifest, digest):
+                            return await plan_call("read", shape=ObjectivePlanState | None)
+
+                        async def save_plan(revision, manifest, digest, plan):
+                            return await plan_call("save", revision, plan, ObjectivePlanState)
+
+                        view = await objective_view(root, read, read_plan, save_plan)
+                    else:
+                        view = await objective_view(root, read)
                     last = view["steps"][-1]["run"]
                     stop = isinstance(body, ObjectiveStop)
                     control = await rpc(upstream, headers, "objective_control", {
