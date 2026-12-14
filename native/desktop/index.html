@@ -22,9 +22,11 @@
         <button id="desk-refresh">Reload workspaces</button>
         <label>View<select id="desk-tab">
           <option>Objectives</option><option>Local chat</option><option>Activity</option><option>Approvals</option>
-          <option>Knowledge</option><option>Workflows</option><option>Studios</option>
+          <option>Knowledge</option><option>Workflows</option><option>Schedules</option><option>Integrations</option><option>Studios</option>
           <option>Marketplace</option><option>Private media</option><option>Administration</option>
         </select></label>
+        <label><input type="checkbox" id="desk-watch"> Notify me about local run changes while open</label>
+        <p role="status" id="desk-notice"></p>
         <div id="desk-page"></div>
         <div id="desk-result" aria-live="polite"></div>
       </div>

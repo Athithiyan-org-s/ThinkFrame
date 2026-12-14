@@ -161,9 +161,14 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         "local"=>"/v1/local/runs","gemini"=>"/v1/gemini/chats","approvals"=>"/v1/approvals",
         "localRoutes"=>"/v1/local/routes","routes"=>"/v1/intelligence/routes","hostedRoutes"=>"/v1/gemini/routes",
         "knowledge"=>"/v1/knowledge","workflow"=>"/v1/workflows","schedules"=>"/v1/workflow-schedules",
+        "github"=>"/v1/github-profile","orcid"=>"/v1/orcid-profile",
         "library"=>"/v1/library","capacity"=>"/v1/execution-policy","billing"=>"/v1/billing",
         _=>return Err("Unknown service".into())
     };
+    if matches!(resource.as_str(),"github"|"orcid") && !matches!(payload["operation"].as_str(),
+        Some("status"|"repositories"|"works"|"sync"|"enable_sync"|"disable_sync"|"disconnect")){
+        return Err("Use the workspace identity flow".into());
+    }
     let w=workspace.filter(|id|uuid(id)).ok_or(INVALID)?;
     if payload.to_string().len()>65536{return Err("Request too large".into());}
     payload.as_object_mut().ok_or(UNAVAILABLE)?.insert("workspace_id".into(),json!(w));
@@ -174,4 +179,14 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         return Err(UNAVAILABLE.into());
     }
     Ok(result)
+}
+
+#[tauri::command]
+pub(crate) fn desktop_notify(window:WebviewWindow)->Result<(),String>{
+    super::local_launcher(&window)?;
+    if !window.is_focused().unwrap_or(true) {
+        window.request_user_attention(Some(tauri::UserAttentionType::Informational))
+            .map_err(|_|"Notification unavailable")?;
+    }
+    Ok(())
 }

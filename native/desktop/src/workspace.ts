@@ -216,6 +216,35 @@ function media(){
   });
 }
 
+const watch=byId<HTMLInputElement>("watch");
+let timer:number|undefined;
+function endWatch(){
+  window.clearInterval(timer);timer=undefined;watch.checked=false;byId("notice").textContent="";
+}
+watch.onchange=()=>{
+  window.clearInterval(timer);timer=undefined;byId("notice").textContent="";
+  if(!watch.checked||!space.value)return;
+  const workspace=space.value,user=actor;
+  let previous="",polling=false;
+  async function update(){
+    if(busy||polling||!watch.checked)return;
+    polling=true;
+    try{
+      const rows:Row[]=await call("local",{operation:"list"});
+      if(workspace!==space.value||user!==actor||!watch.checked)return;
+      const next=JSON.stringify(rows.map(row=>[row.id,row.state]));
+      if(previous&&previous!==next){
+        byId("notice").textContent="Run activity changed. Open Activity for details.";
+        await invoke("desktop_notify");
+      }
+      previous=next;
+    }catch{
+      if(workspace===space.value&&user===actor){endWatch();byId("notice").textContent="Activity monitoring stopped. Check your session.";}
+    }finally{polling=false;}
+  }
+  timer=window.setInterval(()=>void update(),30000);void update();
+};
+
 function render(){
   page.replaceChildren();output.replaceChildren();status.textContent="";
   if(!space.value){text(page,"Select an active membership to continue.");return;}
@@ -289,16 +318,14 @@ function render(){
     }
     case "Marketplace":market();break;
     case "Private media":media();break;
-    case "Administration":{
-      command("Daily activity","capacity",()=>({}));
-      command("Usage and reserved resources","capacity",()=>({scope:"capacity",timeline:true}));
-      command("Internal subscription and invoices","billing",()=>({}));
-      break;
-    }
+    case "Schedules":schedules();break;
+    case "Integrations":integrations();break;
+    case "Administration":administration();break;
   }
 }
 
 async function memberships(){
+  endWatch();
   const previous=space.value;
   space.replaceChildren();render();
   const reply=await call("workspaces");
@@ -308,7 +335,7 @@ async function memberships(){
   if(reply.workspaces.some((r:Row)=>r.workspace_id===previous))space.value=previous;
   render();
 }
-space.onchange=render;tab.onchange=render;
+space.onchange=()=>{endWatch();render();};tab.onchange=render;
 page.oninput=()=>{if(tab.value!=="Private media")output.replaceChildren();};
 byId("refresh").onclick=()=>void action(memberships);
 for(const mode of ["login","resume"])byId(mode).onclick=()=>void action(async()=>{
@@ -322,7 +349,7 @@ for(const mode of ["login","resume"])byId(mode).onclick=()=>void action(async()=
   await memberships();
 });
 byId("logout").onclick=()=>void action(async()=>{
-  actor="";space.replaceChildren();page.replaceChildren();output.replaceChildren();
+  endWatch();actor="";space.replaceChildren();page.replaceChildren();output.replaceChildren();
   byId("account").hidden=true;byId("signin").hidden=false;
   byId<HTMLInputElement>("email").value="";byId<HTMLInputElement>("password").value="";
   const result=await invoke<{cleared:boolean;revoked:boolean}>("desktop_auth",{action:"logout"});
@@ -333,3 +360,109 @@ invoke<{auth:string;api:string}>("desktop_auth",{action:"configuration"}).then(o
   byId("host").textContent="Auth · "+origins.auth+" · API · "+origins.api;
   controls.disabled=false;
 }).catch(()=>{byId("host").textContent="Configure the desktop HTTPS API, Supabase origin and public Auth key to use native controls.";});
+
+function schedules(){
+  const title=field("Schedule title"),kind=select("Trigger",["interval","webhook"]);
+  const minutes=field("Interval in minutes","60"),count=field("Maximum occurrences","1");
+  const nodes=field("Workflow node array (JSON)","[]",true);
+  const node=field("Optional local objective source node"),objective=field("Optional local objective","",true);
+  button(page,"Review local schedule",async()=>{
+    const request={operation:"create",id:uuid(),title:title.value,trigger_kind:kind.value,
+      interval_minutes:kind.value==="interval"?Number(minutes.value):undefined,max_runs:Number(count.value),
+      plan:JSON.parse(nodes.value),objective_node:node.value||undefined,objective:objective.value||undefined,
+      objective_consent:!!objective.value,consent:true};
+    output.replaceChildren();
+    text(output,JSON.stringify(request,null,2),"pre");
+    button(output,"Authorize this local schedule",async()=>show(await call("schedules",request)));
+  });
+  async function events(id:string,before?:string){
+    const result=await call("schedules",{operation:"history",id,before});
+    if(result.id!==id||result.actor_id!==actor)throw Error();
+    show(result.events);
+    if(result.more&&result.events.length)button(output,"Earlier occurrences",()=>events(id,result.events.at(-1).job_id));
+  }
+  button(page,"Manage schedules",async()=>{
+    const rows=await call("schedules",{operation:"list"});
+    output.replaceChildren();
+    if(!rows.length)text(output,"No schedules.");
+    for(const row of rows){
+      const panel=card(row.title+" · "+row.state);
+      details(panel,"Reviewed plan and history",row);
+      button(panel,"Occurrences",()=>events(row.id));
+      if(row.state==="active"&&row.trigger_kind==="webhook"){
+        button(panel,"Trigger one occurrence",async()=>show(await call("schedules",{operation:"trigger",id:row.id,event_id:uuid()})));
+      }
+      for(const operation of [row.state==="active"?"pause":row.state==="paused"?"resume":"","revoke","halt"]){
+        if(!operation||row.state==="revoked"&&operation!=="halt")continue;
+        button(panel,operation==="halt"?"Halt and cancel related jobs":operation,async()=>{
+          if(window.confirm(operation+" this schedule?"))show(await call("schedules",{operation,id:row.id,
+            revision:row.revision,consent:operation==="halt"?true:undefined}));
+        });
+      }
+    }
+  });
+}
+
+function integrations(){
+  text(page,"Connect identities through the approved workspace sign-in. Review each external metadata request separately.");
+  for(const service of ["github","orcid"])button(page,"Read "+service+" status",async()=>{
+    const current=await call(service,{operation:"status"});
+    output.replaceChildren();text(output,JSON.stringify(current,null,2),"pre");
+    if(!current.login&&!current.researcher)return;
+    async function request(operation:string,cursor?:string){
+      const reply=await call(service,{operation,revision:current.revision,cursor});
+      show(reply);
+      if(reply.next_cursor)button(output,"Request next public works page",()=>request("works",reply.next_cursor));
+    }
+    for(const operation of service==="github"?["repositories","sync",current.auto_sync?"disable_sync":"enable_sync","disconnect"]:["works","disconnect"]){
+      button(output,operation.replaceAll("_"," "),async()=>{
+        if(window.confirm("Authorize "+operation.replaceAll("_"," ")+" for "+(current.login??current.researcher)+"?"))await request(operation);
+      });
+    }
+  });
+}
+
+function administration(){
+  for(const scope of ["daily","capacity","roles"])button(page,"View "+scope,async()=>{
+    const read=scope==="daily"?{}:scope==="roles"?{scope}:{scope,timeline:true};
+    const report=await call("capacity",read);
+    show(report);
+    if(!report.can_edit)return;
+    const fields:Row=scope==="daily"?{daily_jobs:report.daily_jobs}:scope==="roles"?
+      {restrictions:report.restrictions}:{monthly:report.monthly,member_daily:report.member_daily};
+    const editor=document.createElement("textarea");
+    text(output,"Edit policy · null removes a ceiling and zero pauses jobs","label").append(editor);
+    editor.value=JSON.stringify(fields,null,2);editor.rows=7;
+    button(output,"Apply reviewed policy",async()=>{
+      const values=JSON.parse(editor.value);
+      if(Object.keys(fields).sort().join()!==Object.keys(values).sort().join())throw Error();
+      if(window.confirm("Apply to this workspace at revision "+report.revision+"?"))
+        show(await call("capacity",{...read,...values,revision:report.revision}));
+    });
+  });
+  button(page,"Subscriptions and internal invoices",async()=>{
+    const report=await call("billing");
+    if(report.payments_enabled!==false)throw Error();
+    show(report);
+    for(const decision of report.actions){
+      const node=card(decision.label);
+      const terms:Row={};
+      if(decision.change.action==="subscribe"){
+        for(const [key,title] of [["tax_label","Tax label"],["tax_bps","Tax in basis points"],["rate_minor","Minor units per million tokens"]]){
+          const entry=document.createElement("input");
+          text(node,title,"label").append(entry);
+          if(key!=="tax_label"){entry.type="number";entry.min="0";}
+          terms[key]=entry;
+        }
+      }
+      button(node,"Confirm internal record",async()=>{
+        const change={...decision.change,id:uuid(),revision:report.revision,consent:true};
+        for(const key of Object.keys(terms)){
+          if(!terms[key].value.trim())throw Error();
+          change[key]=key==="tax_label"?terms[key].value:Number(terms[key].value);
+        }
+        if(window.confirm(decision.label+"? No real payment will be processed."))show(await call("billing",{change}));
+      });
+    }
+  });
+}
