@@ -180,8 +180,14 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
           setNotice('Check the prompt byte limit and token limit.'); return;
         }
         setDirect(null);
+        if (tool && mode==='team' && agent!=='answer' && !policy.roles.includes(agent)) {
+          setNotice('Choose an allowed recipient or remove tool access.'); return;
+        }
+        if (tool && !window.confirm('Authorize '+agent+' to use '+tool+' once on this exact prompt? The result may be included in the answer.')) return;
+        setTool('');
         if (save && durable) {
           void send({ ...settings, operation: 'submit', workspace_id: workspaceId,
+            ...(mode==='team' && tool ? {grant:{agent,tool}} : {}),
             id: crypto.randomUUID(), mode, prompt, max_output: maximum, parent_id: parent,
             use_documents: documents, use_memories: memories,
             ...(documents && collection.trim() ? {collection:collection.trim()} : {}) });
@@ -216,7 +222,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         </label>
         <p>Maximum {limit.toLocaleString()} UTF-8 bytes.</p>
         <label>Output token limit<input type="number" min={1} max={512} step={1} required value={maximum} onChange={(event) => setMaximum(Number(event.target.value))} disabled={busy} /></label>
-        {!save && <AnswerGrant workspaceId={workspaceId} agent={agent} setAgent={setAgent} tool={tool} setTool={setTool} busy={busy} />}
+        {(!save || mode==='team') && <AnswerGrant workspaceId={workspaceId} agent={agent} setAgent={setAgent} tool={tool} setTool={setTool} busy={busy} />}
         {semantic && !parent && <fieldset>
           <legend>Optional private local context</legend>
           <label><input type="checkbox" checked={documents} onChange={(event) => setDocuments(event.target.checked)} disabled={busy} /> Retrieve visible documents</label>
@@ -245,6 +251,8 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         {runs.map((row) => <article className="feedback" key={row.id}>
           <p role="status">{row.state.replaceAll('_', ' ')}</p>
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.prompt}</pre>
+          {row.grant && <p>{row.grant.agent} · {row.grant.tool} · {row.tool_state ?? (active(row)?'available':'unused')}
+            {row.tool_invocation && ' · '+row.tool_invocation}</p>}
           {active(row) && row.activity && <ul aria-label="Agent activity">
             {row.activity.map(task=><li key={task.id}>{task.role} · {task.state}</li>)}
           </ul>}

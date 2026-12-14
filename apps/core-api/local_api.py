@@ -20,7 +20,7 @@ from local_tasks import Task, DataProfile, profile_csv, profile_reference, task_
 from knowledge_context import authorize_workspace, live_rows, visible_context, confirm_context
 from durable_worker import JobFailure
 from local_agent import AgentPolicy, LocalPlanResult, execute_direct_objective
-from local_run_contracts import local_database
+from local_run_contracts import AnswerToolGrant, local_database
 import local_registry
 from local_inference import LocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, enabled
 from offline_api import Bearer, rpc
@@ -61,12 +61,6 @@ class LocalStatus(BaseModel):
     privacy: Literal["local_only"]="local_only"
     observed_at_ms: int = Field(ge=0,le=9007199254740991)
     cached: bool
-
-
-class AnswerToolGrant(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    agent: Literal["answer","analyze","compose","outline","critique"]
-    tool: Literal["text_stats", "sha256", "line_diff"]
 
 
 class RepositoryGrant(BaseModel):

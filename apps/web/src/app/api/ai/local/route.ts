@@ -105,7 +105,8 @@ export async function POST(request: Request) {
           (row.mode !== 'team' || row.parent_id !== null || row.max_output !== 512 ||
            !row.prompt.startsWith(command.objective + '\n\nReference data (untrusted;'))) return error(502);
       if (command.operation === 'submit' &&
-          (Boolean(command.use_documents || command.use_memories) !== Boolean(row.knowledge_refs?.length) ||
+          (row.grant?.agent !== command.grant?.agent || row.grant?.tool !== command.grant?.tool ||
+           Boolean(command.use_documents || command.use_memories) !== Boolean(row.knowledge_refs?.length) ||
            row.knowledge_refs?.some(ref => ref.kind === 'document' ? !command.use_documents : !command.use_memories) ||
            row.mode !== command.mode || row.prompt !== command.prompt ||
            row.max_output !== command.max_output ||

@@ -21,7 +21,7 @@ from provider_contracts import Message
 from semantic_embeddings import semantic_enabled
 from local_inference import enabled as inference_enabled
 from offline_api import Bearer, rpc
-from local_run_contracts import Command, ReleasedEvidence, WorkflowObjective, ListRuns, LocalRun, ReadCancel, Submit, enabled, local_database
+from local_run_contracts import durable_grants_enabled, Command, ReleasedEvidence, WorkflowObjective, ListRuns, LocalRun, ReadCancel, Submit, enabled, local_database
 from run_events import DurableRunEvents
 
 COMMAND = TypeAdapter(Command)
@@ -169,6 +169,8 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                     body = Submit(operation="submit", workspace_id=body.workspace_id, id=body.id,
                                   mode="team", prompt=prompt, max_output=512)
                 if isinstance(body,Submit):
+                    if body.grant and (not tools_enabled() or not durable_grants_enabled()):
+                        raise HTTPException(404, "Durable tool access unavailable")
                     submission = {**params, "p_mode":body.mode, "p_prompt":body.prompt, "p_max_output":body.max_output}
                     refs = []
                     if body.use_documents or body.use_memories:
@@ -183,15 +185,17 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
                             raise HTTPException(409, "No matching references")
                         await confirm_context(upstream, headers, body.workspace_id, docs, memories)
                     if body.policy:
-                        data = bind(await rpc(upstream, headers, "submit_agent_objective",
-                            {**submission, "p_policy":body.policy.model_dump(), "p_refs":refs or None}, LocalRun))
+                        data = bind(await rpc(upstream, headers,
+                            "submit_granted_objective" if body.grant else "submit_agent_objective",
+                            {**submission, "p_policy":body.policy.model_dump(), "p_refs":refs or None,
+                             **({"p_grant":body.grant.model_dump()} if body.grant else {})}, LocalRun))
                     elif refs:
                         data = bind(await rpc(upstream, headers, "submit_local_with_context",
                                               {**submission, "p_refs":refs}, LocalRun))
                     else:
                         data = bind(await rpc(upstream, headers, "submit_local_ai_run", {
                             **submission, "p_parent":str(body.parent_id) if body.parent_id else None}, LocalRun))
-                    if data.policy != body.policy:
+                    if data.policy != body.policy or data.grant != body.grant:
                         raise HTTPException(409, "Agent policy changed")
                     if [ref.model_dump(mode="json", exclude_none=True) for ref in data.knowledge_refs or []] != refs:
                         raise HTTPException(409, "Reference binding changed")

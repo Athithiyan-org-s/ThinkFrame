@@ -41,7 +41,7 @@ export const localCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('tool_history') }).strict(),
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({
-    ...scope, operation: z.literal('submit'), id, mode, policy:agentPolicy.optional(),
+    ...scope, operation: z.literal('submit'), id, mode, policy:agentPolicy.optional(), grant:answerGrant.optional(),
     collection:z.string().min(1).max(80).optional(), use_documents:z.boolean().optional(), use_memories:z.boolean().optional(),
     prompt: prompt.max(4000), max_output: maxOutput, parent_id: id.nullable(),
   }).strict(),
@@ -147,6 +147,8 @@ export type DirectResult = z.infer<typeof directResult>;
 
 export const localRun = z.object({
   policy:agentPolicy.nullish(),
+  grant:answerGrant.nullish(), tool_invocation:id.nullish(),
+  tool_state:z.enum(['requested','returned','rejected']).nullish(),
   id,
   workspace_id: id,
   actor_id: id,

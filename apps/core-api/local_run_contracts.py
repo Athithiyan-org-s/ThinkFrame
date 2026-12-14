@@ -33,7 +33,18 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class AnswerToolGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    agent: Literal["answer","analyze","compose","outline","critique"]
+    tool: Literal["text_stats", "sha256", "line_diff"]
+
+
+def durable_grants_enabled():
+    return os.getenv("THINKFRAME_DURABLE_TOOL_GRANTS") == "true"
+
+
 class Submit(Strict):
+    grant: AnswerToolGrant | None = None
     policy: AgentPolicy | None = None
     operation: Literal["submit"]
     id: UUID
@@ -50,6 +61,8 @@ class Submit(Strict):
     def bounds(self):
         if not self.prompt.strip() or len(self.prompt.encode()) > (2000 if self.mode == "team" else 4000):
             raise ValueError("Invalid prompt")
+        if self.grant and (not self.policy or self.grant.agent != "answer" and self.grant.agent not in self.policy.roles):
+            raise ValueError("Tool requires an authorized team role")
         if self.policy and self.mode != "team":
             raise ValueError("Agent settings require a team objective")
         if self.parent_id and (self.use_documents or self.use_memories):
@@ -123,6 +136,9 @@ class KnowledgeRef(Strict):
 
 
 class LocalRun(DurableJob):
+    grant: AnswerToolGrant | None = None
+    tool_invocation: UUID | None = None
+    tool_state: Literal["requested","returned","rejected"] | None = None
     policy: AgentPolicy | None = None
     knowledge_refs: list[KnowledgeRef] | None = Field(default=None, min_length=1, max_length=6)
     mode: Mode
@@ -135,6 +151,10 @@ class LocalRun(DurableJob):
 
     @model_validator(mode="after")
     def result_scope(self):
+        if ((self.tool_state is None) != (self.tool_invocation is None)
+                or self.tool_state and self.grant is None
+                or self.grant and (not self.policy or self.mode!="team" or self.parent_id)):
+            raise ValueError("Invalid durable grant binding")
         if (self.state == "succeeded") != (self.result is not None):
             raise ValueError("Invalid terminal local result")
         if self.activity is not None and (
@@ -154,6 +174,7 @@ class LocalRun(DurableJob):
 
 
 class Context(Strict):
+    grant: AnswerToolGrant | None = None
     policy: AgentPolicy | None = None
     id: UUID
     workspace_id: UUID
@@ -164,6 +185,9 @@ class Context(Strict):
 
     @model_validator(mode="after")
     def valid_context(self):
+        if self.grant and (self.mode!="team" or not self.policy or
+                self.grant.agent!="answer" and self.grant.agent not in self.policy.roles):
+            raise ValueError("Invalid tool context")
         roles = [m.role for m in self.messages]
         if roles not in (["user"],["user","assistant","user"]) or (self.mode == "team" and len(roles)!=1):
             raise ValueError("Invalid local context")

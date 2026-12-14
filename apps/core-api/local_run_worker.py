@@ -14,12 +14,13 @@ from specialist_worker import collect, distributed
 from local_agent import Checkpoint, Strict, execute_local_plan
 from durable_worker import DurableWorker, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore, WorkerUnavailable
 from local_inference import LocalChatRequest, LocalInference, LocalUnavailable
-from local_run_contracts import Context, enabled, local_database
+from tool_registry import CAPABILITIES, ToolRegistry, ToolRequest, ToolUnavailable, enabled as tools_enabled
+from local_run_contracts import durable_grants_enabled, Context, enabled, local_database
 from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
+    _names = WorkerRPC._names | {"consume_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist"}
 
 
 class StoredCheckpoint(Strict):
@@ -44,6 +45,7 @@ def connection():
 
 def make_handler(rpc,store,worker_id):
     runtime=LocalInference()
+    registry=ToolRegistry()
     async def handle(job):
         if not enabled():
             raise JobFailure("LOCAL_DISABLED")
@@ -61,6 +63,53 @@ def make_handler(rpc,store,worker_id):
             async def authorize():
                 if await read() != context:
                     raise JobFailure("LOCAL_CONTEXT_CHANGED")
+
+            grant = context.grant
+            if grant and (not durable_grants_enabled() or not tools_enabled() or
+                          not CAPABILITIES[grant.tool].agent_grant):
+                raise JobFailure("LOCAL_TOOL_DISABLED")
+            consumed = False
+
+            async def tool_for(role):
+                nonlocal consumed
+                if consumed or not grant or role != grant.agent:
+                    return None
+                consumed = True
+                invocation = uuid4()
+                args = {**binding,"p_agent":role,"p_tool":grant.tool,"p_invocation":str(invocation)}
+
+                async def transition(state):
+                    reply = json.loads(await rpc("consume_local_tool",{**args,"p_state":state}))
+                    if state=="requested" and reply=={"state":"spent"}:
+                        return None
+                    if reply.get("invocation")!=str(invocation) or reply.get("state")!=state:
+                        raise JobOutcomeUnknown
+                    return reply
+
+                async def check(workspace):
+                    if workspace!=context.workspace_id:
+                        raise JobFailure("INVALID_LOCAL_CONTEXT")
+                    await authorize()
+
+                receipt = await transition("requested")
+                if receipt is None:
+                    # A previous attempt reserved this permission. Never replay it.
+                    return None
+                prompt=receipt.get("prompt")
+                if (not isinstance(prompt,str) or not prompt.strip() or len(prompt.encode())>2000
+                        or not context.messages[-1].content.startswith(prompt)):
+                    raise JobFailure("INVALID_LOCAL_CONTEXT")
+                try:
+                    response = await registry.execute(ToolRequest(invocation_id=invocation,
+                        workspace_id=context.workspace_id,name=grant.tool,input=prompt),authorize=check)
+                except (ToolUnavailable, TimeoutError):
+                    # Dispatch may have occurred. Keep the spent request unresolved.
+                    raise JobFailure("LOCAL_TOOL_UNAVAILABLE") from None
+                if response.error or response.data is None:
+                    await transition("rejected")
+                    raise JobFailure("LOCAL_TOOL_REJECTED")
+                await transition("returned")
+                return "\n\nTool result for the original user prompt: " + json.dumps(response.data)
 
             stored = StoredCheckpoint.model_validate_json(await rpc("local_objective_checkpoint", binding))
             if (stored.version == 0) != (stored.snapshot is None):
@@ -110,7 +159,7 @@ def make_handler(rpc,store,worker_id):
                 workspace_id=job.workspace_id, messages=context.messages,
                 max_output_tokens=context.max_output,
             ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
-                delegate=delegate if distributed() else None)
+                tool_for=tool_for if grant else None, delegate=delegate if distributed() else None)
         except WorkerUnavailable:
             # The fenced checkpoint may have committed before transport failed.
             # Leave the existing lease eligible for bounded recovery.
