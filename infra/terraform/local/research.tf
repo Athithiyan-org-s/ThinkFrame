@@ -1,5 +1,11 @@
 # Each public adapter requires an independent opt-in. The credentials never
 # enter the browser, gateway, bridge or Terraform variable values.
+variable "gemini_parallel_siblings" {
+  type = bool
+  default = false
+  description = "Expose the operator-gated two-sibling Gemini objective path; database policy and effect-capacity limits are independently required."
+}
+
 variable "gemini_objective_plan_ledger" {
   type = bool
   default = false
@@ -84,6 +90,7 @@ locals {
     THINKFRAME_DATACITE_ENABLED = tostring(contains(keys(var.citation_workspaces),"datacite"))
     THINKFRAME_DATACITE_WORKSPACE = lookup(var.citation_workspaces,"datacite","")
     THINKFRAME_GEMINI_OBJECTIVE_PLAN_LEDGER = tostring(var.gemini_objective_plan_ledger)
+    THINKFRAME_GEMINI_PARALLEL_SIBLINGS = tostring(var.gemini_parallel_siblings)
   }, var.orcid==null ? {} : {
     THINKFRAME_ORCID_ENABLED = "true"
     THINKFRAME_ORCID_CALLBACK = "${local.browser_url}/api/ai/orcid/callback"
