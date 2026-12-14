@@ -1,4 +1,5 @@
 'use client';
+import ResearcherPanel from './researcher';
 import ProjectLibrary from './project-library';
 import type { ToolAgent, AnswerTool } from '@/lib/local-ai';
 import { AnswerGrant, ToolReceipt } from './answer-tool';
@@ -15,7 +16,7 @@ const descriptions:Record<Task,string>={
   data:'Profile a bounded CSV table deterministically and ask the local model to interpret the summary.',
 };
 
-export default function ProductivityWorkspace({workspaceId,task,semantic}:{workspaceId:string;task:Task;semantic:boolean}){
+export default function ProductivityWorkspace({workspaceId,task,semantic,orcid}:{orcid?:boolean;workspaceId:string;task:Task;semantic:boolean}){
   const [agent,setAgent]=useState<ToolAgent>('answer');
   const [tool, setTool] = useState<AnswerTool | ''>('');
   const [doi,setDoi]=useState('');
@@ -77,6 +78,7 @@ export default function ProductivityWorkspace({workspaceId,task,semantic}:{works
       </fieldset>}
       {task==='research'&&<fieldset disabled={busy}>
         <legend>Optional public citation</legend>
+        {orcid&&<ResearcherPanel workspaceId={workspaceId} select={setDoi}/>}
         <label>Crossref DOI<input type="text" value={doi} maxLength={173} placeholder="10.1234/example"
           onChange={e=>setDoi(e.target.value)} /></label>
         <p>Requires operator activation. Use a public DOI only. Choose Answer or Analyst below, leave sandbox access off and clear private context. Crossref provides metadata, not full text.</p>

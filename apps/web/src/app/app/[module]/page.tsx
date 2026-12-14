@@ -68,7 +68,7 @@ export default async function ModulePlaceholder({
       (member.role === 'viewer' && module !== 'knowledge' && !approvals)
     )
       return <p role="alert">An active writable workspace is required.</p>;
-    if(integrations)return <IntegrationsWorkspace github={process.env.THINKFRAME_GITHUB_PROFILE_ENABLED==='true'} key={member.workspace_id} workspaceId={member.workspace_id} local={Boolean(localMode())} gemini={process.env.PYTHON_GEMINI_BYOK_ENABLED==='true'} workflows={workflowsAvailable()} approvals={approvalsAvailable()}/>;
+    if(integrations)return <IntegrationsWorkspace orcid={process.env.THINKFRAME_ORCID_ENABLED==='true'} github={process.env.THINKFRAME_GITHUB_PROFILE_ENABLED==='true'} key={member.workspace_id} workspaceId={member.workspace_id} local={Boolean(localMode())} gemini={process.env.PYTHON_GEMINI_BYOK_ENABLED==='true'} workflows={workflowsAvailable()} approvals={approvalsAvailable()}/>;
     if(approvals)return <ApprovalWorkspace key={member.workspace_id} workspaceId={member.workspace_id} actorId={user.id} role={member.role}/>;
     if(workflow)return <WorkflowWorkspace speech={process.env.THINKFRAME_LOCAL_SPEECH==='true'&&process.env.THINKFRAME_SPEECH_WORKSPACE===member.workspace_id} adaptiveSchedules={process.env.THINKFRAME_SCHEDULED_OBJECTIVES==='true'} storage={process.env.THINKFRAME_MEDIA_STORAGE_ENABLED==='true'} objectives={Boolean(localMode()?.durable)} key={member.workspace_id} workspaceId={member.workspace_id} schedules={module==='workflows'&&schedulesAvailable()} mediaOnly={module==='media'}/>;
     if (geminiContext)
@@ -88,7 +88,7 @@ export default async function ModulePlaceholder({
         {module === 'chat' && geminiContextAvailable() && <Link href="/app/gemini-context">Preview private context for a new request</Link>}
         {local && <Link href="/app/local-ai">Open local AI separately</Link>}
       </>;
-    if (task && local) return <ProductivityWorkspace key={member.workspace_id+task} workspaceId={member.workspace_id} task={task} semantic={local.semantic}/>;
+    if (task && local) return <ProductivityWorkspace orcid={process.env.THINKFRAME_ORCID_ENABLED==='true'} key={member.workspace_id+task} workspaceId={member.workspace_id} task={task} semantic={local.semantic}/>;
     if (local && !offlineUiEnabled())
       return <LocalWorkspace key={member.workspace_id + module} workspaceId={member.workspace_id}
         mode={module === 'agents' || module === 'agent-teams' ? 'team' : 'chat'}

@@ -11,11 +11,14 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 
+DOI_PATTERN = r"^10\.[0-9]{4,9}/[A-Za-z0-9][A-Za-z0-9._():;-]{0,159}$"
+
+
 class CitationGrant(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     agent: Literal["answer","analyze"]
     tool: Literal["crossref_work"]
-    doi: str = Field(pattern=r"^10\.[0-9]{4,9}/[A-Za-z0-9][A-Za-z0-9._():;-]{0,159}$", repr=False)
+    doi: str = Field(pattern=DOI_PATTERN, repr=False)
     consent: StrictBool
 
     @model_validator(mode="after")

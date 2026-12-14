@@ -29,6 +29,7 @@ from tool_api import install_tool_routes
 from approval_api import install_approval_routes
 from usage import install_execution_policy
 from github_profile import install_github
+from orcid_profile import install_orcid
 from library_api import install_library_routes
 from workflow_api import install_workflow_routes
 from workflow_schedule_api import install_workflow_schedule_routes
@@ -618,6 +619,7 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     install_approval_routes(app, credentials, authenticated_user, client)
     install_execution_policy(app, credentials, authenticated_user, client)
     install_github(app, credentials, authenticated_user, client)
+    install_orcid(app, credentials, authenticated_user, client)
     install_library_routes(app, credentials, authenticated_user, client)
     install_workflow_routes(app, credentials, authenticated_user, client)
     install_workflow_schedule_routes(app, credentials, authenticated_user, client)

@@ -63,6 +63,10 @@ class Profile(BaseModel):
 def options(*, consumer=False):
     url = urlsplit(worker_secret("THINKFRAME_SYNC_DSN" if consumer else "THINKFRAME_GITHUB_DSN"))
     prefix = "thinkframe_sync_login" if consumer else "thinkframe_github_login"
+    return broker_options(url, prefix)
+
+
+def broker_options(url, prefix):
     user = unquote(url.username or "")
     if (url.scheme not in {"postgres", "postgresql"} or not url.password
             or not re.fullmatch("[a-zA-Z0-9.-]+", url.hostname or "")
@@ -179,8 +183,8 @@ async def manage(body, actor, db):
                                  profile=profile.model_dump()))
 
 
-async def profile_connection():
-    db = await asyncpg.connect(**options())
+async def profile_connection(config=None):
+    db = await asyncpg.connect(**(config or options()))
     try:
         if not await db.fetchval("""
             select current_setting('log_parameter_max_length',true)='0'
