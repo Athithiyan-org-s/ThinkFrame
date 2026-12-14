@@ -138,7 +138,10 @@ begin
     if actor=a.requester_id or not private.share_reviewer_allowed(p_workspace,actor) then
       raise exception 'Independent reviewer required' using errcode='42501';
     end if;
-    if a.reviewer_id=actor and a.state=case when p_action='approve' then 'approved' else 'rejected' end then
+    if a.reviewer_id = actor and (
+      (p_action = 'approve' and a.state = 'approved')
+      or (p_action = 'reject' and a.state = 'rejected')
+    ) then
       return private.knowledge_share_projection(a);
     end if;
     if a.state<>'pending' or a.expires_at<=stamp then raise exception 'Approval changed' using errcode='23505'; end if;
