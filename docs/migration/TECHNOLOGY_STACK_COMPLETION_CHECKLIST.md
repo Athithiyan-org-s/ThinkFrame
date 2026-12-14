@@ -481,3 +481,8 @@ S3-02/S5-08/S7-02/S7-03/S8-01: add ORCID public works pagination across the Pyth
 ### Source continuation — bounded hosted adaptive delegation · 2026-12-14
 
 S5-06/S5-07: hosted Gemini objective plans can now accept one nested dependent specialist and a maximum of three child slots, with explicit caller advancement. Assignment validation rejects duplicate work and constrains model-generated task text to the original objective and permissions. The existing serialized actor/workspace admission, child cap, provider consent and receipt gates remain unchanged. No tests, builds, CI inspection, migration apply or runtime acceptance were performed; verified counts remain unchanged.
+
+
+### Source continuation — hosted objective plan revisions · 2026-12-14
+
+S5-06/S5-07: the optional hosted plan ledger stores validated objective manifests, bounded specialist graphs and optimistic revisions independently of the planner answer. The ledger is bound to the root durable job and deletes with that job; it does not become a second execution ledger. The feature flag is default-off and migration 20261214013000 is prepared only. No tests, builds, CI inspection, migration apply or runtime acceptance were performed. Verified counts remain unchanged.
