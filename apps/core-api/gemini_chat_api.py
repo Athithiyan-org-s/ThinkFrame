@@ -15,6 +15,7 @@ from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStar
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
 from gemini_chat_contracts import HostedEffectCapacity, HostedEffectCapacityView, ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveSiblings, GeminiSiblingPolicy, ObjectivePlanState, ObjectiveRecovery, ObjectiveForget, ObjectiveRecoveryView
+from gemini_chat_contracts import HostedObjectiveTokenBudget
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -125,6 +126,30 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         view = await objective_view(root, read, read_plan, save_plan, parallel_revision)
                     else:
                         view = await objective_view(root, read, parallel_revision=parallel_revision)
+                    if not stop:
+                        token_budget = await rpc(upstream, headers, "hosted_objective_token_budget", {
+                            **params, "p_root": str(root.id),
+                        }, HostedObjectiveTokenBudget | None)
+                        if token_budget is not None:
+                            if (token_budget.root_id,token_budget.workspace_id,token_budget.actor_id)!=(root.id,root.workspace_id,root.actor_id):
+                                raise HTTPException(502,"Invalid objective token budget scope")
+                            view["token_budget"]=token_budget.model_dump(mode="json")
+                        if view["status"]=="ready":
+                            available=token_budget is not None and token_budget.within_limit
+                            if available:
+                                # This is an advisory preflight only. SQL independently
+                                # charges the actual worker profile at claim and dispatch.
+                                try:
+                                    profile=profile_for(root.model_id)
+                                    pending=view.get("siblings",{}).get("children") or [view["next"]]
+                                    bound=profile.input_tokens_upper_bound*len(pending)
+                                    available=(token_budget.input_charged+bound<=token_budget.input_limit
+                                        and token_budget.total_charged+bound+sum(p["max_output"] for p in pending)<=token_budget.total_limit)
+                                except (OSError,ValueError,KeyError,TypeError):
+                                    available=False
+                            if not available:
+                                view.pop("siblings",None)
+                                view.update(status="blocked",next=None,reason="budget_unavailable")
                     if control is None:
                         control = await rpc(upstream, headers, "objective_control", {
                             **params, "p_root": str(root.id), "p_stop": False, "p_active": None,

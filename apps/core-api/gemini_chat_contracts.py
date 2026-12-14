@@ -385,6 +385,34 @@ class ObjectiveRecoveryView(Strict):
         return self
 
 
+class HostedObjectiveTokenBudget(Strict):
+    workspace_id: UUID
+    actor_id: UUID
+    root_id: UUID
+    input_limit: int = Field(ge=1,le=3999996)
+    total_limit: int = Field(ge=2,le=4001280)
+    input_reserved: int = Field(ge=1,le=4000000)
+    total_reserved: int = Field(ge=2,le=4000000)
+    input_charged: int = Field(ge=0,le=4000000)
+    total_charged: int = Field(ge=0,le=4000000)
+    verified_input: int = Field(ge=0,le=4000000)
+    verified_total: int = Field(ge=0,le=4000000)
+    reservations: int = Field(ge=1,le=4)
+    unsettled: int = Field(ge=0,le=4)
+    within_limit: bool
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if (not 1 <= self.total_limit-self.input_limit <= 1280
+                or not self.verified_input <= self.input_charged <= self.input_reserved <= self.total_reserved
+                or not self.verified_total <= self.total_charged <= self.total_reserved
+                or self.input_charged > self.total_charged or self.verified_input > self.verified_total
+                or self.unsettled > self.reservations
+                or self.within_limit != (self.input_charged <= self.input_limit and self.total_charged <= self.total_limit)):
+            raise ValueError("Invalid objective token accounting")
+        return self
+
+
 class ObjectiveControl(Strict):
     local_job: UUID | None = None
     local_outcome: Literal["pending","queued","expired","unavailable"] | None = None
