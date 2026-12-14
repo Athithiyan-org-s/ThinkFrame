@@ -122,6 +122,30 @@ class KnowledgeResponse(KnowledgeRecord):
     data: list[Filing] | list[Document] | list[IngestStatus] | list[Citation] | list[Memory] | IngestStatus | UUID | bool | str
 
 
+async def search_parameters(query,method,collection,*,allow_offline=False):
+    params={"p_limit":20}
+    if method=="text":
+        name="search_knowledge_documents"
+        params["p_query"]=query
+    else:
+        if semantic_enabled():
+            vector=(await embed([query],query=True))[0]
+            version=embedding_version()
+        elif allow_offline and offline_enabled():
+            vector=offline_embedding(query)
+            version=OFFLINE_EMBEDDING_VERSION
+        else:
+            raise HTTPException(404,"Semantic retrieval is disabled")
+        if not any(vector):
+            raise HTTPException(400,"Search requires a nonzero query embedding")
+        name="match_knowledge_chunks"
+        params.update(p_embedding=vector,p_version=version)
+    if collection is not None:
+        params["p_collection"]=collection
+        name="search_filed_documents" if method=="text" else "match_filed_chunks"
+    return name,params
+
+
 def install_knowledge_routes(app,credentials,authenticated_user,client):
     @app.post("/v1/knowledge",response_model=KnowledgeResponse)
     async def knowledge_command(body: Command,authorization: Bearer):
@@ -182,23 +206,9 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                     name,shape="queue_knowledge_reindex",IngestStatus
                     params.update(p_id=str(body.id),p_document=str(body.document_id))
                 elif isinstance(body,KnowledgeSearch):
-                    if body.method=="text":
-                        name,shape="search_knowledge_documents",list[Citation]
-                        params.update(p_query=body.query,p_limit=20)
-                    else:
-                        if semantic_enabled():
-                            vector=(await embed([body.query],query=True))[0]
-                            version=embedding_version()
-                        else:
-                            vector=offline_embedding(body.query)
-                            version=OFFLINE_EMBEDDING_VERSION
-                        if not any(vector):
-                            raise HTTPException(400,"Search requires a nonzero query embedding")
-                        name,shape="match_knowledge_chunks",list[Citation]
-                        params.update(p_embedding=vector,p_version=version,p_limit=20)
-                    if body.collection is not None:
-                        params["p_collection"] = body.collection
-                        name = "search_filed_documents" if body.method=="text" else "match_filed_chunks"
+                    name,search=await search_parameters(body.query,body.method,body.collection,allow_offline=True)
+                    params.update(search)
+                    shape=list[Citation]
                 elif isinstance(body,KnowledgeRemember):
                     name,shape="remember_preference",UUID
                     params.update(p_content=body.content,p_visibility=body.visibility,p_retention_days=body.retention_days)

@@ -15,6 +15,8 @@ fun PrivateContext(api:NativeApi,workspace:String,enabled:Boolean,submitted:(Str
     var expanded by remember(workspace){mutableStateOf(false)}
     var objective by remember(workspace){mutableStateOf(true)}
     var prompt by remember(workspace){mutableStateOf("")}
+    var collection by remember(workspace){mutableStateOf("")}
+    var semantic by remember(workspace){mutableStateOf(false)}
     var query by remember(workspace){mutableStateOf("")}
     var memories by remember(workspace){mutableStateOf(false)}
     var preview by remember(workspace){mutableStateOf<JSONObject?>(null)}
@@ -35,14 +37,17 @@ fun PrivateContext(api:NativeApi,workspace:String,enabled:Boolean,submitted:(Str
                 else {
                     body.put("mode",if(objective)"objective" else "chat").put("prompt",prompt)
                         .put("max_output",256).put("use_memories",memories)
-                    if(query.isNotBlank())body.put("document_query",query)
+                    if(query.isNotBlank()){
+                        body.put("document_query",query).put("method",if(semantic)"vector" else "text")
+                        if(collection.isNotBlank())body.put("collection",collection.trim())
+                    }
                     if(reviewed==null)body.put("operation","context_preview")
                     else body.put("operation","context_submit").put("consent",true).put("digest",reviewed.getString("digest"))
                 }
                 val result=api.privateContext(workspace,body,reviewed)
                 if(reviewed==null)preview=result
                 else {
-                    preview=null;uncertain=false;prompt="";query="";memories=false
+                    preview=null;uncertain=false;prompt="";query="";collection="";semantic=false;memories=false
                     submitted(id,objective)
                 }
             }catch(e:CancellationException){throw e}
@@ -62,6 +67,11 @@ fun PrivateContext(api:NativeApi,workspace:String,enabled:Boolean,submitted:(Str
         Row{Checkbox(objective,{objective=it},enabled=ready);Text("Adaptive objective")}
         OutlinedTextField(prompt,{prompt=it},enabled=ready,label={Text("Message · up to "+limit+" bytes")},maxLines=8)
         OutlinedTextField(query,{if(it.length<=256)query=it},enabled=ready,label={Text("Private document search")})
+        if(query.isNotBlank()){
+            OutlinedTextField(collection,{if(it.length<=80)collection=it},enabled=ready,label={Text("Optional collection name")})
+            Row{Checkbox(semantic,{semantic=it},enabled=ready);Text("Search by meaning with local embeddings")}
+            Text("A collection or semantic search requires a matching private excerpt.")
+        }
         Row{Checkbox(memories,{memories=it},enabled=ready);Text("Include private memories if they fit")}
         Button({perform()},enabled=ready && prompt.isNotBlank() && prompt.toByteArray().size<=limit && (memories||query.isNotBlank())){
             Text("Preview without sending to Gemini")

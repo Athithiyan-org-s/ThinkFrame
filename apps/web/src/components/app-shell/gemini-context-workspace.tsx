@@ -18,6 +18,8 @@ async function command(input: GeminiCommand) {
 export default function GeminiContextWorkspace({ workspaceId }: { workspaceId: string }) {
   const [mode, setMode] = useState<PreviewCommand['mode']>('objective');
   const [prompt, setPrompt] = useState('');
+  const [collection,setCollection]=useState('');
+  const [semantic,setSemantic]=useState(false);
   const [query, setQuery] = useState('');
   const [memories, setMemories] = useState(false);
   const [maximum, setMaximum] = useState(256);
@@ -38,6 +40,8 @@ export default function GeminiContextWorkspace({ workspaceId }: { workspaceId: s
     const input: PreviewCommand = {
       operation: 'context_preview', workspace_id: workspaceId,
       id: crypto.randomUUID(), mode, prompt, max_output: maximum,
+      ...(query.trim() && collection.trim()?{collection:collection.trim()}:{}),
+      method:query.trim() && semantic?'vector':'text',
       document_query: query.trim() || null, use_memories: memories,
     };
     try {
@@ -74,7 +78,7 @@ export default function GeminiContextWorkspace({ workspaceId }: { workspaceId: s
   return (
     <section aria-label="Gemini private context">
       <h2>Preview private context</h2>
-      <p>Only your private document excerpts and private memories are eligible. Shared workspace content is excluded. Preview makes no Gemini request. Confirming saves a copy of the shown prompt and authorizes sending it to Gemini; deleting original sources does not erase the copy.</p>
+      <p>Only your private document excerpts and private memories are eligible. Shared workspace content is excluded. Preview makes no Gemini request. Confirming saves a copy of the shown prompt and authorizes sending it to Gemini; deleting original sources does not erase the copy. Private sources must still be available when dispatch begins.</p>
       {notice && <p role="alert">{notice}</p>}
       {!preview && <form onSubmit={(event) => { event.preventDefault(); void prepare(); }}>
         <label>Execution<select disabled={busy} value={mode} onChange={(event) => setMode(event.target.value as PreviewCommand['mode'])}>
@@ -86,6 +90,13 @@ export default function GeminiContextWorkspace({ workspaceId }: { workspaceId: s
         <p>Maximum {mode !== 'chat' ? '400' : '2,000'} UTF-8 bytes.</p>
         <label>Private document search (optional)<input disabled={busy} value={query} maxLength={256}
           onChange={(event) => setQuery(event.target.value)} /></label>
+        {query.trim()&&<>
+          <label>Collection name (optional)<input maxLength={80} value={collection} disabled={busy}
+            onChange={event=>setCollection(event.target.value)}/></label>
+          <label><input type="checkbox" disabled={busy} checked={semantic}
+            onChange={event=>setSemantic(event.target.checked)}/> Search by meaning using local embeddings</label>
+          <p>A collection or semantic search requires at least one matching private excerpt. The filter stays local.</p>
+        </>}
         <label><input type="checkbox" checked={memories} disabled={busy} onChange={(event) => setMemories(event.target.checked)} /> Include recent private memories</label>
         <label>Maximum output tokens<input required type="number" min={1} max={512} step={1} value={maximum}
           disabled={busy} onChange={(event) => setMaximum(Number(event.target.value))} /></label>

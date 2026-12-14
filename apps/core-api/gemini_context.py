@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from gemini_objective import root_request
 from gemini_agent import agent_prompt, bounded_prompt, encode, output_limit, share_prompt
 from gemini_chat_contracts import ContextDocument, GeminiContextPreview
-from knowledge_api import Citation
+from knowledge_api import Citation, search_parameters
 from knowledge_context import authorize_workspace, visible_context, confirm_context
 from offline_api import rpc
 
@@ -43,8 +43,8 @@ async def build_preview(upstream, headers, body, actor):
     # large first hit to use the budget. Keep only the exact references shown.
     candidates = []
     if body.document_query:
-        hits = await rpc(upstream, headers, "search_knowledge_documents",
-            {"p_workspace": str(body.workspace_id), "p_query": body.document_query, "p_limit": 20}, list[Citation])
+        name,params=await search_parameters(body.document_query,body.method,body.collection)
+        hits=await rpc(upstream,headers,name,{"p_workspace":str(body.workspace_id),**params},list[Citation])
         if len(hits) > 20 or len({(hit.document_id, hit.revision, hit.ordinal) for hit in hits}) != len(hits):
             raise HTTPException(502, "Invalid document search response")
         for hit in hits:
@@ -93,6 +93,8 @@ async def build_preview(upstream, headers, body, actor):
             selected_memories.append(ref)
     # A rejected candidate may have changed the earlier trial's allocation.
     share_prompt(payload, excerpts, maximum_bytes=limit)
+    if (body.collection or body.method=="vector") and not documents:
+        raise HTTPException(409,"No private documents from that selection fit the prompt")
     if not documents and not selected_memories:
         raise HTTPException(409, "No eligible private context fits the request")
     await authorize_workspace(upstream, headers, body.workspace_id, actor)
@@ -110,6 +112,9 @@ async def build_preview(upstream, headers, body, actor):
     binding = {"version": 1, "id": str(body.id), "workspace_id": str(body.workspace_id),
         "actor_id": str(actor), "mode": body.mode, "model_id": model,
         "max_output": maximum, "prompt": prompt}
+    # Selection metadata stays outside the provider payload.
+    binding.update(method=body.method,collection=body.collection,query=body.document_query,
+                   use_memories=body.use_memories)
     digest = hashlib.sha256(encode(binding).encode("utf-8")).hexdigest()
     return GeminiContextPreview(id=body.id, workspace_id=body.workspace_id, actor_id=actor,
         mode=body.mode, model_id=model, max_output=maximum, prompt=prompt, digest=digest,

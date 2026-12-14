@@ -14,6 +14,8 @@ struct PrivateContext: View {
     let submitted: (UUID,Bool) -> Void
     @State private var objective = true
     @State private var message = ""
+    @State private var collection = ""
+    @State private var semantic = false
     @State private var query = ""
     @State private var memories = false
     @State private var preview: PrivatePreview?
@@ -44,10 +46,15 @@ struct PrivateContext: View {
                     TextField("New message",text:$message,axis:.vertical).lineLimit(2...8)
                     Text("\(message.utf8.count) of \(objective ? 400 : 2000) bytes")
                     TextField("Private document search",text:$query)
+                    if !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        TextField("Optional collection name",text:$collection).autocorrectionDisabled()
+                        Toggle("Search by meaning with local embeddings",isOn:$semantic)
+                        Text("A collection or semantic search requires a matching private excerpt.")
+                    }
                     Toggle("Include private memories if they fit",isOn:$memories)
                     Button("Preview without sending to Gemini") { Task { await perform() } }
                         .disabled(message.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ||
-                            message.utf8.count > (objective ? 400 : 2000) || query.count>256 ||
+                            message.utf8.count > (objective ? 400 : 2000) || query.count>256 || (!query.isEmpty && collection.count>80) ||
                             (!memories && query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
                 }
                 if busy { ProgressView() }
@@ -65,12 +72,17 @@ struct PrivateContext: View {
             var command:[String:Any]=["operation":preview==nil ? "context_preview":"context_submit",
                 "mode":objective ? "objective":"chat","prompt":message,"id":id.uuidString.lowercased(),
                 "use_memories":memories,"max_output":256]
-            if !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty { command["document_query"]=query }
+            if !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                command["document_query"]=query
+                command["method"]=semantic ? "vector":"text"
+                let folder=collection.trimmingCharacters(in:.whitespacesAndNewlines)
+                if !folder.isEmpty { command["collection"]=folder }
+            }
             if let preview {
                 command["digest"]=preview.digest;command["consent"]=true
                 if lookup { command=["operation":"read","id":id.uuidString.lowercased()] }
                 try await api.confirmContext(workspace:workspace,values:command,preview:preview)
-                self.preview=nil;uncertain=false;message="";query="";memories=false
+                self.preview=nil;uncertain=false;message="";query="";collection="";semantic=false;memories=false
                 submitted(id,objective)
             } else {
                 preview=try await api.privatePreview(workspace:workspace,id:id,values:command)

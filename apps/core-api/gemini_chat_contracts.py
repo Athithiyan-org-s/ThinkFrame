@@ -220,6 +220,8 @@ class AgentAdvance(Strict):
 
 
 class ContextSelection(Strict):
+    method: Literal["text","vector"]="text"
+    collection: str | None = Field(default=None,min_length=1,max_length=80)
     workspace_id: UUID
     id: UUID
     mode: Literal["chat", "agent", "objective"]
@@ -233,6 +235,8 @@ class ContextSelection(Strict):
         if (not self.prompt.strip()
                 or len(self.prompt.encode("utf-8")) > (400 if self.mode != "chat" else 2000)
                 or not (self.document_query or self.use_memories)
+                or (not self.document_query and (self.method!="text" or self.collection is not None))
+                or (self.collection is not None and self.collection.strip()!=self.collection)
                 or (self.document_query is not None and not self.document_query.strip())):
             raise ValueError("Invalid context selection")
         return self

@@ -7,6 +7,8 @@ const contextFields = {
   ...scope, id, mode: z.enum(['chat','agent','objective']),
   prompt: z.string().min(1).max(2000),
   max_output: z.number().int().min(1).max(512),
+  collection:z.string().min(1).max(80).optional(),
+  method:z.enum(['text','vector']).optional(),
   document_query: z.string().min(1).max(256).nullable(),
   use_memories: z.boolean(),
 };
