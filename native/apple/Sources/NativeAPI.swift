@@ -443,6 +443,12 @@ private struct GeminiOptions: Decodable {
     let options: [GeminiAlternative]
 }
 
+struct ReviewedChatTurn: Decodable {
+    let workspace_id, actor_id, id, source_id: UUID
+    let action, model_id, prompt, binding, destination, decision: String
+    let max_output: Int
+}
+
 struct GeminiRun: Decodable, Identifiable {
     struct Receipt: Decodable {
         let id,request_id: UUID
@@ -1014,7 +1020,23 @@ actor NativeAPI {
             else { throw APIError.invalidResponse }
     }
 
-    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue", recovery: Bool = false, aggregateInput:Int?=nil,aggregateTotal:Int?=nil) async throws -> GeminiRun {
+    func previewChatTurn(workspace:UUID, source:UUID, action:String, prompt:String) async throws -> ReviewedChatTurn {
+        let id=UUID()
+        let actor=try await approvalIdentity()
+        var values:[String:Any]=["operation":"turn_preview","action":action,
+            "source_id":source.uuidString.lowercased(),"id":id.uuidString.lowercased()]
+        if action != "regenerate" { values["prompt"]=prompt; values["max_output"]=256 }
+        let data=try await geminiRequest(workspace:workspace,values:values)
+        let view=try JSONDecoder().decode(ReviewedChatTurn.self,from:data)
+        guard view.actor_id==actor,view.workspace_id==workspace,view.id==id,view.source_id==source,
+              view.action==action,(1...512).contains(view.max_output),(1...4000).contains(view.prompt.utf8.count),
+              action=="continue" || view.prompt.utf8.elementsEqual(prompt.utf8),
+              view.destination=="https://generativelanguage.googleapis.com/v1beta/"+view.model_id+":streamGenerateContent?alt=sse",
+              view.decision.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil else {throw APIError.invalidResponse}
+        return view
+    }
+
+    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue", recovery: Bool = false, aggregateInput:Int?=nil,aggregateTotal:Int?=nil,review:ReviewedChatTurn?=nil) async throws -> GeminiRun {
         guard !recovery || (source == nil && prompt.utf8.count <= 1200) else { throw APIError.configuration }
         guard (aggregateInput == nil && aggregateTotal == nil) || (source == nil && prompt.utf8.count<=2400 &&
             (aggregateInput.map{(1...3999996).contains($0)} ?? true) && (aggregateTotal.map{(2...4001280).contains($0)} ?? true)) else {throw APIError.configuration}
@@ -1023,12 +1045,16 @@ actor NativeAPI {
         if let source {
             guard ["edit","continue","regenerate"].contains(action),
                   action != "continue" || prompt.utf8.count <= 2000 else { throw APIError.configuration }
-            var command: [String:Any] = ["operation":action,"source_id":source.uuidString.lowercased(),
+            let actor=try await approvalIdentity()
+            guard let review,review.id==id,review.source_id==source,review.actor_id==actor,
+                  review.workspace_id==workspace,review.action==action else {throw APIError.configuration}
+            var command: [String:Any] = ["operation":"turn_submit","action":action,"decision":review.decision,"source_id":source.uuidString.lowercased(),
                 "id":id.uuidString.lowercased(),"consent":true]
             if action != "regenerate" { command["prompt"] = prompt; command["max_output"] = 256 }
             let row = try JSONDecoder().decode(GeminiRun.self, from: await geminiRequest(workspace:workspace, values:command))
             try row.validate(workspace:workspace)
-            guard row.id == id, action == "continue" || row.prompt == prompt else { throw APIError.invalidResponse }
+            guard row.id==id,row.actor_id==actor,row.prompt.utf8.elementsEqual(review.prompt.utf8),
+                  row.model_id==review.model_id,row.max_output==review.max_output else { throw APIError.invalidResponse }
             return row
         }
         if prompt.utf8.count <= 2400 {

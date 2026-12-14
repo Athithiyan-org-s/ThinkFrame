@@ -896,7 +896,24 @@ class NativeApi(context: Context) {
         }
     }
 
-    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue",recovery:Boolean=false,aggregateInput:Int?=null,aggregateTotal:Int?=null): GeminiRun = withContext(Dispatchers.IO) {
+    suspend fun previewChatTurn(workspace:String,source:String,action:String,prompt:String):JSONObject=withContext(Dispatchers.IO){
+        mutex.withLock {
+            val actor=JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),
+                bearer=access(),key=publicKey())).getString("id")
+            val id=UUID.randomUUID().toString()
+            val query=JSONObject().put("operation","turn_preview").put("source_id",source).put("id",id).put("action",action)
+            if(action!="regenerate")query.put("prompt",prompt).put("max_output",256)
+            val view=JSONObject(geminiRequest(workspace,query))
+            require(view.getString("actor_id")==actor && view.getString("workspace_id")==workspace &&
+                view.getString("id")==id && view.getString("source_id")==source && view.getString("action")==action &&
+                (action=="continue" || view.getString("prompt")==prompt) &&
+                view.getString("destination")=="https://generativelanguage.googleapis.com/v1beta/"+view.getString("model_id")+":streamGenerateContent?alt=sse" &&
+                view.getInt("max_output") in 1..512 && Regex("^[a-f0-9]{64}$").matches(view.getString("decision")))
+            view
+        }
+    }
+
+    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue",recovery:Boolean=false,aggregateInput:Int?=null,aggregateTotal:Int?=null,review:JSONObject?=null): GeminiRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(!recovery || (source==null && prompt.encodeToByteArray().size<=1200))
             require((aggregateInput==null&&aggregateTotal==null)||(source==null&&prompt.encodeToByteArray().size<=2400&&
@@ -904,10 +921,17 @@ class NativeApi(context: Context) {
             require(consent && prompt.isNotBlank() && prompt.encodeToByteArray().size in 1..4000)
             if(source!=null) {
                 require(action in setOf("continue","edit","regenerate") && (action!="continue" || prompt.encodeToByteArray().size<=2000))
-                val turn=JSONObject().put("operation",action).put("source_id",source).put("id",id).put("consent",true)
+                require(review!=null && review.getString("id")==id && review.getString("source_id")==source &&
+                    review.getString("workspace_id")==workspace && review.getString("action")==action)
+                val turn=JSONObject().put("operation","turn_submit").put("action",action).put("decision",review.getString("decision"))
+                    .put("source_id",source).put("id",id).put("consent",true)
                 if(action!="regenerate") turn.put("prompt",prompt).put("max_output",256)
-                return@withLock decodeGeminiRun(JSONObject(geminiRequest(workspace,turn)),workspace)
-                    .also { require(it.id==id && (action=="continue" || it.prompt==prompt)) }
+                val reply=JSONObject(geminiRequest(workspace,turn))
+                require(reply.getString("actor_id")==review.getString("actor_id"))
+                return@withLock decodeGeminiRun(reply,workspace).also {
+                    require(it.id==id && it.prompt==review.getString("prompt") && it.model==review.getString("model_id") &&
+                        it.maxOutput==review.getInt("max_output"))
+                }
             }
             if(prompt.encodeToByteArray().size<=2400){
                 val start=JSONObject().put("operation","objective_start").put("id",id).put("allow_local_recovery",recovery)

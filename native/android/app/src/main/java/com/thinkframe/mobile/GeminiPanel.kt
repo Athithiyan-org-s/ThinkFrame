@@ -97,7 +97,9 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
         }
     }
 
+    var review by remember(workspace.id,source,prompt,action){mutableStateOf<org.json.JSONObject?>(null)}
     fun prepare(run:GeminiRun,mode:String) {
+        review=null
         recovery=false
         action=mode
         source=run.id
@@ -270,20 +272,37 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     Text("Blank uses the model-derived limit. Unsettled claims count in full; separate local recovery is not included.")
                     if(!capsEligible)Text("Clear the ceilings to submit a direct request or continuation.")
                 }
+                source?.let { parent ->
+                    OutlinedButton({
+                        scope.launch {
+                            busy=true;review=null;consent=false
+                            try {review=api.previewChatTurn(workspace.id,parent,action,prompt)}
+                            catch(e:CancellationException){throw e}
+                            catch(_:Exception){notice="Preview unavailable. Check your source and Gemini connection."}
+                            finally{busy=false}
+                        }
+                    },enabled=!busy&&pending==null&&prompt.isNotBlank()){Text("Preview exact transfer")}
+                    review?.let { view ->
+                        Text(view.getString("destination"))
+                        Text("Maximum output tokens: "+view.getInt("max_output"))
+                        Text(view.getString("prompt"))
+                        Text("Connection "+view.getString("binding"))
+                    }
+                }
                 Row {
-                    Checkbox(consent,{consent=it},enabled=!busy&&pending==null)
-                    Text("Send this prompt to Google Gemini")
+                    Checkbox(consent,{consent=it},enabled=!busy&&pending==null&&(source==null||review!=null))
+                    Text("Authorize the displayed transfer to Gemini")
                 }
                 Button({
                     scope.launch{
                         busy=true
-                        val id=pending?:UUID.randomUUID().toString();pending=id
-                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action,recovery,inputCap.toIntOrNull(),totalCap.toIntOrNull());pending=null;source=null;thread=null;offset=0;prompt="";inputCap="";totalCap="";consent=false;recovery=false;reload()}
+                        val id=pending?:review?.getString("id")?:UUID.randomUUID().toString();pending=id
+                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action,recovery,inputCap.toIntOrNull(),totalCap.toIntOrNull(),review);pending=null;source=null;thread=null;offset=0;prompt="";inputCap="";totalCap="";consent=false;recovery=false;reload()}
                         catch(e:CancellationException){throw e}
                         catch(_:Exception){notice="Outcome unavailable. Read or retry the same request ID; do not create another."}
                         finally{busy=false}
                     }
-                },enabled=!busy&&consent&&validCaps&&prompt.isNotBlank()&&prompt.encodeToByteArray().size in 1..(if(source!=null&&action=="continue") 2000 else 4000)){
+                },enabled=!busy&&consent&&(source==null||review!=null)&&validCaps&&prompt.isNotBlank()&&prompt.encodeToByteArray().size in 1..(if(source!=null&&action=="continue") 2000 else 4000)){
                     Text(if(pending==null)"Submit Gemini prompt" else "Retry same request ID")
                 }
             }

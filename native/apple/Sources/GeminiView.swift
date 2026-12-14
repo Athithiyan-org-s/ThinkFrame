@@ -29,6 +29,7 @@ struct GeminiView: View {
     @State private var totalCap = ""
     private var capsEligible:Bool {source == nil && prompt.utf8.count<=2400}
     private var validCaps:Bool {(inputCap.isEmpty && totalCap.isEmpty) || (capsEligible && (inputCap.isEmpty || Int(inputCap).map{(1...3999996).contains($0)} == true) && (totalCap.isEmpty || Int(totalCap).map{(2...4001280).contains($0)} == true))}
+    @State private var review: ReviewedChatTurn?
     @State private var consent = false
     @State private var thread: UUID?
     @State private var offset = 0
@@ -130,11 +131,11 @@ struct GeminiView: View {
                     }
                     if source != nil {
                         Text(turnAction == "continue" ? "Include prior prompt and answer excerpts with this message." : "New turn · " + turnAction)
-                        Button("Start new chat") { source = nil; consent = false; prompt = "" }.disabled(busy || pending != nil)
+                        Button("Start new chat") { source = nil; review = nil; consent = false; prompt = "" }.disabled(busy || pending != nil)
                     }
                     TextField("Prompt", text: $prompt, axis: .vertical).lineLimit(3...8)
                         .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
-                        .onChange(of: prompt) { _, _ in consent = false; recovery = false }
+                        .onChange(of: prompt) { _, _ in review = nil; consent = false; recovery = false }
                     Button("Append UTF-8 text file for review") { importing = true }
                         .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
                         .fileImporter(isPresented:$importing,allowedContentTypes:[.plainText,.commaSeparatedText,.json]) { result in
@@ -193,10 +194,30 @@ struct GeminiView: View {
                         Text("Blank uses the model-derived limit. Unsettled claims count in full; separate local recovery is not included.").font(.caption)
                         if !capsEligible {Text("Clear the ceilings to submit a direct request or continuation.").font(.caption)}
                     }
-                    Toggle("Send this prompt to Google Gemini", isOn: $consent).disabled(busy || pending != nil)
+                    if let source {
+                        Button("Preview exact transfer") {
+                            Task {
+                                busy=true
+                                consent=false
+                                review=nil
+                                defer { busy=false }
+                                do {
+                                    review=try await api.previewChatTurn(workspace:membership.id,source:source,action:turnAction,prompt:prompt)
+                                } catch {notice="Preview unavailable. Check the saved source and your Gemini connection."}
+                            }
+                        }.disabled(busy || pending != nil || prompt.isEmpty)
+                        if let review {
+                            Text(verbatim:review.destination).font(.caption)
+                            Text("Maximum output tokens: "+String(review.max_output))
+                            Text(verbatim:review.prompt).textSelection(.enabled)
+                            Text("Connection "+review.binding).font(.caption)
+                        }
+                    }
+                    Toggle("Authorize the displayed transfer to Gemini", isOn: $consent)
+                        .disabled(busy || pending != nil || (source != nil && review == nil))
                     Button(pending == nil ? "Submit Gemini prompt" : "Retry same request ID") {
                         Task { await submit() }
-                    }.disabled(busy || !consent || !validCaps || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
+                    }.disabled(busy || !consent || (source != nil && review == nil) || !validCaps || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
                 }
             }
             if let view = objective, available {
@@ -470,7 +491,7 @@ struct GeminiView: View {
             history = try await api.geminiRuns(workspace: membership.id, thread:thread, offset:offset)
             available = true
             if let pending, history.contains(where: { $0.id == pending }) {
-                self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
+                self.pending = nil; review = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
             }
             notice = connection == nil ? "Connection status unavailable." : ""
         } catch { notice = "Gemini history unavailable. No automatic retry." }
@@ -542,6 +563,7 @@ struct GeminiView: View {
 
     private func prepare(_ run: GeminiRun, _ action: String) {
         recovery = false
+        review = nil
         source = run.id
         turnAction = action
         prompt = action == "continue" ? "" : run.prompt
@@ -551,12 +573,12 @@ struct GeminiView: View {
     @MainActor private func submit() async {
         busy = true
         defer { busy = false }
-        let id = pending ?? UUID()
+        let id = pending ?? (source == nil ? nil : review?.id) ?? UUID()
         pending = id
         do {
             _ = try await api.submitGeminiRun(workspace: membership.id, id: id, prompt: prompt, consent: consent, source:source, action:turnAction, recovery:recovery,
-                aggregateInput:Int(inputCap),aggregateTotal:Int(totalCap))
-            pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
+                aggregateInput:Int(inputCap),aggregateTotal:Int(totalCap),review:review)
+            pending = nil; review = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
             await reload()
         } catch { notice = "Outcome unavailable. Read the same request ID or explicitly retry that ID; do not create another run." }
     }
@@ -567,7 +589,7 @@ struct GeminiView: View {
         defer { busy = false }
         do {
             _ = try await api.readGeminiRun(workspace: membership.id, id: pending)
-            self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
+            self.pending = nil; review = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
             await reload()
         } catch { notice = "The request could not be confirmed. It may still exist." }
     }
