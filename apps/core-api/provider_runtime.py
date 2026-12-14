@@ -166,7 +166,11 @@ class ProviderTokenMeasurement:
     """Provider countTokens result bound to the exact final GenerateContent payload."""
     model_id: str
     payload_digest: str
+    response_digest: str
     input_tokens: int
+    method: str = "models.countTokens.generateContentRequest"
+    modality: str = "text_only"
+    coverage: tuple[str, ...] = ("contents", "systemInstruction")
     exact: bool = True
 
 
@@ -203,7 +207,10 @@ async def count_gemini_payload(
         count=value.get("totalTokens") if type(value) is dict else None
         if type(count) is not int or not 0<=count<=2**53-1:
             return None
-        return ProviderTokenMeasurement(model_id=model_id,payload_digest=digest,input_tokens=count)
+        response_digest=sha256(json.dumps(value,ensure_ascii=False,separators=(",",":"),
+            sort_keys=True).encode("utf-8")).hexdigest()
+        return ProviderTokenMeasurement(model_id=model_id,payload_digest=digest,
+            response_digest=response_digest,input_tokens=count)
     except (ValueError,TypeError,AttributeError):
         return None
 
