@@ -308,6 +308,18 @@ class ObjectiveControl(Strict):
     stopped: bool
     missing: bool
 
+
+class ObjectivePlanState(Strict):
+    root_id: UUID
+    workspace_id: UUID
+    actor_id: UUID
+    revision: int = Field(ge=1, le=2147483646)
+    manifest_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    manifest: dict[str, object]
+    plan: dict[str, object]
+    plan_digest: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
 class ObjectiveAdvance(Strict):
     operation: Literal["objective_advance"]
     workspace_id: UUID
