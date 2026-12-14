@@ -73,7 +73,9 @@ begin
        or jsonb_typeof(p_plan->'tasks') is distinct from 'array' then
       raise exception 'Invalid objective plan' using errcode='22023';
     end if;
-    if jsonb_array_length(p_plan->'tasks')>case when p_manifest->>'node'='plan' then 2 else 3 end then
+    if jsonb_array_length(p_plan->'tasks') > (
+      case when p_manifest->>'node' = 'plan' then 2 else 3 end
+    ) then
       raise exception 'Objective plan exceeds specialist limit' using errcode='22023';
     end if;
     if exists (
