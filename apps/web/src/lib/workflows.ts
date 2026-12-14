@@ -62,7 +62,22 @@ const branch=z.object({
   goal:z.string().max(400).nullish(),
 }).strict();
 export type ScheduleBranch=z.infer<typeof branch>;
+export const scheduleHistory=z.object({
+  ...target,actor_id:id,before:id.nullable(),more:z.boolean(),
+  events:z.array(z.object({
+    job_id:id,created_at:z.string(),
+    steps:z.array(z.object({
+      kind:z.enum(['workflow','objective','branch','answer_tool']),
+      ordinal:z.number().int().min(0).max(7),job_id:id.nullable(),
+      outcome:z.string().min(1).max(40),state:z.string().min(1).max(40).nullable(),
+      cancel_requested:z.boolean(),
+    }).strict()).min(1).max(8),
+  }).strict()).max(10),
+}).strict().refine(page=>(!page.more||page.events.length===10)&&
+  new Set(page.events.map(row=>row.job_id)).size===page.events.length&&
+  page.events.every(row=>row.job_id!==page.before&&row.steps[0]?.job_id===row.job_id));
 export const scheduleCommand = z.discriminatedUnion('operation', [
+  z.object({...target,operation:z.literal('history'),before:id.optional()}).strict(),
   z.object({...scope, operation:z.literal('list')}).strict(),
   z.object({...target,operation:z.literal('create'),title:z.string().min(1).max(120),
     objective_node:z.string().max(40).optional(), objective:z.string().max(600).optional(),

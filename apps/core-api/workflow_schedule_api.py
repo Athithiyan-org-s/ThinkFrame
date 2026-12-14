@@ -85,6 +85,53 @@ class Create(WorkflowPlan):
             raise ValueError("Invalid schedule")
         return self
 
+class History(Strict):
+    operation: Literal["history"]
+    workspace_id: UUID
+    id: UUID
+    before: UUID | None = None
+
+
+class RunStep(Strict):
+    kind: Literal["workflow","objective","answer_tool","branch"]
+    ordinal: int = Field(ge=0, le=7)
+    job_id: UUID | None
+    outcome: Literal["queued","capacity_skipped","authorization_expired","source_unavailable",
+                     "context_too_large","node_unavailable","answer_unavailable"]
+    state: Literal["queued","running","failed","succeeded","cancelled","reconciliation_required","removed"] | None
+    cancel_requested: bool
+
+    @model_validator(mode="after")
+    def valid_release(self):
+        if ((self.outcome=="queued") != (self.state is not None)
+                or (self.job_id is None) != (self.state in (None,"removed"))):
+            raise ValueError("Invalid scheduled job")
+        return self
+
+
+class Occurrence(Strict):
+    job_id: UUID
+    created_at: datetime
+    steps: list[RunStep] = Field(min_length=1,max_length=8)
+
+    @model_validator(mode="after")
+    def valid_root(self):
+        order = [s.ordinal for s in self.steps]
+        if (order != sorted(set(order)) or order[0]!=0 or self.steps[0].kind!="workflow"
+                or self.steps[0].job_id!=self.job_id):
+            raise ValueError("Invalid schedule occurrence")
+        return self
+
+
+class ScheduleHistory(Strict):
+    workspace_id: UUID
+    actor_id: UUID
+    id: UUID
+    before: UUID | None
+    more: bool
+    events: list[Occurrence] = Field(max_length=10)
+
+
 class Change(Strict):
     operation: Literal["pause","resume","revoke"]
     workspace_id: UUID
@@ -138,10 +185,10 @@ class Schedule(WorkflowPlan):
             raise ValueError("Invalid schedule state")
         return self
 
-COMMAND=TypeAdapter(Annotated[ListSchedules|Create|Change|Halt|Trigger,Field(discriminator="operation")])
+COMMAND=TypeAdapter(Annotated[ListSchedules|History|Create|Change|Halt|Trigger,Field(discriminator="operation")])
 
 def install_workflow_schedule_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflow-schedules",response_model=Schedule|list[Schedule]|DurableJob)
+    @app.post("/v1/workflow-schedules",response_model=Schedule|list[Schedule]|DurableJob|ScheduleHistory)
     async def workflow_schedules(request: Request,authorization: Bearer):
         if not schedules_enabled():
             raise HTTPException(404,"NOT_FOUND")
@@ -174,6 +221,14 @@ def install_workflow_schedule_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(502,"Invalid schedule history")
                     return [bind(row) for row in values]
                 params["p_id"]=str(body.id)
+                if isinstance(body,History):
+                    page=bind(await rpc(upstream,headers,"schedule_history",
+                        {**params,"p_before":str(body.before) if body.before else None},ScheduleHistory))
+                    ids={row.job_id for row in page.events}
+                    if (page.before!=body.before or page.before in ids or len(ids)!=len(page.events)
+                            or page.more and len(page.events)!=10):
+                        raise HTTPException(502,"Invalid schedule page")
+                    return page
                 if isinstance(body,Create):
                     command = "create_workflow_schedule"
                     if body.objective_consent:

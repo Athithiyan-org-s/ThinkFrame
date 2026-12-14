@@ -4,7 +4,7 @@ import {createSupabaseServerClient} from '@/server/supabase/server';
 import {privateCoreOrigin} from '@/server/python-core';
 import {configuredSameOrigin} from '@/server/request-origin';
 import {boundedText} from '@/server/ai/python-offline';
-import {workflowProgress,speechHistory,mediaItems,workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
+import {scheduleHistory,workflowProgress,speechHistory,mediaItems,workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
 
 export function workflowsAvailable(){
   return process.env.THINKFRAME_WORKFLOWS_ENABLED==='true' && process.env.THINKFRAME_RUST_TOOLS_ENABLED==='true';
@@ -44,7 +44,11 @@ export async function workflowProxy(request:Request,schedules:boolean){
     const raw:unknown=JSON.parse(await boundedText(response,2*1024*1024));
     let data:unknown;
     const bound=(row:{workspace_id:string;actor_id:string})=>row.workspace_id===command.workspace_id.toLowerCase()&&row.actor_id===user.id;
-    if(command.operation==='progress'){
+    if(command.operation==='history'){
+      const history=scheduleHistory.parse(raw);
+      if(!bound(history)||history.id!==command.id.toLowerCase()||history.before!==(command.before?.toLowerCase()??null))return fail(502);
+      data=history;
+    }else if(command.operation==='progress'){
       const progress=workflowProgress.parse(raw);
       if(!bound(progress)||progress.id!==command.id.toLowerCase())return fail(502);
       data=progress;

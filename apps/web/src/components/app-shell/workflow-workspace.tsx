@@ -5,7 +5,7 @@ import MediaEditor from './media-editor';
 import ProjectLibrary from './project-library';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
-import {workflowProgress,planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,workflowCatalog,type WorkflowCatalog,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
+import {scheduleHistory,workflowProgress,planSchema,toolNames,workflowRun,workflowSchedule,cancelStatus,workflowCatalog,type WorkflowCatalog,type WorkflowNode,type WorkflowRun,type WorkflowSchedule,type WorkflowCommand,type ScheduleCommand} from '@/lib/workflows';
 
 type Draft={key:string;tool:WorkflowNode['tool'];source:string;input:string;filename?:string;conditionNode?:string;conditionField?:string;matches?:string|number|null};
 async function call(command:WorkflowCommand|ScheduleCommand,schedule=false):Promise<unknown>{
@@ -338,6 +338,7 @@ export default function WorkflowWorkspace({speech=false,workspaceId,schedules,me
         const record=s.branch_runs?.find(row=>row.ordinal===i+1);
         return <p key={i}>Step {[node.parent,...(node.also??[])].join(" + ")} → {i+1} · {node.action} {node.goal} · {record?.state??record?.outcome??'waiting'} {record?.job}</p>;
       })}
+      <ScheduleReceipts key={workspaceId+s.id+s.revision} workspace={workspaceId} id={s.id}/>
       <details><summary>Immutable plan</summary><pre>{JSON.stringify(s.plan,null,2)}</pre></details>
       <button type="button" disabled={blocked} onClick={()=>{
         if(confirm('Permanently stop '+s.title+' and request cancellation of all outstanding jobs from every run? Completed results remain.'))
@@ -475,5 +476,40 @@ function RunProgress({run}:{run:WorkflowRun}){
       <ol>{progress.nodes.map(node=><li key={node.id}>{node.id} · {node.tool} · {node.state}</li>)}</ol>
     </>}
     <p role="status">{notice||(!progress&&open?'Reading saved progress…':'')}</p>
+  </details>;
+}
+
+
+function ScheduleReceipts({workspace,id}:{workspace:string;id:string}){
+  const [page,setPage]=useState<z.infer<typeof scheduleHistory>>();
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState(false);
+  async function load(before?:string){
+    if(busy)return;
+    setBusy(true);setError(false);
+    try{
+      const history=scheduleHistory.parse(await call({operation:'history',workspace_id:workspace,id,before},true));
+      if(history.id!==id||history.workspace_id!==workspace||history.before!==(before??null))throw Error();
+      setPage(history);
+    }catch{setPage(undefined);setError(true);}
+    finally{setBusy(false);}
+  }
+  return <details>
+    <summary>Scheduled runs</summary>
+    <button type="button" disabled={busy} onClick={()=>void load()}>Show latest</button>
+    {busy && <p role="status">Loading receipts…</p>}
+    {error && <p role="alert">Run history unavailable. Reload the latest page.</p>}
+    {page?.events.length===0 && <p>No retained runs.</p>}
+    {page?.events.map(row=><article key={row.job_id}>
+      <h4>{new Date(row.created_at).toLocaleString()}</h4>
+      <ul>{row.steps.map(step=><li key={step.ordinal}>
+        {step.kind==='branch'?'Branch '+(step.ordinal-1):step.kind.replaceAll('_',' ')}
+        {' · '}{(step.state??step.outcome).replaceAll('_',' ')}
+        {step.cancel_requested && ' · cancellation requested'}
+        {step.job_id && <code> {step.job_id}</code>}
+      </li>)}</ul>
+    </article>)}
+    {page?.more && <button type="button" disabled={busy}
+      onClick={()=>void load(page.events.at(-1)?.job_id)}>Older runs</button>}
   </details>;
 }
