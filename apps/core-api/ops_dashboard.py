@@ -8,6 +8,7 @@ import os
 import re
 from contextlib import asynccontextmanager
 from time import monotonic
+from datetime import datetime, timezone
 
 import httpx
 from fastapi import FastAPI, Request
@@ -57,7 +58,10 @@ def aggregate(name, values):
     if name in ("core", "gateway"):
         count_metric = "thinkframe_core_request_seconds_count" if name == "core" else "thinkframe_gateway_requests_total"
         time_metric = "thinkframe_core_request_seconds_sum" if name == "core" else "thinkframe_gateway_request_milliseconds_total"
-        return {"requests": total(values, count_metric),
+        markers={metric.removeprefix("thinkframe_core_"):int(number)
+                 for (metric,label),number in values.items()
+                 if not label and metric.startswith(("thinkframe_core_backup_","thinkframe_core_archive_"))}
+        return {**markers,"requests": total(values, count_metric),
                 "errors": total(values,count_metric,STATUS,{"5xx"}),
                 "duration":total(values,time_metric)/(1 if name=="core" else 1000)}
     return {"attempts":total(values,"thinkframe_worker_attempts_total"),
@@ -84,6 +88,24 @@ async def scrape(client, name, key):
         return aggregate(name,parse_metrics(bytes(raw),name))
     except (TimeoutError,httpx.HTTPError,ValueError,UnicodeError):
         return None
+
+
+def timer_rows(current):
+    for job in ("backup","archive"):
+        prefix=job+"_"
+        if prefix+"last_completed_seconds" not in current:
+            continue
+        last=current[prefix+"last_completed_seconds"]
+        labels={"failed":"last attempt failed","stale":"no success within 27 hours",
+                "overdue":"over two hours","invalid":"marker unavailable"}
+        alerts=[msg for key,msg in labels.items() if current.get(prefix+key,1)!=0]
+        try:
+            when=datetime.fromtimestamp(last,timezone.utc).isoformat() if last else "No recorded completion"
+        except (ValueError,OSError,OverflowError):
+            when="Invalid timestamp"
+            alerts.append("clock unavailable")
+        state="Running" if current.get(prefix+"running") else ("Attention" if alerts else "Completed")
+        yield (job+" timer",state,when,", ".join(alerts))
 
 
 def describe(name, current, prior):
@@ -160,6 +182,8 @@ async def dashboard(request: Request):
             view=[]
             for name,current in zip(app.state.names,results):
                 view.append((name,*describe(name,current,app.state.previous.get(name))))
+                if name=="core" and current is not None:
+                    view.extend(timer_rows(current))
             app.state.previous={n:r for n,r in zip(app.state.names,results) if r is not None}
             app.state.view=view
             app.state.sampled=monotonic()
@@ -175,4 +199,4 @@ not that inference, database writes, or external services are verified.</p>
 <p><a href="/">Refresh snapshot</a> (minimum interval: 5 seconds)</p>
 <div><table><thead><tr><th>Service</th><th>Exporter</th><th>Since last sample</th><th>Alerts</th></tr></thead><tbody>"""
         +rows+"""</tbody></table></div><p>Thresholds: 5% server errors or 2-second mean latency over at least 10 requests;
-worker attempt and poll failures; idle polling stalled after 30 seconds. No external alert delivery or durable monitoring history.</p></main></html>""",headers=headers)
+worker attempt and poll failures; idle polling stalled after 30 seconds. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p></main></html>""",headers=headers)

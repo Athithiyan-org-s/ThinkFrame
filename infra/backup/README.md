@@ -41,3 +41,9 @@ python3 -I media_snapshot.py --dump-sha256 "$APPROVED_DUMP_HASH" unpack \
 ```
 
 Only output containing a RECOVERED receipt is complete. Interrupted recovery can leave private plaintext in the isolated destination. Quarantine it according to the approved retention policy. No object is uploaded, activated or restored into an existing bucket. Managed exports, consistency, catalog custody, secure disposal, quotas and database-to-object reconciliation remain operator responsibilities.
+
+## Optional timer freshness
+
+On an approved Linux backup host install thinkframe-backup-status.conf as a tmpfiles.d rule and each selected freshness.conf under its matching service drop-in directory. The backup account owns a separate 0711 status directory. Only empty timestamps belong there. Keep dumps, credentials and recovery keys elsewhere. Install the drop-ins after provisioning that directory. Use a host filesystem with high-resolution timestamps.
+
+Enable compose.backup-metrics.yaml with the private metrics or production operations overlay. Only enable THINKFRAME_ARCHIVE_MARKERS when also using the archive timer. In Terraform production select backup_monitoring equal to backup or backup-and-archive on the same host. The core sees only the status directory mounted read-only. It reports the most recent local completion time, running state, failure, stale completion, overdue work and invalid marker state through its existing loopback bearer endpoint. The private dashboard flags a missing completion within 27 hours or an operation exceeding two hours. Until the first completed run a missing marker is expected. Clock drift and service interruptions can make timestamps inconclusive. The archive marker reflects the local copy command exit only. It cannot establish remote durability, coverage, authenticity or restorability. Disable monitoring and unmount the directory before removing the optional drop-ins.

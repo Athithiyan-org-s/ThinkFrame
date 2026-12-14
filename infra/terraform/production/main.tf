@@ -66,6 +66,15 @@ variable "files" {
     error_message = "Use distinct, restricted files under /run/thinkframe or /etc/thinkframe."
   }
 }
+variable "backup_monitoring" {
+  description = "Read systemd timer timestamps on the backup host only"
+  type = string
+  default = "disabled"
+  validation {
+    condition = contains(["disabled","backup","backup-and-archive"],var.backup_monitoring)
+    error_message = "Choose disabled, backup or backup-and-archive."
+  }
+}
 variable "start_services" {
   type    = bool
   default = false
@@ -96,8 +105,12 @@ locals {
       env = merge(local.reads,local.metrics,{
         SUPABASE_URL = var.supabase_origin
         SUPABASE_PUBLIC_KEY = var.publishable_key
+        THINKFRAME_BACKUP_MARKERS = tostring(var.backup_monitoring != "disabled")
+        THINKFRAME_ARCHIVE_MARKERS = tostring(var.backup_monitoring == "backup-and-archive")
       })
-      files = { "/run/secrets/metrics" = var.files.metrics }
+      files = merge({ "/run/secrets/metrics" = var.files.metrics },var.backup_monitoring != "disabled" ? {
+        "/run/thinkframe/backup-status" = "/var/lib/thinkframe-backup-status"
+      } : {})
     }
     bridge = {
       memory = 256

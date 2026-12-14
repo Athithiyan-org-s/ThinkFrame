@@ -2,6 +2,8 @@
 import hmac
 import os
 import re
+import stat
+from time import time_ns
 from collections import defaultdict
 from pathlib import Path
 from threading import Lock
@@ -32,6 +34,39 @@ def observe_request(method, route, status, seconds):
                 _COUNTS[(key, bound)] += 1
 
 
+def backup_markers():
+    """Stat only fixed empty systemd markers. No access to dumps or keys."""
+    now = time_ns()
+    directory = Path("/run/thinkframe/backup-status")
+    for job in ("backup","archive"):
+        if os.getenv(f"THINKFRAME_{job.upper()}_MARKERS")!="true":
+            continue
+        values={}
+        invalid=False
+        for action in ("started","completed","stopped"):
+            try:
+                stamp=(directory/f"{job}.{action}").lstat()
+                if not stat.S_ISREG(stamp.st_mode) or stamp.st_size or not 0<stamp.st_mtime_ns<=now:
+                    raise ValueError
+                values[action]=stamp.st_mtime_ns
+            except FileNotFoundError:
+                values[action]=0
+            except (OSError,ValueError):
+                invalid=True
+                values[action]=0
+        start,done,stop=values["started"],values["completed"],values["stopped"]
+        stale=not done or (now-done)>27*3600*10**9
+        failed=start>done and stop>=start
+        running=start>max(done,stop)
+        overdue=running and now-start>2*3600*10**9
+        for name,value in (
+            ("last_completed_seconds",done//10**9),("running",int(running)),
+            ("failed",int(failed)),("stale",int(stale)),("overdue",int(overdue)),
+            ("invalid",int(invalid or not start)),
+        ):
+            yield f'thinkframe_core_{job}_{name} {value}'
+
+
 def render():
     with _LOCK:
         sums = dict(_SUMS)
@@ -46,6 +81,7 @@ def render():
             lines.append(f'thinkframe_core_request_seconds_bucket{{{labels},le="{tag}"}} {counts.get((key,bound),0)}')
         lines.append(f"thinkframe_core_request_seconds_sum{{{labels}}} {sums[key]:.6f}")
         lines.append(f"thinkframe_core_request_seconds_count{{{labels}}} {counts.get((key,float('inf')),0)}")
+    lines.extend(backup_markers())
     return "\n".join(lines) + "\n"
 
 
