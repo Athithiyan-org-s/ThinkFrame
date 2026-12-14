@@ -27,13 +27,21 @@ private struct RouteReport: Decodable {
         let budget:Budget?
     }
     struct GraphNode: Decodable, Identifiable {
+        struct Condition:Decodable { let node,field,op:String; let value:String? }
         let id, action, objective, state: String
         let after: [String]
         let max_output: Int
         let ready: Bool
         let job_id: UUID?
+        let tool, input: String?
+        let when: Condition?
+        let skipped_dependencies, unavailable_dependencies: [String]?
     }
     let graph_digest: String?
+    let graph_root: UUID?
+    let graph_node: String?
+    let node: GraphNode?
+    let signal: String?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
     let decision, state, strategy, reason: String?
@@ -73,9 +81,16 @@ struct ObjectiveRouting: View {
                             Text(node.id+" · "+node.action+" · "+node.state)
                             Text(node.objective).textSelection(.enabled)
                             Text("Dependencies: "+(node.after.isEmpty ? "Planner release" : node.after.joined(separator:", ")))
+                            if let condition=node.when {
+                                Text("Condition: "+condition.field+" "+condition.op+" "+(condition.value ?? "")+" from "+condition.node)
+                            }
+                            if let tool=node.tool { Text("Tool: "+tool) }
+                            if let input=node.input { Text(input).textSelection(.enabled) }
+                            if let skipped=node.skipped_dependencies,!skipped.isEmpty { Text("Skipped: "+skipped.joined(separator:", ")) }
+                            if let unavailable=node.unavailable_dependencies,!unavailable.isEmpty { Text("Unavailable: "+unavailable.joined(separator:", ")) }
                             if let job=node.job_id { Text(job.uuidString).textSelection(.enabled) }
                             if node.ready, let proof=snapshot.graph_digest {
-                                Button("Preview exact node route") {
+                                Button(node.action=="tool" || node.action=="knowledge" ? "Review exact tool node" : "Preview exact node route") {
                                     Task { await send("preview", graphRoot:snapshot.id, node:node.id, planDigest:proof) }
                                 }
                             }
@@ -86,6 +101,20 @@ struct ObjectiveRouting: View {
                             }
                         }
                         Button("Refresh graph") { Task { await send("graph",root:snapshot.id) } }
+                    }
+                }
+                if snapshot.strategy=="tool",let node=snapshot.node,
+                   let graphRoot=snapshot.graph_root,let graphNode=snapshot.graph_node,
+                   let proof=snapshot.graph_digest {
+                    Section("Review exact graph tool or knowledge node") {
+                        Text(snapshot.signal ?? "A separate approval is required.")
+                        Text(node.objective).textSelection(.enabled)
+                        Text("Action: "+node.action+" · "+(node.tool ?? ""))
+                        if let input=node.input { Text(input).textSelection(.enabled) }
+                        Text("Dependencies: "+node.after.joined(separator:", "))
+                        Button("Approve and run this exact node") {
+                            Task { await send("submit",proof) }
+                        }
                     }
                 }
                 ForEach(Array((snapshot.routes ?? []).enumerated()), id: \.offset) { _, route in
@@ -213,7 +242,9 @@ struct ObjectiveRouting: View {
             let data = try await api.templateCommand(workspace, actor, channel, body)
             let result = try JSONDecoder().decode(RouteReport.self, from:data)
             guard result.id == id, result.actor_id == actor, result.workspace_id == workspace,
-                  result.decision == digest else { throw APIError.invalidResponse }
+                  digest == nil || result.decision == digest || result.strategy == "tool" else {
+                throw APIError.invalidResponse
+            }
             if operation=="stop" {notice="Stop requested. Sent requests still require settlement."}
             else if digest == nil {
                 if operation=="preview" {reviewedBody=body;reviewedChannel=channel}
