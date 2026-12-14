@@ -19,6 +19,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "ORCID", configValue("thinkframeOrcid"))
         buildConfigField("String", "HYBRID_RECOVERY", configValue("thinkframeHybridRecovery"))
         buildConfigField("String", "BROWSER_ORIGIN", configValue("thinkframeBrowserOrigin"))
         buildConfigField("String", "API_ORIGIN", configValue("thinkframeApiOrigin"))

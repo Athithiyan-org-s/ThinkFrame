@@ -103,6 +103,9 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
                 Checkbox(docs,{docs=it},enabled=!busy);Text("Search authorized documents")
             }
             if(studio=="research"){
+                if(BuildConfig.ORCID=="true")key(workspace){
+                    ResearcherWorks(api,workspace,!busy){doi=it}
+                }
                 OutlinedTextField(doi,{doi=it.trim()},enabled=!busy,label={Text("Optional public DOI")})
                 Text("Clear private document retrieval to use Crossref. Only the DOI is sent externally.")
                 if(authorize)AlertDialog(onDismissRequest={authorize=false},title={Text("Authorize one Crossref lookup?")},

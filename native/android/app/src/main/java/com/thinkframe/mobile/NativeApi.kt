@@ -63,6 +63,10 @@ class NativeApi(context: Context) {
             (uri.path.isNullOrEmpty() || uri.path == "/") && uri.query == null && uri.fragment == null)
         return URI("https", null, uri.host, uri.port, path, query, null).toURL()
     }
+    fun integrationLink():String?=runCatching{
+        endpoint(BuildConfig.BROWSER_ORIGIN,"/app/integrations").toExternalForm()
+    }.getOrNull()
+
     fun accountLink(register:Boolean):String?=runCatching{
         endpoint(BuildConfig.BROWSER_ORIGIN,if(register)"/signup" else "/forgot-password").toExternalForm()
     }.getOrNull()
@@ -893,6 +897,7 @@ class NativeApi(context: Context) {
                 "agent"->"/v1/local/runs"
                 "workflow"->"/v1/workflows"
                 "schedules"->"/v1/workflow-schedules"
+                "orcid"->"/v1/orcid-profile"
                 "limits"->"/v1/execution-policy"
                 "statements"->"/v1/workspace-statement"
                 else->error("Unsupported command")

@@ -80,6 +80,9 @@ struct Studios: View {
                     Text("Up to 250 rows and 12 columns. The local model receives the computed profile.").font(.caption)
                 } else { Toggle("Search authorized documents",isOn:$documents) }
                 if studio=="research" {
+                    if Bundle.main.object(forInfoDictionaryKey:"ThinkFrameORCID") as? String == "true" {
+                        ResearcherWorks(api:api,workspace:workspace,doi:$doi).id(workspace).disabled(busy)
+                    }
                     TextField("Optional public DOI",text:$doi).textInputAutocapitalization(.never).autocorrectionDisabled()
                     Text("Private document retrieval cannot be combined with Crossref. Only the DOI is sent externally.").font(.caption)
                 }

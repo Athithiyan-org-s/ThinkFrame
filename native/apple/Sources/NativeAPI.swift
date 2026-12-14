@@ -322,6 +322,10 @@ actor NativeAPI {
         renewal = nil
     }
 
+    func integrationLink() throws -> URL {
+        try endpoint("ThinkFrameBrowserOrigin", path:"/app/integrations")
+    }
+
     func accountLink(register: Bool) throws -> URL {
         try endpoint("ThinkFrameBrowserOrigin", path: register ? "/signup" : "/forgot-password")
     }
@@ -954,7 +958,7 @@ actor NativeAPI {
     func templateCommand(_ workspace:UUID,_ actor:UUID,_ kind:String,_ values:[String:Any]) async throws -> Data {
         guard try await approvalIdentity()==actor else { throw APIError.denied }
         guard let route=["library":"/v1/library","agent":"/v1/local/runs","workflow":"/v1/workflows","schedules":"/v1/workflow-schedules",
-                         "limits":"/v1/execution-policy","statements":"/v1/workspace-statement"][kind]
+                         "orcid":"/v1/orcid-profile","limits":"/v1/execution-policy","statements":"/v1/workspace-statement"][kind]
             else { throw APIError.configuration }
         var body=values
         body["workspace_id"]=workspace.uuidString.lowercased()
