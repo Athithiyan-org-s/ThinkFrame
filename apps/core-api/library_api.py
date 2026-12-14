@@ -135,11 +135,93 @@ class BoardView(Record):
     artifacts: list[Version] | None = Field(default=None, max_length=20)
 
 
-Command = Annotated[Delivery | Board | Page | History | Change | Save, Field(discriminator="operation")]
+class InstallationChange(Record):
+    id: UUID
+    copy_id: UUID
+    publisher: UUID
+    source_id: UUID
+    source_revision: int = Field(strict=True,ge=1,le=100)
+    copy_revision: int = Field(strict=True,ge=0,le=100)
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    operation: Literal["install","upgrade","uninstall","detach"]
+    consent: bool = Field(strict=True)
+
+
+class Marketplace(Record):
+    workspace_id: UUID
+    kind: Literal["workflow","agent"]
+    operation: Literal["installations"]
+    action: Literal["catalog","installed"]
+    query: str = Field(default="",max_length=80)
+    offset: int = Field(default=0,ge=0,le=30000)
+    change: InstallationChange | None = None
+
+
+class Catalog(Record):
+    workspace_id: UUID
+    actor_id: UUID
+    kind: Literal["workflow","agent"]
+    entries: list[dict] = Field(max_length=10)
+    history: list[dict] = Field(max_length=50)
+
+
+async def marketplace(upstream,headers,actor,body):
+    async def page(change=None):
+        view=await rpc(upstream,headers,"template_manager",{
+            "p_workspace":str(body.workspace_id),"p_kind":body.kind,"p_action":body.action,
+            "p_query":body.query,"p_offset":body.offset,"p_change":change},Catalog)
+        if (view.workspace_id,view.actor_id,view.kind)!=(body.workspace_id,actor,body.kind):
+            raise HTTPException(502,"Marketplace scope changed")
+        for row in view.entries:
+            current=row.get("installation")
+            actions=[]
+            row.update(actions=actions,compatibility="v1",permissions=[],grants_inherited=False)
+            if current:
+                if current["kind"]!=body.kind:
+                    raise HTTPException(502,"Invalid installation")
+                actions.append({**{k:current[k] for k in ("copy_id","copy_revision","publisher","source_id",
+                    "source_revision","fingerprint")},"operation":"detach" if row.get("changed") else "uninstall"})
+            if not row.get("publication"):
+                row.update(compatibility="withdrawn")
+                continue
+            try:
+                v=Version.model_validate(row["publication"])
+                if v.workspace_id!=body.workspace_id or v.kind!=body.kind or not v.published:
+                    raise HTTPException(502,"Invalid publication")
+            except ValueError:
+                row.update(compatibility="unsupported",publication=None)
+                continue
+            if isinstance(v.content,WorkflowPlan):
+                row["permissions"]=sorted({n.tool for n in v.content.plan})
+            else:
+                row["permissions"]=["local inference"]
+            if not current or (not row.get("changed") and v.revision>current["source_revision"]
+                               and current["copy_revision"]<100):
+                actions.append({"operation":"upgrade" if current else "install","publisher":str(v.actor_id),
+                    "source_id":str(v.id),"source_revision":v.revision,"fingerprint":row["digest"],
+                    "copy_revision":current["copy_revision"] if current else 0,
+                    **({"copy_id":current["copy_id"]} if current else {})})
+        return view
+
+    before=await page()
+    if not body.change:
+        return before
+    cmd=body.change.model_dump(mode="json")
+    if any(event["id"]==cmd["id"] for event in before.history):
+        return await page(cmd)
+    expected={k:v for k,v in cmd.items() if k not in ("id","consent")}
+    if expected["operation"]=="install":
+        expected.pop("copy_id")
+    if not body.change.consent or not any(expected in row["actions"] for row in before.entries):
+        raise HTTPException(409,"Review current publication and installation")
+    return await page(cmd)
+
+
+Command = Annotated[Marketplace | Delivery | Board | Page | History | Change | Save, Field(discriminator="operation")]
 
 
 def install_library_routes(app, credentials, authenticated_user, client):
-    @app.post("/v1/library", response_model=list[Version] | BoardView | Inbox, response_model_exclude_none=True)
+    @app.post("/v1/library", response_model=list[Version] | BoardView | Inbox | Catalog, response_model_exclude_none=True)
     async def library(body: Command, authorization: Bearer):
         origin, headers = credentials(authorization)
         available = workflow_enabled() and tools_enabled() if body.kind == "workflow" else inference_enabled()
@@ -149,6 +231,8 @@ def install_library_routes(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, Marketplace):
+                    return await marketplace(upstream,headers,actor,body)
                 if isinstance(body, Delivery):
                     if not delivery_enabled():
                         raise HTTPException(404, "Unavailable")
