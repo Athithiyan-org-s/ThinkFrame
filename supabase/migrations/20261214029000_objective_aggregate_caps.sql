@@ -36,7 +36,9 @@ begin
   support:=case when node='answer' then 0 else 3*least(256,maximum) end;
   slots:=case when node='answer' then 1 else 4 end;
   if maximum not between 1 and 512
-    or root.max_output<>case when node='answer' then maximum else least(256,maximum) end
+    or root.max_output <> (
+      case when node = 'answer' then maximum else least(256,maximum) end
+    )
     or (manifest ? 'support_budget' and manifest->'support_budget' is distinct from to_jsonb(support)) then
     return null;
   end if;
@@ -49,11 +51,10 @@ begin
   root_ceiling:=private.hosted_charge_ceiling(root.id,w,a,root.model_id);
   if root_ceiling is null or root_ceiling<=root.max_output or root_ceiling>1000000 then return null; end if;
   input_limit:=(root_ceiling-root.max_output)*slots;
-  -- Both requested caps only narrow the original independently reserved envelope.
+  -- Caller ceilings may only narrow the existing independently reserved envelope.
   if manifest ? 'aggregate_input_limit' then
     if jsonb_typeof(manifest->'aggregate_input_limit') is distinct from 'number'
       or coalesce(manifest->>'aggregate_input_limit','') !~ '^[0-9]{1,7}
-  digest:=encode(sha256(convert_to(root.prompt,'UTF8')),'hex');
 
   select * into anchor from private.hosted_objective_budget_anchors x where x.root_id=root.id;
   if found and (anchor.root_created_at,anchor.manifest_digest,anchor.root_token_ceiling,
@@ -128,15 +129,14 @@ begin
     'verified_input',verified_input,'verified_total',verified_total,
     'reservations',reservations,'unsettled',unresolved,'within_limit',allowed);
 end $$;
-
-
-      or (manifest->>'aggregate_input_limit')::bigint not between 1 and 3999996 then return null; end if;
+      or (manifest->>'aggregate_input_limit')::bigint not between 1 and 3999996 then
+      return null;
+    end if;
     input_limit:=least(input_limit,(manifest->>'aggregate_input_limit')::bigint);
   end if;
   if manifest ? 'aggregate_total_limit' then
     if jsonb_typeof(manifest->'aggregate_total_limit') is distinct from 'number'
       or coalesce(manifest->>'aggregate_total_limit','') !~ '^[0-9]{1,7}
-  digest:=encode(sha256(convert_to(root.prompt,'UTF8')),'hex');
 
   select * into anchor from private.hosted_objective_budget_anchors x where x.root_id=root.id;
   if found and (anchor.root_created_at,anchor.manifest_digest,anchor.root_token_ceiling,
@@ -211,9 +211,9 @@ end $$;
     'verified_input',verified_input,'verified_total',verified_total,
     'reservations',reservations,'unsettled',unresolved,'within_limit',allowed);
 end $$;
-
-
-      or (manifest->>'aggregate_total_limit')::bigint not between 2 and 4001280 then return null; end if;
+      or (manifest->>'aggregate_total_limit')::bigint not between 2 and 4001280 then
+      return null;
+    end if;
     input_limit:=least(input_limit,(manifest->>'aggregate_total_limit')::bigint-1);
   end if;
   total_limit:=input_limit+maximum+support;
