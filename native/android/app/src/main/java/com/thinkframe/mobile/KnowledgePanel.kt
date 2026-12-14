@@ -41,11 +41,12 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
     var message by remember{mutableStateOf("")}
     var removal by remember{mutableStateOf<Pair<String,String>?>(null)}
     val resolver=LocalContext.current.contentResolver
+    var includeImages by remember(workspace){mutableStateOf(false)}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
         if(uri!=null && !busy && content.isEmpty())scope.launch{
             busy=true;message=""
             try{
-                val preview=api.documentPreview(workspace,resolver,uri)
+                val preview=api.documentPreview(workspace,resolver,uri,includeImages)
                 if(content.isEmpty())content=preview
                 message="Review and edit extracted text before queuing ingestion."
             }catch(e:CancellationException){throw e}
@@ -139,6 +140,7 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
         }
         item{
             Text("Private document",style=MaterialTheme.typography.titleLarge)
+            Row{ Checkbox(includeImages,{includeImages=it});Text("Recognize up to three embedded office PNGs, including potentially hidden text") }
             Text("Send a PDF, PNG, DOCX, ODT, XLSX or PPTX up to 32 KiB to this workspace for extraction. Review for omissions. Formulas, formatting and presenter notes are excluded.")
             OutlinedButton({picker.launch(previewFormats.keys.toTypedArray())},enabled=!busy&&content.isEmpty()){
                 Text("Choose file for text extraction")

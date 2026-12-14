@@ -1218,7 +1218,7 @@ actor NativeAPI {
         return result.data
     }
 
-    func documentPreview(workspace:UUID,file url:URL) async throws -> String {
+    func documentPreview(workspace:UUID,file url:URL,includeImages:Bool=false) async throws -> String {
         guard url.startAccessingSecurityScopedResource() else {throw APIError.denied}
         defer {url.stopAccessingSecurityScopedResource()}
         let file=try FileHandle(forReadingFrom:url)
@@ -1228,15 +1228,15 @@ actor NativeAPI {
             guard let chunk=try file.read(upToCount:32769-bytes.count),!chunk.isEmpty else {break}
             bytes.append(chunk)
         }
-        return try await documentPreview(workspace:workspace,kind:url.pathExtension.lowercased(),bytes:bytes)
+        return try await documentPreview(workspace:workspace,kind:url.pathExtension.lowercased(),bytes:bytes,includeImages:includeImages)
     }
 
-    func documentPreview(workspace: UUID, kind: String, bytes: Data) async throws -> String {
+    func documentPreview(workspace: UUID, kind: String, bytes: Data, includeImages:Bool=false) async throws -> String {
         struct TextPreview: Decodable { let operation, data: String }
         guard previewExtensions.contains(kind), (1...32768).contains(bytes.count)
         else { throw APIError.configuration }
         let response = try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/knowledge"),method:"POST",
-            bearer:access(),body:["operation":"office_preview","kind":kind,"content":bytes.base64EncodedString(),
+            bearer:access(),body:["operation":"office_preview","include_images":includeImages,"kind":kind,"content":bytes.base64EncodedString(),
                                   "workspace_id":workspace.uuidString.lowercased()])
         let preview = try JSONDecoder().decode(TextPreview.self,from:response)
         guard preview.operation == "office_preview", (1...32768).contains(preview.data.utf8.count),

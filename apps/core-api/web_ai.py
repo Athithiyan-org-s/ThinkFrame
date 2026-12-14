@@ -169,6 +169,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 '<summary>Import a file as text</summary><p>Up to 32 KiB. UTF-8 text, Markdown, JSON and CSV stay in the browser for preview. '
                 'Office files, PDFs and PNGs go to the configured private parser. PDF and image recognition require operator activation.</p>'
                 '<label>Source file<input type="file" accept=".txt,.md,.csv,.json,.docx,.odt,.xlsx,.pptx,.pdf,.png"></label>'
+                '<label><input type="checkbox" data-pictures>Include English OCR for up to three embedded DOCX, ODT or PPTX PNGs. Full images may contain hidden text.</label>'
                 '<button disabled type="button">Preview text</button><output role="status"></output>'
                 '<label>Editable preview<textarea maxlength="32768" rows="6"></textarea></label>'
                 '<button data-insert disabled type="button">Use reviewed text</button></details>')
@@ -543,10 +544,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         workspace = str(workspace_id)
         path = workspace_path(workspace, 'knowledge')
         if operation=='office_preview':
+            pictures=choice(values.pop('pictures','no'),('yes','no'))
             exact(values,'kind','content')
             preview=await command(session,'/v1/knowledge',workspace,operation,
                 kind=choice(values['kind'],('pdf','png','odt','docx','pptx','xlsx')),
-                content=text(values['content'],43692))
+                include_images=pictures=='yes',content=text(values['content'],43692))
             if not isinstance(preview,str) or not 1<=len(preview.encode())<=32768:
                 bad_core()
             return JSONResponse({'text':preview},headers={'Cache-Control':'no-store'})

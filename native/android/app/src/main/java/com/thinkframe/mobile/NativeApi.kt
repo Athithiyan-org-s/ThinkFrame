@@ -1142,7 +1142,7 @@ class NativeApi(context: Context) {
         }
     }
 
-    suspend fun documentPreview(workspace:String,resolver:android.content.ContentResolver,uri:android.net.Uri):String =
+    suspend fun documentPreview(workspace:String,resolver:android.content.ContentResolver,uri:android.net.Uri,includeImages:Boolean=false):String =
         withContext(Dispatchers.IO){
             require(uri.scheme=="content")
             val kind=previewFormats.getValue(checkNotNull(resolver.getType(uri)))
@@ -1156,13 +1156,13 @@ class NativeApi(context: Context) {
                     count+=chunk
                 }
             }
-            documentPreview(workspace,kind,data.copyOf(count))
+            documentPreview(workspace,kind,data.copyOf(count),includeImages)
         }
 
-    suspend fun documentPreview(workspace:String,kind:String,bytes:ByteArray):String = withContext(Dispatchers.IO) {
+    suspend fun documentPreview(workspace:String,kind:String,bytes:ByteArray,includeImages:Boolean=false):String = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(kind in previewFormats.values && bytes.size in 1..32768)
-            val body=JSONObject().put("workspace_id",workspace).put("operation","office_preview")
+            val body=JSONObject().put("workspace_id",workspace).put("operation","office_preview").put("include_images",includeImages)
                 .put("kind",kind).put("content",android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP))
             val result=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/knowledge"),"POST",access(),body=body))
             require(result.getString("operation")=="office_preview")

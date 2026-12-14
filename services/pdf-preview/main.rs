@@ -45,7 +45,7 @@ fn png_pixels(input: &[u8]) -> Option<Vec<u8>> {
 
 const PDF_SCAN: u32 = 1 << 31;
 const SIDE: usize = 1400;
-enum Operation { Info, Text, Page(usize), Recognize, Raster(usize) }
+enum Operation { Info, Images, Text, Page(usize), Recognize, Raster(usize) }
 
 fn convert(input: &[u8], op: Operation, until: Instant) -> Option<Vec<u8>> {
     let now = Instant::now();
@@ -63,6 +63,10 @@ fn convert(input: &[u8], op: Operation, until: Instant) -> Option<Vec<u8>> {
     } else if matches!(op, Operation::Recognize) {
         let mut c = Command::new("/usr/bin/tesseract");
         c.args(["stdin", "stdout", "-l", "eng", "--psm", "6"]);
+        c
+    } else if matches!(op, Operation::Images) {
+        let mut c = Command::new("/usr/bin/pdfimages");
+        c.args(["-list","-"]);
         c
     } else if matches!(op, Operation::Info) {
         let mut c = Command::new("/usr/bin/pdfinfo");
@@ -142,7 +146,6 @@ fn page_text(pdf: &[u8], page: usize, until: Instant) -> Option<String> {
     }
     if pixels.iter().all(|&pixel| pixel == 255) { return Some(String::new()); }
     let text = String::from_utf8(convert(&raster, Operation::Recognize, until)?).ok()?;
-    if text.trim().is_empty() { return None; }
     Some(text)
 }
 
@@ -161,15 +164,39 @@ fn document_text(pdf: &[u8], scan: bool, until: Instant) -> Option<String> {
     if !scan || pages > 3 {
         return String::from_utf8(convert(pdf, Operation::Text, until)?).ok();
     }
-    // A cover sheet with selectable text does not imply a text layer on later pages.
+    // Only OCR a mixed page when Poppler found an image. Render the visible
+    // page, never extract the underlying uncropped image or annotations.
+    let inventory=String::from_utf8(convert(pdf,Operation::Images,until)?).ok()?;
+    let mut has_image=[false;4];
+    for line in inventory.lines().skip(2) {
+        let mut fields=line.split_ascii_whitespace();
+        let page=fields.next()?.parse::<usize>().ok()?;
+        if !(1..=pages).contains(&page) { return None; }
+        if fields.nth(1)?=="image" { has_image[page]=true; }
+    }
     let mut result = String::new();
     for page in 1..=pages {
         let text = String::from_utf8(convert(pdf, Operation::Page(page), until)?).ok()?;
-        let content = if text.trim().is_empty() {
-            page_text(pdf, page, until)?
-        } else {
-            text
-        };
+        let mut content = text.trim().to_owned();
+        if content.is_empty() {
+            content=page_text(pdf,page,until)?;
+        } else if has_image[page] {
+            let recognized=page_text(pdf,page,until)?;
+            let normalized=|value: &str| value.split_whitespace().collect::<String>().to_lowercase();
+            let existing=normalized(&content);
+            let mut additions=Vec::new();
+            for line in recognized.lines().map(str::trim).filter(|v| !v.is_empty()) {
+                let cleaned=normalized(line);
+                if !existing.contains(&cleaned) && !additions.contains(&line) {
+                    additions.push(line);
+                }
+                if additions.len()>256 { return None; }
+            }
+            if !additions.is_empty() {
+                content.push_str(&format!("\n[Page {page} · additional OCR]\n"));
+                content.push_str(&additions.join("\n"));
+            }
+        }
         if content.is_empty() { continue; }
         if !result.is_empty() { result.push_str("\n\n"); }
         if result.len() + content.len() > LIMIT { return None; }

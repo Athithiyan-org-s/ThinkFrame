@@ -32,6 +32,7 @@ private struct Passage: Decodable {
 struct KnowledgeView: View {
     let api: NativeAPI
     let workspace: UUID
+    @State private var includeImages=false
     @State private var choosingDocument=false
     @State private var documents: [KnowledgeDocument] = []
     @State private var filings: [Filing] = []
@@ -73,6 +74,7 @@ struct KnowledgeView: View {
                 }
             }
             Section("Private document") {
+                Toggle("Recognize up to three embedded office PNGs, including potentially hidden text",isOn:$includeImages)
                 Text("Send a PDF, PNG, DOCX, ODT, XLSX or PPTX up to 32 KiB to this workspace for extraction. Review the text for omissions before saving. Formulas, formatting and presenter notes are excluded.")
                 Button("Choose file for text extraction"){choosingDocument=true}
                     .disabled(!content.isEmpty || busy)
@@ -83,7 +85,7 @@ struct KnowledgeView: View {
                         Task { @MainActor in
                             defer {busy=false}
                             do {
-                                let preview=try await api.documentPreview(workspace:workspace,file:url)
+                                let preview=try await api.documentPreview(workspace:workspace,file:url,includeImages:includeImages)
                                 guard content.isEmpty else {return}
                                 content=preview
                                 if title.isEmpty {title=String(url.lastPathComponent.prefix(160))}

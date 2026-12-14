@@ -142,7 +142,7 @@ def _office_tree(xml):
         raise ValueError("Invalid office XML") from None
 
 
-def _tabular_or_slides(kind, names, read):
+def _tabular_or_slides(kind, names, read, pictures=None):
     x = "http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
     p = "http://schemas.openxmlformats.org/presentationml/2006/main}"
     a = "http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -205,6 +205,8 @@ def _tabular_or_slides(kind, names, read):
                 continue
             if any(e.get("hidden","0") not in ("0","false") for e in doc.iter(p+"cNvPr")):
                 raise ValueError("Hidden slide content is unsupported")
+            if pictures is not None:
+                _embedded_images(doc,part,names,read,pictures,f"Slide {number}")
             append(f"Slide {number}")
             for paragraph in doc.iter(a+"p"):
                 line = "".join(t.text or "" for t in paragraph.iter(a+"t")).strip()
@@ -241,12 +243,60 @@ def _tabular_or_slides(kind, names, read):
                 if raw and raw.strip():
                     append(address+" "+json.dumps(raw,ensure_ascii=False))
                     count += 1
-    if not count:
+    if not count and not pictures:
         raise ValueError("No readable cells or slide text")
     return "\n".join(text)
 
 
-def office_text(kind: str, encoded: str) -> str:
+def _embedded_images(root,part,names,read,pictures,label):
+    """Only referenced PNGs in supported inline drawings. No OLE or external targets."""
+    drawing="http://schemas.openxmlformats.org/drawingml/2006/main}"
+    rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
+    draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
+    def include(target):
+        if target not in names or any(row[0]==target for row in pictures):
+            return
+        if len(pictures)>=3:
+            raise ValueError("Too many embedded images")
+        data=read(target)
+        if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data)>32768:
+            raise ValueError("Unsupported embedded image")
+        pictures.append((target,label,data))
+
+    if part=="content.xml":
+        for image in root.iter(draw+"image"):
+            target=image.get("http://www.w3.org/1999/xlink}href","")
+            if re.fullmatch(r"Pictures/[a-zA-Z0-9_-]{1,96}\.png",target,re.I):
+                include(target)
+        return
+    folder,filename=part.rsplit("/",1)
+    links=folder+"/_rels/"+filename+".rels"
+    if links not in names:
+        return
+    targets={}
+    for ref in _office_tree(read(links)).iter("http://schemas.openxmlformats.org/package/2006/relationships}Relationship"):
+        if ref.get("Type")!=rel+"/image" or ref.get("TargetMode","Internal")!="Internal":
+            continue
+        key,target=ref.get("Id"),ref.get("Target","")
+        if not key or key in targets:
+            raise ValueError("Ambiguous image")
+        prefix="../" if folder=="ppt/slides" else ""
+        if not target.startswith(prefix) or not re.fullmatch(r"media/[a-zA-Z0-9_-]{1,96}\.png",target[len(prefix):],re.I):
+            continue
+        targets[key]=folder.split("/")[0]+"/"+target[len(prefix):]
+    container=wp+"inline" if folder=="word" else "http://schemas.openxmlformats.org/presentationml/2006/main}pic"
+    for group in root.iter(container):
+        if any(t.get("hidden","0") not in ("0","false") or
+               (t.tag==drawing+"srcRect" and t.attrib) for t in group.iter()):
+            continue
+        for part_image in group.iter(drawing+"blip"):
+            key=part_image.get(rel+"}embed")
+            if key in targets:
+                include(targets[key])
+
+
+def office_text(kind: str, encoded: str, *, pictures=None) -> str:
     """Read only bounded XML parts by exact archive name. No extraction to disk."""
     from base64 import b64decode
     from xml.parsers import expat
@@ -277,8 +327,11 @@ def office_text(kind: str, encoded: str) -> str:
                 remaining -= len(data)
                 return data
             if kind in ("xlsx","pptx"):
-                return _tabular_or_slides(kind, set(archive.namelist()), read)
-            xml = read({"docx":"word/document.xml","odt":"content.xml"}[kind])
+                return _tabular_or_slides(kind, set(archive.namelist()), read,pictures)
+            part={"docx":"word/document.xml","odt":"content.xml"}[kind]
+            xml=read(part)
+            if pictures is not None:
+                _embedded_images(_office_tree(xml),part,set(archive.namelist()),read,pictures,"Document")
     except (KeyError, RuntimeError, zipfile.BadZipFile, EOFError, zlib.error, OSError):
         raise ValueError("Invalid office package") from None
 
@@ -331,7 +384,7 @@ def office_text(kind: str, encoded: str) -> str:
     except expat.ExpatError:
         raise ValueError("Malformed document") from None
     rendered = "".join(parts).strip()
-    if not rendered:
+    if not rendered and not pictures:
         raise ValueError("No readable document text")
     return rendered
 
@@ -363,3 +416,56 @@ async def pdf_text(encoded: str, *, recognize: bool = False, scan_pdf: bool = Fa
             raise ValueError("PDF preview refused") from None
         finally:
             writer.close()
+
+
+async def isolated_office_preview(kind,encoded,images=False):
+    """Disposable parser process. Only caller-reviewed text returns to the application."""
+    import asyncio
+    import sys
+
+    if kind not in ("docx","odt","xlsx","pptx"):
+        raise ValueError("Invalid office type")
+    async with asyncio.timeout(8):
+        process=await asyncio.create_subprocess_exec(sys.executable,"-I","-S","-B",__file__,kind,
+            "pictures" if images else "text",env={"LC_ALL":"C.UTF-8"},close_fds=True,
+            stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
+        try:
+            raw,_=await process.communicate(encoded.encode("ascii"))
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+        if process.returncode!=0 or len(raw)>384*1024:
+            raise ValueError("Unsupported office file")
+        text,pictures=json.loads(raw)
+        if not isinstance(text,str) or not isinstance(pictures,list) or len(pictures)>3 or (pictures and not images):
+            raise ValueError("Invalid office result")
+        for index,(label,image) in enumerate(pictures,1):
+            excerpt=await pdf_text(image,recognize=True)
+            text+=f"\n[{label} · embedded PNG {index} · OCR]\n"+excerpt
+        if not text.strip() or "\x00" in text or len(text.encode())>32768:
+            raise ValueError("Preview exceeds text limit")
+        return text.strip()
+
+
+def _private_parser():
+    import base64
+    import resource
+    import sys
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    resource.setrlimit(resource.RLIMIT_CPU,(2,2))
+    resource.setrlimit(resource.RLIMIT_AS,(128*1024**2,128*1024**2))
+    resource.setrlimit(resource.RLIMIT_FSIZE,(0,0))
+    resource.setrlimit(resource.RLIMIT_NOFILE,(16,16))
+    # No application imports, network clients, file paths or inherited tokens.
+    encoded=sys.stdin.buffer.read(43693)
+    if len(encoded)>43692:
+        raise ValueError()
+    pictures=[] if sys.argv[2]=="pictures" else None
+    text=office_text(sys.argv[1],encoded.decode("ascii"),pictures=pictures)
+    data=[(label,base64.b64encode(raw).decode("ascii")) for _,label,raw in pictures or []]
+    sys.stdout.buffer.write(json.dumps([text,data],ensure_ascii=False).encode())
+
+
+if __name__=="__main__":
+    _private_parser()

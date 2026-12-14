@@ -33,7 +33,7 @@ for (const picker of document.querySelectorAll('[data-import-document]')) {
         const response = await fetch(url,{method:'POST',mode:'same-origin',redirect:'error',
           signal:AbortSignal.timeout(16000),
           body:new URLSearchParams({csrf:form.elements.namedItem('csrf').value,
-                  kind,content:btoa(String.fromCharCode(...binary))})});
+                  pictures:picker.querySelector("[data-pictures]")?.checked?"yes":"no",kind,content:btoa(String.fromCharCode(...binary))})});
         if (!response.ok) throw Error();
         value = (await response.json()).text;
       }

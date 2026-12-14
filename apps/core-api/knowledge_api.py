@@ -10,7 +10,7 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from knowledge_ingestion import pdf_text, office_text, structured_text, extract_chunks, offline_embedding, OFFLINE_EMBEDDING_VERSION
+from knowledge_ingestion import pdf_text, isolated_office_preview, structured_text, extract_chunks, offline_embedding, OFFLINE_EMBEDDING_VERSION
 from offline_api import Bearer, rpc
 from offline_contracts import offline_enabled
 from semantic_embeddings import semantic_enabled, embedding_version, embed
@@ -27,6 +27,7 @@ class KnowledgeList(KnowledgeCommand):
 
 class OfficePreview(KnowledgeCommand):
     operation: Literal["office_preview"]
+    include_images: bool = Field(default=False,strict=True)
     kind: Literal["docx", "odt", "pdf", "png", "xlsx", "pptx"]
     content: str = Field(min_length=1, max_length=43692, repr=False)
 
@@ -172,7 +173,10 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                                 body.content, scan_pdf=os.getenv("THINKFRAME_PDF_OCR") == "true"
                             )
                         else:
-                            text = await asyncio.to_thread(office_text, body.kind, body.content)
+                            images=body.include_images and body.kind in ("docx","odt","pptx")
+                            if images and os.getenv("THINKFRAME_PNG_OCR")!="true":
+                                raise HTTPException(404,"Embedded image recognition disabled")
+                            text=await isolated_office_preview(body.kind,body.content,images)
                     except OSError:
                         raise HTTPException(503, "Document converter unavailable") from None
                     except ValueError:

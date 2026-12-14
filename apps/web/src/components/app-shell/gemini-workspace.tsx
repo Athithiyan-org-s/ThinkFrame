@@ -298,7 +298,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
                 setPrompt(combined);setRecover(false);
                 setConsent(false);
                 setNotice('Review the appended text before sending.');
-              } catch { setNotice('Choose a smaller document within the message limit. PDF, DOCX, PPTX, XLSX, ODT and PNG need local Knowledge. Optional English OCR supports PNG and pages without text in PDFs up to three pages long.'); }
+              } catch { setNotice('Choose a smaller document within the message limit. PDF, DOCX, PPTX, XLSX, ODT and PNG need local Knowledge. Optional English OCR supports PNG and scanned and mixed pages in PDFs up to three pages long.'); }
             }} />
           </label>
           <p>Objectives up to 2,400 bytes may start with a direct answer, an assignment from an explicit task list or a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>
