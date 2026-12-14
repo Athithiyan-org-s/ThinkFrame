@@ -1529,3 +1529,29 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 ## 2696b54 Python web
 
 - `apps/core-api/web_ai.py`
+
+## 500bff6 AAI-06 fixed external effects
+
+- `apps/core-api/artifact_dispatch.py`
+- `supabase/migrations/20261214022000_external_action_adapters.sql`
+
+## d0774a5 AAI-06 fixed external effects
+
+- `apps/core-api/web_library.py`
+- `apps/web/src/lib/library.ts`
+- `apps/web/src/app/api/ai/library/route.ts`
+- `apps/web/src/components/app-shell/artifact-delivery.tsx`
+
+## ccf6416 AAI-06 fixed external effects
+
+- `native/apple/Sources/DeliveryView.swift`
+- `native/apple/Sources/Studios.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/DeliveryPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/StudioPanel.kt`
+
+## 04e1e98 AAI-06 fixed external effects
+
+- `apps/core-api/external_action_receiver.py`
+- `compose.external-actions.yaml`
+- `infra/terraform/local/delivery.tf`
+- `docs/architecture/EXTERNAL_ACTION_RECEIVERS.md`

@@ -293,3 +293,7 @@ The private retrieval query applies RLS, personal collection membership when sel
 ### Hosted objective plan persistence
 
 When enabled after migration acceptance, the Python objective reader stores the validated manifest and bounded specialist graph in a private PostgreSQL plan ledger. Every adaptive revision is optimistic and bound to the root job, caller, workspace and manifest digest. This ledger stores plan metadata only; `durable_jobs` remains the sole execution and claim authority. It does not change the serialized hosted admission, per-child consent, quota or receipt rules. The feature flag remains off until the forward migration is applied and accepted.
+
+### Explicit external effects
+
+Two opt-in external effects (create work item and publish private review notice) extend the existing objective-bound artifact ledger, with fixed receiver paths, an expiring operator registration revision, exact saved payload, independent administrator/author decisions, a one-use dispatch claim, separate receiver authentication, and no ambiguous replay. Next.js, Python web, SwiftUI and Compose expose action selection and review. An isolated reference receiver commits the actual work-item/inbox record with its receipt; no third-party account or public notification is enabled. Migration 20261214022000 is prepared only. See [the fixed receiver contract](EXTERNAL_ACTION_RECEIVERS.md). Agent output provides evidence only; no agent or model has authority to request or approve external effects.

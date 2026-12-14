@@ -51,3 +51,5 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 - `20261214020000_hosted_sibling_admission.sql` — prepares a default-off, operator-only two-sibling batch policy with exact per-child consent, transaction-bound enqueue authorization, shared root output budget, per-scope effect capacity, durable sibling lineage and independent receipts. No migration was applied.
 
 - `20261214021000_local_mixed_objective.sql` — prepared only. Private per-node grants and receipts reuse durable local jobs, scoped activity and the existing worker fence. Requires the preceding bound grant and checkpoint migrations; upgrade all readers and workers together. No migration application performed.
+
+- `20261214022000_external_action_adapters.sql` — prepared only. Extends the existing artifact dispatch ledger with fixed action kinds and operator-only expiring registration revisions, preserves legacy binding digests and one-effect uniqueness, computes the objective binding in the original insert, and splits legacy and new effect claims so old workers cannot send new effects. Requires 15000; no migration applied.
