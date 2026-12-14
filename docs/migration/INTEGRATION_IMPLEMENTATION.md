@@ -690,3 +690,14 @@ Alert transitions are deduplicated by service/reason, severity changes are retai
 ## Desktop private video playback continuation · 2026-12-14
 
 The Tauri workspace now renders a verified private MP4 result in an inline native HTML video control after the existing receipt, byte-count and SHA-256 checks succeed. Playback uses a temporary object URL rather than embedding private media in a data URL. The player is controls-enabled, inline, bounded in display size and releases its object URL and media source when the result panel is closed or removed. This completes the previously recorded inline Tauri video playback source gap; runtime/platform acceptance remains pending.
+
+
+## Resume checkpoint · 2026-12-14
+
+Latest source parent confirmed before this checkpoint: `426439836c3bcf93182382beacb7eaad284f13a8` on `feat/thinkframe-autonomous-integration`, PR #90 targeting `Develop`.
+
+The media increment is source-only. It adds the composite `video-understanding` route with exact BLIP and CPU speech identity, optional private SRT/WebVTT source binding, bounded frame sampling, local speech decoding, sampled visual evidence summary, independent caption provenance and expanded offline media formats. The optional speech socket is mounted read-only into the isolated neural generator. The local decoder package is pinned to `imageio-ffmpeg==0.5.1`. Forward migration `20261214054000_media_captions.sql` is prepared and has not been applied.
+
+Preserve the existing operator alert lifecycle and Tauri receipt-verified inline MP4 playback. The media source increment does not complete the entire Phase 16 scope; additional neural image-to-image, audio enhancement/caption output, richer video summarization, lifecycle parity and runtime acceptance remain open. No tests, builds, manual CI, hosted migration, deployment, production data change, paid service or external infrastructure activation was performed.
+
+**Exact next implementation task:** complete model-specific context publication in `apps/core-api/local_inference.py` and `apps/core-api/hybrid_routes.py`. Read the actual loaded context limit from the loaded model/runtime; bind it to the registered model ID, revision, artifact digest, device and generation profile; publish it to the planner and immutable objective manifest; apply it to planning, synthesis and streaming while preserving input/output reservations; reject stale route revisions; and reauthorize the exact context binding at worker dispatch. Expose unavailable context as unavailable, never a 4,096-token fallback, and synchronize the preview with Next.js, Python web, Tauri, SwiftUI and Compose. Keep preview non-executing and separate from dispatch authorization.

@@ -2035,3 +2035,10 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 
 ## Tauri inline playback of verified private video results
 - `native/desktop/src/workspace.ts` — renders verified MP4 receipts with an inline controls-enabled video player using a temporary object URL; revokes media resources when the result panel closes or is removed.
+
+
+## Media implementation refinements after the composite route commit
+- The optional caption payload is nested under the exact source-bound video input envelope; the worker publishes the separate caption digest through the existing fenced receipt boundary.
+- The neural worker health wire contract remains backward compatible; the generator only advertises video-understanding when the pinned CPU speech socket identity matches, and rechecks that identity before transcription.
+- The offline neural registry explicitly accepts the video-understanding family. The output includes a bounded sampled visual evidence summary; it is not full temporal reasoning.
+- Offline decoding uses the pinned `imageio-ffmpeg==0.5.1` package. Subtitle cue intervals are clipped to the supported twenty-second window.
