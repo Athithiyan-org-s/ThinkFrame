@@ -1,6 +1,15 @@
 import SwiftUI
 import CryptoKit
 
+let externalActionPaths = [
+    "create_work_item_v1":"/thinkframe/work-items",
+    "publish_review_notice_v1":"/thinkframe/review-notices"
+]
+func deliveryPath(_ effect:String?) -> String {
+    guard let effect else {return "/thinkframe/artifacts"}
+    return externalActionPaths[effect] ?? ""
+}
+
 struct DeliveryInbox: Decodable {
     struct Entry: Decodable, Identifiable {
         let id, workspace_id, author, artifact: UUID
@@ -11,21 +20,25 @@ struct DeliveryInbox: Decodable {
         let agent_id,binding_digest,receipt_outcome,receipt_observed_at:String?
         let receipt_id:UUID?
         let receipt_digest:String?
+        let external_action:String?
         var active: Bool { ["pending","approved","queued"].contains(state) }
     }
     let workspace_id, actor_id: UUID
     let admin: Bool
     let destination:String?
+    let enabled_actions:[String]?
     let entries: [Entry]
     let body: String?
 
     func validate(workspace: UUID, actor: UUID, action: String, target: Entry?) throws {
         guard workspace == workspace_id, actor == actor_id, entries.count <= 50,
+              (enabled_actions ?? []).count <= 2, (enabled_actions ?? []).allSatisfy({externalActionPaths[$0] != nil}),
               Set(entries.map(\.id)).count == entries.count,
               entries.allSatisfy({ item in
                   item.workspace_id == workspace && (item.author == actor || admin) &&
                   item.host.count <= 253 && item.host.range(of:"^[a-z0-9.-]+$",options:.regularExpression) != nil &&
                   item.digest.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil &&
+                  (item.external_action == nil || (externalActionPaths[item.external_action!] != nil && item.objective_id != nil)) &&
                   (item.objective_id == nil) == (item.agent_id == nil) &&
                   (item.objective_id == nil) == (item.binding_digest == nil) &&
                   (item.binding_digest?.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil || item.binding_digest == nil)
@@ -34,7 +47,7 @@ struct DeliveryInbox: Decodable {
             guard entries.count == 1, let row = entries.first, row.id == target.id,
                   row.host == target.host, row.digest == target.digest, row.author == target.author,
                   row.artifact == target.artifact, row.revision == target.revision,
-                  row.objective_id == target.objective_id, row.agent_id == target.agent_id, row.binding_digest == target.binding_digest else { throw APIError.invalidResponse }
+                  row.objective_id == target.objective_id, row.agent_id == target.agent_id, row.binding_digest == target.binding_digest, row.external_action == target.external_action else { throw APIError.invalidResponse }
         }
         if action == "review" {
             guard let body, body.utf8.count <= 128000,
@@ -60,7 +73,8 @@ struct DeliveryView: View {
             if let inbox {
                 ForEach(inbox.entries) { entry in
                     VStack(alignment:.leading, spacing:8) {
-                        Text(entry.host + " · " + entry.state).bold()
+                        Text((entry.external_action ?? "Artifact delivery") + " · " + entry.state).bold()
+                        Text("https://"+entry.host+deliveryPath(entry.external_action)).font(.caption)
                         Text("Version \(entry.revision) of \(entry.artifact.uuidString) by \(entry.author.uuidString)").font(.caption)
                         if let objective=entry.objective_id { Text("Objective "+objective.uuidString+" · task "+(entry.agent_id ?? "")).font(.caption) }
                         if let binding=entry.binding_digest {Text("Action binding "+binding).font(.caption)}
@@ -94,7 +108,7 @@ struct DeliveryView: View {
             Button("Cancel",role:.cancel) {}
         } message: { action in
             if let row = inbox?.entries.first {
-                Text((action == "queue" ? "Sending may be irreversible. Send this JSON to " : "Apply to the exact payload for ") + "https://" + row.host + "/thinkframe/artifacts?")
+                Text((action == "queue" ? "Sending may be irreversible. Send this JSON to " : "Apply to the exact payload for ") + "https://" + row.host + deliveryPath(row.external_action) + "?")
             }
         }
     }
@@ -110,6 +124,7 @@ struct DeliveryView: View {
                 if action != "review" {
                     command["digest"] = entry.digest; command["host"] = entry.host; command["consent"] = true
                     if let binding=entry.binding_digest { command["binding_digest"]=binding }
+                    if let effect=entry.external_action {command["external_action"]=effect}
                 }
             }
             let data = try await api.artifactRequest(workspace:workspace,actor:actor,values:command)

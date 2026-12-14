@@ -38,6 +38,8 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
     var busy by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf("")}
     var deliveryHost by remember(workspace){mutableStateOf<String?>(null)}
+    var deliveryActions by remember(workspace){mutableStateOf(emptyList<String>())}
+    var deliveryEffect by remember(workspace){mutableStateOf<String?>(null)}
     var objectiveID by remember(workspace){mutableStateOf("")}
     var agentID by remember(workspace){mutableStateOf("answer")}
     var confirmDelivery by remember{mutableStateOf(false)}
@@ -175,23 +177,30 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
                             val inbox=api.artifactRequest(workspace,actor,JSONObject().put("operation","delivery").put("action","list"))
                             require(inbox.getString("workspace_id")==workspace&&inbox.getString("actor_id")==actor)
                             val host=inbox.getString("destination")
-                            require(host.matches(Regex("[a-z0-9.-]{1,253}")));deliveryHost=host
+                            require(host.matches(Regex("[a-z0-9.-]{1,253}")))
+                            val allowed=inbox.optJSONArray("enabled_actions")
+                            val actions=if(allowed==null)emptyList()else List(allowed.length()){allowed.getString(it)}
+                            require(actions.size<=2&&actions.all{it in externalActionPaths})
+                            deliveryActions=actions;deliveryEffect=null;deliveryHost=host
                         }catch(e:CancellationException){throw e}
                         catch(_:Exception){notice="No approved delivery destination available."}
                         finally{busy=false}
                     }
                 },enabled=!busy){Text("Load approved destination")}
                 deliveryHost?.let { host ->
-                    Text("Review saved version "+saved.getInt("revision")+" for "+host)
+                    Text("Review saved version "+saved.getInt("revision")+" for "+host+deliveryPath(deliveryEffect))
+                    (listOf<String?>(null)+deliveryActions).forEach{effect->
+                        FilterChip(deliveryEffect==effect,{deliveryEffect=effect},{Text(effect?:"Deliver artifact")},enabled=!busy)
+                    }
                     SelectionContainer{Text(saved.getJSONObject("content").getString("text"))}
-                    OutlinedTextField(objectiveID,{if(it.length<=36)objectiveID=it},enabled=!busy,label={Text("Objective UUID (optional)")})
+                    OutlinedTextField(objectiveID,{if(it.length<=36)objectiveID=it},enabled=!busy,label={Text("Objective UUID (required for additional actions)")})
                     if(objectiveID.isNotEmpty()){
                         OutlinedTextField(agentID,{if(it.length<=24)agentID=it},enabled=!busy,label={Text("Task ID (answer for final output)")})
                         Text("The saved text must match the retained task output exactly.")
                     }
-                    Button({confirmDelivery=true},enabled=!busy){Text("Request administrator review")}
+                    Button({confirmDelivery=true},enabled=!busy&&(deliveryEffect==null||objectiveID.isNotBlank())){Text("Request administrator review")}
                     if(confirmDelivery)AlertDialog(onDismissRequest={confirmDelivery=false},title={Text("Share this saved version with administrators?")},
-                        text={Text("Destination: "+host+". Sending externally requires separate author consent.")},
+                        text={Text("Destination: https://"+host+deliveryPath(deliveryEffect)+". Sending externally requires separate author consent.")},
                         confirmButton={TextButton({confirmDelivery=false;busy=true
                             scope.launch {
                                 try {
@@ -200,12 +209,18 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
                                     val fields=JSONObject().put("operation","delivery").put("action","request").put("id",id)
                                         .put("artifact",saved.getString("id")).put("revision",saved.getInt("revision")).put("content",saved.getJSONObject("content"))
                                         .put("host",host).put("consent",true)
+                                    deliveryEffect?.let{effect->
+                                        require(effect in deliveryActions&&objectiveID.isNotEmpty())
+                                        fields.put("external_action",effect)
+                                    }
                                     if(objectiveID.isNotEmpty()){
                                         val objective=UUID.fromString(objectiveID).toString()
                                         require(agentID.matches(Regex("[a-z][a-z0-9_-]{0,23}")))
                                         fields.put("objective_id",objective).put("agent_id",agentID)
                                     }
                                     val inbox=api.artifactRequest(workspace,actor,fields)
+                                    val effectRow=inbox.getJSONArray("entries").getJSONObject(0)
+                                    require((if(effectRow.isNull("external_action"))null else effectRow.getString("external_action"))==deliveryEffect)
                                     val entries=inbox.getJSONArray("entries");require(entries.length()==1)
                                     val entry=entries.getJSONObject(0)
                                     require(inbox.getString("workspace_id")==workspace&&inbox.getString("actor_id")==actor&&
