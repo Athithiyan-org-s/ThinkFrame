@@ -63,6 +63,65 @@ exception when invalid_text_representation or numeric_value_out_of_range then re
 end
 $fn$;
 
+create or replace function public.route_siblings(p_workspace uuid,p_source uuid) returns jsonb
+language plpgsql security definer set search_path='' as $fn$
+declare
+  actor uuid:=auth.uid();
+  origin jsonb;
+  item jsonb;
+  candidate uuid;
+  result jsonb:='[]';
+  graph_root uuid;
+  graph_node text;
+  plan jsonb;
+  finish_node jsonb;
+  dependency text;
+begin
+  if actor is null or not private.job_actor_allowed(p_workspace,actor) then
+    raise exception 'Forbidden' using errcode='42501';
+  end if;
+  origin:=private.route_source(p_workspace,actor,p_source);
+  if origin#>>'{budget,root_id}' is null then return '[]'; end if;
+  select l.root_id,l.graph_node into graph_root,graph_node
+    from private.route_legs l where l.id=p_source;
+  if graph_node is not null then
+    select r.graph_plan into plan from private.route_roots r
+      join private.durable_jobs j on j.id=r.root_id
+      where r.root_id=graph_root and j.workspace_id=p_workspace and j.actor_id=actor;
+    if plan is null then return '[]'; end if;
+    select value into finish_node from jsonb_array_elements(plan->'tasks')
+      where value->>'id'='finish';
+    if finish_node is null or not (finish_node->'after' ? graph_node) then return '[]'; end if;
+    for dependency in select jsonb_array_elements_text(finish_node->'after') loop
+      if dependency=graph_node then continue; end if;
+      select l.id into candidate from private.route_legs l
+        where l.root_id=graph_root and l.graph_node=dependency;
+      if candidate is null then return '[]'; end if;
+      item:=private.route_source(p_workspace,actor,candidate);
+      if item is null then return '[]'; end if;
+      result:=result||jsonb_build_array(jsonb_build_object('id',candidate,'digest',item->>'digest',
+        'kind',item->>'kind','excerpt',item->>'excerpt'));
+    end loop;
+    return result;
+  end if;
+  for candidate in
+    select d.id from private.route_decisions base join private.route_decisions d
+      on d.source_id=base.source_id and d.id<>base.id
+      join private.route_legs l on l.id=d.id and l.root_id=(origin#>>'{budget,root_id}')::uuid
+      join private.durable_jobs j on j.id=d.id and j.actor_id=actor and j.workspace_id=p_workspace
+      where base.id=p_source and j.state='succeeded' order by l.revision desc limit 16
+  loop
+    item:=private.route_source(p_workspace,actor,candidate);
+    if item is not null then
+      result:=result||jsonb_build_array(jsonb_build_object('id',candidate,'digest',item->>'digest',
+        'kind',item->>'kind','excerpt',item->>'excerpt'));
+      exit when jsonb_array_length(result)=3;
+    end if;
+  end loop;
+  return result;
+end
+$fn$;
+
 create or replace function public.review_route_graph(
   p_workspace uuid,p_root uuid,p_bind boolean default false,p_digest text default null
 ) returns jsonb language plpgsql security definer set search_path='' as $fn$
