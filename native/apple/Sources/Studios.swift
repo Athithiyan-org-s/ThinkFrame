@@ -49,6 +49,7 @@ struct Studios: View {
     @State private var prompt=""
     @State private var csv=""
     @State private var doi=""
+    @State private var useDataCite=false
     @State private var confirmCitation=false
     @State private var documents=false
     @State private var reply:StudioReply?
@@ -83,13 +84,17 @@ struct Studios: View {
                     if Bundle.main.object(forInfoDictionaryKey:"ThinkFrameORCID") as? String == "true" {
                         ResearcherWorks(api:api,workspace:workspace,doi:$doi).id(workspace).disabled(busy)
                     }
+                    Picker("Metadata provider",selection:$useDataCite) {
+                        Text("Crossref").tag(false)
+                        Text("DataCite").tag(true)
+                    }
                     TextField("Optional public DOI",text:$doi).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Text("Private document retrieval cannot be combined with Crossref. Only the DOI is sent externally.").font(.caption)
+                    Text("Private document retrieval cannot be combined with a public lookup. Only the DOI is sent externally.").font(.caption)
                 }
                 Button(doi.isEmpty ? "Run locally":"Review public lookup") {
                     if doi.isEmpty { Task { await run() } }
                     else { confirmCitation=true }
-                }.alert("Authorize one Crossref lookup?",isPresented:$confirmCitation){
+                }.alert(useDataCite ? "Authorize one DataCite lookup?" : "Authorize one Crossref lookup?",isPresented:$confirmCitation){
                     Button("Authorize"){ Task { await run() } }
                     Button("Cancel",role:.cancel){}
                 }message:{Text("Send "+doi+" for bibliographic metadata for this answer only.")}
@@ -162,7 +167,7 @@ struct Studios: View {
         busy=true;reply=nil;notice=""
         defer {busy=false}
         let selected=doi;doi=""
-        do { reply=try await api.studio(workspace:workspace,task:studio,prompt:prompt,documents:documents,csv:csv,doi:selected) }
+        do { reply=try await api.studio(workspace:workspace,task:studio,prompt:prompt,documents:documents,csv:csv,doi:selected,useDataCite:useDataCite) }
         catch { notice="Local studio unavailable. Check model, permissions and input size." }
     }
 

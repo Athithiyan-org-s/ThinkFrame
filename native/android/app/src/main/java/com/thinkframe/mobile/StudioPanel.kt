@@ -21,6 +21,7 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
     var studio by remember{mutableStateOf("research")}
     var menu by remember{mutableStateOf(false)}
     var prompt by remember{mutableStateOf("")}
+    var useDataCite by remember(workspace){mutableStateOf(false)}
     var doi by remember{mutableStateOf("")}
     var authorize by remember{mutableStateOf(false)}
     var csv by remember{mutableStateOf("")}
@@ -45,7 +46,7 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
                 if(action=="run"){
                     reply=null
                     val citation=doi;doi=""
-                    reply=api.studio(workspace,studio,prompt,docs,csv,citation)
+                    reply=api.studio(workspace,studio,prompt,docs,csv,citation,useDataCite)
                     return@launch
                 }
                 val fields=JSONObject().put("operation",action)
@@ -106,9 +107,13 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
                 if(BuildConfig.ORCID=="true")key(workspace){
                     ResearcherWorks(api,workspace,!busy){doi=it}
                 }
+                Row {
+                    FilterChip(!useDataCite,{useDataCite=false},{Text("Crossref")},enabled=!busy)
+                    FilterChip(useDataCite,{useDataCite=true},{Text("DataCite")},enabled=!busy)
+                }
                 OutlinedTextField(doi,{doi=it.trim()},enabled=!busy,label={Text("Optional public DOI")})
-                Text("Clear private document retrieval to use Crossref. Only the DOI is sent externally.")
-                if(authorize)AlertDialog(onDismissRequest={authorize=false},title={Text("Authorize one Crossref lookup?")},
+                Text("Clear private document retrieval to use a public lookup. Only the DOI is sent externally.")
+                if(authorize)AlertDialog(onDismissRequest={authorize=false},title={Text(if(useDataCite)"Authorize one DataCite lookup?" else "Authorize one Crossref lookup?")},
                     text={Text("Send "+doi+" for bibliographic metadata for this answer only.")},
                     confirmButton={TextButton({authorize=false;execute("run")}){Text("Authorize")}},
                     dismissButton={TextButton({authorize=false}){Text("Cancel")}})

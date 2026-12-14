@@ -933,19 +933,20 @@ actor NativeAPI {
         return preview.data
     }
 
-    func studio(workspace: UUID, task:String, prompt:String, documents:Bool, csv:String, doi:String="") async throws -> StudioReply {
+    func studio(workspace: UUID, task:String, prompt:String, documents:Bool, csv:String, doi:String="", useDataCite:Bool=false) async throws -> StudioReply {
+        let tool=useDataCite ? "datacite_record" : "crossref_work"
         var body:[String:Any] = ["workspace_id":workspace.uuidString.lowercased(),"task":task,"mode":"chat",
             "messages":[["role":"user","content":prompt]],"max_output_tokens":512,"use_documents":documents]
         if task == "data" { body["data_csv"] = csv }
         if !doi.isEmpty {
             guard task=="research",!documents else { throw APIError.denied }
-            body["grant"]=["agent":"answer","tool":"crossref_work","doi":doi,"consent":true] as [String:Any]
+            body["grant"]=["agent":"answer","tool":tool,"doi":doi,"consent":true] as [String:Any]
         }
         let data = try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/local/context-chat"),method:"POST",
                                      bearer:access(),body:body)
         let response = try JSONDecoder().decode(StudioReply.self,from:data)
         if !doi.isEmpty {
-            guard let activity=response.tool_activity,activity.agent=="answer",activity.tool=="crossref_work",
+            guard let activity=response.tool_activity,activity.agent=="answer",activity.tool==tool,
                   activity.data.doi==doi else { throw APIError.invalidResponse }
         } else if response.tool_activity != nil { throw APIError.invalidResponse }
         guard response.result.cost_status == "local_no_provider_charge", response.result.text.utf8.count<=12000,

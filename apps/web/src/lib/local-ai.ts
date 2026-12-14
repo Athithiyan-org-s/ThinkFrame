@@ -19,9 +19,9 @@ const repositoryGrant=z.object({
 }).strict();
 const doi=z.string().regex(/^10\.[0-9]{4,9}\/[A-Za-z0-9][A-Za-z0-9._():;-]{0,159}$/);
 const citationGrant=z.object({
-  agent:z.enum(['answer','analyze']),tool:z.literal('crossref_work'),consent:z.literal(true),doi,
+  agent:z.enum(['answer','analyze']),tool:z.enum(['crossref_work','datacite_record']),consent:z.literal(true),doi,
 }).strict();
-const observedGrant=answerGrant.extend({tool:z.enum(['sha256','text_stats','line_diff','github_public','crossref_work'])});
+const observedGrant=answerGrant.extend({tool:z.enum(['sha256','text_stats','line_diff','github_public','crossref_work','datacite_record'])});
 export const toolHistory=z.array(observedGrant.extend({
   id, actor_id:id, workspace_id:id, created_at:z.string(),
   state:z.enum(['requested','returned','rejected']),

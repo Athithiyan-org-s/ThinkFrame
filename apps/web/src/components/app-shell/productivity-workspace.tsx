@@ -19,6 +19,7 @@ const descriptions:Record<Task,string>={
 export default function ProductivityWorkspace({workspaceId,task,semantic,orcid}:{orcid?:boolean;workspaceId:string;task:Task;semantic:boolean}){
   const [agent,setAgent]=useState<ToolAgent>('answer');
   const [tool, setTool] = useState<AnswerTool | ''>('');
+  const [registry,setRegistry]=useState('Crossref');
   const [doi,setDoi]=useState('');
   const [prompt,setPrompt]=useState('');
   const [artifact,setArtifact]=useState('');
@@ -41,7 +42,7 @@ export default function ProductivityWorkspace({workspaceId,task,semantic,orcid}:
       if(tool||docs||memories||!['answer','analyze'].includes(agent)){
         setNotice('Choose Answer or Analyst and clear sandbox and saved context selections before requesting a citation.');return;
       }
-      if(!confirm('Authorize one public bibliographic lookup of '+lookup+' by the first '+agent+' role? Only this DOI goes to Crossref. Local collaborators may see its findings.'))return;
+      if(!confirm('Authorize one public bibliographic lookup of '+lookup+' by the first '+agent+' role? Only this DOI goes to '+registry+'. Local collaborators may see its findings.'))return;
     }
     const controller=new AbortController();abort.current=controller;
     setDoi('');setTool('');setBusy(true);setNotice('');setResult(null);
@@ -49,7 +50,7 @@ export default function ProductivityWorkspace({workspaceId,task,semantic,orcid}:
       const response=await fetch('/api/ai/local',{method:'POST',cache:'no-store',
         headers:{'Content-Type':'application/json'},signal:controller.signal,
         body:JSON.stringify({operation:'direct',workspace_id:workspaceId,mode:'chat',task,prompt,
-          ...(lookup ? {grant:{agent,tool:'crossref_work',doi:lookup,consent:true}} : tool ? {grant:{agent, tool}} : {}),
+          ...(lookup ? {grant:{agent,tool:registry==='DataCite'?'datacite_record':'crossref_work',doi:lookup,consent:true}} : tool ? {grant:{agent, tool}} : {}),
           max_output:512,use_documents:task!=='data'&&docs,use_memories:task!=='data'&&memories,
           ...(task==='data'?{data_csv:csv}:{})})});
       if(!response.ok)throw Error();
@@ -79,9 +80,12 @@ export default function ProductivityWorkspace({workspaceId,task,semantic,orcid}:
       {task==='research'&&<fieldset disabled={busy}>
         <legend>Optional public citation</legend>
         {orcid&&<ResearcherPanel workspaceId={workspaceId} select={setDoi}/>}
-        <label>Crossref DOI<input type="text" value={doi} maxLength={173} placeholder="10.1234/example"
+        <label>Metadata provider<select value={registry} onChange={event=>setRegistry(event.target.value)}>
+          <option>Crossref</option><option>DataCite</option>
+        </select></label>
+        <label>Public DOI<input type="text" value={doi} maxLength={173} placeholder="10.1234/example"
           onChange={e=>setDoi(e.target.value)} /></label>
-        <p>Requires operator activation. Use a public DOI only. Choose Answer or Analyst below, leave sandbox access off and clear private context. Crossref provides metadata, not full text.</p>
+        <p>Requires operator activation. Use a public DOI only. Choose Answer or Analyst below, leave sandbox access off and clear private context. Each provider returns bibliographic metadata only. Unavailable records do not trigger another provider.</p>
       </fieldset>}
       <AnswerGrant workspaceId={workspaceId} agent={agent} setAgent={setAgent} tool={tool} setTool={setTool} busy={busy} />
       <button className="button-primary" disabled={busy||!prompt.trim()||(task==='data'&&!csv.trim())}>{busy?'Running…':'Run local task'}</button>

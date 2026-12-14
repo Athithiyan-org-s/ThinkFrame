@@ -1194,13 +1194,29 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             fields+=area('CSV with headers (up to 250 rows, 12 columns, 16 KiB)','data_csv',16384)
         elif enabled('PYTHON_SEMANTIC_KNOWLEDGE_ENABLED') and not offline_available():
             fields+='<fieldset><legend>Optional local context</legend><label><input type="checkbox" name="documents" value="yes">Retrieve visible documents</label><label><input type="checkbox" name="memories" value="yes">Use visible saved memories</label></fieldset>'
-        return ui(request,task_titles[task],'<p>Local-only task; no web browsing, code execution, automatic publishing or stored chat history.</p>'+action(request,workspace_path(workspace_id,'tasks/'+task),fields,'Run local task'),row=row)
+        if task=="research":
+            fields+=('<fieldset><legend>Optional public citation</legend>'
+                +select("Metadata provider","registry",("Disabled","Crossref","DataCite"))
+                +'<label>Public DOI<input name="doi" maxlength="173"></label>'
+                '<label><input type="checkbox" name="lookup" value="yes">Authorize the answer agent to send only this DOI once to the selected provider. Local collaborators may read the metadata.</label>'
+                '<p>Requires operator activation. Clear private document and memory selections for public lookups.</p></fieldset>')
+        return ui(request,task_titles[task],'<p>Local model. No code execution, automatic publishing or stored chat history.</p>' +action(request,workspace_path(workspace_id,'tasks/'+task),fields,'Run local task'),row=row)
 
     @app.post('/app/workspaces/{workspace_id}/tasks/{task}')
     async def productivity_submit(request: Request,workspace_id: UUID,task: str):
         if task not in task_titles or not enabled('THINKFRAME_LOCAL_INFERENCE_ENABLED'):
             raise HTTPException(404,'Task unavailable')
         values=await read_form(request,max_bytes=96*1024)
+        grant=None
+        if task=="research":
+            provider=choice(values.pop("registry","Disabled"),("Disabled","Crossref","DataCite"))
+            doi=values.pop("doi","").strip()
+            lookup=values.pop("lookup",None)
+            if provider!="Disabled" or doi or lookup is not None:
+                if (not doi or lookup!="yes" or provider=="Disabled" or "documents" in values or "memories" in values):
+                    invalid()
+                grant={"tool":"datacite_record" if provider=="DataCite" else "crossref_work",
+                       "agent":"answer","doi":text(doi,173),"consent":True}
         required={'prompt','max_tokens'}|({'data_csv'} if task=='data' else set())
         if not required<=set(values) or set(values)-required-({'documents','memories'} if task!='data' else set()):
             invalid()
@@ -1216,6 +1232,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
               'max_output':maximum,'use_documents':'documents' in context,'use_memories':'memories' in context}
         if task=='data':
             body['data_csv']=text(values['data_csv'],16384)
+        if grant:
+            body["grant"]=grant
         reply=record(await invoke(session,'POST','/internal/local/command',body))
         result=record(reply.get('result'))
         if (result.get('model')!='thinkframe-local' or result.get('cost_status')!='local_no_provider_charge'
@@ -1223,6 +1241,18 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 or type(result.get('completion_tokens')) is not int or not 1<=result['completion_tokens']<=maximum):
             bad_core()
         content=''
+        if grant:
+            activity=record(reply.get("tool_activity"))
+            info=record(activity.get("data"))
+            if (activity.get("agent")!="answer" or activity.get("tool")!=grant["tool"]
+                    or info.get("doi")!=grant["doi"] or not isinstance(info.get("title"),str)
+                    or not re.fullmatch(r"[a-f0-9]{64}",str(info.get("snapshot","")))):
+                bad_core()
+            content+="<h2>"+e(provider)+" record</h2><p>"+e(info["title"])+"</p><p>"
+            content+=" · ".join(e(info[k]) for k in ("authors","publisher","year","doi") if k in info)+"</p>"
+            content+="<details><summary>Metadata digest</summary><code>"+e(info["snapshot"])+"</code></details>"
+        elif reply.get("tool_activity") is not None:
+            bad_core()
         if task=='data':
             profile=record(reply.get('data_profile'))
             if type(profile.get('rows')) is not int or not 1<=profile['rows']<=250:

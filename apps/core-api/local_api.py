@@ -85,7 +85,7 @@ class JournalEntry(BaseModel):
     workspace_id: UUID
     created_at: datetime
     agent: Literal["answer","analyze","compose","outline","critique"]
-    tool: Literal["text_stats","sha256","line_diff","github_public","crossref_work"]
+    tool: Literal["text_stats","sha256","line_diff","github_public","crossref_work","datacite_record"]
     state: Literal["requested","returned","rejected"]
 
 
@@ -101,7 +101,7 @@ async def journal(upstream, headers, workspace, actor, event=None):
 class ToolActivity(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     agent: Literal["answer","analyze","compose","outline","critique"]
-    tool: Literal["text_stats","sha256","line_diff","github_public","crossref_work"]
+    tool: Literal["text_stats","sha256","line_diff","github_public","crossref_work","datacite_record"]
     invocation_id: UUID
     data: dict[str, int | str]
 
