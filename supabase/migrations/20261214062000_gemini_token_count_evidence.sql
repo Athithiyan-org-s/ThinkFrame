@@ -86,7 +86,7 @@ begin
   if status='exact' then
     if coalesce(p_evidence->>'response_digest','') !~ '^[a-f0-9]{64}$'
       or jsonb_typeof(p_evidence->'counted_tokens') is distinct from 'number'
-      or coalesce(p_evidence->>'counted_tokens','') !~ '^[0-9]{1,15}$'
+      or coalesce(p_evidence->>'counted_tokens','') !~ '^[0-9]{1,16}
       or p_evidence->'unavailable_reason' is distinct from 'null'
       or p_evidence->'coverage' is distinct from '["contents","systemInstruction"]'::jsonb then
       raise exception 'Incomplete exact provider count' using errcode='22023';
@@ -117,8 +117,7 @@ begin
     for update;
   select * into strict r from private.gemini_chat_runs where id=p_id;
   if q.execution_state<>'claimed' or q.claimed_until is null or q.claimed_until<=now_at
-    or q.reserved_until<=now_at or q.provider_id is distinct from 'gemini'
-    or q.model_id not like 'models/%'
+    or q.reserved_until<=now_at or q.model_id not like 'models/%'
     or (q.workspace_id,q.user_id,q.credential_id,q.model_id)
        is distinct from (j.workspace_id,j.actor_id,a.credential_id,r.model_id)
     or (r.account_id,r.credential_id,r.model_id)
@@ -136,11 +135,96 @@ begin
   end if;
   root_id:=coalesce(r.objective_root_id,p_id);
   manifest:=private.hosted_objective_payload(r.prompt);
-  node:=coalesce(r.objective_node,manifest->>'node');
-  if (p_evidence->>'root_id') is distinct from root_id::text
-    or (p_evidence->>'node') is distinct from node then
-    raise exception 'Provider count objective binding changed' using errcode='42501';
+  node:=coalesce(r.objective_node,manifest->>'node','chat');
+
+  evidence:=p_evidence || jsonb_build_object(
+    'request_id',p_id,'account_id',a.id,'credential_id',a.credential_id,
+    'workspace_id',j.workspace_id,'actor_id',j.actor_id,'root_id',root_id,
+    'node',node,'reservation_id',q.request_id,
+    'credential_revision',a.credential_verified_at,
+    'model_revision',(select verified_at from public.ai_model_free_evidence where id=q.evidence_id),
+    'counted_tokens',exact_count
+  );
+  evidence_digest:=encode(sha256(convert_to(evidence::text,'UTF8')),'hex');
+  if q.provider_token_count_status<>'not_attempted' then
+    if q.provider_token_count_evidence_digest=evidence_digest
+      and q.provider_token_count_evidence=evidence then
+      return jsonb_build_object('state','already_recorded','evidence_digest',evidence_digest,
+        'status',q.provider_token_count_status);
+    end if;
+    raise exception 'Provider count evidence already bound to another payload' using errcode='23505';
   end if;
+  update public.ai_free_quota_reservations set
+    provider_token_count_status=status,
+    provider_token_count_evidence=evidence,
+    provider_token_count_evidence_digest=evidence_digest,
+    provider_token_count_recorded_at=now_at
+    where request_id=p_id and execution_state='claimed'
+      and provider_token_count_status='not_attempted';
+  if not found then raise exception 'Provider count evidence fence changed' using errcode='40001'; end if;
+  return jsonb_build_object('state','recorded','evidence_digest',evidence_digest,'status',status);
+end
+$$;
+
+revoke all on function private.guard_provider_token_count_immutability()
+  from public,anon,authenticated,service_role;
+revoke all on function public.record_gemini_token_count_evidence(uuid,uuid,bigint,jsonb)
+  from public,anon,authenticated,service_role;
+grant execute on function public.record_gemini_token_count_evidence(uuid,uuid,bigint,jsonb)
+  to service_role;
+
+commit;
+
+      or (p_evidence->>'counted_tokens')::bigint>9007199254740991
+      or p_evidence->'unavailable_reason' is distinct from 'null'
+      or p_evidence->'coverage' is distinct from '["contents","systemInstruction"]'::jsonb then
+      raise exception 'Incomplete exact provider count' using errcode='22023';
+    end if;
+    exact_count:=(p_evidence->>'counted_tokens')::bigint;
+  else
+    if p_evidence->'response_digest' is distinct from 'null'
+      or p_evidence->'counted_tokens' is distinct from 'null'
+      or coalesce(p_evidence->>'unavailable_reason','') not in
+        ('unsupported_or_unavailable','provider_shape_unsupported') then
+      raise exception 'Invalid unavailable provider count' using errcode='22023';
+    end if;
+    exact_count:=null;
+  end if;
+  if (p_evidence->>'counted_at')::timestamptz>now_at
+    or (p_evidence->>'counted_at')::timestamptz<now_at-interval '2 minutes' then
+    raise exception 'Stale provider token-count evidence' using errcode='22023';
+  end if;
+
+  select * into strict a from public.ai_free_accounts where id=(
+    select account_id from public.ai_free_quota_reservations where request_id=p_id
+  ) for update;
+  select * into strict q from public.ai_free_quota_reservations where request_id=p_id for update;
+  select * into strict j from private.durable_jobs
+    where id=p_id and worker_id=p_worker and fence=p_fence and kind='gemini_chat'
+      and state='running' and lease_until>now_at and deadline>now_at
+      and cancel_requested_at is null and effect_started_at is null
+    for update;
+  select * into strict r from private.gemini_chat_runs where id=p_id;
+  if q.execution_state<>'claimed' or q.claimed_until is null or q.claimed_until<=now_at
+    or q.reserved_until<=now_at or q.model_id not like 'models/%'
+    or (q.workspace_id,q.user_id,q.credential_id,q.model_id)
+       is distinct from (j.workspace_id,j.actor_id,a.credential_id,r.model_id)
+    or (r.account_id,r.credential_id,r.model_id)
+       is distinct from (a.id,a.credential_id,q.model_id)
+    or a.provider_id is distinct from 'gemini'
+    or a.credential_verified_at is null
+    or (p_evidence->>'credential_revision')::timestamptz is distinct from a.credential_verified_at then
+    raise exception 'Provider count reservation binding changed' using errcode='42501';
+  end if;
+  if coalesce(p_evidence->>'model_id','') is distinct from q.model_id
+    or (p_evidence->>'model_revision')::timestamptz is distinct from (
+      select verified_at from public.ai_model_free_evidence where id=q.evidence_id
+    ) then
+    raise exception 'Provider count model revision changed' using errcode='42501';
+  end if;
+  root_id:=coalesce(r.objective_root_id,p_id);
+  manifest:=private.hosted_objective_payload(r.prompt);
+  node:=coalesce(r.objective_node,manifest->>'node','chat');
 
   evidence:=p_evidence || jsonb_build_object(
     'request_id',p_id,'account_id',a.id,'credential_id',a.credential_id,
