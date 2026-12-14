@@ -54,7 +54,7 @@ def graph_prompt(task, allow_cloud):
     policy="local, gemini" if allow_cloud else "local"
     return ("THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: "+policy+".\n"
         "Decompose the objective into at most three useful text tasks and one final local synthesis. "
-        "Choose either a sequential chain (each task may depend on one earlier task) or independent parallel branches; do not mix these shapes. "
+        "Build a topologically ordered dependency graph: each task may be independent or depend on one earlier task; combine parallel branches and sequential chains when useful. "
         "Each objective must be self-contained, at most 400 UTF-8 bytes. "
         "Return only JSON, no markdown: {\"version\":1,\"tasks\":["
         "{\"id\":\"a\",\"action\":\"local\",\"after\":[],\"objective\":\"specific task\",\"max_output\":128},"
