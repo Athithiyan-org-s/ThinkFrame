@@ -1,0 +1,124 @@
+import SwiftUI
+
+private struct RouteReport: Decodable {
+    struct Candidate: Decodable {
+        let model, provider, state, reason: String
+        let decision, prompt, destination, health: String?
+        let context, slots, remaining, input_bound, max_output: Int?
+        let deployment: Deployment?
+        struct Deployment: Decodable {
+            let device_identity, revision, artifact_digest, engine: String
+        }
+    }
+    struct Capability: Decodable { let name, state, reason: String }
+    struct Entry: Decodable, Identifiable {
+        let id: UUID
+        let model, state, created_at: String
+        let source_id: UUID?
+    }
+    let workspace_id, actor_id, id: UUID
+    let decision, state, strategy, reason: String?
+    let routes: [Candidate]?
+    let capabilities: [Capability]?
+    let history: [Entry]?
+}
+
+struct ObjectiveRouting: View {
+    let api: NativeAPI
+    let workspace: UUID
+    @State private var objective = ""
+    @State private var source = ""
+    @State private var preference = "local"
+    @State private var ceiling = ""
+    @State private var output = 256
+    @State private var seconds = 300
+    @State private var busy = false
+    @State private var report: RouteReport?
+    @State private var notice = ""
+
+    var body: some View {
+        Form {
+            if let snapshot = report {
+                Button("Change objective or route") { report = nil; notice = "" }
+                if let strategy = snapshot.strategy { Text(strategy + " · " + (snapshot.reason ?? "")) }
+                ForEach(Array((snapshot.routes ?? []).enumerated()), id: \.offset) { _, route in
+                    Section(route.model) {
+                        Text(route.state + " · " + route.reason)
+                        if let deployment = route.deployment {
+                            Text([deployment.engine, deployment.revision, deployment.device_identity,
+                                  deployment.artifact_digest, route.health ?? ""].joined(separator: " · "))
+                        }
+                        if let n = route.context { Text("Context \(n) · Output \(route.max_output ?? output)") }
+                        if let n = route.slots { Text("Configured slots \(n)") }
+                        if let n = route.remaining { Text("Remaining requests \(n)") }
+                        if let digest = route.decision, let prompt = route.prompt {
+                            Text(route.destination ?? "")
+                            Text(prompt).textSelection(.enabled)
+                            Button(route.provider == "gemini" ? "Authorize this transfer to Gemini" : "Confirm local execution") {
+                                Task { await send("submit", digest) }
+                            }
+                        }
+                    }
+                }
+                Section("Capabilities") {
+                    ForEach(snapshot.capabilities ?? [], id: \.name) { Text($0.name + " · " + $0.state + " · " + $0.reason) }
+                }
+                Section("Recent decisions") {
+                    ForEach(snapshot.history ?? []) { entry in
+                        Text(entry.model + " · " + entry.state + " · " + entry.created_at)
+                        Text(entry.id.uuidString).textSelection(.enabled)
+                        if entry.state == "succeeded" && entry.source_id == nil {
+                            Button("Select source for a new preview") {
+                                source = entry.id.uuidString.lowercased(); report = nil; objective = ""
+                            }
+                        }
+                    }
+                }
+            } else {
+                TextField("Objective", text: $objective)
+                TextField("Optional completed source ID", text: $source)
+                Picker("Route policy", selection: $preference) {
+                    Text("Local only").tag("local")
+                    Text("Both, prefer local").tag("auto")
+                    Text("Both, prefer Gemini").tag("gemini")
+                    Text("Gemini only").tag("hosted")
+                }
+                Stepper("Output tokens \(output)", value: $output, in: 1...512)
+                Stepper("Deadline \(seconds) seconds", value: $seconds, in: 30...300, step: 5)
+                TextField("Optional hosted total tokens", text: $ceiling)
+                Button("Preview exact request") { Task { await send("preview") } }.disabled(objective.isEmpty)
+            }
+            Button("Refresh history and capabilities") { Task { await send("history") } }
+            Text(notice)
+        }.disabled(busy).navigationTitle("Objective routing")
+    }
+
+    @MainActor private func send(_ operation: String, _ digest: String? = nil) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        let previous = report
+        report = nil
+        do {
+            let actor = try await api.approvalIdentity()
+            let id = digest == nil ? UUID() : previous?.id
+            guard let id, digest == nil || previous?.actor_id == actor else { throw APIError.denied }
+            var body: [String:Any] = ["operation":operation,"id":id.uuidString.lowercased(),
+               "objective":objective,"preference":preference == "hosted" ? "gemini" : preference,
+               "seconds":seconds,"max_output":output]
+            if !source.isEmpty && operation != "history" { body["source_id"] = source }
+            if !ceiling.isEmpty {
+                guard let parsed = Int(ceiling) else { throw APIError.invalidResponse }
+                body["aggregate_total_limit"] = parsed
+            }
+            if let digest { body["decision"] = digest; body["consent"] = true }
+            let channel = preference == "hosted" ? "hostedRoutes" : (preference == "local" && source.isEmpty ? "localRoutes" : "routes")
+            let data = try await api.templateCommand(workspace, actor, channel, body)
+            let result = try JSONDecoder().decode(RouteReport.self, from:data)
+            guard result.id == id, result.actor_id == actor, result.workspace_id == workspace,
+                  result.decision == digest else { throw APIError.invalidResponse }
+            if digest == nil { report = result; notice = "" }
+            else { notice = id.uuidString + " · " + (result.state ?? "") + ". See run history for activity and cancellation." }
+        } catch { notice = "Route unavailable or changed. Check history before resubmitting." }
+    }
+}

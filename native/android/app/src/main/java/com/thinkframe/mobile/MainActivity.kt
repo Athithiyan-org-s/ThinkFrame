@@ -47,6 +47,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
     var savedRuns by remember { mutableStateOf(false) }
     var gemini by remember { mutableStateOf(false) }
     var approvals by remember { mutableStateOf(false) }
+    var routing by remember { mutableStateOf(false) }
     var media by remember { mutableStateOf(false) }
     var admin by remember { mutableStateOf(false) }
     var templates by remember { mutableStateOf(false) }
@@ -122,6 +123,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             }
         } else if (draftOpen) {
             DraftPanel(api,checkNotNull(selected),{value->prompt=value;answer="";draftOpen=false}) { draftOpen=false }
+        } else if (routing) {
+            ObjectiveRouting(api,checkNotNull(selected).id){routing=false}
         } else if (media) {
             PrivateMedia(api,checkNotNull(selected).id){media=false}
         } else if (admin) {
@@ -147,6 +150,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             Text("Role: ${workspace.role}")
             OutlinedButton({ selected = null; prompt = ""; answer = "" }, enabled = !busy) { Text("Back to workspaces") }
             if(workspace.role in setOf("owner","admin")) OutlinedButton({admin=true},enabled=!busy){Text("Usage and limits")}
+            if(workspace.role!="viewer") OutlinedButton({routing=true},enabled=!busy){Text("Objective routing")}
             if(workspace.role!="viewer") OutlinedButton({media=true},enabled=!busy){Text("Private media")}
             if(workspace.role!="viewer") OutlinedButton({templates=true},enabled=!busy){Text("Agents and workflows")}
             if(workspace.role!="viewer") OutlinedButton({studios=true},enabled=!busy){Text("Productivity studios")}

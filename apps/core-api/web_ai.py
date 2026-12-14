@@ -1478,7 +1478,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if enabled('THINKFRAME_LOCAL_INFERENCE_ENABLED'):
             content = '<p>Uses the configured local model only. Nothing is sent to a hosted provider by this operation.</p>'
             if row['role'] != 'viewer':
-                content += direct_local_form(request,workspace_id)
+                content += route_controls(request,workspace_id)+direct_local_form(request,workspace_id)
                 if invoke_local_stream is not None and not offline_available():
                     path=workspace_path(workspace_id,'local-ai/stream')
                     content += '<section data-local-token-stream="'+e(str(workspace_id))+'"><h2>Live local chat</h2><p>Direct text-only generation; not saved. Cancel ends the connection, and incomplete output is discarded.</p>'
@@ -1628,6 +1628,75 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     def gemini_chat_enabled():
         return enabled('THINKFRAME_GEMINI_CHAT_ENABLED') and enabled('PYTHON_GEMINI_BYOK_ENABLED') and not enabled('PYTHON_OFFLINE_EXECUTION_ENABLED')
 
+    def route_controls(request,workspace):
+        path=workspace_path(workspace,'intelligence')
+        fields=(hidden('id',str(uuid4()))+area('Objective','objective',2400)
+            +'<label>Routing preference<select name="preference"><option value="local">Local only</option>'
+             '<option value="auto">Consider both, prefer local</option><option value="gemini">Prefer Gemini</option></select></label>'
+             '<label>Optional completed source ID<input name="source_id" maxlength="36"></label>'
+             '<label>Hosted total token ceiling<input name="total" type="number" min="2" max="4001280"></label>'
+            +input_box('Output tokens','maximum',256,kind='number',min_value=1,max_value=512)
+            +input_box('Deadline in seconds','seconds',300,kind='number',min_value=30,max_value=300))
+        return ('<details><summary>Choose an execution route</summary>'+action(request,path,fields,'Preview routes')
+            +action(request,path,hidden('history','yes'),'Read decisions and capabilities')+'</details>')
+
+    @app.post('/app/workspaces/{workspace_id}/intelligence')
+    async def routing_page(request:Request,workspace_id:UUID):
+        session,row=await access(request,workspace_id)
+        local=enabled('THINKFRAME_LOCAL_INFERENCE_ENABLED') and enabled('THINKFRAME_LOCAL_DURABLE_ENABLED')
+        hosted=gemini_chat_enabled()
+        if not (local or hosted) or row['role']=='viewer':
+            raise HTTPException(403,'Routes unavailable')
+        endpoint='/v1/'+('intelligence' if local and hosted else 'gemini' if hosted else 'local')+'/routes'
+        values=await read_form(request,max_bytes=32768)
+        workspace=str(workspace_id)
+        path=workspace_path(workspace,'intelligence')
+        if 'history' in values:
+            exact(values,'history')
+            body={'id':str(uuid4()),'operation':'history'}
+        elif 'decision' in values:
+            exact(values,'decision','payload','confirm')
+            if values['confirm']!='yes':
+                invalid()
+            try:
+                body=json.loads(values['payload'])
+            except (ValueError,RecursionError):
+                invalid()
+            if not isinstance(body,dict) or body.get('operation')!='preview':
+                invalid()
+            body.update(operation='submit',decision=values['decision'],consent=True)
+        else:
+            exact(values,'id','objective','source_id','total','seconds','maximum','preference')
+            try:
+                body={'id':uid(values['id']),'objective':values['objective'],'preference':values['preference'],
+                      'source_id':uid(values['source_id']) if values['source_id'] else None,
+                      'max_output':int(values['maximum']),'seconds':int(values['seconds']),
+                      'aggregate_total_limit':int(values['total']) if values['total'] else None,'operation':'preview'}
+            except ValueError:
+                invalid()
+        body['workspace_id']=workspace
+        result=bound(await invoke(session,'POST',endpoint,body),workspace,uid(body['id']))
+        content=route_controls(request,workspace)
+        if body['operation']=='submit':
+            if result.get('decision')!=body['decision']:
+                bad_core()
+            destination='local-runs/'+body['id'] if result['kind']=='local_chat' else 'gemini-chat'
+            content+='<p>'+e(result['state'])+' · '+e(body['id'])+'</p>'+link(workspace_path(workspace,destination),'Activity and cancellation')
+        else:
+            if result.get('strategy'):
+                content+='<h2>'+e(result['strategy'])+'</h2><p>'+e(result['reason'])+'</p>'
+            for option in rows(result.get('routes',[]),64):
+                content+='<h3>'+e(option['model'])+' · '+e(option['state'])+'</h3><p>'+e(option['reason'])+'</p>'
+                content+='<pre>'+e(json.dumps({k:v for k,v in option.items() if k not in ('prompt','decision','binding')},indent=2))+'</pre>'
+                if option.get('decision'):
+                    content+='<pre>'+e(option['prompt'])+'</pre>'+action(request,path,hidden('payload',json.dumps(body))
+                        +hidden('decision',option['decision'])+confirm('Authorize exactly this request and destination'),
+                        'Send to Gemini' if option['provider']=='gemini' else 'Run locally')
+            content+='<h2>Specialized services</h2>'+listing([e(x['name']+' · '+x['state']+' · '+x['reason']) for x in rows(result['capabilities'])])
+            content+='<h2>Recent decisions</h2>'+listing([e(x['model']+' · '+x['id']+' · '+x['state']+' · '+x['created_at'])
+                for x in rows(result['history'])])
+        return ui(request,'Objective routing',content,row=row)
+
     def gemini_context_enabled():
         return gemini_chat_enabled() and enabled('THINKFRAME_GEMINI_CONTEXT_ENABLED')
 
@@ -1775,6 +1844,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         content='<p>Uses only your explicitly authorized Gemini connection and configured model. Replies are withheld until independent zero-cost evidence is recorded. No paid fallback or automatic retry.</p>'
         content+='<p>'+link(workspace_path(workspace,'gemini-capacity'),'Read hosted dispatch policy')+'</p>'
         if row['role']!='viewer':
+            content+=route_controls(request,workspace)
             content+='<p>Objectives up to 2,400 bytes may begin with a planning call. You approve each subsequent request individually.</p>'
             content+=action(request,path,hidden('id',str(uuid4()))+importer(workspace_id)+area('Prompt','prompt',4000)
                 +input_box('Maximum output tokens','max_output',256,kind='number',min_value=1,max_value=512)

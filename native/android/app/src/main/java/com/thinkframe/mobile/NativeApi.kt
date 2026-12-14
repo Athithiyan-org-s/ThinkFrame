@@ -1252,6 +1252,9 @@ class NativeApi(context: Context) {
             val bearer=access()
             require(JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),bearer=bearer,key=publicKey())).getString("id")==actor)
             val path=when(kind){
+                "routes"->"/v1/intelligence/routes"
+                "localRoutes"->"/v1/local/routes"
+                "hostedRoutes"->"/v1/gemini/routes"
                 "library"->"/v1/library"
                 "agent"->"/v1/local/runs"
                 "workflow"->"/v1/workflows"

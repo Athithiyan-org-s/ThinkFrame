@@ -1,0 +1,75 @@
+'use client';
+
+import { useState } from 'react';
+
+type Item = { provider:string; model:string; state:string; reason:string; destination?:string;
+  deployment?:unknown; health?:string; context?:number; remaining?:number; slots?:number; profile?:unknown;
+  prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string };
+type Report = { routes?:Item[]; strategy?:string; reason?:string; recommended?:string;
+  capabilities:{name:string; state:string; reason:string}[];
+  history:{id:string; model:string; kind:string; state:string; source_id?:string; created_at:string}[] };
+type Input = {workspace_id:string; id:string; preference:string; objective:string; source_id?:string;
+  max_output:number; seconds:number; aggregate_total_limit?:number};
+
+export default function RouteChooser({workspace}:{workspace:string}) {
+  const [input,setInput]=useState<Input>();
+  const [report,setReport]=useState<Report>();
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState('');
+  async function send(payload:Input, operation:string, decision?:string) {
+    setBusy(true);
+    setStatus('Contacting workspace…');
+    setReport(undefined);
+    try {
+      const response=await fetch('/api/ai/routes',{method:'POST',cache:'no-store',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,operation,decision,consent:!!decision})});
+      if (!response.ok) throw Error();
+      const value=await response.json();
+      if (decision) {
+        setStatus('Request '+value.id+' · '+value.state+'. Open the corresponding run history for activity, cancellation and results.');
+      } else {
+        setInput(payload);
+        setReport(value);
+        setStatus(value.strategy ? 'Proposed strategy · '+value.strategy+' · '+value.reason : 'Current workspace history');
+      }
+    } catch {
+      setStatus('Route unavailable or changed. Read history before submitting another request.');
+    } finally { setBusy(false); }
+  }
+  return <details id="routes"><summary>Choose an execution route</summary>
+    <p>Previewing uses workspace services only. A transfer includes the displayed excerpt from one completed standalone request. Each subsequent request needs separate approval.</p>
+    <form onChange={()=>{setReport(undefined);setStatus('');}} onSubmit={event=>{
+      event.preventDefault();
+      const data=new FormData(event.currentTarget);
+      void send({workspace_id:workspace,id:crypto.randomUUID(),objective:String(data.get('objective')),
+        preference:String(data.get('preference')),max_output:Number(data.get('output')),seconds:Number(data.get('seconds')),
+        source_id:String(data.get('source')).trim()||undefined,aggregate_total_limit:Number(data.get('total'))||undefined},'preview');
+    }}>
+      <fieldset disabled={busy}><legend>Objective and limits</legend>
+        <label>Objective<textarea name="objective" required maxLength={2400}/></label>
+        <label>Destination<select name="preference"><option value="local">Local only</option>
+          <option value="auto">Consider both, prefer local</option><option value="gemini">Consider both, prefer Gemini</option></select></label>
+        <label>Optional source run ID<input name="source" maxLength={36}/></label>
+        <label>Output tokens<input name="output" type="number" min={1} max={512} defaultValue={256} required/></label>
+        <label>Hosted total token ceiling<input name="total" type="number" min={2} max={4001280}/></label>
+        <label>Queue and execution deadline in seconds<input name="seconds" type="number" min={30} max={300} defaultValue={300} required/></label>
+        <button>Preview routes</button>
+        <button type="button" onClick={()=>void send({workspace_id:workspace,id:crypto.randomUUID(),objective:'',preference:'local',max_output:256,seconds:300},'history')}>Refresh history and capabilities</button>
+      </fieldset>
+    </form>
+    <p role="status">{status}</p>
+    {report?.routes?.map((item,i)=><article key={i}>
+      <h3 style={{overflowWrap:'anywhere'}}>{item.provider} · {item.model}</h3>
+      <p>{item.state} · {item.reason} {item.decision && item.decision===report.recommended && '· Recommended'}</p>
+      <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify({destination:item.destination,profile:item.profile,
+        deployment:item.deployment,health:item.health,slots:item.slots,context:item.context,output:item.max_output,
+        remaining:item.remaining,inputBound:item.input_bound,evidenceExpires:item.expires},null,2)}</pre>
+      {item.decision && input && <><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{item.prompt}</pre>
+        <button type="button" disabled={busy} onClick={()=>void send(input,'submit',item.decision)}>
+          {item.provider==='gemini'?'Authorize this exact transfer to Gemini':'Run this objective locally'}</button></>}
+    </article>)}
+    {report && <><h3>Specialized services</h3><ul>{report.capabilities.map(c=><li key={c.name}>{c.name} · {c.state} · {c.reason}</li>)}</ul>
+      <h3>Recent decisions</h3>{!report.history.length && <p>No retained decisions.</p>}
+      <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id}</li>)}</ol></>}
+  </details>;
+}
