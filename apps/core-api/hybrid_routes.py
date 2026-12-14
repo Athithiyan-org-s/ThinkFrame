@@ -58,14 +58,13 @@ def media_capabilities(workspace, local, capacity):
     neural = ready_deployments(workspace,capacity) if storage else []
     for family,mime in MIME.items():
         matches=[r for r in neural if r.family==family]
-        features.extend((family+" · "+r.model+" "+r.revision+" on "+r.device,"text",mime,True) for r in matches)
+        features.extend((family+" · "+r.model+" "+r.revision+" on "+r.device,"private image or MP4 frames" if family=="blip-vqa" else "text",mime,True) for r in matches)
         if not matches:
-            features.append((family,"text",mime,False))
+            features.append((family,"private image or MP4 frames" if family=="blip-vqa" else "text",mime,False))
     return [dict(name=name, input=i, output=o, state="configured" if ready else "unavailable",
                  reason="Separate job and permission required" if ready else "Required local service disabled")
             for name, i, o, ready in features] + [
-        dict(name="Gemini media", state="blocked", reason="No authorized modality and independent free receipt contract"),
-        dict(name="Local image and video understanding", state="unavailable", reason="No approved vision runtime")]
+        dict(name="Gemini media", state="blocked", reason="No authorized modality and independent free receipt contract")]
 
 
 def objective(body, source):

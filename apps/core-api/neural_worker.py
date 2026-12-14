@@ -4,6 +4,7 @@ import base64
 from hashlib import sha256
 import json
 import signal
+import re
 from uuid import uuid4
 
 import httpx
@@ -72,24 +73,50 @@ async def generate(payload):
             writer.close()
 
 
-def handler(rpc,worker):
+async def vision_input(client, job, source):
+    path=source["path"]
+    if not re.fullmatch(str(job.workspace_id)+"/"+str(job.actor_id)+r"/[0-9a-f-]{36}\.(png|jpg|webp|bmp|mp4)",path):
+        raise JobFailure("MEDIA_SCOPE_CHANGED")
+    data=bytearray()
+    async with asyncio.timeout(15),client.stream("GET","/storage/v1/object/authenticated/thinkframe-media/"+path,
+            headers={"Accept-Encoding":"identity","Cache-Control":"no-cache"}) as response:
+        if (response.status_code!=200 or response.headers.get("content-type","").split(";")[0]!=source["mime"]
+                or response.headers.get("content-encoding","identity")!="identity"):
+            raise JobFailure("MEDIA_SOURCE_UNAVAILABLE")
+        async for chunk in response.aiter_raw():
+            if len(data)+len(chunk)>4194304:
+                raise JobFailure("MEDIA_FILE_LIMIT")
+            data.extend(chunk)
+    if len(data)!=source["size"]:
+        raise JobFailure("MEDIA_SCOPE_CHANGED")
+    return {"token":source["token"],"mime":source["mime"],"sha256":sha256(data).hexdigest(),
+            "data":base64.b64encode(data).decode("ascii")}
+
+
+def handler(rpc,worker,client):
     async def run(job):
         binding=Store.binding(job,worker)
         async def current():
             source=json.loads(await rpc("neural_context",binding))
             if not source or source.pop("actor_id")!=str(job.actor_id):
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
+            media=source.pop("source",None)
+            source["source"]=media["token"] if media else None
             cmd=NeuralCommand(operation="neural_media",action="submit",consent=True,**source)
             if cmd.id!=job.id or cmd.workspace_id!=job.workspace_id or cmd.route not in registry():
                 raise JobFailure("MODEL_SCOPE_CHANGED")
-            return cmd
+            return cmd,media
         try:
-            cmd=await current()
-            payload=cmd.model_dump_json(include={"prompt","seed","route"}).encode()
-            raw=await generate(payload)
-            if cmd!=await current():
+            cmd,media=await current()
+            payload=cmd.model_dump(include={"prompt","seed","route"})
+            if media:
+                payload["vision"]=await vision_input(client,job,media)
+                if (cmd,media)!=await current():
+                    raise JobFailure("MEDIA_SCOPE_CHANGED")
+            raw=await generate(json.dumps(payload,ensure_ascii=False).encode())
+            if (cmd,media)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
-        except (OSError,asyncio.IncompleteReadError,WorkerUnavailable):
+        except (OSError,httpx.HTTPError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable):
             raise JobFailure("GENERATOR_INTERRUPTED",retryable=True) from None
         try:
             status=json.loads(await rpc("publish_neural",{**binding,"p_route":cmd.route.model_dump(),
@@ -113,7 +140,7 @@ async def main():
     async with httpx.AsyncClient(base_url=origin,headers={"apikey":key,"Authorization":"Bearer "+key},
                                  trust_env=False,follow_redirects=False,timeout=10) as client:
         rpc=NeuralRPC(client)
-        await DurableWorker(Store(rpc),{"neural_media":handler(rpc,worker)},lease_seconds=30,worker_id=worker).serve(stop)
+        await DurableWorker(Store(rpc),{"neural_media":handler(rpc,worker,client)},lease_seconds=30,worker_id=worker).serve(stop)
 
 
 if __name__=="__main__":

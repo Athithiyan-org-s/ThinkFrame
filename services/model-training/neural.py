@@ -121,10 +121,66 @@ def render(torch,root,family,device,prompt,seed):
         return data
 
 
+def visual_frames(mime,raw):
+    from PIL import Image
+    if mime=="video/mp4":
+        import imageio_ffmpeg
+        import subprocess
+        if raw[4:8]!=b"ftyp":
+            raise ValueError()
+        # Decode only from stdin. No URL, external media references or audio.
+        cmd=[imageio_ffmpeg.get_ffmpeg_exe(),"-v","error","-nostdin","-protocol_whitelist","pipe",
+             "-threads","1","-max_pixels","4194304","-f","mov","-enable_drefs","0","-i","pipe:0",
+             "-map","0:v:0","-an","-sn","-dn","-t","6","-vf",
+             "fps=1:start_time=0:round=up,scale=384:384:force_original_aspect_ratio=decrease,pad=384:384:(ow-iw)/2:(oh-ih)/2",
+             "-frames:v","6","-pix_fmt","rgb24","-f","rawvideo","pipe:1"]
+        frames=subprocess.run(cmd,input=raw,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                              check=True,timeout=15).stdout
+        size=384*384*3
+        if not size<=len(frames)<=6*size or len(frames)%size:
+            raise ValueError()
+        for offset in range(0,len(frames),size):
+            yield Image.frombytes("RGB",(384,384),frames[offset:offset+size])
+    else:
+        fmt={"image/png":"PNG","image/jpeg":"JPEG","image/bmp":"BMP","image/webp":"WEBP"}[mime]
+        with Image.open(io.BytesIO(raw),formats=[fmt]) as source:
+            if source.width*source.height>4194304 or getattr(source,"n_frames",1)!=1:
+                raise ValueError()
+            yield source.convert("RGB")
+
+
+def understand(root,device,question,source):
+    import base64
+    import hashlib
+    import re
+    from transformers import BlipForQuestionAnswering, BlipProcessor
+    raw=base64.b64decode(source["data"],validate=True)
+    if (not 44<=len(raw)<=4194304 or hashlib.sha256(raw).hexdigest()!=source["sha256"]
+            or not re.fullmatch("[a-f0-9]{64}",source["token"])):
+        raise ValueError()
+    processor=BlipProcessor.from_pretrained(root,local_files_only=True)
+    model=BlipForQuestionAnswering.from_pretrained(root,local_files_only=True,use_safetensors=True).eval().to(device)
+    lines=["Source "+source["token"],"SHA-256 "+source["sha256"],"Question "+question]
+    for index,frame in enumerate(visual_frames(source["mime"],raw)):
+        batch=processor(images=frame,text=question,return_tensors="pt")
+        if batch.input_ids.shape[-1]>128:
+            raise ValueError()
+        ids=model.generate(pixel_values=batch.pixel_values.to(device),input_ids=batch.input_ids.to(device),
+                           attention_mask=batch.attention_mask.to(device),max_new_tokens=40,do_sample=False)
+        answer=" ".join(processor.decode(ids[0],skip_special_tokens=True).split())
+        if not bounded_text(answer,384):
+            raise ValueError()
+        label=f"Sample {index+1}" if source["mime"]=="video/mp4" else "Image"
+        lines.append(label+" · "+answer)
+    if len(lines)==3:
+        raise ValueError()
+    return "\n".join(lines).encode()
+
+
 def compute():
     resource.setrlimit(resource.RLIMIT_FSIZE,(LIMIT,LIMIT))
     resource.setrlimit(resource.RLIMIT_CPU,(420,440))
-    payload=json.loads(sys.stdin.buffer.read(4097),object_pairs_hook=object_pairs)
+    payload=json.loads(sys.stdin.buffer.read(5600001),object_pairs_hook=object_pairs)
     route,seed,prompt=payload["route"],payload["seed"],payload["prompt"]
     path=Path("/run/thinkframe/neural.json")
     expected=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]
@@ -148,7 +204,7 @@ def compute():
         raise ValueError()
     root=Path("/models")/model
     manifest=Path("/manifests")/(model+".json")
-    if family in ("vits","musicgen"):
+    if family in ("vits","musicgen","blip-vqa"):
         proof=approved_model(root,manifest,model)
     elif family in ("stable-diffusion","text-to-video"):
         proof=approved_pipeline(root,manifest,model,family)
@@ -165,7 +221,9 @@ def compute():
             sys.exit(75)
     torch.manual_seed(seed)
     with torch.inference_mode():
-        if family in ("vits","musicgen"):
+        if family=="blip-vqa":
+            data=understand(root,device,prompt,payload["vision"])
+        elif family in ("vits","musicgen"):
             data=synthesize(torch,root,family,device,prompt)
         else:
             data=render(torch,root,family,device,prompt,seed)
@@ -198,7 +256,7 @@ async def serve():
                     writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted)).encode()+b"\n")
                     await writer.drain()
                     return
-                if not 1<=length<=4096:
+                if not 1<=length<=5600000:
                     return
                 raw=await reader.readexactly(length)
             if slot.locked():

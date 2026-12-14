@@ -15,7 +15,7 @@ from local_registry import GPU_ID, unique
 from offline_api import rpc
 from redis_coordination import signal_job
 
-MIME={"stable-diffusion":"image/png","vits":"audio/wav","musicgen":"audio/wav","text-to-video":"video/mp4"}
+MIME={"blip-vqa":"text/plain","stable-diffusion":"image/png","vits":"audio/wav","musicgen":"audio/wav","text-to-video":"video/mp4"}
 
 
 class Deployment(BaseModel):
@@ -24,7 +24,7 @@ class Deployment(BaseModel):
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
     revision: str = Field(pattern=r"^[A-Za-z0-9._-]{1,80}$")
     digest: str = Field(pattern=r"^[0-9a-f]{64}$")
-    family: Literal["stable-diffusion","vits","musicgen","text-to-video"]
+    family: Literal["blip-vqa","stable-diffusion","vits","musicgen","text-to-video"]
     device: str
     memory_mib: int = Field(ge=512,le=32768)
 
@@ -66,6 +66,7 @@ class NeuralCommand(BaseModel):
     workspace_id: UUID
     id: UUID | None = None
     route: Deployment | None = None
+    source: str | None = Field(default=None,pattern="^[0-9a-f]{64}$")
     prompt: str | None = Field(default=None,max_length=512,repr=False)
     seed: int | None = Field(default=None,strict=True,ge=0,le=2147483647)
     consent: bool = Field(default=False,strict=True)
@@ -75,6 +76,8 @@ class NeuralCommand(BaseModel):
         if ((self.action=="list")!=(self.id is None) or self.consent!=(self.action in ("submit","erase"))
             or any((x is not None)!=(self.action=="submit") for x in (self.route,self.prompt,self.seed))):
             raise ValueError("Invalid media action")
+        if bool(self.route and self.route.family=="blip-vqa")!=(self.source is not None):
+            raise ValueError("Select the exact private media version")
         if self.prompt is not None and (not self.prompt.strip() or len(self.prompt.encode())>512
                                         or not self.prompt.isprintable()):
             raise ValueError("Single-line prompt required")
@@ -85,7 +88,7 @@ class Receipt(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True,protected_namespaces=())
     bytes: int = Field(ge=44,le=524288)
     sha256: str = Field(pattern="^[0-9a-f]{64}$")
-    mime: Literal["image/png","audio/wav","video/mp4"]
+    mime: Literal["text/plain","image/png","audio/wav","video/mp4"]
     model_digest: str
     seed: int
     revision: str
@@ -120,7 +123,16 @@ class NeuralJob(BaseModel):
         return self
 
 
+class VisionSource(BaseModel):
+    title: str
+    mime: Literal["image/png","image/jpeg","image/webp","image/bmp","video/mp4"]
+    size: int = Field(ge=44,le=4194304)
+    token: str = Field(pattern="^[0-9a-f]{64}$")
+    object: UUID
+
+
 class NeuralView(BaseModel):
+    sources: list[VisionSource] = Field(max_length=20)
     workspace_id: UUID
     actor_id: UUID
     deployments: list[Deployment]
@@ -143,14 +155,19 @@ def ready_deployments(workspace,status):
 
 async def execute_neural(body,upstream,headers,actor):
     routes=[]
+    sources=[]
     if body.action in ("list","submit"):
         status=await capacity_view(upstream,headers,body.workspace_id,actor)
         routes=ready_deployments(body.workspace_id,status)
+    if any(r.family=="blip-vqa" for r in routes):
+        sources=await rpc(upstream,headers,"vision_library",{"p_workspace":str(body.workspace_id)},list[VisionSource])
+    if body.source and not any(s.token==body.source for s in sources):
+        raise HTTPException(409,"Select a current private upload")
     if body.route and body.route not in routes:
         raise HTTPException(409,"Neural deployment changed")
     jobs=await rpc(upstream,headers,"neural_jobs",{
         "p_workspace":str(body.workspace_id),"p_id":str(body.id) if body.id else None,
-        "p_action":body.action,"p_prompt":body.prompt,"p_seed":body.seed,"p_consent":body.consent,
+        "p_action":body.action,"p_source":body.source,"p_prompt":body.prompt,"p_seed":body.seed,"p_consent":body.consent,
         "p_route":body.route.model_dump() if body.route else None},list[NeuralJob])
     if (len(jobs)>20 or any(row.workspace_id!=body.workspace_id or row.actor_id!=actor or
         (row.data is not None)!=(body.action=="read" and row.state=="succeeded") for row in jobs)
@@ -160,4 +177,4 @@ async def execute_neural(body,upstream,headers,actor):
         if jobs[0].route!=body.route or jobs[0].seed!=body.seed:
             raise HTTPException(502,"Generation request changed")
         await signal_job()
-    return NeuralView(workspace_id=body.workspace_id,actor_id=actor,deployments=routes,jobs=jobs)
+    return NeuralView(sources=sources,workspace_id=body.workspace_id,actor_id=actor,deployments=routes,jobs=jobs)
