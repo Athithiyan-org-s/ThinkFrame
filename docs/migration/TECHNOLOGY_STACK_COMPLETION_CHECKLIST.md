@@ -12,6 +12,8 @@ Status: In progress. Baseline inspected 2026-12-06. This is the cross-sprint tra
 
 The [current continuation](INTEGRATION_IMPLEMENTATION.md#continuation-from-967fa29) is on feat/thinkframe-autonomous-integration targeting Develop. Python and LangGraph own policy and adaptive execution. PostgreSQL owns dispatch receipts, grants, boards and reporting documents. Next and both native clients share the Gemini chat command family. The web image targets Node 22 and pnpm 10.22.0. Existing Go, gRPC, Rust, Tauri, Supabase, Redis, pgvector and isolated inference and training components remain in scope. No historical acceptance box or count changes from these source edits.
 
+[PR #92](INTEGRATION_IMPLEMENTATION.md#pr-92-replay-and-contract-repairs) updates the private OpenAPI snapshot (S1-07), repairs ordered Supabase replay and Gemini dispatch guards (S2-03, S2-04, AAI-07), and separates personal collection reads from confirmed deletion (S5-04). Implementation evidence only. All acceptance gates and counts remain unchanged.
+
 ## Python-first functional migration extension
 
 The current owner direction in [ADR-010](../architecture/adr/ADR-010-python-first-functional-migration.md) supersedes ADR-009's zero-TypeScript target. Retain necessary TypeScript and Next.js UI, browser integration and adapter code. Keep the other approved layers and historical evidence. The Python web candidate

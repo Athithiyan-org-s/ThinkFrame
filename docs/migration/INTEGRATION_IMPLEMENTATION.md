@@ -607,7 +607,9 @@ GitHub confirmed PR #90 through `343e95b70b9eeb695e7b67bb295d9cc9f8091139` on th
 
 ### Migration replay prerequisite
 
-The preserved 20261214028000 and 20261214029000 files contain truncated regex literals and repeated function fragments. Direct first replay cannot reach the later repairs. For a database that has yet to record either version, prepare a separate offline workdir with `python3 scripts/stage_migrations.py /absolute/new/workdir`. Review and use that workdir as the migration source after approval. The script recognizes two specific historical Git blobs. It stages corrected private formats and budget SQL under the original filenames in a separate directory. Other migrations are copied verbatim, including the forward repairs 20261214040000 and 20261214042000. The function depends on the 20261214023000 anchors and existing quota ledger. If both versions are already recorded, retain the existing history and include both forward repairs in normal order. Never skip a version or edit applied history. No database operations were performed.
+PR #92 repairs the truncated expressions in 20261214028000 and 20261214029000 under their original filenames. On this branch, use the migrations in order, including 20261214040000 and 20261214042000. Leave versions already recorded in place. The historical staging instructions below refer to earlier source revisions.
+
+For offline staging, `scripts/stage_migrations.py` copies both reviewed repairs unchanged. It substitutes the corresponding forward repair only for each known damaged blob and rejects unknown content. Staging copies files without applying migrations.
 
 Runtime acceptance is pending. No validation commands were executed. External activation still requires approved identities, provider evidence and receipts, models, hardware, secrets and platform tooling. Production deployment is pending.
 
@@ -615,7 +617,7 @@ Runtime acceptance is pending. No validation commands were executed. External ac
 
 GitHub confirmed `e7badf8c8f7755dadeb2dd3e3f6d9d825fd76f05` on draft PR #90. See the [file ledger](CONTINUATION_FILES.md) and [offline staging requirement](#migration-replay-prerequisite).
 
-- [x] `43f2c30` adds 20261214042000 after the original private media and speech functions. First replay requires staging both affected historical versions.
+- [x] `43f2c30` adds 20261214042000 after the original private media and speech functions. The original broken versions required offline staging for first replay.
 - [x] `1cdc38c` and `0aa21ad` add 20261214043000, offline BLIP inference, and private source and export controls. Requires private storage, neural jobs, capacity and current versions. Source deletion suppresses future reads of derived answers. Reuse the neural retention and receipt lifecycle.
 - [x] `9816a93` adds 20261214044000 after shared routes and objective control. Stop seals a route tree and requests cancellation across local and Gemini branches. It leaves effects in flight subject to reconciliation.
 - [x] `e7badf8` binds optional local Terraform CPU/CUDA placements and training device identity. Requires approved existing hardware, licenses, matching images, shared leases and a compatible NVIDIA runtime.
@@ -690,3 +692,22 @@ Alert transitions are deduplicated by service/reason, severity changes are retai
 ## Desktop private video playback continuation · 2026-12-14
 
 The Tauri workspace now renders a verified private MP4 result in an inline native HTML video control after the existing receipt, byte-count and SHA-256 checks succeed. Playback uses a temporary object URL rather than embedding private media in a data URL. The player is controls-enabled, inline, bounded in display size and releases its object URL and media source when the result panel is closed or removed. This completes the previously recorded inline Tauri video playback source gap; runtime/platform acceptance remains pending.
+
+## PR 92 replay and contract repairs
+
+[PR #92](https://github.com/Athithiyan-org-s/ThinkFrame-Agent/pull/92) targets `feat/thinkframe-autonomous-integration`. Status is **In Progress**. The implementation preserves migration identities and the current Python API. Acceptance requires disposable replay, lint, security assertions, pinned contract equality, confirmed deletion and both application checks.
+
+### Migration audit
+
+- The approval migration limits retries to the same independent reviewer and matching decision. Versions 16000, 23000 and 40000 group the existing conditional limits. Version 20000 restores the sibling policy delimiter.
+- The 47 removed lines in 28000 included a broken expression and a duplicate WAV-only tail. The retained function handles WAV and AIFF, including the suffix anchor from 42000, object ownership, version, quota, cancellation and erasure.
+- The 156 removed lines in 29000 included repeated snapshot fragments embedded in two unfinished patterns. The remaining function keeps the 23000 accounting loop, immutable anchors and receipt checks. Both caller limits can only reduce the envelope, as in 40000.
+- Version 54000 requires the Gemini job and run. Ordinary chats with no objective evidence need no budget snapshot. Objective roots and children require the existing snapshot. Missing lineage, detached dispatches and missing budget evidence cannot authorize dispatch.
+
+### CI baseline and acceptance
+
+The original ten commits from `9f5191c` to `046faad` touched only eight SQL files. Both application jobs run `pnpm format && git diff --check`. The root Prettier command excludes `supabase/`. The reported drift (about 114 files) concerns unchanged inputs. The exact file list and current results require separately authorized CI inspection. The Python source and snapshot were also identical on those two revisions.
+
+The synthetic scoped execution fixture reserves quota directly. Requests 1 and 3 need authenticated consent and separate live worker leases before the positive claim and broker release. The claim trigger and final effect marker independently require the bound run, four original charges and applicable capacity limits. The initial knowledge page now skips the collection lookup when no documents are visible. Only confirmed forget actions reach the web deletion branch. The core maps each deletion explicitly to its caller-scoped RPC.
+
+The regenerated schema adds billing, ORCID and three routing paths. Generation used FastAPI 0.141.1 and Pydantic 2.13.4 in isolation without database access. Equality under the pinned CI environment remains pending. No verification status is promoted by this entry.
