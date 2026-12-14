@@ -8,7 +8,7 @@ import { watchRun } from '@/lib/run-events';
 import { streamLocalChat } from '@/lib/local-token-stream';
 import {
   localHistory, localRun, localCancel, localForget, directResult,
-  type AgentPolicy, type LocalRun, type LocalCommand, type DirectResult,
+  explicitPlan, type ExplicitNode, type AgentPolicy, type LocalRun, type LocalCommand, type DirectResult,
 } from '@/lib/local-ai';
 
 type Mode = 'chat' | 'team';
@@ -58,11 +58,19 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
   const settings=mode==='team'?{policy}:{};
   const [agent,setAgent]=useState<ToolAgent>('answer');
   const [tool, setTool] = useState<AnswerTool | ''>('');
+  const [mixed,setMixed]=useState(false);
+  const [nodes,setNodes]=useState<ExplicitNode[]>([
+    {id:'node_1',role:'tool',agent:'answer',tool:'text_stats',after:[],consent:true},
+  ]);
   const [runs, setRuns] = useState<LocalRun[]>([]);
   const [prompt, setPrompt] = useState('');
   const [maximum, setMaximum] = useState(256);
   const [parent, setParent] = useState<string | null>(null);
   const [save, setSave] = useState(durable);
+  const useMixed=mode==='team'&&save&&durable&&mixed;
+  function editNode(index:number,node:ExplicitNode){
+    setNodes(current=>current.map((item,i)=>i===index?node:item));
+  }
   const [collection, setCollection] = useState('');
   const [documents, setDocuments] = useState(false);
   const [memories, setMemories] = useState(false);
@@ -127,7 +135,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
       } else {
         const row = localRun.parse(raw);
         setRuns((previous) => [row, ...previous.filter((entry) => entry.id !== row.id)].slice(0, 10));
-        if(input.operation!=='revoke_tool'){setPrompt(''); setParent(null);}
+        if(input.operation!=='revoke_tool'&&input.operation!=='revoke_node_tool'){setPrompt(''); setParent(null);}
       }
     } catch {
       if (!abort.signal.aborted) setNotice('Operation not confirmed. Refresh before submitting again. No automatic retry.');
@@ -170,7 +178,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         read={() => ({objective:prompt, max_output:maximum,policy})} open={value => {
           if ('objective' in value) {
             setPolicy(value.policy??defaultPolicy); setPrompt(value.objective); setMaximum(value.max_output); setParent(null);
-            setTool(''); setDocuments(false); setMemories(false); setDirect(null);
+            setTool(''); setMixed(false); setDocuments(false); setMemories(false); setDirect(null);
           }
         }} />}
       <form onSubmit={(event) => {
@@ -180,14 +188,18 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
           setNotice('Check the prompt byte limit and token limit.'); return;
         }
         setDirect(null);
-        if (tool && mode==='team' && agent!=='answer' && !policy.roles.includes(agent)) {
+        const plan=useMixed?explicitPlan.safeParse({explicit:true,tasks:nodes}):null;
+        if(plan&&!plan.success){setNotice('Choose at least one tool and complete each assignment.');return;}
+        if(plan?.success && !window.confirm('Authorize each listed tool node once on the exact prompt below? No model output or retrieved context is sent to a tool.\n\n'+
+          plan.data.tasks.map(node=>node.id+': '+(node.role==='tool'?node.agent+' / '+node.tool:node.role+' / '+node.objective)).join('\n')+'\n\n'+prompt))return;
+        if (!useMixed && tool && mode==='team' && agent!=='answer' && !policy.roles.includes(agent)) {
           setNotice('Choose an allowed recipient or remove tool access.'); return;
         }
-        if (tool && !window.confirm('Authorize '+agent+' to use '+tool+' once on this exact prompt? The result may be included in the answer.')) return;
+        if (!useMixed && tool && !window.confirm('Authorize '+agent+' to use '+tool+' once on this exact prompt? The result may be included in the answer.')) return;
         setTool('');
         if (save && durable) {
           void send({ ...settings, operation: 'submit', workspace_id: workspaceId,
-            ...(mode==='team' && tool ? {grant:{agent,tool}} : {}),
+            ...(plan?.success ? {explicit_plan:plan.data} : mode==='team' && tool ? {grant:{agent,tool}} : {}),
             id: crypto.randomUUID(), mode, prompt, max_output: maximum, parent_id: parent,
             use_documents: documents, use_memories: memories,
             ...(documents && collection.trim() ? {collection:collection.trim()} : {}) });
@@ -222,7 +234,32 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         </label>
         <p>Maximum {limit.toLocaleString()} UTF-8 bytes.</p>
         <label>Output token limit<input type="number" min={1} max={512} step={1} required value={maximum} onChange={(event) => setMaximum(Number(event.target.value))} disabled={busy} /></label>
-        {(!save || mode==='team') && <AnswerGrant workspaceId={workspaceId} agent={agent} setAgent={setAgent} tool={tool} setTool={setTool} busy={busy} />}
+        {mode==='team'&&save&&durable&&<fieldset disabled={busy}><legend>Explicit model and tool graph</legend>
+          <label><input type="checkbox" checked={mixed} onChange={e=>{setMixed(e.target.checked);setTool('');}}/>Use an explicitly authorized graph instead of adaptive planning</label>
+          {useMixed&&<>
+            <p>Up to three prerequisite nodes, then one final answer. Every tool uses only the exact original prompt. Model nodes see their selected dependencies.</p>
+            {nodes.map((node,index)=><fieldset key={node.id}><legend>{node.id}</legend>
+              <label>Action <select value={node.role} onChange={e=>{
+                const role=e.target.value as ExplicitNode['role'];
+                editNode(index,role==='tool'?{id:node.id,role,agent:'answer',tool:'text_stats',after:node.after,consent:true}:
+                  {id:node.id,role,objective:'',after:node.after});
+              }}><option value="tool">Pure sandbox tool</option>{policy.roles.map(role=><option key={role}>{role}</option>)}</select></label>
+              {node.role==='tool'?<>
+                <label>Tool agent <select value={node.agent} onChange={e=>editNode(index,{...node,agent:e.target.value as ToolAgent})}>
+                  {(['answer',...policy.roles] as ToolAgent[]).map(role=><option key={role}>{role}</option>)}</select></label>
+                <label>Exact action <select value={node.tool} onChange={e=>editNode(index,{...node,tool:e.target.value as AnswerTool})}>
+                  <option value="text_stats">Text statistics</option><option value="sha256">SHA-256</option><option value="line_diff">Line difference</option></select></label>
+              </>:<label>Model assignment <input required maxLength={220} value={node.objective}
+                onChange={e=>editNode(index,{...node,objective:e.target.value})}/></label>}
+              {nodes.slice(0,index).map(dep=><label key={dep.id}><input type="checkbox" checked={node.after.includes(dep.id)}
+                onChange={e=>editNode(index,{...node,after:e.target.checked?[...node.after,dep.id]:node.after.filter(id=>id!==dep.id)})}/>Wait for {dep.id}</label>)}
+            </fieldset>)}
+            <button type="button" disabled={nodes.length>=3} onClick={()=>setNodes(current=>[...current,
+              {id:'node_'+(current.length+1),role:'tool',agent:'answer',tool:'sha256',after:[current[current.length-1].id],consent:true}])}>Add node</button>
+            <button type="button" disabled={nodes.length<=1} onClick={()=>setNodes(current=>current.slice(0,-1))}>Remove last node</button>
+          </>}
+        </fieldset>}
+        {!useMixed&&(!save || mode==='team') && <AnswerGrant workspaceId={workspaceId} agent={agent} setAgent={setAgent} tool={tool} setTool={setTool} busy={busy} />}
         {semantic && !parent && <fieldset>
           <legend>Optional private local context</legend>
           <label><input type="checkbox" checked={documents} onChange={(event) => setDocuments(event.target.checked)} disabled={busy} /> Retrieve visible documents</label>
@@ -251,6 +288,15 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         {runs.map((row) => <article className="feedback" key={row.id}>
           <p role="status">{row.state.replaceAll('_', ' ')}</p>
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.prompt}</pre>
+          {row.node_tool_activity?.map(item=><section key={item.task_id}>
+            <p>{item.task_id} · {item.agent} · {item.tool} · {item.state==='requested'&&item.dispatched_at?'outcome unresolved':item.state}</p>
+            <p>Payload SHA-256: {item.payload_digest} · Expires {new Date(item.expires_at).toLocaleString()}</p>
+            {item.invocation_id&&<p>Invocation {item.invocation_id}</p>}
+            {active(row)&&!item.dispatched_at&&['available','requested'].includes(item.state)&&
+              <button type="button" disabled={busy} onClick={()=>{
+                if(window.confirm('Revoke only '+item.task_id+'?'))void send({operation:'revoke_node_tool',workspace_id:workspaceId,id:row.id,task_id:item.task_id,consent:true});
+              }}>Revoke {item.task_id}</button>}
+          </section>)}
           {row.grant && <>
             <p>{row.grant.agent} · {row.grant.tool} · {row.tool_revoked_at?'revoked':row.tool_dispatched_at && row.tool_state==='requested'?'outcome unresolved':row.tool_state ?? (active(row)?'available':'unused')}
               {row.tool_task_id && ' · assignment '+row.tool_task_id}
@@ -271,7 +317,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
           </p>)}
           {row.parent_id && <p>Previous turn: {row.parent_id}</p>}
           {!active(row) && row.mode === mode && <button type="button" disabled={busy} onClick={() => {
-            setPolicy(row.policy??defaultPolicy); setPrompt(row.prompt); setMaximum(row.max_output); setSave(true); setTool('');
+            setPolicy(row.policy??defaultPolicy); setPrompt(row.prompt); setMaximum(row.max_output); setSave(true); setTool(''); setMixed(false);
             setDocuments(false); setMemories(false); setParent(null);
           }}>Edit or regenerate as a new run</button>}
           {active(row) ? <button type="button" disabled={busy} onClick={() => {

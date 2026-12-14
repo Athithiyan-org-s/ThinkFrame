@@ -30,6 +30,34 @@ export const toolHistory=z.array(observedGrant.extend({
 }).strict()).max(50);
 export type AnswerTool = z.infer<typeof answerGrant>['tool'];
 
+const taskId = z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const modelNode = z.object({id:taskId,role:z.enum(['analyze','outline','compose','critique']),
+  objective:z.string().trim().min(1).max(220),after:z.array(taskId).max(2)}).strict();
+const toolNode = answerGrant.extend({id:taskId,role:z.literal('tool'),
+  after:z.array(taskId).max(2),consent:z.literal(true)}).strict();
+export const explicitPlan = z.object({explicit:z.literal(true),
+  tasks:z.array(z.union([modelNode,toolNode])).min(1).max(3)}).strict().superRefine((plan,ctx)=>{
+  const seen=new Set<string>();
+  for(const node of plan.tasks){
+    if(['plan','answer'].includes(node.id)||seen.has(node.id)||new Set(node.after).size!==node.after.length||
+        node.after.some(dep=>!seen.has(dep)))ctx.addIssue({code:'custom',message:'Invalid explicit graph'});
+    seen.add(node.id);
+  }
+  if(!plan.tasks.some(node=>node.role==='tool'))ctx.addIssue({code:'custom',message:'Choose at least one tool'});
+});
+export type ExplicitPlan=z.infer<typeof explicitPlan>;
+export type ExplicitNode=ExplicitPlan['tasks'][number];
+const nodeToolActivity=answerGrant.extend({task_id:taskId,payload_digest:digest,expires_at:z.string(),
+  state:z.enum(['available','requested','returned','rejected','revoked','expired']),
+  invocation_id:id.nullish(),dispatched_at:z.string().nullish(),revoked_at:z.string().nullish(),
+}).strict().refine(row=>
+  (!['requested','returned','rejected'].includes(row.state)||Boolean(row.invocation_id))&&
+  (!row.dispatched_at||Boolean(row.invocation_id))&&
+  (row.state==='revoked')===Boolean(row.revoked_at)&&!(row.revoked_at&&row.dispatched_at)&&
+  (row.state!=='returned'||Boolean(row.dispatched_at)));
+
+
 export const evidencePreview=z.object({...scope,id,actor_id:id,prompt:z.string().min(1).max(2000),
   digest:z.string().regex(/^[0-9a-f]{64}$/)}).strict();
 export const localCommand = z.discriminatedUnion('operation', [
@@ -43,7 +71,7 @@ export const localCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('tool_history') }).strict(),
   z.object({ ...scope, operation: z.literal('list') }).strict(),
   z.object({
-    ...scope, operation: z.literal('submit'), id, mode, policy:agentPolicy.optional(), grant:answerGrant.optional(),
+    ...scope, operation: z.literal('submit'), id, mode, policy:agentPolicy.optional(), grant:answerGrant.optional(), explicit_plan:explicitPlan.optional(),
     collection:z.string().min(1).max(80).optional(), use_documents:z.boolean().optional(), use_memories:z.boolean().optional(),
     prompt: prompt.max(4000), max_output: maxOutput, parent_id: id.nullable(),
   }).strict(),
@@ -55,18 +83,19 @@ export const localCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('read'), id }).strict(),
   z.object({ ...scope, operation: z.literal('cancel'), id }).strict(),
   z.object({ ...scope, operation: z.literal('revoke_tool'), id, consent:z.literal(true) }).strict(),
+  z.object({ ...scope, operation: z.literal('revoke_node_tool'), id, task_id:taskId, consent:z.literal(true) }).strict(),
   z.object({ ...scope, operation: z.literal('forget'), id }).strict(),
 ]);
 export type LocalCommand = z.infer<typeof localCommand>;
 
-const taskId = z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/);
 const step = z.object({
-  role: z.enum(['chat', 'draft', 'review', 'finalize', 'analyze', 'outline', 'critique', 'compose']),
+  role: z.enum(['chat', 'draft', 'review', 'finalize', 'analyze', 'outline', 'critique', 'compose','tool']),
   text: z.string().max(1800),
   prompt_tokens: z.number().int().min(0).max(4096),
-  completion_tokens: maxOutput,
+  completion_tokens: z.number().int().min(0).max(512),
   task_id: taskId.optional(),
   after: z.array(taskId).max(3).optional(),
+  tool:answerGrant.shape.tool.nullish(), invocation_id:id.nullish(),
 }).strict();
 const result = z.object({
   model: z.literal('thinkframe-local'),
@@ -78,7 +107,7 @@ const result = z.object({
 }).strict();
 
 const planned = result.extend({
-  structured: z.boolean().nullish(),
+  structured: z.boolean().nullish(), explicit:z.literal(true).nullish(),
   steps: z.array(step).min(1).max(4),
   total_prompt_tokens: z.number().int().min(0).max(16384),
   total_completion_tokens: z.number().int().min(1).max(1280),
@@ -106,7 +135,11 @@ const planned = result.extend({
   const totalInput = value.steps.reduce(
     (total, item) => total + item.prompt_tokens, value.planning?.prompt_tokens ?? 0,
   );
-  if ((value.structured && (value.planning || historical)) || done.size+incomplete.size>(value.structured?4:3) ||
+  const validUsage=value.steps.every(item=>item.role==='tool'
+    ? Boolean(value.explicit&&item.tool&&item.invocation_id&&item.prompt_tokens===0&&item.completion_tokens===0)
+    : item.completion_tokens>0&&!item.tool&&!item.invocation_id);
+  if (!validUsage || (value.structured && (value.planning || historical || value.explicit)) ||
+      (value.explicit && (value.planning || historical)) || done.size+incomplete.size>(value.structured||value.explicit?4:3) ||
       (!historical && (!validGraph || final.task_id !== 'answer' ||
         final.after?.length !== done.size + incomplete.size - 1)) ||
       totalOutput !== value.total_completion_tokens || totalInput !== value.total_prompt_tokens ||
@@ -150,6 +183,7 @@ export type DirectResult = z.infer<typeof directResult>;
 
 export const localRun = z.object({
   policy:agentPolicy.nullish(),
+  explicit_plan:explicitPlan.nullish(),node_tool_activity:z.array(nodeToolActivity).min(1).max(3).nullish(),
   grant:answerGrant.nullish(), tool_invocation:id.nullish(),
   tool_state:z.enum(['requested','returned','rejected']).nullish(),
   tool_task_id:z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/).nullish(),
@@ -186,6 +220,15 @@ export const localRun = z.object({
   }).strict()).min(1).max(4).nullish(),
 }).strict().superRefine((row, ctx) => {
   const r = row.result;
+  const tools=row.explicit_plan?.tasks.filter((node):node is z.infer<typeof toolNode>=>node.role==='tool')??[];
+  const history=row.node_tool_activity??[];
+  if ((row.explicit_plan && (row.grant||!row.policy||row.mode!=='team'||row.parent_id!==null))||
+      tools.length!==history.length||tools.some((node,i)=>node.id!==history[i].task_id||
+        node.agent!==history[i].agent||node.tool!==history[i].tool)||
+      (r && Boolean(r.explicit)!==Boolean(row.explicit_plan))||
+      r?.steps.some(step=>step.role==='tool'&&!history.some(item=>item.task_id===step.task_id&&
+        item.tool===step.tool&&item.invocation_id===step.invocation_id&&item.state==='returned')))
+    ctx.addIssue({code:'custom',message:'Invalid tool grant binding'});
   if (row.id !== row.resource_id ||
       ((row.state === 'succeeded') !== (r !== null)) ||
       (r && (new TextEncoder().encode(r.text).length > 12000 || r.completion_tokens > row.max_output)))

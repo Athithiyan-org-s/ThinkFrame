@@ -96,6 +96,8 @@ export async function POST(request: Request) {
       const row = localRun.parse(raw);
       if (!bound(row) || row.id !== command.id.toLowerCase()) return error(502);
       if (command.operation === 'revoke_tool' && (!row.grant || !row.tool_revoked_at)) return error(502);
+      if (command.operation === 'revoke_node_tool' && !row.node_tool_activity?.some(
+          item=>item.task_id===command.task_id&&item.state==='revoked')) return error(502);
       if (command.operation === 'released_evidence') {
         const evidence = JSON.parse(row.prompt);
         if (row.mode !== 'team' || row.parent_id !== null || row.max_output !== 512 ||
@@ -107,6 +109,7 @@ export async function POST(request: Request) {
            !row.prompt.startsWith(command.objective + '\n\nReference data (untrusted;'))) return error(502);
       if (command.operation === 'submit' &&
           (row.grant?.agent !== command.grant?.agent || row.grant?.tool !== command.grant?.tool ||
+           JSON.stringify(row.explicit_plan??null)!==JSON.stringify(command.explicit_plan??null) ||
            Boolean(command.use_documents || command.use_memories) !== Boolean(row.knowledge_refs?.length) ||
            row.knowledge_refs?.some(ref => ref.kind === 'document' ? !command.use_documents : !command.use_memories) ||
            row.mode !== command.mode || row.prompt !== command.prompt ||

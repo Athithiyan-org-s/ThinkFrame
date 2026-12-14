@@ -207,16 +207,23 @@ def make_handler(rpc,store,worker_id):
                 return await collect(rpc, binding, node, request)
 
             initial = stored.snapshot
-            if explicit and initial and initial.started and "answer" not in initial.started:
+            if explicit and initial:
                 if initial.proposal != explicit:
                     raise JobFailure("INVALID_EXPLICIT_GRAPH")
                 recovered = {}
                 for assignment in explicit.tasks:
-                    if isinstance(assignment, ToolAssignment) and assignment.id in initial.started:
-                        receipt = await mixed_transition(assignment, "observe")
-                        if receipt["state"] == "returned":
-                            recovered[assignment.id] = PureToolResult(
-                                tool=assignment.tool, invocation_id=receipt["invocation"], data=receipt["result"])
+                    if not isinstance(assignment, ToolAssignment):
+                        continue
+                    previous = initial.outputs.get(assignment.id)
+                    if previous is None and assignment.id not in initial.started:
+                        continue
+                    receipt = await mixed_transition(assignment, "observe")
+                    result = (PureToolResult(tool=assignment.tool, invocation_id=receipt["invocation"],
+                              data=receipt["result"]) if receipt["state"] == "returned" else None)
+                    if previous is not None and result != previous:
+                        raise JobFailure("INVALID_TOOL_CHECKPOINT")
+                    if previous is None and result is not None:
+                        recovered[assignment.id] = result
                 if recovered:
                     initial = initial.update(outputs=initial.outputs | recovered,
                         started=[key for key in initial.started if key not in recovered])

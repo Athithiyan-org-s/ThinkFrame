@@ -96,7 +96,7 @@ begin
   if jsonb_array_length(p_plan->'tasks') not between 1 and 3 then
     raise exception 'Invalid explicit objective length' using errcode='22023';
   end if;
-  for node in select value from jsonb_array_elements(p_plan->'tasks') as n(value) loop
+  for node in select n.value from jsonb_array_elements(p_plan->'tasks') as n(value) loop
     if jsonb_typeof(node) is distinct from 'object'
        or jsonb_typeof(node->'id') is distinct from 'string'
        or jsonb_typeof(node->'role') is distinct from 'string'
@@ -152,7 +152,7 @@ begin
     end if;
   else
     update private.local_ai_runs set explicit_plan=p_plan where id=p_id returning * into r;
-    for node in select value from jsonb_array_elements(p_plan->'tasks') as n(value) loop
+    for node in select n.value from jsonb_array_elements(p_plan->'tasks') as n(value) loop
       position:=position+1;
       if node->>'role'='tool' then
         insert into private.local_node_tool_grants(objective_id,workspace_id,actor_id,task_id,agent,tool,
@@ -185,7 +185,15 @@ begin
   if not found or r.explicit_plan is null or r.tool_grant is not null
     or g.tool is distinct from p_tool
     or r.objective_checkpoint->'proposal' is distinct from r.explicit_plan
-    or not coalesce((r.objective_checkpoint->'started') ? p_task,false) then
+    or not (coalesce((r.objective_checkpoint->'started') ? p_task,false)
+      or (p_state='observe' and coalesce((r.objective_checkpoint->'outputs') ? p_task,false)))
+    or not exists (
+      select 1 from jsonb_array_elements(r.explicit_plan->'tasks') n
+      where n->>'id'=p_task and n->>'role'='tool' and n->>'agent'=g.agent and n->>'tool'=g.tool
+        and n->'consent'='true'::jsonb
+        and not exists(select 1 from jsonb_array_elements_text(n->'after') dep
+          where not coalesce((r.objective_checkpoint->'outputs') ? dep,false))
+    ) then
     raise exception 'Tool node denied' using errcode='42501';
   end if;
   actual_digest:=encode(sha256(convert_to(r.prompt,'UTF8')),'hex');
@@ -226,6 +234,10 @@ begin
     raise exception 'Tool claim changed' using errcode='42501';
   end if;
   if p_state='dispatch' and g.dispatched_at is null and p_result is null then
+    perform 1 from public.workspace_members where workspace_id=workspace and user_id=actor for share;
+    if not private.job_actor_allowed(workspace,actor) then
+      raise exception 'Tool authority withdrawn' using errcode='42501';
+    end if;
     -- One-use fence is committed before the Rust socket is opened.
     update private.local_node_tool_grants set dispatched_at=clock_timestamp()
       where objective_id=p_id and task_id=p_task;

@@ -232,7 +232,13 @@ class LocalRun(DurableJob):
                 raise ValueError("Invalid explicit result")
             if self.explicit_plan:
                 activity = {row.task_id: row for row in self.node_tool_activity or []}
+                graph = {task.task_id: task for task in self.explicit_plan.graph().tasks}
+                if set(graph) != {step.task_id for step in result.steps} | set(result.incomplete_tasks or []):
+                    raise ValueError("Invalid explicit task coverage")
                 for step in result.steps:
+                    task = graph[step.task_id]
+                    if step.role != task.action or set(step.after or []) != task.dependencies:
+                        raise ValueError("Invalid explicit task evidence")
                     if step.role == "tool":
                         row = activity.get(step.task_id)
                         if not row or row.tool != step.tool or str(row.invocation_id) != step.invocation_id or row.state != "returned":
