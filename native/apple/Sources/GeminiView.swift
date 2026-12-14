@@ -10,6 +10,7 @@ struct GeminiView: View {
     @State private var choosingDocument = false
     @State private var excerpt = ""
     @State private var importing = false
+    @State private var routePriority="bound"
     @State private var options: [GeminiAlternative] = []
     @State private var routingSource: UUID?
     @State private var unresolvedRoute: UUID?
@@ -246,6 +247,13 @@ struct GeminiView: View {
                             }.disabled(selected.count >= 3 && !selected.contains(run.id))
                         }
                         if unresolvedRoute == nil && (run.answer_state == "available" || run.state == "failed") {
+                            Picker("Rank alternatives by",selection:$routePriority) {
+                                Text("Input token bound").tag("bound")
+                                Text("Time to first text").tag("first")
+                                Text("Stream duration").tag("elapsed")
+                                Text("Settled tokens").tag("tokens")
+                                Text("Lowest truncation rate").tag("completion")
+                            }.disabled(busy).onChange(of:routePriority){_,_ in routingSource=nil;options=[]}
                             Button("Find eligible Gemini alternatives") { Task { await routes(run) } }
                             if routingSource == run.id {
                                 if options.isEmpty { Text("No separately authorized alternative is available.") }
@@ -253,6 +261,10 @@ struct GeminiView: View {
                                     if let left = option.remaining_requests { Text("\(left) requests left on the account") }
                                     if let ms = option.median_ms, let first = option.median_first_ms, let count = option.samples {
                                         Text("Last day · \(count) released samples · median first text \(first) ms · stream \(ms) ms")
+                                    }
+                                    if let tokens=option.median_tokens,let stops=option.length_stops {
+                                        Text("Median \(tokens) settled tokens · \(stops) output limit stops")
+                                        Text("Ranking uses at least three releases at the same output limit with half to twice the prompt bytes.").font(.caption)
                                     }
                                     Text("Up to \(option.input_bound) input and \(run.max_output) output tokens")
                                     Button("Authorize this exact prompt on " + option.model_id) {
@@ -339,7 +351,7 @@ struct GeminiView: View {
         defer { busy = false }
         routingSource = nil
         do {
-            options = try await api.alternatives(workspace:membership.id,source:run)
+            options = try await api.alternatives(workspace:membership.id,source:run,priority:routePriority)
             routingSource = run.id
         } catch { notice = "Unable to retrieve route eligibility." }
     }

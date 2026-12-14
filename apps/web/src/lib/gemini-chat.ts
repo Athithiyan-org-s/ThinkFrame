@@ -10,6 +10,7 @@ const contextFields = {
   document_query: z.string().min(1).max(256).nullable(),
   use_memories: z.boolean(),
 };
+export const routePriority=z.enum(['bound','first','elapsed','tokens','completion']);
 export const geminiCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('objective_start'), allow_local_recovery:z.literal(true).optional(), id, task: z.string().min(1).max(2400),
     max_output: z.number().int().min(1).max(512), consent: z.literal(true) }).strict(),
@@ -17,7 +18,7 @@ export const geminiCommand = z.discriminatedUnion('operation', [
   z.object({ ...scope, operation: z.literal('objective_read'), root_id: id }).strict(),
   z.object({ ...scope, operation: z.literal('objective_advance'), root_id: id,
     digest: z.string().regex(/^[a-f0-9]{64}$/), consent: z.literal(true) }).strict(),
-  z.object({...scope,operation:z.literal('routes'),source_id:id}).strict(),
+  z.object({...scope,operation:z.literal('routes'),source_id:id,priority:routePriority.optional()}).strict(),
   z.object({...scope,operation:z.literal('reroute'),source_id:id,id,
     model_id:z.string().max(200).regex(/^models\/[a-zA-Z0-9._-]+$/),digest:z.string().regex(/^[a-f0-9]{64}$/),
     consent:z.literal(true)}).strict(),
@@ -203,11 +204,14 @@ export const historyIndex = z.array(z.object({
 export type HistoryEntry = z.infer<typeof historyIndex>[number];
 
 export const routeChoices=z.object({
+  priority:routePriority.optional(),
   ...scope,actor_id:id,source_id:id,prompt:z.string().min(1).max(4000),max_output:z.number().int().min(1).max(512),
   options:z.array(z.object({
     model_id:z.string().max(200).regex(/^models\/[a-zA-Z0-9._-]+$/),
     samples:z.number().int().min(0).max(24),remaining_requests:z.number().int().positive().safe(),
     median_ms:z.number().int().min(0).max(120000).nullable(),
+    length_stops:z.number().int().min(0).max(24).optional(),
+    median_tokens:z.number().int().positive().safe().nullable().optional(),
     median_first_ms:z.number().int().min(0).max(120000).nullable(),
     digest:z.string().regex(/^[a-f0-9]{64}$/),input_bound:z.number().int().min(1).max(999999),
   }).strict()).max(16),

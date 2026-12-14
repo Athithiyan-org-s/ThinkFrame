@@ -445,9 +445,10 @@ class NativeApi(context: Context) {
         }
     }
 
-    suspend fun alternatives(workspace:String,source:GeminiRun):List<GeminiAlternative> = withContext(Dispatchers.IO) {
+    suspend fun alternatives(workspace:String,source:GeminiRun,priority:String):List<GeminiAlternative> = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val row=JSONObject(geminiRequest(workspace,JSONObject().put("operation","routes").put("source_id",source.id)))
+            val row=JSONObject(geminiRequest(workspace,JSONObject().put("operation","routes").put("priority",priority).put("source_id",source.id)))
+            require(row.getString("priority")==priority)
             require(row.getString("workspace_id")==workspace && row.getString("actor_id")==source.actor &&
                 row.getString("source_id")==source.id && row.getString("prompt")==source.prompt &&
                 row.getInt("max_output")==source.maxOutput)
@@ -463,6 +464,8 @@ class NativeApi(context: Context) {
                 val timing=if(item.isNull("remaining_requests"))"" else buildString{
                     append(item.getLong("remaining_requests")).append(" requests left on the account")
                     if(item.getInt("samples")>0){
+                        append(" · median settled tokens ").append(item.getLong("median_tokens"))
+                        append(" · output limit stops ").append(item.getInt("length_stops"))
                         append(" · last day · ").append(item.getInt("samples")).append(" released samples")
                         append(" · median first text ").append(item.getInt("median_first_ms")).append(" ms")
                         append(" · median stream ").append(item.getInt("median_ms")).append(" ms")

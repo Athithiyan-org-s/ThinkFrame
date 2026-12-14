@@ -197,13 +197,14 @@ struct GeminiObjective: Decodable {
 }
 
 struct GeminiAlternative: Decodable {
-    let samples, remaining_requests, median_ms, median_first_ms: Int?
+    let samples, remaining_requests, median_ms, median_first_ms, median_tokens, length_stops: Int?
     let model_id: String
     let input_bound: Int
     let digest: String
 }
 
 private struct GeminiOptions: Decodable {
+    let priority:String
     let actor_id: UUID
     let workspace_id: UUID
     let source_id: UUID
@@ -582,12 +583,12 @@ actor NativeAPI {
               item.archived == archive else { throw APIError.invalidResponse }
     }
 
-    func alternatives(workspace: UUID, source: GeminiRun) async throws -> [GeminiAlternative] {
+    func alternatives(workspace: UUID, source: GeminiRun, priority:String) async throws -> [GeminiAlternative] {
         try source.validate(workspace: workspace)
         let data = try await geminiRequest(workspace: workspace, values: [
-            "operation":"routes", "source_id":source.id.uuidString.lowercased()])
+            "operation":"routes", "priority":priority, "source_id":source.id.uuidString.lowercased()])
         let list = try JSONDecoder().decode(GeminiOptions.self, from: data)
-        guard list.workspace_id == workspace, list.actor_id == source.actor_id,
+        guard list.priority == priority, list.workspace_id == workspace, list.actor_id == source.actor_id,
               list.source_id == source.id, list.prompt.utf8.elementsEqual(source.prompt.utf8),
               list.max_output == source.max_output, list.options.count <= 16,
               Set(list.options.map(\.model_id)).count == list.options.count,

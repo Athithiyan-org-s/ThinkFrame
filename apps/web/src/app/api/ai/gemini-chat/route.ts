@@ -60,7 +60,10 @@ export async function POST(request: Request) {
     let data: unknown;
     if (command.operation==='routes'){
       const choices=routeChoices.parse(raw);
-      if(choices.workspace_id!==command.workspace_id.toLowerCase()||choices.actor_id!==user.id||
+      if(choices.priority!==command.priority ||
+          (choices.priority && choices.options.some(o=>o.length_stops===undefined||o.length_stops>o.samples||
+            (o.samples>0)!=(o.median_tokens!=null))) ||
+          choices.workspace_id!==command.workspace_id.toLowerCase()||choices.actor_id!==user.id||
           choices.source_id!==command.source_id.toLowerCase())return error(502);
       data=choices;
     } else if (command.operation === 'browse' || command.operation === 'organize') {

@@ -14,6 +14,7 @@ class Strict(BaseModel):
 
 class Routes(Strict):
     operation: Literal["routes"]
+    priority: Literal["bound","first","elapsed","tokens","completion"] | None = None
     workspace_id: UUID
     source_id: UUID
 
@@ -37,6 +38,20 @@ class RouteOption(Strict):
     model_id: str = Field(pattern=r"^models/[a-zA-Z0-9._-]+$",max_length=200)
     input_limit: int = Field(ge=1, le=2**53-1)
     output_limit: int = Field(ge=1, le=2**53-1)
+
+
+class ComparableRoute(RouteOption):
+    median_tokens: int | None = Field(ge=1,le=2**53-1)
+    length_stops: int = Field(ge=0,le=24)
+
+    @model_validator(mode="after")
+    def evidence(self):
+        if (self.length_stops>self.samples or (self.samples==0)!=(self.median_tokens is None)
+                or (self.samples==0)!=(self.median_first_ms is None)
+                or (self.samples==0)!=(self.median_ms is None)
+                or self.samples and self.median_first_ms>self.median_ms):
+            raise ValueError("Invalid route samples")
+        return self
 
 
 class Browse(Strict):

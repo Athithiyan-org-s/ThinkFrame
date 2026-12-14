@@ -45,6 +45,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     val notificationContext=LocalContext.current
 
     var alternatives by remember(workspace.id){ mutableStateOf(emptyList<GeminiAlternative>()) }
+    var priority by remember(workspace.id){mutableStateOf("bound")}
     var routingSource by remember(workspace.id){ mutableStateOf<String?>(null) }
     var unresolved by remember(workspace.id){ mutableStateOf<String?>(null) }
     var selected by remember(workspace.id){ mutableStateOf(emptyList<String>()) }
@@ -349,16 +350,23 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                             Text(if(run.id in selected) "Remove from comparison" else "Select for comparison")
                         }
                         if(unresolved==null && (run.state=="failed" || run.answerState=="available")){
+                            Text("Rank alternatives by")
+                            mapOf("bound" to "Input bound","first" to "Time to first text","elapsed" to "Stream duration",
+                                "tokens" to "Settled tokens","completion" to "Lowest truncation rate").forEach{(key,label)->
+                                FilterChip(key==priority,{priority=key;routingSource=null;alternatives=emptyList()},
+                                    {Text(label)},enabled=!busy)
+                            }
                             OutlinedButton({scope.launch {
                                 if(busy)return@launch
                                 busy=true;routingSource=null
-                                try{alternatives=api.alternatives(workspace.id,run);routingSource=run.id}
+                                try{alternatives=api.alternatives(workspace.id,run,priority);routingSource=run.id}
                                 catch(e:CancellationException){throw e}
                                 catch(_:Exception){notice="Route eligibility unavailable."}
                                 finally{busy=false}
                             }}){Text("Find eligible Gemini alternatives")}
                             if(routingSource==run.id){
                                 if(alternatives.isEmpty()) Text("No separately authorized alternative is available.")
+                                if(alternatives.isNotEmpty())Text("Performance ranking uses at least three releases at the same output limit with half to twice the prompt bytes.")
                                 alternatives.forEach { option ->
                                     if(option.timing.isNotEmpty())Text(option.timing)
                                     Text("Up to "+option.inputBound+" input and "+run.maxOutput+" output tokens")

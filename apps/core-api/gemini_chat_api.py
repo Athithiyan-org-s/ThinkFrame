@@ -2,8 +2,9 @@
 import asyncio
 import os
 import hmac
+from fractions import Fraction
 from hashlib import sha256
-from gemini_chat_contracts import Routes, Reroute, RouteOption, profile_for
+from gemini_chat_contracts import Routes, Reroute, RouteOption, ComparableRoute, profile_for
 from uuid import UUID
 import httpx
 from fastapi import HTTPException, Request
@@ -19,6 +20,19 @@ from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
 
 COMMAND=TypeAdapter(Command)
+
+def ranking(entry, priority):
+    # Sparse observations are shown but cannot beat measured candidates on
+    # performance. A released length stop is not proof of answer quality.
+    fallback=(entry["input_bound"],entry["median_ms"] if entry["samples"]>=3 else 120001,entry["model_id"])
+    if priority in (None,"bound"):
+        return fallback
+    if entry["samples"]<3:
+        return (1,0,*fallback)
+    score={"first":entry["median_first_ms"],"elapsed":entry["median_ms"],
+           "tokens":entry["median_tokens"],"completion":Fraction(entry["length_stops"],entry["samples"])}
+    return (0,score[priority],*fallback)
+
 
 def install_gemini_chat_routes(app,credentials,authenticated_user,client):
     streams = DurableRunEvents()
@@ -190,7 +204,11 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(403, "Gemini execution not authorized")
                     source = await read(body.source_id)
                     route = {**params, "p_source":str(source.id)}
-                    options = await rpc(upstream, headers, "route_observations", route, list[RouteOption])
+                    priority = body.priority if isinstance(body,Routes) else None
+                    if priority is not None:
+                        options = await rpc(upstream,headers,"comparable_routes",route,list[ComparableRoute])
+                    else:
+                        options = await rpc(upstream,headers,"route_observations",route,list[RouteOption])
                     candidates = []
                     bindings = {}
                     for option in options:
@@ -213,11 +231,13 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                                            "input_bound":profile.input_tokens_upper_bound,
                                            "remaining_requests":option.remaining_requests,"samples":option.samples,
                                            "median_ms":option.median_ms,"median_first_ms":option.median_first_ms})
-                    candidates.sort(key=lambda entry:(
-                        entry["input_bound"],entry["median_ms"] if entry["samples"]>=3 else 120001,entry["model_id"]))
+                        if isinstance(option,ComparableRoute):
+                            candidates[-1].update(median_tokens=option.median_tokens,length_stops=option.length_stops)
+                    candidates.sort(key=lambda entry:ranking(entry,priority))
                     if isinstance(body, Routes):
                         return {"workspace_id":body.workspace_id,"actor_id":actor,"source_id":source.id,
-                                "prompt":source.prompt,"max_output":source.max_output,"options":candidates}
+                                "prompt":source.prompt,"max_output":source.max_output,"options":candidates,
+                                **({"priority":priority} if priority is not None else {})}
                     if not any(c["model_id"] == body.model_id and hmac.compare_digest(c["digest"],body.digest)
                                for c in candidates):
                         raise HTTPException(409, "Routing evidence changed")

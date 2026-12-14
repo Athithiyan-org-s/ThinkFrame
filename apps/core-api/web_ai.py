@@ -1601,13 +1601,20 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             raise HTTPException(403,'Forbidden')
         workspace,identifier=str(workspace_id),str(run_id)
         source=await gemini_chat_read(session,workspace,identifier)
+        priority=choice(request.query_params.get('priority','bound'),('bound','first','elapsed','tokens','completion'))
         view=record(await invoke(session,'POST','/v1/gemini/chats',
-            {'operation':'routes','workspace_id':workspace,'source_id':identifier}))
+            {'operation':'routes','priority':priority,'workspace_id':workspace,'source_id':identifier}))
+        if view.get('priority')!=priority:
+            bad_core()
         if (view.get('workspace_id'),view.get('actor_id'),view.get('source_id'),view.get('prompt'),view.get('max_output'))!=(
                 workspace,str(session.user_id),identifier,source['prompt'],source['max_output']):
             bad_core()
         path=workspace_path(workspace,'gemini-chat/'+identifier)
         content='<p>Review the saved prompt and model before sending another independent request.</p>'
+        content+='<p>Order by '+ ' · '.join(link(path+'/routes?priority='+k,label) for k,label in (
+            ('bound','Input bound'),('first','Time to first text'),('elapsed','Stream duration'),
+            ('tokens','Settled tokens'),('completion','Lowest truncation rate')))+'</p>'
+        content+='<p>Using '+e(priority)+' with up to 24 released responses in the last day at the same output limit and half to twice the prompt size. Performance ranking requires three observations.</p>'
         content+='<pre>'+e(source['prompt'])+'</pre><p>Output limit '+e(source['max_output'])+' tokens</p>'
         options=rows(view.get('options'),32)
         if not options:
@@ -1623,6 +1630,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+='<h2>'+e(model)+'</h2><p>Input bound '+e(option['input_bound'])+' tokens · '+e(option['remaining_requests'])+' account requests remaining</p>'
             if option['samples']:
                 content+='<p>'+e(option['samples'])+' released samples · median first text '+e(option['median_first_ms'])+' ms · median stream '+e(option['median_ms'])+' ms</p>'
+                content+='<p>Median settled tokens '+e(option['median_tokens'])+' · output limit reached '+e(option['length_stops'])+' times</p>'
             content+=action(request,path+'/reroute',hidden('id',str(uuid4()))+hidden('model_id',model)
                 +hidden('digest',digest)+confirm('Authorize this prompt with '+model),'Queue alternate request')
         return ui(request,'Eligible Gemini routes',content+link(path,'Return to saved turn'),row=row)

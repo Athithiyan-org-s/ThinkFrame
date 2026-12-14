@@ -5,7 +5,7 @@ import { evidencePreview, localRun } from '@/lib/local-ai';
 import ConversationArchive from './conversation-archive';
 import { watchRun } from '@/lib/run-events';
 import {
-  routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
+  routePriority, routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
   type GeminiCommand, type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -65,6 +65,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
   workspaceId: string;
   compare: boolean;
 }) {
+  const [priority,setPriority]=useState<ReturnType<typeof routePriority.parse>>('bound');
   const [choices,setChoices]=useState<ReturnType<typeof routeChoices.parse>|null>(null);
   const [objective, setObjective] = useState<ObjectiveView | null>(null);
   const [query, setQuery] = useState('');
@@ -350,21 +351,33 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       {!thread && focused && <button disabled={busy} onClick={()=>setFocused(null)}>Return to recent history</button>}
       <label>Filter recent runs<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <h3>{compare ? 'Choose two or three released answers' : thread ? 'Conversation · newest first' : 'Recent runs'}</h3>
+      <label>Rank eligible alternatives by
+        <select value={priority} disabled={busy} onChange={event=>{
+          setPriority(routePriority.parse(event.target.value));setChoices(null);
+        }}>
+          <option value="bound">Lowest input token bound</option>
+          <option value="first">Fastest first text</option>
+          <option value="elapsed">Shortest stream</option>
+          <option value="tokens">Fewest settled tokens</option>
+          <option value="completion">Lowest output truncation rate</option>
+        </select>
+      </label>
       {!runs.length && <p>No accessible saved runs.</p>}
       {runs.filter((row) => (!compare || row.answer_state === 'available') &&
         [row.prompt,row.answer,row.model_id].some(value => value?.toLowerCase().includes(query.toLowerCase()))).map((row) => (
         <div key={row.id}>
           {(row.answer_state==='available'||(row.state==='failed'&&row.error_code==='GEMINI_EVIDENCE_UNAVAILABLE'))&&
-            <button type="button" disabled={busy} onClick={()=>void send({operation:'routes',workspace_id:workspaceId,source_id:row.id})}>
+            <button type="button" disabled={busy} onClick={()=>void send({operation:'routes',priority,workspace_id:workspaceId,source_id:row.id})}>
               {row.state==='failed'?'Find authorized alternatives':'Compare with another Gemini model'}
             </button>}
           {choices?.source_id===row.id&&choices.workspace_id===workspaceId&&<section aria-label="Eligible alternatives">
             {!choices.options.length?<p>No other models currently meet the connection, evidence and token limits.</p>:<>
               <pre style={{whiteSpace:'pre-wrap'}}>{choices.prompt}</pre>
-              <p>Each selection sends this exact prompt again with its own quota reservation and receipt. Lowest input bound first. Ties favor a lower median stream duration with at least three released samples. Figures cover up to 24 retained responses per model from the last day. Remaining requests are shared across the account and can change.</p>
+              <p>Each selection sends this exact prompt again with its own quota reservation and receipt. Performance rankings require three comparable releases. Figures cover up to 24 responses per model in the last day at the same output limit with half to twice the prompt bytes. Remaining requests are shared across the account and can change.</p>
               {choices.options.map(option=><div key={option.model_id}>
                 <p>{option.remaining_requests} account requests left · {option.samples
-                  ? option.samples+' samples · median first text '+option.median_first_ms+' ms · median stream '+option.median_ms+' ms'
+                  ? option.samples+' samples · median first text '+option.median_first_ms+' ms · median stream '+option.median_ms+' ms · median settled tokens '+option.median_tokens+
+                    ' · reached the output limit '+option.length_stops+' times'
                   : 'No released timing samples'}</p>
                 <button type="button" disabled={busy} onClick={()=>{
                 if(confirm('Send the displayed prompt to '+option.model_id+' for up to '+choices.max_output+' output tokens?'))
