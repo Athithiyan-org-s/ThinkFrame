@@ -1,4 +1,6 @@
 'use client';
+
+import Link from 'next/link';
 import type { ScheduleBranch } from '@/lib/workflows';
 import { localRun } from '@/lib/local-ai';
 import MediaEditor from './media-editor';
@@ -1312,7 +1314,7 @@ function ObjectiveNode({
           Save and queue objective
         </button>
         <p role="status">{notice}</p>
-        <a href="/app/local-ai">View activity and cancel in Local AI</a>
+        <Link href="/app/local-ai">View activity and cancel in Local AI</Link>
       </fieldset>
     </details>
   );

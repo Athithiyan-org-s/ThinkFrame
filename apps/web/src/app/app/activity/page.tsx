@@ -20,7 +20,7 @@ export default async function ActivityPage({
   const frame = (content: React.ReactNode) => (
     <section aria-label="Workspace activity">
       <h2>Workspace activity</h2>
-      <p>Review the current workspace's authorized audit events.</p>
+      <p>Review the current workspace&apos;s authorized audit events.</p>
       {content}
     </section>
   );

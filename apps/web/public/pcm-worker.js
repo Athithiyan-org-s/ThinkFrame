@@ -8,8 +8,8 @@ self.onmessage = async ({ data }) => {
       throw Error();
     if (data.mp3) {
       if (
-        typeof AudioDecoder === 'undefined' ||
-        typeof EncodedAudioChunk === 'undefined'
+        typeof self.AudioDecoder === 'undefined' ||
+        typeof self.EncodedAudioChunk === 'undefined'
       ) {
         self.postMessage({ error: 'codec' });
         return;
@@ -259,7 +259,8 @@ async function decodeMp3(buffer) {
     new Uint8Array(buffer),
   );
   const config = { codec: 'mp3', sampleRate: rate, numberOfChannels: channels };
-  if (!(await AudioDecoder.isConfigSupported(config)).supported) throw Error();
+  if (!(await self.AudioDecoder.isConfigSupported(config)).supported)
+    throw Error();
   const { wav, out } = pcm(samples * channels * 2, channels, rate);
   let written = 0,
     failed = false,
@@ -270,7 +271,7 @@ async function decodeMp3(buffer) {
       wake = undefined;
     }
   };
-  const decoder = new AudioDecoder({
+  const decoder = new self.AudioDecoder({
     error() {
       failed = true;
       signal();
@@ -313,7 +314,7 @@ async function decodeMp3(buffer) {
           wake = resolve;
         });
       if (failed) throw Error();
-      decoder.decode(new EncodedAudioChunk({ type: 'key', ...frame }));
+      decoder.decode(new self.EncodedAudioChunk({ type: 'key', ...frame }));
     }
     await decoder.flush();
     if (failed || !written || written > samples) throw Error();

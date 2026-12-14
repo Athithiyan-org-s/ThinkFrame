@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useEffect, useRef, useState } from 'react';
 import { evidencePreview, localRun } from '@/lib/local-ai';
 import ConversationArchive from './conversation-archive';
@@ -1940,7 +1942,7 @@ function LocalSynthesis({
           : 'Preview exact excerpts'}
       </button>
       <p role="status">{notice}</p>
-      <a href="/app/local-ai">Local activity and cancellation</a>
+      <Link href="/app/local-ai">Local activity and cancellation</Link>
     </details>
   );
 }
