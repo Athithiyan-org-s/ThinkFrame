@@ -37,7 +37,9 @@ begin
   support:=case when node='answer' then 0 else 3*least(256,maximum) end;
   slots:=case when node='answer' then 1 else 4 end;
   if maximum not between 1 and 512
-    or root.max_output<>case when node='answer' then maximum else least(256,maximum) end
+    or root.max_output <> (
+      case when node = 'answer' then maximum else least(256,maximum) end
+    )
     or (manifest ? 'support_budget' and manifest->'support_budget' is distinct from to_jsonb(support)) then
     return null;
   end if;
