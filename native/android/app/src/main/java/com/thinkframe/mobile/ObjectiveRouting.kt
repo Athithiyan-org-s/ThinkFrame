@@ -17,6 +17,7 @@ import java.util.UUID
 fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     val scope=rememberCoroutineScope()
     var objective by remember(workspace){mutableStateOf("")}
+    var stopping by remember(workspace){mutableStateOf<String?>(null)}
     var source by remember(workspace){mutableStateOf("")}
     var preference by remember(workspace){mutableStateOf("local")}
     var seconds by remember(workspace){mutableStateOf("300")}
@@ -25,7 +26,8 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     var report by remember(workspace){mutableStateOf<JSONObject?>(null)}
     var notice by remember(workspace){mutableStateOf("")}
     var busy by remember(workspace){mutableStateOf(false)}
-    fun send(action:String,digest:String?=null){
+    fun send(action:String,digest:String?=null,root:String?=null){
+        stopping=null
         if(busy)return
         busy=true
         val previous=report
@@ -34,13 +36,14 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         scope.launch {
             try {
                 val actor=api.approvalIdentity()
-                val id=if(digest==null) UUID.randomUUID().toString() else {
+                val id=if(root!=null){require(previous?.getString("actor_id")==actor);root}else if(digest==null) UUID.randomUUID().toString() else {
                     val preview=checkNotNull(previous)
                     require(preview.getString("actor_id")==actor)
                     preview.getString("id")
                 }
                 val body=JSONObject().put("operation",action).put("id",id)
-                if(action!="history"){
+                if(root!=null)body.put("consent",true)
+                else if(action!="history"){
                     body.put("objective",objective).put("seconds",seconds.toInt()).put("max_output",maximum.toInt())
                         .put("preference",if(preference=="hosted")"gemini" else preference)
                     if(source.isNotBlank())body.put("source_id",source.trim())
@@ -55,7 +58,8 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 val result=JSONObject(api.templateCommand(workspace,actor,endpoint,body))
                 require(result.getString("id")==id && result.getString("workspace_id")==workspace &&
                     result.getString("actor_id")==actor)
-                if(digest==null){
+                if(root!=null)notice="Stop requested. Sent requests still require settlement."
+                else if(digest==null){
                     report=result
                     notice=result.optString("strategy")+" "+result.optString("reason")
                 } else {
@@ -111,7 +115,15 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     val h=rows.getJSONObject(i)
                     SelectionContainer { Text(h.getString("id")+" · "+h.getString("model")+" · "+h.getString("created_at")+" · "+h.getString("state")) }
                     if(!h.isNull("root_id"))Text("Root "+h.getString("root_id")+" · revision "+h.getInt("revision"))
-                    if(h.getString("state")=="succeeded"){
+                    val stopped=h.optJSONObject("budget")?.isNull("stopped_at")==false
+                    if(!h.isNull("root_id")&&!stopped){
+                        val root=h.getString("root_id")
+                        if(stopping==root){
+                            Button({send("stop",root=root)}){Text("Confirm stopping all local and hosted branches")}
+                            TextButton({stopping=null}){Text("Keep running")}
+                        }else OutlinedButton({stopping=root}){Text("Stop objective")}
+                    }
+                    if(h.getString("state")=="succeeded"&&!stopped){
                         OutlinedButton({source=h.getString("id");if(preference=="hosted")preference="gemini";objective="";report=null}){Text("Use source in next preview")}
                     }
                 }

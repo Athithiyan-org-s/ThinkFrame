@@ -29,7 +29,7 @@ from workflow_runtime import enabled as workflows_enabled
 
 class RouteCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["preview", "submit", "history"]
+    operation: Literal["preview", "submit", "history", "stop"]
     workspace_id: UUID
     id: UUID
     objective: str = Field(default="", max_length=2400, repr=False)
@@ -226,7 +226,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         raise HTTPException(413,"Request too large")
                     raw.extend(chunk)
             body=RouteCommand.model_validate_json(bytes(raw))
-            if body.operation!="history" and (not body.objective.strip() or len(body.objective.encode())>2400
+            if body.operation in ("preview","submit") and (not body.objective.strip() or len(body.objective.encode())>2400
                                                  or "\x00" in body.objective):
                 raise ValueError()
         except (ValueError,TimeoutError):
@@ -240,6 +240,15 @@ def install_hybrid(app, credentials, authenticated_user, client):
                 actor=await authenticated_user(upstream,headers)
                 await authorize_workspace(upstream,headers,body.workspace_id,actor)
                 hosted = request.url.path != "/v1/local/routes" and caller_allowed(actor,body.workspace_id)
+                if body.operation=="stop":
+                    if not body.consent or body.source_id or body.decision:
+                        raise HTTPException(400,"Confirm the root to stop")
+                    result=await rpc(upstream,headers,"stop_route_tree",{
+                        "p_workspace":workspace,"p_root":str(body.id),"p_confirm":True},dict)
+                    if (result.get("actor_id"),result.get("workspace_id"),result.get("id"),result.get("state"))!=(
+                            str(actor),workspace,str(body.id),"stop_requested"):
+                        raise HTTPException(502,"Invalid stop acknowledgement")
+                    return result
                 if body.source_id and not local:
                     raise HTTPException(403,"Both execution scopes required")
                 discover = hosted and body.preference!="local" and body.operation!="history"

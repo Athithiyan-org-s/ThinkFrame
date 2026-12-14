@@ -7,7 +7,7 @@ type Item = { provider:string; model:string; state:string; reason:string; destin
   allocation?:string; prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string };
 type Report = { routes?:Item[]; strategy?:string; reason?:string; recommended?:string;
   capabilities:{name:string; state:string; reason:string}[];
-  history:{id:string; model:string; kind:string; state:string; root_id?:string; revision?:number; source_id?:string; created_at:string}[] };
+  history:{id:string; model:string; kind:string; state:string; budget?:{stopped_at?:string}; root_id?:string; revision?:number; source_id?:string; created_at:string}[] };
 type Input = {workspace_id:string; id:string; preference:string; objective:string; source_id?:string;
   max_output:number; seconds:number; aggregate_total_limit?:number};
 
@@ -22,10 +22,12 @@ export default function RouteChooser({workspace}:{workspace:string}) {
     setReport(undefined);
     try {
       const response=await fetch('/api/ai/routes',{method:'POST',cache:'no-store',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,operation,decision,consent:!!decision})});
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,operation,decision,consent:!!decision||operation==='stop'})});
       if (!response.ok) throw Error();
       const value=await response.json();
-      if (decision) {
+      if(operation==='stop'){
+        setStatus('Stop requested for '+value.id+'. Already sent requests still require settlement.');
+      } else if (decision) {
         setStatus('Request '+value.id+' · '+value.state+'. Open the corresponding run history for activity, cancellation and results.');
       } else {
         setInput(payload);
@@ -71,6 +73,11 @@ export default function RouteChooser({workspace}:{workspace:string}) {
     </article>)}
     {report && <><h3>Specialized services</h3><ul>{report.capabilities.map(c=><li key={c.name}>{c.name} · {c.state} · {c.reason}</li>)}</ul>
       <h3>Recent decisions</h3>{!report.history.length && <p>No retained decisions.</p>}
+      {[...new Set(report.history.flatMap(h=>h.root_id&&!h.budget?.stopped_at?[h.root_id]:[]))].map(root=>
+        <button key={root} type="button" disabled={busy} onClick={()=>{
+          if(window.confirm('Stop every local and hosted branch of '+root+'?'))
+            void send({workspace_id:workspace,id:root,objective:'',preference:'local',max_output:256,seconds:300},'stop');
+        }}>Stop objective {root}</button>)}
       <ol>{report.history.map(h=><li key={h.id} style={{overflowWrap:'anywhere'}}>{h.created_at} · {h.model} · {h.state} · {h.id} {h.source_id && ' from '+h.source_id} {h.root_id && ' · root '+h.root_id+' · revision '+h.revision}</li>)}</ol></>}
   </details>;
 }

@@ -16,6 +16,8 @@ private struct RouteReport: Decodable {
         let model, state, created_at: String
         let source_id, root_id: UUID?
         let revision: Int?
+        struct Budget:Decodable { let stopped_at:String? }
+        let budget:Budget?
     }
     let workspace_id, actor_id, id: UUID
     let decision, state, strategy, reason: String?
@@ -29,6 +31,7 @@ struct ObjectiveRouting: View {
     let workspace: UUID
     @State private var objective = ""
     @State private var source = ""
+    @State private var stopping:UUID?
     @State private var preference = "local"
     @State private var ceiling = ""
     @State private var output = 256
@@ -72,7 +75,17 @@ struct ObjectiveRouting: View {
                         if let root = entry.root_id {
                             Text("Root \(root.uuidString) · revision \(entry.revision ?? 0)").textSelection(.enabled)
                         }
-                        if entry.state == "succeeded" {
+                        if let root=entry.root_id,entry.budget?.stopped_at == nil {
+                            if stopping==root {
+                                Button("Confirm stopping all local and hosted branches",role:.destructive){
+                                    Task { await send("stop",root:root) }
+                                }
+                                Button("Keep running"){ stopping=nil }
+                            } else {
+                                Button("Stop objective"){ stopping=root }
+                            }
+                        }
+                        if entry.state == "succeeded" && entry.budget?.stopped_at == nil {
                             Button("Select source for a new preview") {
                                 if preference == "hosted" { preference = "gemini" }
                                 source = entry.id.uuidString.lowercased(); report = nil; objective = ""
@@ -100,31 +113,34 @@ struct ObjectiveRouting: View {
         }.disabled(busy).navigationTitle("Objective routing")
     }
 
-    @MainActor private func send(_ operation: String, _ digest: String? = nil) async {
+    @MainActor private func send(_ operation: String, _ digest: String? = nil, root: UUID? = nil) async {
         guard !busy else { return }
         busy = true
+        stopping = nil
         defer { busy = false }
         let previous = report
         report = nil
         do {
             let actor = try await api.approvalIdentity()
-            let id = digest == nil ? UUID() : previous?.id
-            guard let id, digest == nil || previous?.actor_id == actor else { throw APIError.denied }
+            let id = root ?? (digest == nil ? UUID() : previous?.id)
+            guard let id, (root == nil && digest == nil) || previous?.actor_id == actor else { throw APIError.denied }
             var body: [String:Any] = ["operation":operation,"id":id.uuidString.lowercased(),
                "objective":objective,"preference":preference == "hosted" ? "gemini" : preference,
                "seconds":seconds,"max_output":output]
-            if !source.isEmpty && operation != "history" { body["source_id"] = source }
-            if !ceiling.isEmpty {
+            if !source.isEmpty && operation != "history" && root == nil { body["source_id"] = source }
+            if !ceiling.isEmpty && root == nil {
                 guard let parsed = Int(ceiling) else { throw APIError.invalidResponse }
                 body["aggregate_total_limit"] = parsed
             }
+            if let root {body=["operation":"stop","id":root.uuidString.lowercased(),"consent":true]}
             if let digest { body["decision"] = digest; body["consent"] = true }
             let channel = preference == "hosted" && source.isEmpty ? "hostedRoutes" : (preference == "local" && source.isEmpty ? "localRoutes" : "routes")
             let data = try await api.templateCommand(workspace, actor, channel, body)
             let result = try JSONDecoder().decode(RouteReport.self, from:data)
             guard result.id == id, result.actor_id == actor, result.workspace_id == workspace,
                   result.decision == digest else { throw APIError.invalidResponse }
-            if digest == nil { report = result; notice = "" }
+            if root != nil {notice="Stop requested. Sent requests still require settlement."}
+            else if digest == nil { report = result; notice = "" }
             else { notice = id.uuidString + " · " + (result.state ?? "") + ". See run history for activity and cancellation." }
         } catch { notice = "Route unavailable or changed. Check history before resubmitting." }
     }

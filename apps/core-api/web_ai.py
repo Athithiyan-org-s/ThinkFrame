@@ -1705,7 +1705,12 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         values=await read_form(request,max_bytes=32768)
         workspace=str(workspace_id)
         path=workspace_path(workspace,'intelligence')
-        if 'history' in values:
+        if 'stop_root' in values:
+            exact(values,'stop_root','confirm')
+            if values['confirm']!='yes':
+                invalid()
+            body={'id':uid(values['stop_root']),'operation':'stop','consent':True}
+        elif 'history' in values:
             exact(values,'history')
             body={'id':str(uuid4()),'operation':'history'}
         elif 'decision' in values:
@@ -1731,7 +1736,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         body['workspace_id']=workspace
         result=bound(await invoke(session,'POST',endpoint,body),workspace,uid(body['id']))
         content=route_controls(request,workspace)
-        if body['operation']=='submit':
+        if body['operation']=='stop':
+            content+='<p>Stop requested for '+e(body['id'])+'. Already sent requests still require settlement.</p>'
+        elif body['operation']=='submit':
             if result.get('decision')!=body['decision']:
                 bad_core()
             destination='local-runs/'+body['id'] if result['kind']=='local_chat' else 'gemini-chat'
@@ -1750,6 +1757,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+='<h2>Recent decisions</h2>'+listing([e(x['model']+' · '+x['id']+' · '+x['state']+' · '+x['created_at']
                 +(' · root '+x['root_id']+' · revision '+str(x['revision']) if x.get('root_id') else ''))
                 for x in rows(result['history'])])
+            for root in sorted({x['root_id'] for x in result['history'] if x.get('root_id')
+                                and not (x.get('budget') or {}).get('stopped_at')}):
+                content+=action(request,path,hidden('stop_root',root)
+                    +confirm('Stop every branch of '+root+' including pending local and hosted work'),'Stop objective')
         return ui(request,'Objective routing',content,row=row)
 
     def gemini_context_enabled():
