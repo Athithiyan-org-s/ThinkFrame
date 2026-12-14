@@ -1890,3 +1890,20 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `services/model-training/neural.py`
 - `services/model-training/speech.py`
 - `services/model-training/train.py`
+
+## 1c708ec Account for retained CPU and CUDA lease intervals across worker fences in capacity reports
+- `apps/core-api/usage.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `apps/web/src/lib/execution-policy.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Administration.kt`
+- `native/apple/Sources/Administration.swift`
+- `supabase/migrations/20261214045000_compute_occupancy.sql`
+
+## 7f2fbae Release reviewed workflow occurrences through the existing time-bounded local and Gemini queues
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/route-chooser.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
+- `native/apple/Sources/ObjectiveRouting.swift`
+- `supabase/migrations/20261214046000_scheduled_route_release.sql`

@@ -622,3 +622,13 @@ GitHub confirmed `e7badf8c8f7755dadeb2dd3e3f6d9d825fd76f05` on draft PR #90. See
 - [ ] Next extend `private.compute_allocations` with lease occupancy accounting across replacement fences and expose the resulting summary on the workspace capacity timeline and clients. Continue outstanding roadmap and mixed placement work.
 
 No automated verification, hosted writes, GPU provisioning, model downloads or deployment. Runtime acceptance, external activation and production release remain pending.
+
+## Workflow and capacity checkpoint
+
+GitHub confirmed `7f2fbae06e6b3ce19e6c0606e0483498d6f2851b` on PR #90. See [file changes](CONTINUATION_FILES.md) and [replay prerequisite](#migration-replay-prerequisite).
+
+- [x] `1c708ec` adds 20261214045000 after compute capacity and the existing timeline. New leases retain a separate interval per fence. Administrators receive month-to-date counts and reserved milliseconds. Earlier or purged claims cannot be reconstructed.
+- [x] `7f2fbae` adds 20261214046000 after route stop and schedule receipts. It exposes a reviewed transfer from a recent successful occurrence. An optional 0–180 second delay fits the existing per-call consent deadline. No local schedule grants hosted access. Unattended hosted recurrence would need separate authorization within provider policy.
+- [ ] Next extend the native Tauri launcher in `native/desktop/src-tauri/src/main.rs` and `native/desktop/src` with independent Rust-owned Supabase sessions and workspace controls, reviewed routes and active jobs. Preserve the remote webview isolation. Continue the remaining roadmap and cross-engine planning gaps.
+
+Runtime acceptance remains pending. No development verification commands, external activation, hosted writes or deployment.

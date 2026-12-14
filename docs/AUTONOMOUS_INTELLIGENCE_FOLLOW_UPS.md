@@ -171,3 +171,7 @@ AAI-02–07 use one root for reviewed model handoffs, admission counters and ret
 ### Private vision and route cancellation
 
 AAI-04–08 include linked stop propagation, specialist reauthorization and reviewed private image questions. See the [checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#private-vision-checkpoint). No acceptance changes.
+
+### Reviewed workflow release and compute history
+
+Phases 13–14 and 19–21, AAI-04/06–09 and sprints 2, 4–8 include occurrence-level review, delayed release and retained slot reports. See [source and outstanding work](migration/INTEGRATION_IMPLEMENTATION.md#workflow-and-capacity-checkpoint). No new acceptance evidence.

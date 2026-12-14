@@ -551,3 +551,7 @@ S2–S5 include the Python policy, gateway, Rust parser and shared PostgreSQL ro
 ### Private vision and route cancellation
 
 S2 and S5–S8 add shared stop, offline BLIP sampling, approved GPU routing and native private results. See the [checkpoint](INTEGRATION_IMPLEMENTATION.md#private-vision-checkpoint). No acceptance changes.
+
+### Reviewed workflow release and compute history
+
+Phases 13–14 and 19–21, AAI-04/06–09 and sprints 2, 4–8 include occurrence-level review, delayed release and retained slot reports. See [source and outstanding work](INTEGRATION_IMPLEMENTATION.md#workflow-and-capacity-checkpoint). No new acceptance evidence.

@@ -126,3 +126,7 @@ Phases 06, 08–10, 13, 16, 17 and 19–21 remain in progress. [Source increment
 ### Private vision and route cancellation
 
 Phases 13, 16, 17 and 20–21 add source-bound vision, cancellation controls and GPU placement. See the [checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#private-vision-checkpoint). No acceptance changes.
+
+### Reviewed workflow release and compute history
+
+Phases 13–14 and 19–21, AAI-04/06–09 and sprints 2, 4–8 include occurrence-level review, delayed release and retained slot reports. See [source and outstanding work](migration/INTEGRATION_IMPLEMENTATION.md#workflow-and-capacity-checkpoint). No new acceptance evidence.
