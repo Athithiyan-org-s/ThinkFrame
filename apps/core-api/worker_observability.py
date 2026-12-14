@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import monotonic
 
-PORTS = {"knowledge_ingest": 8061, "local_chat": 8062, "workflow_run": 8063, "gemini_chat": 8064, "local_speech": 8065, "neural_media": 8066}
+PORTS = {"knowledge_ingest": 8061, "local_chat": 8062, "workflow_run": 8063, "gemini_chat": 8064, "local_speech": 8065, "neural_media": 8066, "hardware": 8067}
 OUTCOMES = frozenset({"LOST", "SUCCEEDED", "FAILED", "QUEUED", "CANCELLED",
     "RECONCILIATION_REQUIRED", "COMMITTED", "OUTCOME_UNKNOWN", "lease_lost", "interrupted"})
 
