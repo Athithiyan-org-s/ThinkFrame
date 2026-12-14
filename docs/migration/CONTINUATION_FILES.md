@@ -1345,3 +1345,12 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/apple/Sources/NativeAPI.swift`
 - `native/android/app/src/main/java/com/thinkframe/mobile/ResearcherWorks.kt`
 - `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+
+ 
+## 9147199 Extend hosted adaptive delegation to a bounded third specialist
+
+- `apps/core-api/gemini_objective.py`
+
+## 0e43092 Harden delegated specialist scope and deduplicate assignments
+
+- `apps/core-api/gemini_objective.py`
