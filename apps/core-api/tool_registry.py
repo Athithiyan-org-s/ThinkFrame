@@ -12,7 +12,7 @@ from media_render_contracts import validate_artifact
 
 SOCKET = "/run/thinkframe/tools/tool.sock"
 MAX_FRAME = 64 * 1024
-ToolName = Literal["text_stats", "sha256", "json_keys", "media_info", "line_diff", "render_media"]
+ToolName = Literal["text_stats", "sha256", "json_keys", "media_info", "line_diff", "render_media", "knowledge_search"]
 
 
 class ToolCapability(BaseModel):
@@ -38,6 +38,8 @@ CAPABILITIES = {tool.name: tool for tool in (
                    fields=("mime","bytes","sha256","hex"), agent_grant=False,input_bytes=4096),
     ToolCapability(name="media_info", description="Inspect a hexadecimal media header sample, up to 4096 raw bytes.",
                    fields=("metadata","bytes","sha256"), agent_grant=False, input_bytes=8192),
+    ToolCapability(name="knowledge_search", description="Search actor-authorized workspace knowledge and return source-bound citations.",
+                   fields=("count","citations"), agent_grant=False, input_bytes=512),
 )}
 
 
@@ -77,6 +79,8 @@ class ToolRegistry:
         if not enabled():
             raise ToolUnavailable("TOOL_DISABLED")
         request = ToolRequest.model_validate(request.model_dump())
+        if request.name=="knowledge_search":
+            raise ToolUnavailable("KNOWLEDGE_SEARCH_REQUIRES_FENCED_WORKFLOW")
         input_bytes = request.input.encode("utf-8")
         if (len(input_bytes) > CAPABILITIES[request.name].input_bytes
                 or (request.payload_digest is not None and
@@ -168,6 +172,20 @@ def valid_tool_result(name: ToolName, data: object) -> bool:
         valid = valid_media_result(data)
     elif name == "render_media":
         valid = validate_artifact(data)
+    elif name == "knowledge_search":
+        citations=data.get("citations")
+        valid=(set(data)=={"count","citations"} and type(data.get("count")) is int
+            and 0<=data["count"]<=3 and isinstance(citations,list)
+            and len(citations)==data["count"] and all(
+                isinstance(item,dict) and set(item)=={
+                    "document_id","revision","ordinal","start_character","excerpt"}
+                and isinstance(item["document_id"],str) and re.fullmatch(
+                    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",item["document_id"])
+                and isinstance(item["revision"],str) and re.fullmatch(r"[a-f0-9]{64}",item["revision"])
+                and type(item["ordinal"]) is int and 0<=item["ordinal"]<=511
+                and type(item["start_character"]) is int and 0<=item["start_character"]<=262143
+                and isinstance(item["excerpt"],str) and 1<=len(item["excerpt"].encode())<=240
+                for item in citations))
     else:
         valid = set(data) == {"keys"} and isinstance(data["keys"], list) and len(data["keys"]) <= 128 and all(
             isinstance(k, str) and len(k.encode()) <= 256 for k in data["keys"])
