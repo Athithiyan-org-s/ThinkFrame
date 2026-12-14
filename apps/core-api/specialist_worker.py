@@ -91,7 +91,12 @@ async def serve():
                 try:
                     if job.request.max_output_tokens > 256 or len(job.request.messages) != 2:
                         raise LocalUnavailable("INVALID_ASSIGNMENT")
-                    response = await execute_bound_step(lambda: runtime.execute(job.request,expected_route=job.model_route or LegacyRoute()))
+                    async def reauthorize():
+                        reply=json.loads(await rpc("local_specialist",{**binding,"p_op":"authorize"}))
+                        if reply!={"authorized":True}:
+                            raise LocalUnavailable("SPECIALIST_LEASE_LOST")
+                    response = await execute_bound_step(lambda: runtime.execute(job.request,
+                        expected_route=job.model_route or LegacyRoute(),reauthorize=reauthorize))
                     if (len(response.text.encode()) > SUPPORT_OUTPUT_BYTES or not response.text.strip()
                             or response.completion_tokens > job.request.max_output_tokens):
                         raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")

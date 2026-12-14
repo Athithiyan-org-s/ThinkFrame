@@ -293,6 +293,7 @@ struct LocalRunsView: View {
             ForEach(history) { run in
                 Section(run.mode.capitalized + " · " + run.state) {
                     Text(run.prompt)
+                    if let route=run.model_route { Text("Bound model: "+route.alias).font(.caption).textSelection(.enabled) }
                     if let grant=run.grant {
                         Text(grant.agent+" · "+grant.tool+" · "+(run.tool_revoked_at != nil ? "revoked" : (run.tool_state ?? (run.active ? "available":"unused"))))
                         if let task=run.tool_task_id {Text("Assignment: "+task).font(.caption)}

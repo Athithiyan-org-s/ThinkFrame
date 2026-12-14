@@ -168,6 +168,18 @@ struct LocalModelRoute: Decodable {
     let device:String?
     let device_identity:String?
     let max_output:Int?
+    var valid:Bool {
+        if mode=="legacy" {return alias=="thinkframe-local" && engine==nil && artifact_digest==nil && inventory_digest==nil && revision==nil && device==nil && device_identity==nil && max_output==nil}
+        guard mode=="registered",let engine,["llama.cpp","transformers"].contains(engine),
+              let artifact_digest,artifact_digest.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil,
+              let inventory_digest,inventory_digest.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil,
+              let revision,revision.range(of:"^[a-zA-Z0-9._-]{1,80}$",options:.regularExpression) != nil,
+              let device,let device_identity,let max_output,(1...512).contains(max_output) else {return false}
+        return ((device=="cpu" && device_identity=="cpu") ||
+                (device=="cuda" && device_identity.range(of:"^GPU-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",options:.regularExpression) != nil &&
+                    device_identity != "GPU-00000000-0000-0000-0000-000000000000")) &&
+                alias=="thinkframe-local-"+artifact_digest+"-"+(engine=="llama.cpp" ? "llama":"transformers")+"-"+device_identity
+    }
 }
 struct LocalRun: Decodable, Identifiable {
     let model_route:LocalModelRoute?
@@ -212,7 +224,8 @@ struct LocalRun: Decodable, Identifiable {
                 }
             }
         } else if node_tool_activity != nil || result?.explicit == true {throw APIError.invalidResponse}
-        guard grant?.allowed(policy) ?? true, (tool_invocation==nil)==(tool_state==nil),
+        guard model_route?.valid ?? true, (model_route?.max_output ?? 512)>=max_output,
+              grant?.allowed(policy) ?? true, (tool_invocation==nil)==(tool_state==nil),
               tool_state.map({grant != nil && ["requested","returned","rejected"].contains($0)}) ?? true,
               (tool_task_id == nil) == (tool_payload_digest == nil),
               tool_task_id.map({ $0.range(of:"^[a-z][a-z0-9_-]{0,23}$",options:.regularExpression) != nil }) ?? true,

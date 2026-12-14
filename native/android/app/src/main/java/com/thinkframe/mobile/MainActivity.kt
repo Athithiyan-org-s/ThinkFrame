@@ -356,6 +356,7 @@ fun LocalRunsPanel(api: NativeApi,workspace: Workspace,foreground:Boolean,onBack
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text(run.mode+" · "+run.state,style=MaterialTheme.typography.titleMedium)
                     Text(run.prompt)
+                    run.modelRoute?.let { SelectionContainer { Text("Bound model: "+it) } }
                     run.grant?.let { g ->
                         Text(g.agent+" · "+g.tool+" · "+(if(run.toolRevoked!=null)"revoked" else run.toolState?:if(run.active)"available" else "unused"))
                         run.toolTask?.let{Text("Assignment: "+it)}

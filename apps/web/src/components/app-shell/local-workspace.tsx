@@ -287,6 +287,7 @@ export default function LocalWorkspace({ workspaceId, mode, durable, semantic }:
         <button type="button" className="button-secondary" disabled={busy} onClick={() => setReload((value) => value + 1)}>Refresh history</button>
         {runs.map((row) => <article className="feedback" key={row.id}>
           <p role="status">{row.state.replaceAll('_', ' ')}</p>
+          {row.model_route && <p style={{overflowWrap:'anywhere'}}>Bound model: {row.model_route.alias}{row.model_route.mode==='registered' && <> · revision {row.model_route.revision} · {row.model_route.device}</>}</p>}
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{row.prompt}</pre>
           {row.node_tool_activity?.map(item=><section key={item.task_id}>
             <p>{item.task_id} · {item.agent} · {item.tool} · {item.state==='requested'&&item.dispatched_at?'outcome unresolved':item.state}</p>

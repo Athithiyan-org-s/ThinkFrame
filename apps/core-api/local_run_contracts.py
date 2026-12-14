@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from durable_worker import DurableJob
 from local_agent import AgentPolicy, ExplicitGraph, LocalPlanResult, Role, TaskId, ToolAssignment, ToolAgent, PureTool
 from provider_contracts import Message
-from local_registry import ModelRoute
+from local_registry import ModelRoute, RegisteredRoute
 
 Mode = Literal["chat", "team"]
 TERMINAL = {"succeeded","failed","cancelled","reconciliation_required"}
@@ -203,6 +203,8 @@ class LocalRun(DurableJob):
 
     @model_validator(mode="after")
     def result_scope(self):
+        if isinstance(self.model_route,RegisteredRoute) and self.model_route.max_output<self.max_output:
+            raise ValueError("Invalid bound route budget")
         if self.explicit_plan:
             from hashlib import sha256
             nodes = [task for task in self.explicit_plan.tasks if isinstance(task, ToolAssignment)]

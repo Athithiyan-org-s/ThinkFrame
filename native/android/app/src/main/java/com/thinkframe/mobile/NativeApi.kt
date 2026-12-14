@@ -429,7 +429,27 @@ class NativeApi(context: Context) {
         return LocalRun(
             id, mode, state, prompt, answer,
             row.optString("error_code").takeUnless { it == "null" || it.isEmpty() },
-            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation, toolTask, toolDigest, toolDispatched, toolRevoked, explicitPlan, nodeTools, row.optJSONObject("model_route")?.getString("alias")
+            UUID.fromString(row.getString("actor_id")).toString(), roles, incomplete, activity, citations, grant, toolState, invocation, toolTask, toolDigest, toolDispatched, toolRevoked, explicitPlan, nodeTools, row.optJSONObject("model_route")?.let { route ->
+                val alias=route.getString("alias")
+                when(route.getString("mode")){
+                    "legacy" -> require(alias=="thinkframe-local" && route.length()==2)
+                    "registered" -> {
+                        val engine=route.getString("engine")
+                        val artifact=route.getString("artifact_digest")
+                        val device=route.getString("device")
+                        val identity=route.getString("device_identity")
+                        require(route.length()==9 && engine in setOf("llama.cpp","transformers") &&
+                            artifact.matches(Regex("[0-9a-f]{64}")) && route.getString("inventory_digest").matches(Regex("[0-9a-f]{64}")) &&
+                            route.getString("revision").matches(Regex("[a-zA-Z0-9._-]{1,80}")) &&
+                            route.getInt("max_output") in row.getInt("max_output")..512 &&
+                            ((device=="cpu" && identity=="cpu") || (device=="cuda" && identity.matches(Regex("GPU-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) &&
+                                identity!="GPU-00000000-0000-0000-0000-000000000000")) &&
+                            alias=="thinkframe-local-"+artifact+"-"+(if(engine=="llama.cpp")"llama" else "transformers")+"-"+identity)
+                    }
+                    else -> error("Invalid model route")
+                }
+                alias
+            }
         )
     }
     suspend fun localRuns(workspace: String): List<LocalRun> = withContext(Dispatchers.IO) {

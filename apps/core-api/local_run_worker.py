@@ -69,8 +69,6 @@ def make_handler(rpc,store,worker_id):
                 **binding,"p_route":route.model_dump(mode="json")}))
             if saved != route:
                 raise JobFailure("LOCAL_ROUTE_CHANGED")
-            bound_runtime=BoundLocalInference(runtime,saved)
-
             async def authorize():
                 if await read() != context:
                     raise JobFailure("LOCAL_CONTEXT_CHANGED")
@@ -80,6 +78,7 @@ def make_handler(rpc,store,worker_id):
                 except (ValueError,OSError,KeyError,RecursionError):
                     raise JobFailure("LOCAL_MODEL_RESTRICTED") from None
 
+            bound_runtime=BoundLocalInference(runtime,saved,reauthorize=authorize)
             grant = context.grant
             explicit = context.explicit_plan
             if explicit and (not durable_grants_enabled() or not tools_enabled()):

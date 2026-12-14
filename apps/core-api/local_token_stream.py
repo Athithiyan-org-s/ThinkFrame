@@ -17,8 +17,8 @@ from pydantic import ConfigDict, StrictBool
 from durable_worker import JobFailure
 from local_agent import execute_local_plan, needs_planning
 
-from local_registry import wire_model
-from local_inference import LocalChatRequest, LocalChatResult, LocalUnavailable, require_listener, ORIGIN, enabled, model_token
+from local_registry import ModelRoute, active_route
+from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, require_listener, ORIGIN, enabled, model_token
 from local_run_contracts import local_database
 from knowledge_context import authorize_workspace
 from offline_api import Bearer
@@ -77,14 +77,17 @@ async def payloads(response: httpx.Response) -> AsyncIterator[bytes]:
         raise ValueError("Incomplete completion frame")
 
 
-async def generate(runtime, body: StreamRequest) -> AsyncIterator[str | LocalChatResult]:
+async def generate(runtime, body: StreamRequest, expected_route: ModelRoute | None = None) -> AsyncIterator[str | LocalChatResult]:
     if not enabled():
         raise LocalUnavailable("LOCAL_DISABLED")
     if (sum(len(m.content.encode("utf-8")) for m in body.messages) > 8192
             or not any(m.role == "user" for m in body.messages)):
         raise LocalUnavailable("LOCAL_INVALID_REQUEST")
     try:
-        alias = wire_model(body.workspace_id,body.max_output_tokens)
+        route = active_route(body.workspace_id,body.max_output_tokens)
+        if expected_route is not None and route!=expected_route:
+            raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
+        alias = route.alias
     except (ValueError, OSError, KeyError, RecursionError):
         raise LocalUnavailable("LOCAL_MODEL_RESTRICTED") from None
     key = model_token()
@@ -99,6 +102,8 @@ async def generate(runtime, body: StreamRequest) -> AsyncIterator[str | LocalCha
             timeout=httpx.Timeout(58, connect=2)
         ) as client:
             await require_listener(client,alias,key)
+            if active_route(body.workspace_id,body.max_output_tokens)!=route:
+                raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
             async with client.stream("POST", "/v1/chat/completions", headers={
                 "Authorization": "Bearer " + key, "Accept": "text/event-stream", "Accept-Encoding": "identity",
             }, json={
@@ -177,8 +182,12 @@ async def generate(runtime, body: StreamRequest) -> AsyncIterator[str | LocalCha
 
 async def objective_stream(runtime, body, reauthorize):
     """Expose only synthesis deltas. Keep specialist output in the validated terminal projection."""
+    try:
+        route=active_route(body.workspace_id,body.max_output_tokens)
+    except (ValueError,OSError,KeyError,RecursionError):
+        raise LocalUnavailable("LOCAL_MODEL_RESTRICTED") from None
     if not body.adaptive or len(body.messages) != 1 or not needs_planning(body, "chat"):
-        async with aclosing(generate(runtime,body)) as stream:
+        async with aclosing(generate(runtime,body,route)) as stream:
             async for value in stream:
                 yield value
         return
@@ -187,7 +196,7 @@ async def objective_stream(runtime, body, reauthorize):
 
     async def synthesize(prompt):
         request = StreamRequest(**prompt.model_dump(), request_id=body.request_id)
-        async with aclosing(generate(runtime, request)) as stream:
+        async with aclosing(generate(runtime, request, route)) as stream:
             async for row in stream:
                 if isinstance(row, str):
                     await queue.put(row)
@@ -197,7 +206,7 @@ async def objective_stream(runtime, body, reauthorize):
 
     async def run():
         try:
-            result = await execute_local_plan(runtime, body, mode="chat",
+            result = await execute_local_plan(BoundLocalInference(runtime,route), body, mode="chat",
                                               reauthorize=reauthorize, stream_answer=synthesize)
             await queue.put(result)
         except Exception:

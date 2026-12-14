@@ -112,7 +112,7 @@ class LocalInference:
             pass
         return "unavailable"
 
-    async def execute(self, request: LocalChatRequest, *, expected_route: ModelRoute | None = None):
+    async def execute(self, request: LocalChatRequest, *, expected_route: ModelRoute | None = None, reauthorize=None):
         if not enabled():
             raise LocalUnavailable("LOCAL_DISABLED")
         if sum(len(m.content.encode("utf-8")) for m in request.messages) > 8192:
@@ -133,6 +133,8 @@ class LocalInference:
                 base_url=ORIGIN, trust_env=False, follow_redirects=False,
                 timeout=httpx.Timeout(60, connect=2)) as client:
                 await require_listener(client,alias,key)
+                if reauthorize is not None:
+                    await reauthorize()
                 if active_route(request.workspace_id,request.max_output_tokens)!=route:
                     raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
                 async with client.stream("POST", "/v1/chat/completions", headers={
@@ -170,9 +172,10 @@ class LocalInference:
 
 class BoundLocalInference:
     """Reuse the worker's semaphore while pinning every call to the saved route."""
-    def __init__(self,runtime,route):
+    def __init__(self,runtime,route,reauthorize=None):
         self.runtime=runtime
         self.route=route
+        self.reauthorize=reauthorize
 
     async def execute(self,request):
-        return await self.runtime.execute(request,expected_route=self.route)
+        return await self.runtime.execute(request,expected_route=self.route,reauthorize=self.reauthorize)
