@@ -4,6 +4,7 @@ import CryptoKit
 private struct NeuralSnapshot:Decodable {
     struct Source:Decodable { let title, mime, object, token:String }
     let sources:[Source]
+    let inputs,presets:[String:[String]]
     struct Route:Codable,Hashable {
         let workspace,model,revision,digest,family,device:String
         let memory_mib:Int
@@ -41,7 +42,7 @@ struct NeuralMedia:View {
     @State private var preview:(PrivateMedia,Data)?
 
     var body:some View {
-        Section("Neural media"){
+        Section("Private generation and processing"){
             Text("Offline generation. Results expire within 24 hours.")
             Button("Refresh models and jobs"){send("list")}
             Text(notice)
@@ -50,21 +51,30 @@ struct NeuralMedia:View {
                 else {
                     TextField("Question, prompt or speech text",text:$prompt)
                     TextField("Seed",text:$seed)
-                    ForEach(current.deployments,id:\.digest){ route in
+                    ForEach(current.deployments,id:\.self){ route in
                         DisclosureGroup(route.family+" · "+route.model){
                             Text(route.revision+" · "+route.device+" · "+String(route.memory_mib)+" MiB")
                             Text(route.digest).font(.caption)
-                            if route.family=="blip-vqa" {
-                                Text("Private files up to 4 MiB. MP4 samples cover the first six seconds without audio.")
+                            let accepted=current.inputs[route.family]
+                            let choices=current.sources.filter{accepted?.contains($0.mime)==true}
+                            if accepted != nil {
+                                Text("Private files up to 4 MiB. Clips are silent. Use extract-soundtrack for video audio.")
                                 Picker("Private upload",selection:$source){
-                                    Text("Select image or MP4").tag("")
-                                    ForEach(current.sources,id:\.token){ item in
+                                    Text("Select a file").tag("")
+                                    ForEach(choices,id:\.token){ item in
                                         Text(item.title+" · "+item.mime+" · "+item.object).tag(item.token)
                                     }
                                 }
                             }
-                            Button(route.family=="blip-vqa" ? "Analyze private upload" : "Authorize this private generation"){send("submit",route:route)}
-                                .disabled(pending != nil || prompt.isEmpty || (route.family=="blip-vqa" && !current.sources.contains{$0.token==source}))
+                            if let presets=current.presets[route.family] {
+                                ForEach(presets,id:\.self) { op in
+                                    Button("Apply "+op){send("submit",route:route,preset:op)}
+                                        .disabled(pending != nil || !choices.contains{$0.token==source})
+                                }
+                            } else {
+                                Button(accepted != nil ? "Process private upload" : "Authorize this private generation"){send("submit",route:route)}
+                                    .disabled(pending != nil || prompt.isEmpty || (accepted != nil && !choices.contains{$0.token==source}))
+                            }
                         }
                     }
                 }
@@ -96,10 +106,10 @@ struct NeuralMedia:View {
         }.disabled(busy).onDisappear{preview=nil}
     }
 
-    private func send(_ action:String,id:UUID?=nil,route:NeuralSnapshot.Route?=nil){
+    private func send(_ action:String,id:UUID?=nil,route:NeuralSnapshot.Route?=nil,preset:String?=nil){
         guard !busy else{return}
         busy=true;preview=nil;erase=nil
-        let value=prompt,number=Int(seed)
+        let value=preset ?? prompt,number=preset == nil ? Int(seed) : 0
         Task { @MainActor in
             defer{busy=false}
             do{
@@ -110,7 +120,7 @@ struct NeuralMedia:View {
                 if let route {
                     guard let number,(0...2147483647).contains(number),pending==nil else{throw APIError.invalidResponse}
                     key=UUID();pending=key
-                    if route.family=="blip-vqa" {command["source"]=source}
+                    if history?.inputs[route.family] != nil {command["source"]=source}
                     command["prompt"]=value;command["seed"]=number
                     command["route"]=try JSONSerialization.jsonObject(with:JSONEncoder().encode(route))
                 }

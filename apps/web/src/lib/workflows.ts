@@ -60,8 +60,9 @@ export const renderHistory=z.array(z.object({...target,actor_id:id,
 export type RenderRow=z.infer<typeof renderHistory>[number];
 const neuralRoute=z.object({workspace:id,model:z.string().max(96),revision:z.string().max(80),
   digest:z.string().regex(/^[a-f0-9]{64}$/),device:z.string().max(40),memory_mib:z.number().int().min(512).max(32768),
-  family:z.enum(['blip-vqa','vits','musicgen','stable-diffusion','text-to-video'])}).strict();
+  family:z.enum(['image-filter','audio-filter','video-clip','video-frame','stable-edit','blip-vqa','vits','musicgen','stable-diffusion','text-to-video'])}).strict();
 export const neuralView=z.object({...scope,actor_id:id,
+  inputs:z.record(z.string(),z.array(z.string()).max(8)),presets:z.record(z.string(),z.array(z.string()).max(12)),
   sources:z.array(z.object({title:z.string(),mime:z.string(),object:id,size:z.number().int().max(4194304),
     token:z.string().regex(/^[0-9a-f]{64}$/)}).strict()).max(20),deployments:z.array(neuralRoute).max(16),
   jobs:z.array(z.object({...target,actor_id:id,route:neuralRoute,seed:z.number().int(),state:z.enum(['queued','running','failed','cancelled','succeeded','reconciliation_required']),

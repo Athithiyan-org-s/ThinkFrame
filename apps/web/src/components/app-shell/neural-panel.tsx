@@ -38,26 +38,30 @@ export default function NeuralPanel({workspace}:{workspace:string}){
     }catch{setNotice('Action unconfirmed. Refresh before submitting another request.');}
     finally{setBusy(false);}
   }
-  return <section><h3>Neural media</h3>
-    <p>Offline models only. Images are 320 × 320, video is two seconds at 192 × 192, speech is limited to eight seconds and music to 100 generation steps. Private results expire within 24 hours.</p>
+  return <section><h3>Private generation and processing</h3>
+    <p>Offline generation produces images at 320 × 320, video is two seconds at 192 × 192, speech is limited to eight seconds and music to 100 generation steps. Private results expire within 24 hours.</p>
     <button type="button" disabled={busy} onClick={()=>void run('list')}>Refresh models and jobs</button>
     <p role="status">{notice} {pending}</p>
     {view&&!view.deployments.length&&<p>No approved model is configured for this workspace.</p>}
-    {view?.deployments.map(route=><details key={route.digest}><summary>{route.family} · {route.model} · {route.revision}</summary>
+    {view?.deployments.map(route=><details key={route.family+route.digest}><summary>{route.family} · {route.model} · {route.revision}</summary>
       <p style={{overflowWrap:'anywhere'}}>{route.device} · {route.memory_mib} MiB · {route.digest}</p>
       <form onSubmit={e=>{
         e.preventDefault();
         const fields=new FormData(e.currentTarget);
         void run('submit',crypto.randomUUID(),{route,source:fields.get('source')||undefined,prompt:fields.get('prompt'),seed:Number(fields.get('seed'))});
       }}>
-        {route.family==='blip-vqa'&&<>
-          <p>Choose a private upload up to 4 MiB. MP4 analysis samples the first six seconds without audio.</p>
-          <label>Private source<select required name="source"><option value="">Choose an image or MP4</option>
-            {view.sources.map(source=><option key={source.token} value={source.token}>{source.title} · {source.mime} · {source.object}</option>)}
+        {view.inputs[route.family]&&<>
+          <p>Choose a private upload up to 4 MiB. Clips are silent. For video audio use extract-soundtrack.</p>
+          <label>Private source<select required name="source"><option value="">Choose a file</option>
+            {view.sources.filter(s=>view.inputs[route.family]?.includes(s.mime)).map(source=><option key={source.token} value={source.token}>{source.title} · {source.mime} · {source.object}</option>)}
           </select></label></>}
+        {view.presets[route.family]?<label>Offline operation<select required name="prompt">
+          <option value="">Select an operation</option>
+          {view.presets[route.family]?.map(name=><option key={name} value={name}>{name}</option>)}
+        </select></label>:<>
         <label>Question, prompt or speech text<input name="prompt" required maxLength={512}/></label>
-        <label>Seed<input name="seed" type="number" min={0} max={2147483647} required defaultValue={0}/></label>
-        <button disabled={busy||!!pending}>{route.family==='blip-vqa'?'Analyze this private upload':'Authorize private generation with this model'}</button>
+        <label>Seed<input name="seed" type="number" min={0} max={2147483647} required defaultValue={0}/></label></>}
+        <button disabled={busy||!!pending}>{view.inputs[route.family]?'Process this private upload':'Authorize private generation with this model'}</button>
       </form>
     </details>)}
     {view?.jobs.map(job=><article key={job.id} style={{overflowWrap:'anywhere'}}>

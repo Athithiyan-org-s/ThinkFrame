@@ -191,17 +191,24 @@ function media(){
     if(!view.deployments.length)text(output,"No available deployments.");
     for(const route of view.deployments){
       const node=card(route.family+" · "+route.model);text(node,JSON.stringify(route,null,2),"pre");
-      const vision=route.family==="blip-vqa";
+      const vision=view.inputs[route.family];
+      const operations=view.presets[route.family];
+      const preset=document.createElement("select");
+      if(operations){
+        for(const op of operations)preset.add(new Option(op,op));
+        text(node,"Offline operation","label").append(preset);
+        text(node,"Clips are silent. Use extract-soundtrack for video audio.");
+      }
       const menu=document.createElement("select");
       if(vision){
         menu.add(new Option("Choose private upload",""));
-        for(const f of view.sources)menu.add(new Option(f.title+" · "+f.object,f.token));
-        text(node,"Image or sampled MP4","label").append(menu);
+        for(const f of view.sources)if(vision.includes(f.mime))menu.add(new Option(f.title+" · "+f.mime+" · "+f.object,f.token));
+        text(node,"Private file","label").append(menu);
       }
-      button(node,vision?"Analyze selected upload":"Generate privately",async()=>{
-        if(!prompt.value||(vision&&!menu.value))throw Error();
+      button(node,vision?"Process selected upload":"Generate privately",async()=>{
+        if((!operations&&!prompt.value)||(vision&&!menu.value))throw Error();
         show(await call("workflow",{...base,action:"submit",id:uuid(),consent:true,route,
-          source:vision?menu.value:undefined,prompt:prompt.value,seed:Number(seed.value)}));
+          source:vision?menu.value:undefined,prompt:operations?preset.value:prompt.value,seed:operations?0:Number(seed.value)}));
       });
     }
     for(const job of view.jobs){

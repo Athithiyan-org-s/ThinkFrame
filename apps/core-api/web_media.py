@@ -114,19 +114,25 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             content+="<p>No approved model is configured for this workspace.</p>"
         for route in result["deployments"]:
             content+="<h2>"+e(route["family"])+" · "+e(route["model"])+"</h2><pre>"+e(json.dumps(route,indent=2))+"</pre>"
-            vision=route["family"]=="blip-vqa"
+            accepted=result["inputs"].get(route["family"],[])
+            presets=result["presets"].get(route["family"],[])
+            vision=bool(accepted)
             source=hidden("source","")
             if vision:
-                if not result.get("sources"):
-                    content+="<p>Upload an image or MP4 up to 4 MiB in the private library.</p>"
+                compatible=[x for x in rows(result["sources"],20) if x["mime"] in accepted]
+                if not compatible:
+                    content+="<p>Upload a private file up to 4 MiB ("+e(", ".join(accepted))+").</p>"
                     continue
                 source='<label>Private upload<select required name="source">'+''.join(
                     '<option value="'+e(x["token"])+'">'+e(x["title"]+" · "+x["mime"]+" · "+x["object"])+'</option>'
-                    for x in rows(result["sources"],20))+'</select></label><p>MP4 uses up to six samples from the first six seconds. Audio is excluded.</p>'
+                    for x in compatible)+'</select></label><p>Clips are silent. Use extract-soundtrack for video audio.</p>'
+            fields=('<label>Question, prompt or speech text<input name="prompt" maxlength="512" required></label>'
+                    '<label>Seed<input name="seed" type="number" min="0" max="2147483647" required value="0"></label>')
+            if presets:
+                fields=hidden("seed","0")+'<label>Offline operation<select name="prompt" required>'+''.join(
+                    '<option>'+e(x)+'</option>' for x in presets)+'</select></label>'
             content+=action(request,path+"/submit",hidden("id",str(uuid4()))+hidden("route",json.dumps(route))+source
-                +'<label>Question, prompt or speech text<input name="prompt" maxlength="512" required></label>'
-                 '<label>Seed<input name="seed" type="number" min="0" max="2147483647" required value="0"></label>'
-                +confirm("Use this exact deployment and retain the result privately"),"Analyze locally" if vision else "Generate locally")
+                +fields+confirm("Use this exact deployment and retain the result privately"),"Process private upload" if vision else "Generate locally")
         for job in result["jobs"]:
             ref=hidden("id",uid(job["id"],upstream=True))
             content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"
@@ -137,7 +143,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                     content+=action(request,path+"/preview",ref,"Preview private result")
                     content+=action(request,path+"/download",ref,"Download verified bytes")
                 content+=action(request,path+"/erase",ref+confirm("Erase prompt and private result"),"Erase")
-        return ui(request,"Neural media",content,row=row)
+        return ui(request,"Private generation and processing",content,row=row)
 
     @app.post("/app/workspaces/{workspace_id}/media/neural/{operation}")
     async def neural_action(request:Request,workspace_id:UUID,operation:str):

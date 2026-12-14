@@ -25,11 +25,11 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     var erasing by remember(workspace){mutableStateOf<String?>(null)}
     var notice by remember(workspace){mutableStateOf("")}
     val ready=!busy && enabled
-    fun send(action:String,id:String?=null,route:JSONObject?=null){
+    fun send(action:String,id:String?=null,route:JSONObject?=null,preset:String?=null){
         if(!ready)return
         preview=null;busy=true;erasing=null
-        val text=prompt
-        val number=seed.toIntOrNull()
+        val text=preset?:prompt
+        val number=if(preset==null)seed.toIntOrNull() else 0
         scope.launch {
             try {
                 val actor=api.approvalIdentity()
@@ -41,7 +41,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                     require(number!=null && number>=0 && pending==null)
                     key=UUID.randomUUID().toString()
                     pending=key
-                    if(route.getString("family")=="blip-vqa")body.put("source",source)
+                    if(history?.getJSONObject("inputs")?.has(route.getString("family"))==true)body.put("source",source)
                     body.put("prompt",text).put("seed",number).put("route",route)
                 }
                 if(key!=null)body.put("id",key)
@@ -84,7 +84,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
             finally{busy=false}
         }
     }
-    Text("Neural media",style=MaterialTheme.typography.titleMedium)
+    Text("Private generation and processing",style=MaterialTheme.typography.titleMedium)
     Text("Offline generation. Results expire within 24 hours.")
     TextButton({send("list")},enabled=ready){Text("Refresh models and jobs")}
     Text(notice)
@@ -99,20 +99,30 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
             val r=models.getJSONObject(i)
             Text(listOf("family","model","revision","device","digest").joinToString(" · "){r.getString(it)})
             Text(r.getInt("memory_mib").toString()+" MiB")
-            val vision=r.getString("family")=="blip-vqa"
+            val accepted=view.getJSONObject("inputs").optJSONArray(r.getString("family"))
+            val presets=view.getJSONObject("presets").optJSONArray(r.getString("family"))
             val sources=view.getJSONArray("sources")
-            if(vision){
-                Text("Choose a private image or MP4 up to 4 MiB. MP4 samples cover the first six seconds without audio.")
-                repeat(sources.length()){n->
-                    val item=sources.getJSONObject(n)
+            val choices=(0 until sources.length()).map{sources.getJSONObject(it)}.filter{item->
+                accepted!=null && (0 until accepted.length()).any{accepted.getString(it)==item.getString("mime")}
+            }
+            if(accepted!=null){
+                Text("Private files up to 4 MiB. Clips are silent. Use extract-soundtrack for video audio.")
+                choices.forEach{item->
                     val token=item.getString("token")
                     FilterChip(selected=source==token,onClick={source=token},enabled=ready,
                         label={Text(item.getString("title")+" · "+item.getString("mime")+" · "+item.getString("object"))})
                 }
             }
-            Button({send("submit",route=r)},enabled=ready&&pending==null&&prompt.isNotBlank()&&
-                (!vision||(0 until sources.length()).any{sources.getJSONObject(it).getString("token")==source})){
-                Text(if(vision)"Analyze private upload" else "Authorize generation with this model")
+            val allowed=ready&&pending==null&&(accepted==null||choices.any{it.getString("token")==source})
+            if(presets!=null){
+                repeat(presets.length()){index->
+                    val operation=presets.getString(index)
+                    Button({send("submit",route=r,preset=operation)},enabled=allowed){Text("Apply "+operation)}
+                }
+            } else {
+                Button({send("submit",route=r)},enabled=allowed&&prompt.isNotBlank()){
+                    Text(if(accepted!=null)"Process private upload" else "Authorize generation with this model")
+                }
             }
         }
         val jobs=view.getJSONArray("jobs")
