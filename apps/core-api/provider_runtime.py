@@ -262,6 +262,9 @@ async def rehearse_text_completion(
     first_text = None
     observed_usage = None
     token_ceiling = None
+    provider_input_tokens = None
+    provider_input_digest = None
+    provider_input_exact = False
     phase = "plan"
     dispatch_attempted = False
     reconciliation_required = False
@@ -271,7 +274,8 @@ async def rehearse_text_completion(
 
     def result(code, usage=None, text=None):
         metrics = RehearsalMetrics(elapsed(), first_text, phase, token_ceiling,
-                                   observed_usage, dispatch_attempted, reconciliation_required)
+                                   observed_usage, dispatch_attempted, reconciliation_required,
+                                   provider_input_tokens,provider_input_digest,provider_input_exact)
         return RehearsalResult(request.request_id, request.model.provider_id, code, usage, text, metrics=metrics)
 
     if cancel is not None and cancel.is_set():
@@ -323,6 +327,20 @@ async def rehearse_text_completion(
             reconciliation_required = True
             if cancel is not None and cancel.is_set():
                 raise RuntimeErrorCode("PROVIDER_STREAM_CANCELLED")
+            prepared = prepare_text(request,secret)
+            if request.model.provider_id=="gemini":
+                phase="count_tokens"
+                async with httpx.AsyncClient(trust_env=False,follow_redirects=False,verify=True,
+                        timeout=httpx.Timeout(min(8,request.timeout_seconds))) as count_client:
+                    measured=await count_gemini_payload(count_client,prepared,request.model.model_id,
+                        timeout_seconds=min(8,request.timeout_seconds))
+                if measured is not None:
+                    provider_input_tokens=measured.input_tokens
+                    provider_input_digest=measured.payload_digest
+                    provider_input_exact=True
+                    if measured.input_tokens>selected.input_tokens_upper_bound:
+                        return result("TOKEN_CEILING_EXCEEDED")
+                # Unsupported model/request shapes retain the conservative bound.
             phase = "stream"
             pieces = []
             finish = None
