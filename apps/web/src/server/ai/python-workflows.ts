@@ -1,10 +1,11 @@
 import 'server-only';
 import {z} from 'zod';
+import {createHash} from 'node:crypto';
 import {createSupabaseServerClient} from '@/server/supabase/server';
 import {privateCoreOrigin} from '@/server/python-core';
 import {configuredSameOrigin} from '@/server/request-origin';
 import {boundedText} from '@/server/ai/python-offline';
-import {scheduleHistory,workflowProgress,speechHistory,mediaItems,workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
+import {scheduleHistory,workflowProgress,speechHistory,renderHistory,mediaItems,workflowCommand,scheduleCommand,workflowRun,workflowSchedule,cancelStatus,workflowCatalog} from '@/lib/workflows';
 
 export function workflowsAvailable(){
   return process.env.THINKFRAME_WORKFLOWS_ENABLED==='true' && process.env.THINKFRAME_RUST_TOOLS_ENABLED==='true';
@@ -28,6 +29,7 @@ export async function workflowProxy(request:Request,schedules:boolean){
     const parsed=(schedules?scheduleCommand:workflowCommand).safeParse(raw);
     if(!parsed.success)return fail(400);
     command=parsed.data;
+    if(command.operation==='media_render'&&((command.action==='list')!==(command.id===undefined)||(command.action==='submit')!==(command.design!==undefined)||(command.consent===true)!==(['submit','erase'].includes(command.action))))return fail(400);
   }catch{return fail(400);}
   try{
     const supabase=await createSupabaseServerClient();
@@ -52,6 +54,14 @@ export async function workflowProxy(request:Request,schedules:boolean){
       const progress=workflowProgress.parse(raw);
       if(!bound(progress)||progress.id!==command.id.toLowerCase())return fail(502);
       data=progress;
+    }else if(command.operation==='media_render'){
+      const rows=renderHistory.parse(raw);
+      if(!rows.every(bound)||new Set(rows.map(row=>row.id)).size!==rows.length||
+        (['submit','read'].includes(command.action)&&(rows.length!==1||rows[0].id!==command.id?.toLowerCase()))||
+        (command.action==='submit'&&rows[0].mime!==(command.design?.kind==='graphic'?'image/bmp':'audio/wav'))||
+        rows.some(row=>row.artifact&&(command.action!=='read'||createHash('sha256').update(Buffer.from(row.artifact.hex,'hex')).digest('hex')!==row.artifact.sha256))||
+        (command.action==='read'&&rows[0].state==='succeeded'&&!rows[0].artifact))return fail(502);
+      data=rows;
     }else if(command.operation==='speech'){
       const rows=speechHistory.parse(raw);
       if(rows.some(row=>!bound(row)||!row.path.startsWith(row.workspace_id+'/'+user.id+'/'))||

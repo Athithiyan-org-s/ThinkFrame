@@ -43,7 +43,24 @@ export const workflowProgress=z.object({
   nodes:z.array(z.object({id:nodeName,tool:z.enum(toolNames),
     state:z.enum(['pending','completed','skipped','unavailable'])}).strict()).min(1).max(8),
 }).strict();
+const renderInt=(min:number,max:number)=>z.number().int().min(min).max(max);
+export const renderDesign=z.discriminatedUnion('kind',[
+  z.object({kind:z.literal('graphic'),palette:z.array(z.tuple([renderInt(0,255),renderInt(0,255),renderInt(0,255)])).min(2).max(16),
+    shapes:z.array(z.object({kind:z.enum(['box','oval']),x:renderInt(0,127),y:renderInt(0,127),w:renderInt(1,128),h:renderInt(1,128),color:renderInt(0,15)}).strict()).min(1).max(16)}).strict(),
+  z.object({kind:z.literal('melody'),duration_ms:renderInt(100,2000),
+    notes:z.array(z.object({start_ms:renderInt(0,1999),length_ms:renderInt(25,2000),frequency_hz:renderInt(80,2000),gain:renderInt(1,1000)}).strict()).min(1).max(16)}).strict()
+]);
+const renderMime=z.enum(['image/bmp','audio/wav']);
+export const renderHistory=z.array(z.object({...target,actor_id:id,
+  state:z.enum(['queued','running','succeeded','failed','cancelled','reconciliation_required']),
+  mime:renderMime,expires_at:z.string(),
+  artifact:z.object({mime:renderMime,bytes:renderInt(44,16502),sha256:z.string().regex(/^[a-f0-9]{64}$/),
+    hex:z.string().max(33004).regex(/^(?:[a-f0-9]{2})+$/)}).strict().nullable(),
+}).strict().refine(row=>!row.artifact||(row.state==='succeeded'&&row.mime===row.artifact.mime&&row.artifact.hex.length===row.artifact.bytes*2))).max(20);
+export type RenderRow=z.infer<typeof renderHistory>[number];
 export const workflowCommand = z.discriminatedUnion('operation', [
+  z.object({...scope,operation:z.literal('media_render'),action:z.enum(['submit','list','read','cancel','erase']),
+    id:id.optional(),design:renderDesign.optional(),consent:z.literal(true).optional()}).strict(),
   z.object({...scope,operation:z.literal('speech'),action:z.enum(['submit','list','erase','cancel']),
     id:id.optional(),path:audioPath.optional(),consent:z.literal(true).optional()}).strict(),
   z.object({...scope,operation:z.literal('media_list')}).strict(),
