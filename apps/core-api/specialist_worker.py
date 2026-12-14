@@ -11,7 +11,7 @@ from pydantic import Field, ValidationError
 from durable_worker import WorkerRPC, WorkerUnavailable
 from agent_sdk import execute_bound_step
 from local_agent import Strict, TaskId, SUPPORT_OUTPUT_BYTES
-from local_inference import ContextProfile, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
+from local_inference import ContextProfile, PromptMeasurement, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
 from local_run_contracts import enabled
 from local_registry import LegacyRoute, ModelRoute, specialist_identity
 
@@ -42,10 +42,14 @@ def distributed():
     return enabled() and os.getenv("THINKFRAME_DISTRIBUTED_SPECIALISTS") == "true"
 
 
-async def collect(rpc, binding, node, request=None):
+async def collect(rpc, binding, node, request=None, measurement=None):
     params = {**binding, "p_node":node}
     if request is not None:
-        await rpc("local_specialist", {**params, "p_op":"publish", "p_data":request.model_dump(mode="json")})
+        if measurement is None:
+            raise LocalUnavailable("SPECIALIST_PROMPT_MEASUREMENT_REQUIRED")
+        await rpc("local_specialist", {**params, "p_op":"publish", "p_data":{
+            "request":request.model_dump(mode="json"),
+            "prompt_measurement":measurement.model_dump(mode="json")}})
         from redis_coordination import signal_job
         await signal_job()
     else:
@@ -96,13 +100,28 @@ async def serve():
                         reply=json.loads(await rpc("local_specialist",{**binding,"p_op":"authorize"}))
                         if reply!={"authorized":True}:
                             raise LocalUnavailable("SPECIALIST_LEASE_LOST")
-                    if job.model_route and job.model_route.mode=="registered" and job.context_profile is None:
+                    if job.model_route is None or job.model_route.mode!="registered" or job.context_profile is None:
                         raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
+                    route,profile=await runtime.planning_context(job.request)
+                    if route!=job.model_route or profile!=job.context_profile:
+                        raise LocalUnavailable("SPECIALIST_ROUTE_CHANGED")
+                    measurement=await runtime.measure_prompt(job.request,route,profile)
+                    if measurement!=job.prompt_measurement:
+                        raise LocalUnavailable("SPECIALIST_PROMPT_DIGEST_MISMATCH")
+                    async def authorize(stage):
+                        reply=json.loads(await rpc("local_specialist",{**binding,"p_op":"authorize",
+                            "p_data":{"stage":stage,"prompt_measurement":measurement.model_dump(mode="json")}}))
+                        if reply!={"authorized":True,"stage":stage,"prompt_digest":measurement.prompt_digest}:
+                            raise LocalUnavailable("SPECIALIST_RESERVATION_CHANGED")
+                    await authorize("preflight")
+                    await reauthorize()
+                    await authorize("dispatch")
                     response = await execute_bound_step(lambda: runtime.execute(job.request,
-                        expected_route=job.model_route or LegacyRoute(),expected_profile=job.context_profile,
-                        reauthorize=reauthorize))
+                        expected_route=route,expected_profile=profile,
+                        expected_measurement=measurement,reauthorize=reauthorize))
                     if (len(response.text.encode()) > SUPPORT_OUTPUT_BYTES or not response.text.strip()
-                            or response.completion_tokens > job.request.max_output_tokens):
+                            or response.completion_tokens > job.request.max_output_tokens
+                            or response.prompt_tokens!=measurement.input_tokens):
                         raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")
                 except LocalUnavailable:
                     await rpc("local_specialist", {**binding, "p_op":"fail"})
