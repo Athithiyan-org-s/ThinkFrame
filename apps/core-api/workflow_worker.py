@@ -17,7 +17,7 @@ from tool_registry import enabled as tools_enabled
 
 
 class WorkflowRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint","expire_media_renders"}
+    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint","expire_media_renders","search_bound_knowledge"}
 
 
 def connection():
