@@ -1084,6 +1084,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 +select('Recipient','recipient',('answer','analyze','outline','compose','critique'))
                 +select('Operation','inspection',('none','text_stats','sha256','line_diff'))
                 +'<label><input type="checkbox" name="inspect_once" value="yes">Authorize this inspection once</label></fieldset>')
+            fields+=('<fieldset><legend>Explicit model/tool graph (optional)</legend>'
+                '<p>Choose team mode. Leave the single inspection set to none. Supply one to three ordered nodes; each tool must have consent true and receives only the exact original message.</p>'
+                +area('Graph JSON (leave blank for adaptive execution)','explicit_graph',8192)
+                +'<label><input type="checkbox" name="graph_consent" value="yes">Authorize each listed tool once on this exact message</label></fieldset>')
         if not parent and enabled("PYTHON_SEMANTIC_KNOWLEDGE_ENABLED"):
             fields+='<fieldset><legend>Optional private retrieval</legend><label><input type="checkbox" name="documents" value="yes">Retrieve visible documents</label><label>Optional collection<input maxlength="80" name="collection"></label><label><input type="checkbox" value="yes" name="memories">Retrieve visible memories</label></fieldset>'
         fields+=importer(path.split('/')[3])
@@ -1118,6 +1122,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         values=await read_form(request,max_bytes=32*1024)
         collection=values.pop('collection','').strip()
         retrieval={k:values.pop(k) for k in ('documents','memories') if k in values}
+        graph=values.pop('explicit_graph','')
+        graph_consent=values.pop('graph_consent','')
         exact({k:v for k,v in values.items() if k not in {'recipient','inspection','inspect_once'}},
               'id','parent_id','mode','prompt','max_tokens')
         session,row=await access(request,workspace_id)
@@ -1144,8 +1150,22 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             roles=['analyze','outline','compose','critique']
             body.update(grant={'agent':choice(values.get('recipient'),['answer',*roles]),'tool':inspection},
                         policy={'roles':roles,'support_tokens':768,'parallelism':2})
+        if graph.strip() or graph_consent:
+            if (not graph.strip() or graph_consent!='yes' or mode!='team' or parent or 'grant' in body
+                    or not enabled('THINKFRAME_DURABLE_TOOL_GRANTS') or not enabled('THINKFRAME_RUST_TOOLS_ENABLED')
+                    or len(graph.encode())>8192):
+                invalid()
+            try:
+                plan=json.loads(graph)
+            except (ValueError,RecursionError):
+                invalid()
+            if not isinstance(plan,dict) or set(plan)!={'explicit','tasks'} or plan['explicit'] is not True or not isinstance(plan['tasks'],list) or not 1<=len(plan['tasks'])<=3:
+                invalid()
+            # The core remains the authority for the complete DAG and grant contract.
+            body.update(explicit_plan=plan,policy={'roles':['analyze','outline','compose','critique'],'support_tokens':768,'parallelism':2})
         result=bound(await invoke(session,'POST','/v1/local/runs',body),workspace,identifier)
-        if result.get('grant')!=body.get('grant') or result.get('actor_id')!=str(session.user_id):
+        if (result.get('grant')!=body.get('grant') or result.get('explicit_plan')!=body.get('explicit_plan')
+                or result.get('actor_id')!=str(session.user_id) or result.get('prompt')!=body['prompt']):
             bad_core()
         if result.get('kind')!='local_chat' or result.get('mode')!=mode or result.get('parent_id')!=parent:
             bad_core()
@@ -1163,6 +1183,20 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 e(ref['kind'])+' · '+e(uid(ref.get('id'),upstream=True))+
                 (' · revision '+e(ref['revision'])+' · excerpt '+e(ref.get('ordinal')) if ref.get('revision') else '')
                 for ref in rows(result['knowledge_refs'],6)])
+        if result.get('node_tool_activity'):
+            content+='<h2>Individual tool permissions</h2>'
+            for item in rows(result['node_tool_activity'],3):
+                task=item.get('task_id')
+                if not isinstance(task,str) or not re.fullmatch(r'[a-z][a-z0-9_-]{0,23}',task):
+                    bad_core()
+                state=item.get('state')
+                label='outcome unresolved' if state=='requested' and item.get('dispatched_at') else state
+                content+='<p>'+e(task)+' · '+e(item.get('agent'))+' · '+e(item.get('tool'))+' · '+e(label)+'</p>'
+                content+='<p>Payload SHA-256: '+e(item.get('payload_digest'))+' · Expires '+e(item.get('expires_at'))+'</p>'
+                if item.get('invocation_id'):
+                    content+='<p>Invocation '+e(uid(item['invocation_id'],upstream=True))+'</p>'
+                if result['state'] not in TERMINAL and state in ('available','requested') and not item.get('dispatched_at') and not item.get('revoked_at'):
+                    content+=action(request,path+'/revoke_node_tool',hidden('task_id',task)+confirm('Revoke only '+task),'Revoke '+task)
         if result.get('grant'):
             grant=record(result['grant'])
             state = ('revoked' if result.get('tool_revoked_at') else
@@ -1232,16 +1266,31 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
 
     @app.post('/app/workspaces/{workspace_id}/local-runs/{run_id}/{operation}')
     async def local_run_action(request: Request,workspace_id: UUID,run_id: UUID,operation: str):
-        operation=choice(operation,('cancel','forget','revoke_tool'))
+        operation=choice(operation,('cancel','forget','revoke_tool','revoke_node_tool'))
         values=await read_form(request)
+        task=None
+        if operation=='revoke_node_tool':
+            exact(values,'confirm','task_id')
+            task=values.pop('task_id')
+            if not re.fullmatch(r'[a-z][a-z0-9_-]{0,23}',task):
+                invalid()
         exact(values,'confirm')
         if values['confirm']!='yes':
             invalid()
         session,_=await access(request,workspace_id)
         workspace,identifier=str(workspace_id),str(run_id)
-        await local_run_read(session,workspace,identifier)
+        prior=await local_run_read(session,workspace,identifier)
+        if task is not None and not any(item.get('task_id')==task and item.get('state') in ('available','requested') and not item.get('dispatched_at') for item in rows(prior.get('node_tool_activity') or [],3)):
+            raise HTTPException(409,'Permission unavailable')
         result=record(await invoke(session,'POST','/v1/local/runs',{'operation':operation,'workspace_id':workspace,'id':identifier,
-            **({'consent':True} if operation=='revoke_tool' else {})}))
+            **({'consent':True} if operation in ('revoke_tool','revoke_node_tool') else {}),
+            **({'task_id':task} if task is not None else {})}))
+        if operation=='revoke_node_tool':
+            if (result.get('id')!=identifier or result.get('workspace_id')!=workspace
+                    or result.get('actor_id')!=str(session.user_id) or result.get('explicit_plan')!=prior.get('explicit_plan')
+                    or not any(item.get('task_id')==task and item.get('state')=='revoked' for item in rows(result.get('node_tool_activity'),3))):
+                bad_core()
+            return redirect(workspace_path(workspace,'local-runs/'+identifier))
         if operation=='revoke_tool':
             if result.get('id')!=identifier or result.get('workspace_id')!=workspace or not result.get('tool_revoked_at'):
                 bad_core()
