@@ -1924,3 +1924,38 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/desktop/src-tauri/src/main.rs`
 - `native/desktop/src-tauri/src/session.rs`
 - `native/desktop/src/workspace.ts`
+
+## dce16c1 Stream caller-bound desktop run snapshots and review exact hosted specialist requests
+- `native/desktop/src-tauri/src/main.rs`
+- `native/desktop/src-tauri/src/session.rs`
+- `native/desktop/src/workspace.ts`
+
+## ad9c38d Manage workspace membership and scoped role changes on desktop, Apple and Android clients
+- `native/android/app/src/main/java/com/thinkframe/mobile/Administration.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/Administration.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/desktop/src-tauri/src/session.rs`
+- `native/desktop/src/workspace.ts`
+
+## a19c030 Preview exact Gemini thread transfers and fence reviewed turns against credential and source changes
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/offline_api.py`
+- `supabase/migrations/20261214047000_reviewed_turns.sql`
+
+## f4c0495 Review serialized chat excerpts and connection identity in both web clients
+- `apps/core-api/web_ai.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+
+## 4d306cf Require a scoped chat turn preview before Apple and Android follow-ups
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## f03baca Manage Gemini threads and compare independently released answers in Tauri
+- `native/desktop/index.html`
+- `native/desktop/src/workspace.ts`

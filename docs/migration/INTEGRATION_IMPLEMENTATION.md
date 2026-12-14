@@ -643,3 +643,14 @@ GitHub confirmed PR #90 through `3c3228ab5127e90ca9dc218a0dbdd07b5c1ffed2`. [Cha
 - [ ] Continue native parity with exact hosted child review, stream recovery, richer file handling and membership controls. Shared browser surfaces still handle advanced operations. Then continue the remaining roadmap and distributed assignment gaps.
 
 No platform build, automated verification, signing, hosted data changes or deployment performed. Runtime acceptance and activation remain pending.
+
+## Reviewed conversation checkpoint
+
+GitHub confirmed draft PR #90 at `f03baca` (see [commit and file ledger](CONTINUATION_FILES.md)). Preserve the [first replay prerequisite](#migration-replay-prerequisite). Stage 20261214047000 after 46000. It uses existing conversation IDs, consent functions, connection binding, route inventory and pre-effect guards from 18000, 34000 and 37000. Deploy the API and worker together before clients.
+
+- [x] `dce16c1` and `ad9c38d` add scoped live desktop activity, hosted objective advancement, independent child approval and native workspace role management.
+- [x] `a19c030` adds caller-specific reviewed turn commands. Current source, credential, model evidence, prompt and output limits are rechecked before queuing. Dispatch rechecks the retained source and revision. Existing legacy submissions remain available for compatibility.
+- [x] `f4c0495`, `4d306cf` and `f03baca` integrate exact turn review across both web clients, Apple, Android and desktop. The desktop client includes thread search, edits, continuation, pinning, archive, removal, released comparisons and reviewed rerouting.
+- [ ] Next address model-specific context publication in local_inference.py and hybrid_routes.py. Preserve existing registered route identity, admission, local-only access and live worker fencing. Cross-engine automation beyond individual approvals and native parity remain open.
+
+Implementation only. No validation commands, database changes, platform acceptance, activation or deployment.
