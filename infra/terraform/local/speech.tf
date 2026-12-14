@@ -1,5 +1,5 @@
 locals {
-  speech_flags = var.speech == null ? {} : {
+  speech_flags = var.speech == null ? { THINKFRAME_MEDIA_STORAGE_ENABLED=tostring(var.media_storage) } : {
     THINKFRAME_MEDIA_STORAGE_ENABLED = "true"
     THINKFRAME_LOCAL_SPEECH          = "true"
     THINKFRAME_SPEECH_WORKSPACE      = var.speech.workspace
@@ -42,7 +42,8 @@ locals {
         HOSTNAME                      = "127.0.0.1"
         PORT                          = "3010"
         PYTHON_CORE_URL               = "http://127.0.0.1:8000"
-        NEXT_PUBLIC_APP_URL           = "http://127.0.0.1:3010"
+        NEXT_PUBLIC_APP_URL           = local.browser_url
+        THINKFRAME_ORCID_ENABLED       = tostring(var.orcid!=null)
         NEXT_PUBLIC_SUPABASE_URL      = var.supabase_origin
         NEXT_PUBLIC_SUPABASE_ANON_KEY = var.supabase_public_key
       })
@@ -53,5 +54,5 @@ locals {
 }
 
 output "browser_origin" {
-  value = var.enable_browser ? "http://127.0.0.1:3010" : null
+  value = var.enable_browser ? local.browser_url : null
 }
