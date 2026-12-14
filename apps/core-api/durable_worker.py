@@ -28,6 +28,10 @@ class JobCommitted(Exception):
     """A fenced handler has atomically committed its terminal state and result."""
 
 
+class SourceRevoked(Exception):
+    """The database rejected dispatch before committing the effect marker."""
+
+
 class JobOutcomeUnknown(Exception):
     """A fenced write may have committed; leave recovery to the authoritative lease."""
 
@@ -130,8 +134,11 @@ class WorkerStore:
 
     async def mark_effect(self, job: DurableJob, worker: UUID) -> bool:
         # ALREADY_MARKED is not authorization to dispatch again.
-        return await self._code("mark_durable_job_effect", self.binding(job, worker),
-                                {"MARKED", "LOST", "ALREADY_MARKED"}) == "MARKED"
+        value = await self._code("mark_durable_job_effect", self.binding(job, worker),
+                                 {"MARKED","LOST","ALREADY_MARKED","CONTEXT_REVOKED"})
+        if value == "CONTEXT_REVOKED":
+            raise SourceRevoked()
+        return value == "MARKED"
 
     async def finish(self, job: DurableJob, worker: UUID, outcome: Literal["succeeded", "failed", "retry"],
                      result: dict[str, object] | None = None, error: str | None = None) -> str:

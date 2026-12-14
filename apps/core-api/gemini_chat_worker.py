@@ -8,7 +8,7 @@ import signal
 from uuid import uuid4
 
 import httpx
-from durable_worker import DurableWorker, JobCommitted, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore
+from durable_worker import SourceRevoked, DurableWorker, JobCommitted, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore
 from gemini_chat_contracts import Context, caller_allowed, enabled, read_profile
 from gemini_live_worker import _configuration, dispatch
 from gemini_runtime import _live_scope
@@ -56,7 +56,13 @@ def make_handler(rpc,store,worker_id):
             if not caller_allowed(job.actor_id,job.workspace_id):
                 raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
             mark_attempted=True
-            marked=await store.mark_effect(job,worker_id)
+            try:
+                marked=await store.mark_effect(job,worker_id)
+            except SourceRevoked:
+                # The barrier returned an explicit, non-ambiguous refusal.
+                # Let the runtime release its unused reservation.
+                mark_attempted=False
+                raise RuntimeErrorCode("CONTEXT_REVOKED") from None
             if not marked:
                 raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
         async def hold(answer,reason,usage,first_ms,stream_ms):

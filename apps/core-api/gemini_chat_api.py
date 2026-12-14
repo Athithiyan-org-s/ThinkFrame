@@ -148,8 +148,13 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(403, "Gemini execution not authorized")
                     # Confirmation copies the exact user-approved prompt into
                     # the existing durable request; no new credential or effect.
-                    result = await submit(body.id, preview.prompt, preview.max_output)
-                    if result.model_id != preview.model_id:
+                    result = bind(await rpc(upstream,headers,"submit_context_gemini",{
+                        **params, "p_id":str(body.id), "p_prompt":preview.prompt,
+                        "p_max_output":preview.max_output, "p_model":preview.model_id,
+                        "p_consent":body.consent,
+                    },GeminiRun),body.id)
+                    if (result.prompt,result.max_output,result.model_id) != (
+                            preview.prompt,preview.max_output,preview.model_id):
                         raise HTTPException(409, "Gemini model configuration changed")
                     return result
 
