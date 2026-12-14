@@ -22,6 +22,7 @@ from local_agent import intake
 import local_registry
 from local_run_contracts import enabled, local_database
 from offline_api import Bearer, rpc
+from provider_contracts import Message
 from redis_coordination import signal_job
 from semantic_embeddings import semantic_enabled
 from tool_registry import enabled as tools_enabled
@@ -207,7 +208,7 @@ async def local_candidates(body, actor, task, inventory, local):
             if context_state=="eligible" and context_profile is None:
                 context_state="unavailable"
             if context_state=="eligible" and route is not None:
-                from local_inference import LocalChatRequest, LocalInference
+                from local_inference import LocalChatRequest, LocalInference, LocalUnavailable
                 try:
                     input_bound=await LocalInference().measure_input(
                         LocalChatRequest(workspace_id=body.workspace_id,
