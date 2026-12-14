@@ -96,7 +96,7 @@ locals {
     core = {
       network = "host"
       command = ["python", "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
-      env = merge(local.public_env, local.research_flags, local.speech_flags, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
+      env = merge(local.public_env, local.research_flags, local.delivery_flags, local.speech_flags, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
         PYTHON_INVITATION_EMAIL_MODE = "preview"
         PYTHON_INVITATION_APP_URL = "http://127.0.0.1:8010"
         PYTHON_OFFLINE_EXECUTION_ENABLED      = "false"
@@ -114,7 +114,7 @@ locals {
     web = {
       network = "host"
       command = ["python", "-m", "uvicorn", "python_web:app", "--host", "127.0.0.1", "--port", "8010", "--no-access-log", "--no-proxy-headers"]
-      env = merge(local.public_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.speech_flags, {
+      env = merge(local.public_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.delivery_flags, local.speech_flags, {
         PYTHON_WEB_ORIGIN                = "http://127.0.0.1:8010"
         PYTHON_WEB_CORE_URL              = "http://127.0.0.1:8000"
         PYTHON_OFFLINE_EXECUTION_ENABLED = "false"
@@ -293,7 +293,7 @@ locals {
       memory = 64
     }
   } : {}
-  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.browser_service, local.browser_edge_service, local.speech_services)
+  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.browser_service, local.browser_edge_service, local.speech_services)
 }
 
 resource "docker_image" "service" {
