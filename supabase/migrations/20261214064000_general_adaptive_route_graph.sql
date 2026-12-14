@@ -308,6 +308,8 @@ declare
   prompt_text text;
   prompt_value jsonb;
   source_value jsonb;
+  expected_source jsonb;
+  actual_source jsonb;
   source_id uuid;
   source_digest text;
   previous jsonb;
@@ -361,12 +363,11 @@ begin
     or jsonb_array_length(prompt_value->'sources')<>jsonb_array_length(sources) then
     raise exception 'Graph prompt changed' using errcode='23505';
   end if;
-  for source_value in select value from jsonb_array_elements(sources) loop
-    select value into source_value from jsonb_array_elements(prompt_value->'sources')
-      where value->>'id'=source_value->>'id';
-    if source_value is null or source_value->>'excerpt' is distinct from (
-      select value->>'excerpt' from jsonb_array_elements(sources) where value->>'id'=source_value->>'id'
-    ) then
+  for expected_source in select value from jsonb_array_elements(sources) loop
+    select value into actual_source from jsonb_array_elements(prompt_value->'sources')
+      where value->>'id'=expected_source->>'id';
+    if actual_source is null
+      or actual_source->>'excerpt' is distinct from expected_source->>'excerpt' then
       raise exception 'Graph prompt evidence changed' using errcode='23505';
     end if;
   end loop;
@@ -459,7 +460,8 @@ begin
       or (old_leg.id is null and (node->>'ready') is distinct from 'true')
       or (old_leg.id is not null and (old_leg.graph_node is distinct from p_graph_node
         or old_leg.root_id is distinct from bound_root))
-      or p_maximum>(node->>'max_output')::integer then
+      or p_maximum>(node->>'max_output')::integer
+      or (p_route is null) is distinct from (node->>'action'='gemini') then
       raise exception 'Node unavailable or changed' using errcode='23505';
     end if;
     result:=private.submit_graph_route_node(
