@@ -208,11 +208,6 @@ async def _execute_claimed_gemini(
                     raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
                 async with httpx.AsyncClient(transport=transport, trust_env=False,
                         follow_redirects=False, verify=True, timeout=httpx.Timeout(request.timeout_seconds)) as client:
-                    if live and before_dispatch is not None:
-                        await before_dispatch()
-                        check_cancel()
-                        if not _live_scope(request, candidate) or (grant.claimed_until - clock()).total_seconds() <= 0.5:
-                            raise RuntimeErrorCode("CREDENTIAL_LEASE_EXPIRED")
                     if request.model.provider_id=="gemini":
                         phase="count_tokens"
                         measured=await count_gemini_payload(client,prepared,request.model.model_id,
