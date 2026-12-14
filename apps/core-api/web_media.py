@@ -65,7 +65,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             '<form class="web-form" data-media-upload="true" method="post" action="'+path+'/upload">'
             + hidden("csrf",csrf_value(request)) +
             '<label>Private title (120 UTF-8 bytes)<input required name="title" maxlength="120"></label>'
-            '<label>Image, audio or video<input type="file" required name="source" accept="'+','.join(TYPES)+'"></label>'
+            '<label>Image, audio or video<input type="file" required name="source" accept="'+','.join((*TYPES,'audio/x-aiff','image/x-ms-bmp'))+'"></label>'
             + confirm("Upload a new private copy to this workspace") +
             '<button disabled type="submit">Upload file</button><output role="status"></output></form>'
             '<noscript>File uploads require JavaScript.</noscript>'+link(path,"Refresh private files"))

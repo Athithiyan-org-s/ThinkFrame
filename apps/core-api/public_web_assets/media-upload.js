@@ -18,7 +18,7 @@ for (const form of document.querySelectorAll('form[data-media-upload]')) {
       const response = await fetch(form.action, {
         method: 'POST', body: file, credentials: 'same-origin', mode: 'same-origin',
         redirect: 'error', signal: AbortSignal.timeout(60000),
-        headers: {'Content-Type':file.type, 'X-CSRF-Token':data.get('csrf'),
+        headers: {'Content-Type':file.type==='audio/x-aiff'?'audio/aiff':file.type==='image/x-ms-bmp'?'image/bmp':file.type, 'X-CSRF-Token':data.get('csrf'),
                   'X-Media-Title':btoa(String.fromCharCode(...title)), 'X-Private-Copy':data.get('confirm')}
       });
       if (response.status !== 204) throw Error();

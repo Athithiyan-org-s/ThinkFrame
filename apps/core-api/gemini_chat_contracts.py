@@ -303,6 +303,8 @@ class GeminiContextPreview(Strict):
 
 
 class ObjectiveStart(ObjectiveInput):
+    aggregate_input_limit: int | None = Field(default=None,strict=True,ge=1,le=3999996)
+    aggregate_total_limit: int | None = Field(default=None,strict=True,ge=2,le=4001280)
     allow_local_recovery: bool = False
     operation: Literal["objective_start"]
     task: str = Field(min_length=1, max_length=2400, repr=False)

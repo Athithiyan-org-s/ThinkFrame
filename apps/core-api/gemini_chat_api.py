@@ -193,7 +193,18 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     if not caller_allowed(actor, body.workspace_id):
                         raise HTTPException(403, "Gemini execution not authorized")
                     if isinstance(body, ObjectiveStart):
-                        prompt, limit = root_request(body.id, body.task, body.max_output, adaptive="auto")
+                        prompt, limit = root_request(body.id, body.task, body.max_output, adaptive="auto",
+                            aggregate_input_limit=body.aggregate_input_limit,aggregate_total_limit=body.aggregate_total_limit)
+                        if body.aggregate_input_limit is not None or body.aggregate_total_limit is not None:
+                            try:
+                                profile=profile_for(os.getenv("AI_GEMINI_MODEL_ID"))
+                                profile.check_bounds(profile.model_id,prompt,limit,profile.context_window,profile.max_output_tokens)
+                                bound=profile.input_tokens_upper_bound
+                            except (ValueError,TypeError,OSError,KeyError):
+                                raise HTTPException(409,"Current model token evidence unavailable") from None
+                            if ((body.aggregate_input_limit is not None and bound>body.aggregate_input_limit)
+                                    or (body.aggregate_total_limit is not None and bound+limit>body.aggregate_total_limit)):
+                                raise HTTPException(400,"Aggregate ceiling is below the first request's conservative reservation")
                         if body.allow_local_recovery:
                             from local_run_contracts import enabled as local_enabled, local_database
                             if (not local_database(origin) or not local_enabled()

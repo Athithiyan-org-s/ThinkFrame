@@ -90,7 +90,19 @@ FOLLOW_UP = (DELEGATION_INSTRUCTION +
              ' If essential evidence is unavailable, return only JSON {"unresolved":"specific remaining question"}.')
 
 
-def root_request(identifier, task, maximum, *, adaptive="bounded-v8"):
+def root_request(identifier, task, maximum, *, adaptive="bounded-v8",
+                 aggregate_input_limit=None, aggregate_total_limit=None):
+    # Caller ceilings are part of the canonical immutable root. Old manifests
+    # omit the fields and reconstruct byte-for-byte.
+    caps = {}
+    for name,value,minimum,bound in (
+        ("aggregate_input_limit",aggregate_input_limit,1,3999996),
+        ("aggregate_total_limit",aggregate_total_limit,2,4001280),
+    ):
+        if value is not None:
+            if type(value) is not int or not minimum <= value <= bound:
+                raise ValueError("Invalid aggregate ceiling")
+            caps[name] = value
     if adaptive=="context-auto":
         adaptive=CONTEXT_STRUCTURED_V2 if context_tasks(task,maximum) else "context-v4"
     if adaptive=="auto":
@@ -117,6 +129,7 @@ def root_request(identifier, task, maximum, *, adaptive="bounded-v8"):
         return bounded_prompt({
             "schema":SCHEMA,"root":str(identifier),"task":task,"maximum":maximum,
             "intake":adaptive,"node":first.id,"role":first.role,"assignment":first.objective,
+            **caps,
             **({"support_budget":3*min(256,maximum)} if adaptive in VERSIONED else {}),
             "instruction":instruction,
         },[]),min(256,maximum)
@@ -137,6 +150,7 @@ def root_request(identifier, task, maximum, *, adaptive="bounded-v8"):
     instruction = (PLANNER_INSTRUCTION + (f" Intake signal: {signal}." if modern else "")) if plan else ANSWER
     return bounded_prompt({
         "schema": SCHEMA, "root": str(identifier), "task": task, "maximum": maximum,
+        **caps,
         **({"intake": adaptive} if modern else {}),
         **({"support_budget":3*min(256,maximum) if plan else 0} if adaptive in VERSIONED else {}),
         "node": "plan" if plan else "answer",
@@ -215,7 +229,8 @@ async def objective_view(root, read, read_plan=None, save_plan=None, parallel_re
     try:
         manifest = json.loads(root.prompt)
         if (root.prompt, root.max_output) != root_request(
-                root.id, manifest["task"], manifest["maximum"], adaptive=manifest.get("intake", manifest.get("delegation"))):
+                root.id, manifest["task"], manifest["maximum"], adaptive=manifest.get("intake", manifest.get("delegation")),
+                aggregate_input_limit=manifest.get("aggregate_input_limit"),aggregate_total_limit=manifest.get("aggregate_total_limit")):
             raise ValueError()
     except (ValueError, TypeError, KeyError, RecursionError, HTTPException):
         raise HTTPException(404, "Objective unavailable") from None
