@@ -676,3 +676,12 @@ GitHub confirmed PR #90 at `d1f0d198b2e456ba61bb594e164a120bad2afcd8`. See the [
 - [ ] Continue the operational exporter in apps/core-api/worker_observability.py and ops_dashboard.py for queue and accelerator lease visibility. Continue caption handling, richer adaptive placement, governance and the remaining parity gaps. Desktop video export is available. Inline Tauri video playback remains open.
 
 No validation commands or hosted migrations run. Runtime acceptance pending. Activation requires local Storage and media workers, an approved immutable processor or model registry and hardware within the selected limits. No deployment, hosted generation or paid service activation.
+
+
+## Operator alert integration checkpoint · 2026-12-14
+
+The existing private operator dashboard now derives severity-bearing alert state from the authenticated aggregate worker-pressure samples without adding another monitoring service. Queue age is a warning from 60 seconds and critical from 300 seconds; expired work and uncertain provider effects are critical. Local specialist backlog without an active specialist and queued local work without a fresh registered CPU/GPU listener are surfaced with concrete operator actions. A Gemini claim with no active handler and stale worker polling is surfaced for investigation. Missing exporters remain unavailable and preserve existing alerts rather than being interpreted as zero or recovery.
+
+Alert transitions are deduplicated by service/reason, severity changes are retained, the in-memory transition history remains bounded to 64 entries, and local journal delivery is rate-limited per alert to one event per five minutes (clear transitions are immediate). The authenticated /internal/alerts projection now includes severity and the next operator action. The dashboard labels CPU/GPU leases as reservations and occupied devices; it does not claim measured hardware utilization or infer total physical capacity.
+
+**Remaining telemetry boundary:** migration 20261214053000 exposes queue pressure, active lease/device counts, registered route counts, specialist counts and Gemini claimed/ambiguous reservation counts. It does not expose credential revision readiness, independent provider eligibility, four quota-window headroom or measured hardware utilization. Those remain explicitly unavailable from this dashboard; worker liveness is not provider readiness. No external notification destination is configured. Runtime acceptance and deployment remain pending; no hosted migration or production change was performed.

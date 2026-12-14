@@ -120,19 +120,60 @@ def ledger_rows(name,current):
     alerts=[]
     if gauges.get("expired"):
         alerts.append("Expired work awaits recovery")
-    if gauges.get("oldest_seconds",0)>=60:
+    oldest=gauges.get("oldest_seconds",0)
+    if oldest>=60:
         alerts.append("Ready jobs waiting at least one minute")
     if gauges.get("reconciliation") or gauges.get("provider_ambiguous"):
         alerts.append("Review uncertain outcomes before any further dispatch")
-    groups=(("queue",("ready","delayed","leased","oldest_seconds","expired","cancelling","reconciliation")),
+    if name=="local":
+        waiting=gauges.get("specialist_waiting",0)
+        running=gauges.get("specialist_running",0)
+        if waiting and not running:
+            alerts.append("Specialist work is waiting but no specialist task is running")
+        ready=gauges.get("ready",0)
+        if ready and not (gauges.get("cpu_routes",0)+gauges.get("gpu_routes",0)):
+            alerts.append("Queued local work has no fresh eligible CPU or GPU listener")
+    if name=="gemini" and gauges.get("provider_claims",0)>0:
+        if not current.get("active") and current.get("age",0)>30:
+            alerts.append("Gemini worker has outstanding claims but no active handler and stale polling")
+    groups=(("queue",("ready","delayed","oldest_seconds","leased","expired","cancelling","reconciliation")),
             ("devices",("cpu_routes","gpu_routes","cpu_leases","gpu_leases","gpu_devices_in_use")),
             ("specialists",("specialist_waiting","specialist_running")),
             ("provider",("provider_claims","provider_ambiguous")))
     for title,keys in groups:
-        items=[key.replace("_"," ")+" "+str(gauges[key]) for key in keys if key in gauges]
+        items=[key.replace("_"," ")+ " "+str(gauges[key]) for key in keys if key in gauges]
+        if title=="devices":
+            items.extend(("CPU/GPU lease counts are reservations, not measured utilization",
+                          "Total physical capacity and utilization are unavailable"))
         if items:
             warnings=alerts if title=="queue" else []
+            if title=="specialists":
+                warnings=[item for item in alerts if item.startswith("Specialist work")]
+            if title=="provider":
+                warnings=[item for item in alerts if "Gemini worker" in item or "uncertain outcomes" in item]
+            if title=="devices":
+                warnings=[item for item in alerts if "no fresh eligible" in item]
             yield (name+" "+title,"Attention" if warnings else "Current",", ".join(items),", ".join(warnings))
+
+
+def alert_metadata(service,status,detail,issue):
+    if status=="Unavailable":
+        return ("critical","restore authenticated telemetry; inspect the exporter, worker and migration 53000")
+    if "uncertain outcomes" in issue or "Expired work" in issue:
+        return ("critical","inspect the durable lease or provider receipt; reconcile uncertain effects before dispatch")
+    if "no fresh eligible CPU or GPU listener" in issue:
+        return ("critical","restore a registered eligible listener or release the queued work")
+    if "Specialist work is waiting" in issue:
+        return ("warning","inspect specialist worker availability, queue admission and resource reservations")
+    if "at least one minute" in issue:
+        match=re.search(r"oldest seconds ([0-9]+)",detail)
+        return ("critical" if match and int(match[1])>=300 else "warning",
+                "inspect queue consumers, admission limits and oldest ready work")
+    if "polling stalled" in issue or "Attempt requires operator attention" in issue or "stale polling" in issue:
+        return ("critical","inspect worker logs and the fenced job receipt; do not replay uncertain effects")
+    if issue:
+        return ("warning","inspect the named service and its current operational evidence")
+    return (None,None)
 
 
 def describe(name, current, prior):
@@ -183,15 +224,41 @@ async def collect(app):
     app.state.view=view
     app.state.sampled=monotonic()
     app.state.observed_at=datetime.now(timezone.utc).isoformat()
-    issues={(name,issue) for name,_,_,issue in view if issue}
+    issues={}
+    for name,status,detail,issue in view:
+        severity,action=alert_metadata(name,status,detail,issue)
+        if severity:
+            issues[(name,issue or "exporter unavailable")]={"severity":severity,"action":action}
     # Missing telemetry is never interpreted as recovery of outstanding alerts.
     missing={name.split()[0] for name,status,_,_ in view if status=="Unavailable"}
-    issues.update((name,issue) for name,issue in app.state.issues if name.split()[0] in missing)
-    for name,issue in sorted(issues ^ app.state.issues):
-        event={"time":app.state.observed_at,"service":name,
-               "state":"opened" if (name,issue) in issues else "cleared","reason":issue}
+    for key,metadata in app.state.issues.items():
+        if key[0].split()[0] in missing:
+            issues.setdefault(key,metadata)
+    previous=app.state.issues
+    rank={"info":0,"warning":1,"critical":2}
+    for key in sorted(set(previous)|set(issues)):
+        before=previous.get(key)
+        after=issues.get(key)
+        if before==after:
+            continue
+        state=("opened" if before is None else "cleared" if after is None else
+               "escalated" if rank.get(after["severity"],0)>rank.get(before["severity"],0) else "updated")
+        metadata=after or before
+        event={"time":app.state.observed_at,"service":key[0],"state":state,
+               "severity":metadata["severity"],"reason":key[1],"action":metadata["action"]}
         app.state.events.appendleft(event)
-        print(json.dumps(event,separators=(",",":")),flush=True)
+        line=json.dumps(event,separators=(",",":"))
+        import logging
+        logger=logging.getLogger("thinkframe.ops.alerts")
+        now=monotonic()
+        last=app.state.last_notified.get(key,0)
+        # A five-minute per-alert cooldown bounds local journal delivery during flapping.
+        if state=="cleared" or now-last>=300:
+            if metadata["severity"]=="critical":
+                logger.error(line)
+            else:
+                logger.warning(line)
+            app.state.last_notified[key]=now
     app.state.issues=issues
 
 
@@ -218,7 +285,8 @@ async def lifespan(app):
         raise RuntimeError("Operator and scrape tokens must differ")
     app.state.observed_at=None
     app.state.events=deque(maxlen=64)
-    app.state.issues=set()
+    app.state.issues={}
+    app.state.last_notified={}
     app.state.previous={}
     app.state.view=[]
     app.state.sampled=0.0
@@ -249,9 +317,16 @@ async def dashboard(request: Request):
     stale=not app.state.sampled or monotonic()-app.state.sampled>45
     if request.url.path=="/internal/alerts":
         return JSONResponse({"sampled_at":app.state.observed_at,"stale":stale,
-            "active":[{"service":name,"reason":issue} for name,issue in sorted(app.state.issues)],
+            "active":[{"service":name,"reason":issue,"severity":metadata["severity"],"action":metadata["action"]}
+                      for (name,issue),metadata in sorted(app.state.issues.items())],
             "transitions":list(app.state.events)},headers=headers,status_code=503 if stale else 200)
-    rows="".join("<tr>"+"".join("<td>"+html.escape(str(x))+"</td>" for x in row)+"</tr>" for row in app.state.view)
+    alert_by_service={}
+    for (service,reason),metadata in app.state.issues.items():
+        item=metadata["severity"].upper()+": "+reason
+        alert_by_service[service]=alert_by_service.get(service,[])+[item]
+    rows="".join("<tr>"+"".join("<td>"+html.escape(str(value))+"</td>" for value in
+        (row[0],row[1],row[2],"; ".join(alert_by_service.get(row[0],[])) or row[3]))+"</tr>"
+        for row in app.state.view)
     if stale:
         rows='<tr><td colspan="4">Snapshot unavailable or stale. Do not infer recovery.</td></tr>'+rows
     transitions="".join("<li>"+html.escape(" · ".join(event.values()))+"</li>" for event in app.state.events)
@@ -266,4 +341,4 @@ not that inference, database writes, or external services are verified.</p>
 <p><a href="/">Refresh snapshot</a> · Collected every 15 seconds</p>
 <div><table><thead><tr><th>Service</th><th>Exporter</th><th>Current gauges and interval changes</th><th>Alerts</th></tr></thead><tbody>"""
         +rows+"""</tbody></table></div><p>Thresholds: 5% server errors or 2-second mean latency over at least 10 requests;
-worker attempt and poll failures; idle polling stalled after 30 seconds. Device figures describe registered routes and active leases. Hardware utilization is not measured. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p><h2>Recent alert changes</h2><ul>"""+transitions+"""</ul></main></html>""",headers=headers)
+worker attempt and poll failures; idle polling stalled after 30 seconds. Device figures distinguish registered routes, active reserved leases and occupied devices. Physical capacity and hardware utilization are unavailable unless separately measured. Alert transitions are deduplicated by service and reason, retained in a bounded 64-event ring and written to the local operator journal with severity and an actionable response. Missing telemetry never clears an existing alert. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p><h2>Recent alert changes</h2><ul>"""+transitions+"""</ul></main></html>""",headers=headers)
