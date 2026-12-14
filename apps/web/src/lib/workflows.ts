@@ -60,17 +60,19 @@ export const renderHistory=z.array(z.object({...target,actor_id:id,
 export type RenderRow=z.infer<typeof renderHistory>[number];
 const neuralRoute=z.object({workspace:id,model:z.string().max(96),revision:z.string().max(80),
   digest:z.string().regex(/^[a-f0-9]{64}$/),device:z.string().max(40),memory_mib:z.number().int().min(512).max(32768),
-  family:z.enum(['vits','musicgen','stable-diffusion','text-to-video'])}).strict();
-export const neuralView=z.object({...scope,actor_id:id,deployments:z.array(neuralRoute).max(16),
+  family:z.enum(['blip-vqa','vits','musicgen','stable-diffusion','text-to-video'])}).strict();
+export const neuralView=z.object({...scope,actor_id:id,
+  sources:z.array(z.object({title:z.string(),mime:z.string(),object:id,size:z.number().int().max(4194304),
+    token:z.string().regex(/^[0-9a-f]{64}$/)}).strict()).max(20),deployments:z.array(neuralRoute).max(16),
   jobs:z.array(z.object({...target,actor_id:id,route:neuralRoute,seed:z.number().int(),state:z.enum(['queued','running','failed','cancelled','succeeded','reconciliation_required']),
     error:z.string().nullable(),attempt:z.number().int(),expires_at:z.string(),data:z.string().max(699052).nullable(),
-    receipt:z.object({mime:z.enum(['audio/wav','image/png','video/mp4']),sha256:z.string().regex(/^[a-f0-9]{64}$/),
+    receipt:z.object({mime:z.enum(['audio/wav','image/png','video/mp4','text/plain']),sha256:z.string().regex(/^[a-f0-9]{64}$/),
       bytes:z.number().int().min(44).max(524288),model_digest:z.string(),revision:z.string(),device:z.string(),seed:z.number().int()}).strict().nullable()
   }).strict()).max(20)}).strict();
 export type NeuralView=z.infer<typeof neuralView>;
 export const workflowCommand = z.discriminatedUnion('operation', [
   z.object({...scope,operation:z.literal('neural_media'),action:z.enum(['submit','list','read','cancel','erase']),
-    id:id.optional(),route:neuralRoute.optional(),seed:z.number().int().min(0).max(2147483647).optional(),
+    id:id.optional(),route:neuralRoute.optional(),source:z.string().regex(/^[0-9a-f]{64}$/).optional(),seed:z.number().int().min(0).max(2147483647).optional(),
     prompt:z.string().min(1).max(512).optional(),consent:z.boolean().optional()}).strict(),
   z.object({...scope,operation:z.literal('media_render'),action:z.enum(['submit','list','read','cancel','erase']),
     id:id.optional(),design:renderDesign.optional(),consent:z.literal(true).optional()}).strict(),

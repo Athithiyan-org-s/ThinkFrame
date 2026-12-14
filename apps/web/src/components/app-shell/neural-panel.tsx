@@ -7,7 +7,7 @@ export default function NeuralPanel({workspace}:{workspace:string}){
   const [view,setView]=useState<NeuralView>();
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
-  const [preview,setPreview]=useState<{url:string;mime:string;name:string}>();
+  const [preview,setPreview]=useState<{url:string;mime:string;name:string;text?:string}>();
   const [pending,setPending]=useState<string>();
   useEffect(()=>()=>{if(preview) URL.revokeObjectURL(preview.url);},[preview]);
   async function run(action:string,id?:string,settings?:object){
@@ -27,7 +27,8 @@ export default function NeuralPanel({workspace}:{workspace:string}){
         if(!job?.data||!job.receipt||job.id!==id)throw Error();
         const {mime}=job.receipt;
         const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(job.data),c=>c.charCodeAt(0))],{type:mime}));
-        setPreview({url,mime,name:id+'.'+mime.split('/')[1]});
+        setPreview({url,mime,name:id+'.'+(mime==='text/plain'?'txt':mime.split('/')[1]),
+          text:mime==='text/plain'?new TextDecoder().decode(Uint8Array.from(atob(job.data),c=>c.charCodeAt(0))):undefined});
         setNotice('Digest checked against the private receipt.');
       }else{
         if(action==='submit'||action==='list')setPending(undefined);
@@ -47,11 +48,16 @@ export default function NeuralPanel({workspace}:{workspace:string}){
       <form onSubmit={e=>{
         e.preventDefault();
         const fields=new FormData(e.currentTarget);
-        void run('submit',crypto.randomUUID(),{route,prompt:fields.get('prompt'),seed:Number(fields.get('seed'))});
+        void run('submit',crypto.randomUUID(),{route,source:fields.get('source')||undefined,prompt:fields.get('prompt'),seed:Number(fields.get('seed'))});
       }}>
-        <label>Prompt or speech text<input name="prompt" required maxLength={512}/></label>
+        {route.family==='blip-vqa'&&<>
+          <p>Choose a private upload up to 4 MiB. MP4 analysis samples the first six seconds without audio.</p>
+          <label>Private source<select required name="source"><option value="">Choose an image or MP4</option>
+            {view.sources.map(source=><option key={source.token} value={source.token}>{source.title} · {source.mime} · {source.object}</option>)}
+          </select></label></>}
+        <label>Question, prompt or speech text<input name="prompt" required maxLength={512}/></label>
         <label>Seed<input name="seed" type="number" min={0} max={2147483647} required defaultValue={0}/></label>
-        <button disabled={busy||!!pending}>Authorize private generation with this model</button>
+        <button disabled={busy||!!pending}>{route.family==='blip-vqa'?'Analyze this private upload':'Authorize private generation with this model'}</button>
       </form>
     </details>)}
     {view?.jobs.map(job=><article key={job.id} style={{overflowWrap:'anywhere'}}>
@@ -64,7 +70,7 @@ export default function NeuralPanel({workspace}:{workspace:string}){
         <button type="button" disabled={busy} onClick={()=>{if(window.confirm('Erase this private prompt and result?'))void run('erase',job.id);}}>Erase</button>}
     </article>)}
     {preview&&<div>
-      {preview.mime==='image/png'?<img src={preview.url} alt="Generated private preview"/>:
+      {preview.text?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{preview.text}</pre>:preview.mime==='image/png'?<img src={preview.url} alt="Generated private preview"/>:
        preview.mime==='audio/wav'?<audio controls src={preview.url}/>:<video controls src={preview.url}/>}
       <a href={preview.url} download={preview.name}>Download private copy</a>
       <button type="button" onClick={()=>setPreview(undefined)}>Close preview</button>

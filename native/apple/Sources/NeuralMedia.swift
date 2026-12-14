@@ -2,6 +2,8 @@ import SwiftUI
 import CryptoKit
 
 private struct NeuralSnapshot:Decodable {
+    struct Source:Decodable { let title, mime, object, token:String }
+    let sources:[Source]
     struct Route:Codable,Hashable {
         let workspace,model,revision,digest,family,device:String
         let memory_mib:Int
@@ -30,6 +32,7 @@ struct NeuralMedia:View {
     let upload:(Data,String)->Void
     @State private var history:NeuralSnapshot?
     @State private var prompt=""
+    @State private var source=""
     @State private var seed="0"
     @State private var busy=false
     @State private var pending:UUID?
@@ -45,14 +48,23 @@ struct NeuralMedia:View {
             if let current=history {
                 if current.deployments.isEmpty { Text("No authorized deployment configured.") }
                 else {
-                    TextField("Prompt or speech text",text:$prompt)
+                    TextField("Question, prompt or speech text",text:$prompt)
                     TextField("Seed",text:$seed)
                     ForEach(current.deployments,id:\.digest){ route in
                         DisclosureGroup(route.family+" · "+route.model){
                             Text(route.revision+" · "+route.device+" · "+String(route.memory_mib)+" MiB")
                             Text(route.digest).font(.caption)
-                            Button("Authorize this private generation"){send("submit",route:route)}
-                                .disabled(pending != nil || prompt.isEmpty)
+                            if route.family=="blip-vqa" {
+                                Text("Private files up to 4 MiB. MP4 samples cover the first six seconds without audio.")
+                                Picker("Private upload",selection:$source){
+                                    Text("Select image or MP4").tag("")
+                                    ForEach(current.sources,id:\.token){ item in
+                                        Text(item.title+" · "+item.mime+" · "+item.object).tag(item.token)
+                                    }
+                                }
+                            }
+                            Button(route.family=="blip-vqa" ? "Analyze private upload" : "Authorize this private generation"){send("submit",route:route)}
+                                .disabled(pending != nil || prompt.isEmpty || (route.family=="blip-vqa" && !current.sources.contains{$0.token==source}))
                         }
                     }
                 }
@@ -74,7 +86,11 @@ struct NeuralMedia:View {
             }
             if let (row,bytes)=preview {
                 Button("Export original"){export(bytes,"thinkframe."+row.suffix)}
-                MediaDraft(api:api,row:row,generated:bytes,export:export,upload:upload).id(row.path)
+                if row.suffix=="txt" {
+                    Text(String(decoding:bytes,as:UTF8.self)).textSelection(.enabled)
+                } else {
+                    MediaDraft(api:api,row:row,generated:bytes,export:export,upload:upload).id(row.path)
+                }
                 Button("Close result"){preview=nil}
             }
         }.disabled(busy).onDisappear{preview=nil}
@@ -94,6 +110,7 @@ struct NeuralMedia:View {
                 if let route {
                     guard let number,(0...2147483647).contains(number),pending==nil else{throw APIError.invalidResponse}
                     key=UUID();pending=key
+                    if route.family=="blip-vqa" {command["source"]=source}
                     command["prompt"]=value;command["seed"]=number
                     command["route"]=try JSONSerialization.jsonObject(with:JSONEncoder().encode(route))
                 }
@@ -109,10 +126,10 @@ struct NeuralMedia:View {
                           r.revision==job.route.revision,let encoded=job.data,let bytes=Data(base64Encoded:encoded),
                           (44...524288).contains(bytes.count),bytes.count==r.bytes,
                           SHA256.hash(data:bytes).map({String(format:"%02x",$0)}).joined()==r.sha256,
-                          let ext=["audio/wav":"wav","image/png":"png","video/mp4":"mp4"][r.mime] else{throw APIError.invalidResponse}
+                          let ext=["audio/wav":"wav","image/png":"png","video/mp4":"mp4","text/plain":"txt"][r.mime] else{throw APIError.invalidResponse}
                     let path=[workspace,actor,job.id].map{$0.uuidString.lowercased()}.joined(separator:"/")+"."+ext
                     preview=(PrivateMedia(workspace_id:workspace,actor_id:actor,path:path,title:job.route.model),bytes)
-                    notice="Digest checked. Use the editor for a frame, image or audio preview."
+                    notice="Digest checked. Private result available."
                 }else{
                     if let route {
                         guard result.jobs.first?.id==key,result.jobs.first?.route==route,result.jobs.first?.seed==number else{throw APIError.invalidResponse}

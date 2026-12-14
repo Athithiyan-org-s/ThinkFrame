@@ -18,6 +18,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     var history by remember(workspace){mutableStateOf<JSONObject?>(null)}
     var preview by remember(workspace){mutableStateOf<GeneratedPreview?>(null)}
     var prompt by remember(workspace){mutableStateOf("")}
+    var source by remember(workspace){mutableStateOf("")}
     var seed by remember(workspace){mutableStateOf("0")}
     var busy by remember(workspace){mutableStateOf(false)}
     var pending by remember(workspace){mutableStateOf<String?>(null)}
@@ -40,6 +41,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                     require(number!=null && number>=0 && pending==null)
                     key=UUID.randomUUID().toString()
                     pending=key
+                    if(route.getString("family")=="blip-vqa")body.put("source",source)
                     body.put("prompt",text).put("seed",number).put("route",route)
                 }
                 if(key!=null)body.put("id",key)
@@ -65,9 +67,9 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                     require(bytes.size in 44..524288 && bytes.size==receipt.getInt("bytes"))
                     val hash=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)}
                     require(hash==receipt.getString("sha256"))
-                    val ext=mapOf("audio/wav" to "wav","image/png" to "png","video/mp4" to "mp4").getValue(receipt.getString("mime"))
+                    val ext=mapOf("audio/wav" to "wav","image/png" to "png","video/mp4" to "mp4","text/plain" to "txt").getValue(receipt.getString("mime"))
                     preview=GeneratedPreview(actor,workspace+"/"+actor+"/"+key+"."+ext,bytes)
-                    notice="Digest checked. Preview the image, audio or video frame below."
+                    notice="Digest checked. Private result available."
                 } else {
                     if(route!=null){
                         val job=jobs.getJSONObject(0)
@@ -90,14 +92,28 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
         val models=view.getJSONArray("deployments")
         if(models.length()==0)Text("No approved deployment configured.")
         else {
-            OutlinedTextField(prompt,{prompt=it},label={Text("Prompt or speech text")},singleLine=true,enabled=ready)
+            OutlinedTextField(prompt,{prompt=it},label={Text("Question, prompt or speech text")},singleLine=true,enabled=ready)
             OutlinedTextField(seed,{seed=it},label={Text("Seed")},enabled=ready)
         }
         repeat(models.length()){i->
             val r=models.getJSONObject(i)
             Text(listOf("family","model","revision","device","digest").joinToString(" · "){r.getString(it)})
             Text(r.getInt("memory_mib").toString()+" MiB")
-            Button({send("submit",route=r)},enabled=ready&&pending==null&&prompt.isNotBlank()){Text("Authorize generation with this model")}
+            val vision=r.getString("family")=="blip-vqa"
+            val sources=view.getJSONArray("sources")
+            if(vision){
+                Text("Choose a private image or MP4 up to 4 MiB. MP4 samples cover the first six seconds without audio.")
+                repeat(sources.length()){n->
+                    val item=sources.getJSONObject(n)
+                    val token=item.getString("token")
+                    FilterChip(selected=source==token,onClick={source=token},enabled=ready,
+                        label={Text(item.getString("title")+" · "+item.getString("mime")+" · "+item.getString("object"))})
+                }
+            }
+            Button({send("submit",route=r)},enabled=ready&&pending==null&&prompt.isNotBlank()&&
+                (!vision||(0 until sources.length()).any{sources.getJSONObject(it).getString("token")==source})){
+                Text(if(vision)"Analyze private upload" else "Authorize generation with this model")
+            }
         }
         val jobs=view.getJSONArray("jobs")
         repeat(jobs.length()){i->
@@ -119,7 +135,8 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     }
     preview?.let{ p->
         Button({export(p.path.substringAfterLast('/'),p.bytes)},enabled=ready){Text("Export original")}
-        key(p.path){MediaDraft(api,workspace,p.actor,p.path,ready,p.bytes,upload)}
+        if(p.path.endsWith(".txt"))Text(p.bytes.decodeToString())
+        else key(p.path){MediaDraft(api,workspace,p.actor,p.path,ready,p.bytes,upload)}
         TextButton({preview=null}){Text("Close result")}
     }
 }

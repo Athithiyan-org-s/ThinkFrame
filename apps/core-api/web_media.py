@@ -114,10 +114,19 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             content+="<p>No approved model is configured for this workspace.</p>"
         for route in result["deployments"]:
             content+="<h2>"+e(route["family"])+" · "+e(route["model"])+"</h2><pre>"+e(json.dumps(route,indent=2))+"</pre>"
-            content+=action(request,path+"/submit",hidden("id",str(uuid4()))+hidden("route",json.dumps(route))
-                +'<label>Prompt or speech text<input name="prompt" maxlength="512" required></label>'
+            vision=route["family"]=="blip-vqa"
+            source=hidden("source","")
+            if vision:
+                if not result.get("sources"):
+                    content+="<p>Upload an image or MP4 up to 4 MiB in the private library.</p>"
+                    continue
+                source='<label>Private upload<select required name="source">'+''.join(
+                    '<option value="'+e(x["token"])+'">'+e(x["title"]+" · "+x["mime"]+" · "+x["object"])+'</option>'
+                    for x in rows(result["sources"],20))+'</select></label><p>MP4 uses up to six samples from the first six seconds. Audio is excluded.</p>'
+            content+=action(request,path+"/submit",hidden("id",str(uuid4()))+hidden("route",json.dumps(route))+source
+                +'<label>Question, prompt or speech text<input name="prompt" maxlength="512" required></label>'
                  '<label>Seed<input name="seed" type="number" min="0" max="2147483647" required value="0"></label>'
-                +confirm("Use this exact deployment and retain the result privately"),"Generate locally")
+                +confirm("Use this exact deployment and retain the result privately"),"Analyze locally" if vision else "Generate locally")
         for job in result["jobs"]:
             ref=hidden("id",uid(job["id"],upstream=True))
             content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"
@@ -140,12 +149,12 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         values=await read_form(request)
         if not read and values.pop("confirm",None)!="yes":
             invalid()
-        exact(values,"id",*(["route","prompt","seed"] if op=="submit" else []))
+        exact(values,"id",*(["route","prompt","seed","source"] if op=="submit" else []))
         workspace=str(workspace_id)
         params={"id":uid(values["id"]),"consent":op in ("submit","erase")}
         if op=="submit":
             try:
-                params.update(route=json.loads(values["route"]),prompt=values["prompt"],seed=int(values["seed"]))
+                params.update(route=json.loads(values["route"]),source=values["source"] or None,prompt=values["prompt"],seed=int(values["seed"]))
             except (ValueError,RecursionError):
                 invalid()
         result=await neural_call(session,workspace,"read" if read else op,**params)
@@ -158,13 +167,13 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             receipt=job["receipt"]
             data=base64.b64decode(job["data"],validate=True)
             mime=receipt["mime"]
-            if (not 44<=len(data)<=524288 or mime not in ("image/png","audio/wav","video/mp4")
+            if (not 44<=len(data)<=524288 or mime not in ("image/png","audio/wav","video/mp4","text/plain")
                 or len(data)!=receipt["bytes"] or hashlib.sha256(data).hexdigest()!=receipt["sha256"]):
                 bad_core()
             display="inline" if op=="preview" else "attachment"
             return Response(data,media_type=mime,headers={"X-Content-Type-Options":"nosniff",
                 "Cache-Control":"private, no-store","Content-Security-Policy":"default-src 'none'; media-src 'self'; img-src 'self'; sandbox",
-                "Content-Disposition":display+'; filename="'+params["id"]+"."+TYPES[mime]+'"'})
+                "Content-Disposition":display+'; filename="'+params["id"]+"."+("txt" if mime=="text/plain" else TYPES[mime])+'"'})
         return redirect(f"/app/workspaces/{workspace}/media/neural")
 
     async def render_call(session, workspace, operation, **body):
