@@ -133,10 +133,14 @@ begin
   select * into prior from private.local_prompt_reservations
     where run_id=p_id and node=p_node for update;
   if found then
-    if (prior.root_id,prior.worker_id,prior.fence,prior.prompt_digest,prior.route_digest,
+    -- A replacement worker/fence may adopt the exact same measured prompt.
+    -- Preserve the original reservation identity and never charge it twice.
+    -- Any changed payload, route, profile or token count is a new request and
+    -- cannot reuse the original node reservation.
+    if (prior.root_id,prior.prompt_digest,prior.route_digest,
         prior.profile_digest,prior.route,prior.profile,prior.input_tokens,prior.output_tokens)
       is distinct from
-       (root,p_worker,p_fence,p_prompt_digest,route_digest,profile_digest,p_route,p_profile,
+       (root,p_prompt_digest,route_digest,profile_digest,p_route,p_profile,
         p_input_tokens,p_output_tokens) then
       raise exception 'Prompt reservation replay changed' using errcode='23505';
     end if;
