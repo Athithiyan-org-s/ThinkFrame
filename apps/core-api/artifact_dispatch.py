@@ -8,14 +8,16 @@ import logging
 import os
 import re
 import time
-from datetime import datetime
+import sys
+from pathlib import Path
+from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
 import asyncpg
 import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from worker_secret import worker_secret
 
@@ -36,6 +38,17 @@ class Delivery(Record):
     digest: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     host: str | None = Field(default=None, max_length=253)
     consent: Literal[True] | None = None
+    objective_id: UUID | None = None
+    agent_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,23}$")
+    binding_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def scope(self):
+        if ((self.objective_id is None) != (self.agent_id is None)
+                or self.objective_id is not None and self.action != "request"
+                or self.binding_digest is not None and self.action not in ("approve","reject","queue","revoke")):
+            raise ValueError("Invalid action binding")
+        return self
 
 
 class Entry(Record):
@@ -55,6 +68,24 @@ class Entry(Record):
     queued_at: datetime | None
     sent_at: datetime | None
     closed_at: datetime | None
+    objective_id: UUID | None = None
+    agent_id: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,23}$")
+    binding_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    receipt_id: UUID | None = None
+    receipt_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    receipt_outcome: Literal["applied","not_applied"] | None = None
+    receipt_observed_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def scope(self):
+        if ((self.objective_id is None) != (self.agent_id is None)
+                or (self.objective_id is None) != (self.binding_digest is None)
+                or len({self.receipt_id is None,self.receipt_digest is None,
+                        self.receipt_outcome is None,self.receipt_observed_at is None}) != 1
+                or self.receipt_id is not None and self.state not in ("accepted","unknown")
+                or self.reviewer == self.author):
+            raise ValueError("Invalid authorization evidence")
+        return self
 
 
 class Inbox(Record):
@@ -73,6 +104,16 @@ class Inbox(Record):
         if any(e.workspace_id != self.workspace_id or (e.author != actor and not self.admin)
                for e in self.entries):
             return False
+        if cmd.action == "request":
+            entry = self.entries[0]
+            if (entry.author != actor or entry.artifact != cmd.artifact or entry.revision != cmd.revision
+                    or entry.host != cmd.host or entry.objective_id != cmd.objective_id
+                    or entry.agent_id != cmd.agent_id):
+                return False
+        elif cmd.action in ("approve","reject","queue","revoke"):
+            entry = self.entries[0]
+            if entry.digest != cmd.digest or entry.host != cmd.host or entry.binding_digest != cmd.binding_digest:
+                return False
         return self.body is None or (
             cmd.action == "review" and hashlib.sha256(self.body.encode()).hexdigest() == self.entries[0].digest
         )
@@ -116,6 +157,16 @@ async def consume(workspace, host, address, key):
             "Host": host, "Content-Type":"application/json", "Idempotency-Key":str(identifier),
             "X-ThinkFrame-Time":timestamp, "X-ThinkFrame-Signature":hmac.digest(key, signed, "sha256").hex(),
         }
+        binding = job.get("binding_digest")
+        if binding is not None:
+            if not isinstance(binding,str) or not re.fullmatch(r"[a-f0-9]{64}",binding):
+                raise ValueError("Invalid action binding")
+            # V2 signs the authority as well as the payload. Legacy manual
+            # deliveries retain their original receiver signature format.
+            signed = (timestamp+"."+str(identifier)+"."+str(workspace)+"."+binding+".").encode()+data
+            headers.update({"X-ThinkFrame-Action-Binding":binding,"X-ThinkFrame-Workspace":str(workspace),
+                            "X-ThinkFrame-Signature-Version":"2",
+                            "X-ThinkFrame-Signature":hmac.digest(key,signed,"sha256").hex()})
         accepted = False
         try:
             # Pin the destination address, verify the hostname with TLS and never follow redirects.
@@ -127,6 +178,68 @@ async def consume(workspace, host, address, key):
             pass
         await db.execute("select private.finish_artifact($1,$2,$3)", identifier, claim, accepted)
         return True
+    finally:
+        await db.close(timeout=1)
+
+
+class ReceiverReceipt(Record):
+    version: Literal[1]
+    workspace_id: UUID
+    host: str = Field(pattern=r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$",max_length=253)
+    delivery_id: UUID
+    payload_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    binding_digest: str | None
+    receipt_id: UUID
+    outcome: Literal["applied","not_applied"]
+    observed_at_ms: int = Field(strict=True,gt=0,le=253402300799999)
+
+
+def read_receipt(path: str, workspace: UUID, host: str):
+    """Verify bounded offline evidence; never contact the receiver."""
+    if not os.getenv("THINKFRAME_RECEIPT_KEY_FILE") or os.getenv("THINKFRAME_RECEIPT_KEY"):
+        raise ValueError("Receiver receipt key must be mounted separately")
+    receipt_key = worker_secret("THINKFRAME_RECEIPT_KEY").encode("ascii")
+    delivery_key = worker_secret("THINKFRAME_DELIVERY_KEY").encode("ascii")
+    if len(receipt_key)<32 or hmac.compare_digest(receipt_key,delivery_key):
+        raise ValueError("Independent receiver key required")
+    with Path(path).open("rb") as stream:
+        raw = stream.read(8193)
+    if len(raw)>8192:
+        raise ValueError("Receipt too large")
+    def unique(pairs):
+        result={}
+        for name,value in pairs:
+            if name in result:
+                raise ValueError("Duplicate receipt field")
+            result[name]=value
+        return result
+    envelope=json.loads(raw,object_pairs_hook=unique)
+    if not isinstance(envelope,dict) or set(envelope)!={"receipt","signature"}:
+        raise ValueError("Invalid receipt envelope")
+    receipt=ReceiverReceipt.model_validate(envelope["receipt"])
+    canonical=json.dumps(receipt.model_dump(mode="json"),sort_keys=True,separators=(",",":"),ensure_ascii=True).encode("ascii")
+    signature=envelope["signature"]
+    if (receipt.workspace_id!=workspace or receipt.host!=host or not isinstance(signature,str)
+            or not re.fullmatch(r"[a-f0-9]{64}",signature)
+            or not hmac.compare_digest(signature,hmac.digest(receipt_key,b"thinkframe-receipt-v1\n"+canonical,"sha256").hex())):
+        raise ValueError("Receiver receipt signature or scope mismatch")
+    return receipt,hashlib.sha256(canonical).hexdigest()
+
+
+async def reconcile_file(path: str):
+    if not enabled():
+        raise RuntimeError("Delivery disabled")
+    workspace=UUID(os.environ["THINKFRAME_DELIVERY_WORKSPACE"])
+    host=os.environ["THINKFRAME_DELIVERY_HOST"]
+    receipt,digest=read_receipt(path,workspace,host)
+    observed=datetime.fromtimestamp(receipt.observed_at_ms/1000,tz=timezone.utc)
+    db=await connection()
+    try:
+        recorded=await db.fetchval("select private.record_artifact_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+            workspace,host,receipt.delivery_id,receipt.payload_digest,receipt.binding_digest,
+            receipt.receipt_id,receipt.outcome,observed,digest)
+        if recorded is not True:
+            raise RuntimeError("Receipt not recorded")
     finally:
         await db.close(timeout=1)
 
@@ -152,4 +265,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if len(sys.argv)==3 and sys.argv[1]=="--reconcile-receipt":
+        asyncio.run(reconcile_file(sys.argv[2]))
+    elif len(sys.argv)==1:
+        asyncio.run(main())
+    else:
+        raise SystemExit("Use artifact_dispatch or --reconcile-receipt <file>")

@@ -54,19 +54,22 @@ export type BoardView=z.infer<typeof boardView>;
 
 const host = z.string().max(253).regex(/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,63}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const agentId=z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/);
 const delivery = {workspace_id:uuid, operation:z.literal('delivery'),kind:z.literal('artifact')};
 export const deliveryCommand = z.union([
   z.object({...delivery,action:z.literal('list')}).strict(),
   z.object({...delivery,action:z.literal('review'),id:uuid}).strict(),
   z.object({...delivery,action:z.literal('request'),id:uuid,host,artifact:uuid,
-    revision:z.number().int().positive(),content:z.object({studio:z.string(),text:z.string()}).strict(),consent:z.literal(true)}).strict(),
-  z.object({...delivery,action:z.enum(['approve','reject','queue','revoke']),id:uuid,host,digest,consent:z.literal(true)}).strict(),
+    revision:z.number().int().positive(),content:z.object({studio:z.string(),text:z.string()}).strict(),consent:z.literal(true),objective_id:uuid.optional(),agent_id:agentId.optional()}).strict(),
+  z.object({...delivery,action:z.enum(['approve','reject','queue','revoke']),id:uuid,host,digest,binding_digest:digest.optional(),consent:z.literal(true)}).strict(),
 ]);
 export const inboxSchema=z.object({
   workspace_id:uuid,actor_id:uuid,admin:z.boolean(),destination:host.optional(),body:z.string().max(32000).optional(),
   entries:z.array(z.object({
     workspace_id:uuid,id:uuid,artifact:uuid,revision:z.number().int().positive(),host,author:uuid,
     digest,reviewer:uuid.optional(),saved_at:z.string(),created_at:z.string(),expires_at:z.string(),
+    objective_id:uuid.optional(),agent_id:agentId.optional(),binding_digest:digest.optional(),
+    receipt_id:uuid.optional(),receipt_digest:digest.optional(),receipt_outcome:z.enum(['applied','not_applied']).optional(),receipt_observed_at:z.string().optional(),
     decided_at:z.string().optional(),queued_at:z.string().optional(),sent_at:z.string().optional(),closed_at:z.string().optional(),
     state:z.enum(['pending','approved','rejected','revoked','queued','sending','accepted','unknown','expired']),
   }).strict()).max(50),

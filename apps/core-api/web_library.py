@@ -366,6 +366,9 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             content+="<p>Destination https://"+e(host)+"/thinkframe/artifacts</p>"
             fields=hidden("id",str(uuid4()))+hidden("artifact",str(artifact))+hidden("revision",str(version))
             fields+=hidden("host",host)+hidden("content",payload)
+            fields+='<label>Released local objective ID (optional)<input name="objective_id" maxlength="36"></label>'
+            fields+='<label>Task ID (answer for final output)<input name="agent_id" value="answer" maxlength="24"></label>'
+            fields+='<p>For objective-bound delivery, the saved text must match the retained output exactly.</p>'
             content+=action(request,path+"/request",fields+confirm("Show this exact version to administrators for delivery review"),"Request approval")
             return ui(request,"Request artifact review",content,row=row)
         if not data["entries"]:
@@ -376,6 +379,10 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             content+="<article><h2>"+e(state)+" · version "+e(item["revision"])+"</h2>"
             content+="<p>Artifact "+e(item["artifact"])+" · author "+e(item["author"])+" · expires "+e(item["expires_at"])+"</p>"
             content+="<p>Destination https://"+e(item["host"])+"/thinkframe/artifacts</p>"
+            if item.get("objective_id"):
+                content+="<p>Objective "+e(item["objective_id"])+" · task "+e(item["agent_id"])+"</p><p>Action binding "+e(item["binding_digest"])+"</p>"
+            if item.get("receipt_outcome"):
+                content+="<p>Authenticated receiver receipt: "+e(item["receipt_outcome"])+" · "+e(item["receipt_observed_at"])+". No replay authorized.</p>"
             if state=="accepted":
                 content+="<p>The endpoint returned HTTP success. Downstream processing is unconfirmed.</p>"
             if state=="unknown":
@@ -385,6 +392,8 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
                     content+=link(query(path,review=item["id"]),"Review payload and permissions")
                 else:
                     fields=hidden("id",item["id"])+hidden("host",item["host"])+hidden("digest",item["digest"])
+                    if item.get("binding_digest"):
+                        fields+=hidden("binding_digest",item["binding_digest"])
                     def decide(op,label):
                         return action(request,path+"/"+op,fields+confirm(label),label)
                     if data.get("body"):
@@ -412,10 +421,19 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         key=uid(fields.pop("id",None))
         params={"id":key,"host":text(fields.pop("host",None),253),"consent":True}
         if operation=="request":
+            objective=fields.pop("objective_id","").strip()
+            agent=fields.pop("agent_id","").strip()
+            if objective:
+                if not re.fullmatch(r"[a-z][a-z0-9_-]{0,23}",agent): invalid()
+                params.update(objective_id=uid(objective),agent_id=agent)
             exact(fields,"artifact","revision","content")
             params.update(artifact=uid(fields["artifact"]),revision=integer(fields["revision"],1,100),
                           content=decode(fields["content"]))
         else:
+            binding=fields.pop("binding_digest",None)
+            if binding is not None:
+                if not re.fullmatch(r"[0-9a-f]{64}",binding): invalid()
+                params["binding_digest"]=binding
             exact(fields,"digest")
             params["digest"]=text(fields["digest"],64)
         await delivery(session,workspace,operation,**params)

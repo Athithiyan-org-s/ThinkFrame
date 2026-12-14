@@ -7,10 +7,15 @@ struct DeliveryInbox: Decodable {
         let reviewer: UUID?
         let revision: Int
         let host, state, expires_at, digest: String
+        let objective_id:UUID?
+        let agent_id,binding_digest,receipt_outcome,receipt_observed_at:String?
+        let receipt_id:UUID?
+        let receipt_digest:String?
         var active: Bool { ["pending","approved","queued"].contains(state) }
     }
     let workspace_id, actor_id: UUID
     let admin: Bool
+    let destination:String?
     let entries: [Entry]
     let body: String?
 
@@ -20,12 +25,16 @@ struct DeliveryInbox: Decodable {
               entries.allSatisfy({ item in
                   item.workspace_id == workspace && (item.author == actor || admin) &&
                   item.host.count <= 253 && item.host.range(of:"^[a-z0-9.-]+$",options:.regularExpression) != nil &&
-                  item.digest.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil
+                  item.digest.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil &&
+                  (item.objective_id == nil) == (item.agent_id == nil) &&
+                  (item.objective_id == nil) == (item.binding_digest == nil) &&
+                  (item.binding_digest?.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil || item.binding_digest == nil)
               }) else { throw APIError.invalidResponse }
         if let target {
             guard entries.count == 1, let row = entries.first, row.id == target.id,
                   row.host == target.host, row.digest == target.digest, row.author == target.author,
-                  row.artifact == target.artifact, row.revision == target.revision else { throw APIError.invalidResponse }
+                  row.artifact == target.artifact, row.revision == target.revision,
+                  row.objective_id == target.objective_id, row.agent_id == target.agent_id, row.binding_digest == target.binding_digest else { throw APIError.invalidResponse }
         }
         if action == "review" {
             guard let body, body.utf8.count <= 128000,
@@ -53,7 +62,10 @@ struct DeliveryView: View {
                     VStack(alignment:.leading, spacing:8) {
                         Text(entry.host + " · " + entry.state).bold()
                         Text("Version \(entry.revision) of \(entry.artifact.uuidString) by \(entry.author.uuidString)").font(.caption)
-                        if entry.state == "unknown" { Text("Receipt uncertain. No automatic retry.") }
+                        if let objective=entry.objective_id { Text("Objective "+objective.uuidString+" · task "+(entry.agent_id ?? "")).font(.caption) }
+                        if let binding=entry.binding_digest {Text("Action binding "+binding).font(.caption)}
+                        if let outcome=entry.receipt_outcome {Text("Authenticated receiver receipt: "+outcome+" · "+(entry.receipt_observed_at ?? "")+". No replay authorized.")}
+                        else if entry.state == "unknown" { Text("Receipt uncertain. No automatic retry.") }
                         if entry.active {
                             Text("Expires " + entry.expires_at).font(.caption)
                             if let payload = inbox.body {
@@ -97,6 +109,7 @@ struct DeliveryView: View {
                 command["id"] = entry.id.uuidString.lowercased()
                 if action != "review" {
                     command["digest"] = entry.digest; command["host"] = entry.host; command["consent"] = true
+                    if let binding=entry.binding_digest { command["binding_digest"]=binding }
                 }
             }
             let data = try await api.artifactRequest(workspace:workspace,actor:actor,values:command)

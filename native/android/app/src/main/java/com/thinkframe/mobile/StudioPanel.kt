@@ -37,6 +37,10 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
     var offset by remember{mutableStateOf(0)}
     var busy by remember{mutableStateOf(false)}
     var notice by remember{mutableStateOf("")}
+    var deliveryHost by remember(workspace){mutableStateOf<String?>(null)}
+    var objectiveID by remember(workspace){mutableStateOf("")}
+    var agentID by remember(workspace){mutableStateOf("answer")}
+    var confirmDelivery by remember{mutableStateOf(false)}
     val valid=!busy&&project.isNotBlank()&&title.isNotBlank()&&draft.isNotBlank()&&draft.toByteArray().size<=12000
     fun execute(action:String,source:String?=null,start:Int=0){
         if(busy)return
@@ -160,6 +164,61 @@ fun StudioPanel(api:NativeApi,workspace:String,back:()->Unit){
             origin?.let { base ->
                 OutlinedButton({execute("save",base.getString("id"))},enabled=valid&&base.getInt("revision")<100){
                     Text("Save revision of "+base.getString("title")+" v"+base.getInt("revision"))
+                }
+            }
+            origin?.let { saved ->
+                OutlinedButton({
+                    busy=true;deliveryHost=null
+                    scope.launch{
+                        try{
+                            val actor=saved.getString("actor_id")
+                            val inbox=api.artifactRequest(workspace,actor,JSONObject().put("operation","delivery").put("action","list"))
+                            require(inbox.getString("workspace_id")==workspace&&inbox.getString("actor_id")==actor)
+                            val host=inbox.getString("destination")
+                            require(host.matches(Regex("[a-z0-9.-]{1,253}")));deliveryHost=host
+                        }catch(e:CancellationException){throw e}
+                        catch(_:Exception){notice="No approved delivery destination available."}
+                        finally{busy=false}
+                    }
+                },enabled=!busy){Text("Load approved destination")}
+                deliveryHost?.let { host ->
+                    Text("Review saved version "+saved.getInt("revision")+" for "+host)
+                    SelectionContainer{Text(saved.getJSONObject("content").getString("text"))}
+                    OutlinedTextField(objectiveID,{if(it.length<=36)objectiveID=it},enabled=!busy,label={Text("Objective UUID (optional)")})
+                    if(objectiveID.isNotEmpty()){
+                        OutlinedTextField(agentID,{if(it.length<=24)agentID=it},enabled=!busy,label={Text("Task ID (answer for final output)")})
+                        Text("The saved text must match the retained task output exactly.")
+                    }
+                    Button({confirmDelivery=true},enabled=!busy){Text("Request administrator review")}
+                    if(confirmDelivery)AlertDialog(onDismissRequest={confirmDelivery=false},title={Text("Share this saved version with administrators?")},
+                        text={Text("Destination: "+host+". Sending externally requires separate author consent.")},
+                        confirmButton={TextButton({confirmDelivery=false;busy=true
+                            scope.launch {
+                                try {
+                                    val actor=saved.getString("actor_id")
+                                    val id=UUID.randomUUID().toString()
+                                    val fields=JSONObject().put("operation","delivery").put("action","request").put("id",id)
+                                        .put("artifact",saved.getString("id")).put("revision",saved.getInt("revision")).put("content",saved.getJSONObject("content"))
+                                        .put("host",host).put("consent",true)
+                                    if(objectiveID.isNotEmpty()){
+                                        val objective=UUID.fromString(objectiveID).toString()
+                                        require(agentID.matches(Regex("[a-z][a-z0-9_-]{0,23}")))
+                                        fields.put("objective_id",objective).put("agent_id",agentID)
+                                    }
+                                    val inbox=api.artifactRequest(workspace,actor,fields)
+                                    val entries=inbox.getJSONArray("entries");require(entries.length()==1)
+                                    val entry=entries.getJSONObject(0)
+                                    require(inbox.getString("workspace_id")==workspace&&inbox.getString("actor_id")==actor&&
+                                        entry.getString("id")==id&&entry.getString("artifact")==saved.getString("id")&&
+                                        entry.getInt("revision")==saved.getInt("revision")&&entry.getString("host")==host&&entry.getString("author")==actor&&
+                                        entry.getString("state")=="pending"&&entry.optString("objective_id","")==fields.optString("objective_id","")&&
+                                        entry.optString("agent_id","")==fields.optString("agent_id",""))
+                                    notice="Review requested. Open approvals to inspect it."
+                                }catch(e:CancellationException){throw e}
+                                catch(_:Exception){notice="Review request unconfirmed. Refresh approvals before trying again."}
+                                finally{busy=false;deliveryHost=null}
+                            }
+                        }){Text("Request review")}},dismissButton={TextButton({confirmDelivery=false}){Text("Cancel")}})
                 }
             }
             OutlinedButton({execute("browse")},enabled=!busy){Text("Browse latest")}

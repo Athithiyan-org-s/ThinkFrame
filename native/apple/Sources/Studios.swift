@@ -63,6 +63,10 @@ struct Studios: View {
     @State private var busy=false
     @State private var notice=""
     @State private var opening:StudioAsset?
+    @State private var deliveryHost:String?
+    @State private var objectiveID=""
+    @State private var agentID="answer"
+    @State private var confirmDelivery=false
     private var canSave:Bool {
         !draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && draft.utf8.count<=12000 &&
         (1...80).contains(project.count) && (1...100).contains(title.count)
@@ -136,6 +140,26 @@ struct Studios: View {
                     }.disabled(!canSave || origin.revision>=100)
                 }
             }
+            if let saved=origin {
+                Section("Request external review") {
+                    Button("Load approved destination") {Task {await prepareDelivery(saved)}}
+                    if let host=deliveryHost {
+                        Text("Review saved version \(saved.revision) for "+host)
+                        Text(verbatim:saved.content.text).font(.caption).textSelection(.enabled)
+                        TextField("Objective UUID (optional)",text:$objectiveID).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        if !objectiveID.isEmpty {
+                            TextField("Task ID",text:$agentID).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            Text("The text must match that retained objective task exactly.").font(.caption)
+                        }
+                        Button("Request administrator review") {confirmDelivery=true}
+                            .disabled(!objectiveID.isEmpty && (UUID(uuidString:objectiveID)==nil || agentID.range(of:"^[a-z][a-z0-9_-]{0,23}$",options:.regularExpression)==nil))
+                            .confirmationDialog("Share this saved version with administrators for review?",isPresented:$confirmDelivery,titleVisibility:.visible) {
+                                Button("Request review") {Task {await requestDelivery(saved,host)}}
+                                Button("Cancel",role:.cancel){}
+                            } message: {Text("Destination: "+host+". Sending externally requires separate author consent.")}
+                    }
+                }
+            }
             Section("Library") {
                 Button("Browse latest") { Task { await library("browse") } }
                 ForEach(versions,id:\.key){ row in
@@ -169,6 +193,37 @@ struct Studios: View {
         let selected=doi;doi=""
         do { reply=try await api.studio(workspace:workspace,task:studio,prompt:prompt,documents:documents,csv:csv,doi:selected,useDataCite:useDataCite) }
         catch { notice="Local studio unavailable. Check model, permissions and input size." }
+    }
+
+    @MainActor private func prepareDelivery(_ saved:StudioAsset) async {
+        guard !busy else{return};busy=true;deliveryHost=nil;defer{busy=false}
+        do {
+            let actor=try await api.approvalIdentity()
+            guard actor==saved.actor_id else{throw APIError.invalidResponse}
+            let data=try await api.artifactRequest(workspace:workspace,actor:actor,values:["operation":"delivery","action":"list"])
+            let inbox=try JSONDecoder().decode(DeliveryInbox.self,from:data)
+            try inbox.validate(workspace:workspace,actor:actor,action:"list",target:nil)
+            guard let host=inbox.destination,host.range(of:"^[a-z0-9.-]{1,253}$",options:.regularExpression) != nil else{throw APIError.invalidResponse}
+            deliveryHost=host
+        } catch {notice="No approved delivery destination available."}
+    }
+    @MainActor private func requestDelivery(_ saved:StudioAsset,_ host:String) async {
+        guard !busy else{return};busy=true;defer{busy=false}
+        do {
+            let actor=try await api.approvalIdentity();let id=UUID()
+            guard actor==saved.actor_id else{throw APIError.invalidResponse}
+            var fields:[String:Any]=["operation":"delivery","action":"request","id":id.uuidString.lowercased(),"artifact":saved.id.uuidString.lowercased(),"revision":saved.revision,"content":["studio":saved.content.studio,"text":saved.content.text],"host":host,"consent":true]
+            let objective=UUID(uuidString:objectiveID)
+            if !objectiveID.isEmpty {
+                guard let objective,agentID.range(of:"^[a-z][a-z0-9_-]{0,23}$",options:.regularExpression) != nil else{throw APIError.invalidResponse}
+                fields["objective_id"]=objective.uuidString.lowercased();fields["agent_id"]=agentID
+            }
+            let data=try await api.artifactRequest(workspace:workspace,actor:actor,values:fields)
+            let inbox=try JSONDecoder().decode(DeliveryInbox.self,from:data)
+            try inbox.validate(workspace:workspace,actor:actor,action:"request",target:nil)
+            guard inbox.entries.count==1,let entry=inbox.entries.first,entry.id==id,entry.author==actor,entry.artifact==saved.id,entry.revision==saved.revision,entry.host==host,entry.objective_id==objective,entry.agent_id==(objective==nil ? nil:agentID),entry.state=="pending" else{throw APIError.invalidResponse}
+            deliveryHost=nil;notice="Review requested. Open approvals to inspect the request."
+        } catch {deliveryHost=nil;notice="Review request unconfirmed. Refresh approvals before trying again."}
     }
 
     @MainActor private func library(_ action:String,_ row:StudioAsset?=nil,_ start:Int=0) async {
