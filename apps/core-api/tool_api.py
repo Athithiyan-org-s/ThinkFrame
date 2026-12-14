@@ -12,7 +12,7 @@ def install_tool_routes(app, credentials, authenticated_user, client):
 
     @app.post("/v1/tools/execute", response_model=ToolResult)
     async def execute_tool(body: ToolRequest, authorization: Bearer):
-        if not enabled():
+        if not enabled() or body.name=="render_media":
             raise HTTPException(404, "NOT_FOUND")
         origin, headers = credentials(authorization)
         try:

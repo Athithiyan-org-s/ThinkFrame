@@ -8,10 +8,11 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+from media_render_contracts import validate_artifact
 
 SOCKET = "/run/thinkframe/tools/tool.sock"
 MAX_FRAME = 64 * 1024
-ToolName = Literal["text_stats", "sha256", "json_keys", "media_info", "line_diff"]
+ToolName = Literal["text_stats", "sha256", "json_keys", "media_info", "line_diff", "render_media"]
 
 
 class ToolCapability(BaseModel):
@@ -33,6 +34,8 @@ CAPABILITIES = {tool.name: tool for tool in (
                    fields=("added","removed","unchanged"), agent_grant=True),
     ToolCapability(name="json_keys", description="List the top-level names of a JSON object.",
                    fields=("keys",), agent_grant=False),
+    ToolCapability(name="render_media", description="Render one reviewed small procedural graphic or melody.",
+                   fields=("mime","bytes","sha256","hex"), agent_grant=False,input_bytes=4096),
     ToolCapability(name="media_info", description="Inspect a hexadecimal media header sample, up to 4096 raw bytes.",
                    fields=("metadata","bytes","sha256"), agent_grant=False, input_bytes=8192),
 )}
@@ -100,7 +103,7 @@ class ToolRegistry:
                     raise ValueError("Invalid invocation binding")
                 if result.error:
                     if result.error not in {"INVALID_INPUT", "INVALID_JSON", "JSON_OBJECT_REQUIRED",
-                                            "JSON_KEYS_EXCEED_BOUND", "TOOL_NOT_ALLOWED", "INVALID_MEDIA_SAMPLE"}:
+                                            "JSON_KEYS_EXCEED_BOUND", "TOOL_NOT_ALLOWED", "INVALID_MEDIA_SAMPLE","INVALID_MEDIA_DESIGN"}:
                         raise ValueError("Invalid tool error")
                 else:
                     data = result.data
@@ -163,6 +166,8 @@ def valid_tool_result(name: ToolName, data: object) -> bool:
                  and max(data["added"],data["removed"]) + data["unchanged"] <= 512)
     elif name == "media_info":
         valid = valid_media_result(data)
+    elif name == "render_media":
+        valid = validate_artifact(data)
     else:
         valid = set(data) == {"keys"} and isinstance(data["keys"], list) and len(data["keys"]) <= 128 and all(
             isinstance(k, str) and len(k.encode()) <= 256 for k in data["keys"])

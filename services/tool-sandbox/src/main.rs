@@ -4,6 +4,7 @@
 
 mod media;
 mod diff;
+mod render;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -63,6 +64,7 @@ fn execute(req: &Request) -> Result<Value, &'static str> {
         "sha256" => Ok(json!({"sha256": format!("{:x}", Sha256::digest(req.input.as_bytes()))})),
         "line_diff" => diff::measure(&req.input),
         "media_info" => media::inspect(&req.input),
+        "render_media" => render::render(&req.input),
         "json_keys" => {
             let value: Value = serde_json::from_str(&req.input).map_err(|_| "INVALID_JSON")?;
             let object = value.as_object().ok_or("JSON_OBJECT_REQUIRED")?;

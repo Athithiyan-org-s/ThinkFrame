@@ -12,11 +12,12 @@ import httpx
 from worker_secret import worker_secret
 from durable_worker import DurableWorker, WorkerRPC, WorkerStore
 from workflow_runtime import enabled, make_workflow_handler
+from local_run_contracts import local_database
 from tool_registry import enabled as tools_enabled
 
 
 class WorkflowRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint"}
+    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint","expire_media_renders"}
 
 
 def connection():
@@ -62,6 +63,18 @@ async def schedule_loop(rpc,stop):
         except TimeoutError:
             pass
 
+async def cleanup_media(rpc,stop):
+    from durable_worker import WorkerUnavailable
+    while not stop.is_set():
+        try:
+            await rpc("expire_media_renders",{})
+        except WorkerUnavailable:
+            pass
+        try:
+            await asyncio.wait_for(stop.wait(),60)
+        except TimeoutError:
+            pass
+
 async def main():
     if not enabled() or not tools_enabled():
         raise RuntimeError("Workflow worker is disabled")
@@ -78,10 +91,13 @@ async def main():
         rpc=WorkflowRPC(client)
         store=WorkerStore(rpc)
         worker_id=uuid4()
-        worker=DurableWorker(store,{"workflow_run":make_workflow_handler(rpc,store,worker_id)},
+        media=local_database(origin) and os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")=="true"
+        worker=DurableWorker(store,{"workflow_run":make_workflow_handler(rpc,store,worker_id,allow_media_render=media)},
                              lease_seconds=30,worker_id=worker_id)
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(worker.serve(stop))
+            if media:
+                tasks.create_task(cleanup_media(rpc,stop))
             if os.getenv('THINKFRAME_WORKFLOW_SCHEDULES_ENABLED')=='true':
                 tasks.create_task(schedule_loop(rpc,stop))
 

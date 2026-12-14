@@ -8,6 +8,7 @@ from uuid import UUID, uuid5
 from pydantic import BaseModel, ConfigDict, Field, model_validator, StrictInt, StrictStr
 from durable_worker import JobFailure, JobOutcomeUnknown, WorkerUnavailable
 from tool_registry import ToolName, ToolRegistry, ToolRequest, ToolUnavailable, valid_tool_result
+from media_render_contracts import DESIGN
 
 
 def enabled():
@@ -55,6 +56,10 @@ class Node(BaseModel):
             self.input is None or not re.fullmatch(r"(?:[0-9a-f]{2}){8,4096}", self.input)
         ):
             raise ValueError("Expected a bounded media sample")
+        if self.tool=="render_media":
+            if self.id!="render" or self.input is None or self.when is not None:
+                raise ValueError("Expected dedicated media render")
+            DESIGN.validate_json(self.input)
         return self
 
 
@@ -64,6 +69,8 @@ class WorkflowPlan(BaseModel):
 
     @model_validator(mode="after")
     def graph(self):
+        if any(n.tool=="render_media" for n in self.plan) and len(self.plan)!=1:
+            raise ValueError("One bounded render per job")
         seen = set()
         for node in self.plan:
             if (node.id in seen or (node.from_node is not None and node.from_node not in seen)
@@ -109,7 +116,7 @@ def restore(context, snapshot):
     return accepted
 
 
-def make_workflow_handler(rpc,store,worker_id):
+def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
     registry = ToolRegistry()
 
     async def run(job):
@@ -120,6 +127,10 @@ def make_workflow_handler(rpc,store,worker_id):
         if (context.id,context.workspace_id,context.actor_id) != (job.resource_id,job.workspace_id,job.actor_id):
             raise JobFailure("INVALID_WORKFLOW_CONTEXT")
 
+        rendering=any(n.tool=="render_media" for n in context.plan)
+        if rendering and not allow_media_render:
+            raise JobFailure("MEDIA_RENDER_DISABLED")
+
         async def authorize(workspace_id):
             if workspace_id != job.workspace_id:
                 raise JobFailure("INVALID_WORKFLOW_CONTEXT")
@@ -129,7 +140,7 @@ def make_workflow_handler(rpc,store,worker_id):
             if current != context:
                 raise JobFailure("WORKFLOW_CONTEXT_CHANGED")
 
-        durable = os.getenv("THINKFRAME_WORKFLOW_CHECKPOINTS") == "true"
+        durable = rendering or os.getenv("THINKFRAME_WORKFLOW_CHECKPOINTS") == "true"
 
         async def checkpoint(node=None, output=None):
             try:

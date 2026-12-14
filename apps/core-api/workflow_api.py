@@ -17,6 +17,7 @@ from knowledge_context import authorize_workspace
 from local_agent import SPECIALTIES
 from offline_api import Bearer, rpc
 from workflow_runtime import WorkflowPlan, enabled
+from media_render_contracts import RenderCommand, RenderRow
 from tool_registry import CAPABILITIES, ToolCapability, ToolName, enabled as tools_enabled
 
 
@@ -143,11 +144,11 @@ class CancelStatus(BaseModel):
     status: Literal["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"]
 
 
-Command = Annotated[ProgressRequest | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
+Command = Annotated[ProgressRequest | RenderCommand | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
 
 
 def install_workflow_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflows",response_model=Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob],
+    @app.post("/v1/workflows",response_model=Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob] | list[RenderRow],
               response_model_exclude_none=False)
     async def workflow(body: Command,authorization: Bearer):
         if not enabled() or not tools_enabled():
@@ -165,6 +166,22 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                             or len(set(item.id for item in activity.nodes))!=len(activity.nodes)):
                         raise HTTPException(502,"Invalid workflow activity")
                     return activity
+                if isinstance(body,RenderCommand):
+                    if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")!="true":
+                        raise HTTPException(404,"Local media rendering unavailable")
+                    await authorize_workspace(upstream,headers,body.workspace_id,actor)
+                    rows=await rpc(upstream,headers,"media_render_jobs",{
+                        **params,"p_id":str(body.id) if body.id else None,"p_action":body.action,
+                        "p_design":body.design.model_dump(mode="json") if body.design else None,
+                        "p_consent":body.consent},list[RenderRow])
+                    if (len(rows)>20 or len({row.id for row in rows})!=len(rows)
+                            or any(row.workspace_id!=body.workspace_id or row.actor_id!=actor
+                                   or (body.action!="read" and row.artifact is not None) for row in rows)
+                            or body.action in ("submit","read") and (len(rows)!=1 or rows[0].id!=body.id)):
+                        raise HTTPException(502,"Invalid media render scope")
+                    if body.action=="submit":
+                        await signal_job()
+                    return rows
                 if isinstance(body, SpeechCommand):
                     if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")!="true":
                         raise HTTPException(404, "Speech storage unavailable")
@@ -212,7 +229,7 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                     await authorize_workspace(upstream, headers, body.workspace_id, actor)
                     return CapabilityCatalog(
                         workspace_id=body.workspace_id,
-                        templates=TEMPLATES, tools=list(CAPABILITIES.values()),
+                        templates=TEMPLATES, tools=[v for v in CAPABILITIES.values() if v.name!="render_media"],
                         local_specialties=(SPECIALTIES if os.getenv("THINKFRAME_LOCAL_INFERENCE_ENABLED") == "true" else {}),
                     )
                 if isinstance(body,ListRuns):
@@ -224,6 +241,8 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                     return data
                 params["p_id"]=str(body.id)
                 if isinstance(body,Submit):
+                    if any(n.tool=="render_media" for n in body.plan):
+                        raise HTTPException(400,"Use the private media render operation")
                     data=await rpc(upstream,headers,"submit_tool_workflow",
                         {**params,"p_plan":[n.model_dump(exclude_none=True) for n in body.plan]},DurableJob)
                 else:
