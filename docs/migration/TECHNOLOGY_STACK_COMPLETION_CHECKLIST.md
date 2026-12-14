@@ -620,3 +620,6 @@ Prepared forward migration `20261214062000_gemini_token_count_evidence.sql` atta
 ## Bounded dependency-aware mixed route graph · 2026-12-14
 
 Prepared migration `20261214063000_adaptive_route_dependencies.sql` extends the existing reviewed local/Gemini route graph with topologically ordered dependencies for up to three model nodes and readiness based on released predecessor receipts. It reuses the existing route roots/legs, per-node consent, payload binding, quotas, shared budgets and dispatch authorization. It remains a bounded DAG increment, not arbitrary mixed execution or automatic recovery. Migration is not applied and runtime acceptance remains pending.
+
+
+Graph refinement: the prepared `20261214063000_adaptive_route_dependencies.sql` migration supports a topologically ordered bounded DAG with independent or single-predecessor model nodes and fan-in over terminal dependencies. Mixed sequential chains and independent branches are supported in the existing route ledger; arbitrary intermediate multi-parent joins and conditional/tool/knowledge/media nodes remain incomplete. Not applied or runtime-verified.
