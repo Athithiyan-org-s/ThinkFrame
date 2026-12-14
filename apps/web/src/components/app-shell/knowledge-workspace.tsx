@@ -189,7 +189,7 @@ export default function KnowledgeWorkspace({
             32 KiB UTF-8 document limit. Documents expire after 30 days.
           </p>
           <label>
-            Text, Markdown, CSV, JSON, DOCX, ODT, PDF or PNG. Optional English OCR supports PNG and textless PDFs up to three pages. Review extracted text for missing content and errors.
+            Text, Markdown, CSV, JSON, DOCX, ODT, PDF or PNG. Optional English OCR supports PNG and pages without text in PDFs up to three pages long. Review extracted text for missing content and errors.
             <input
               type="file"
               accept=".txt,.md,.csv,.json,.docx,.odt,.pdf,.png"

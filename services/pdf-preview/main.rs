@@ -45,7 +45,7 @@ fn png_pixels(input: &[u8]) -> Option<Vec<u8>> {
 
 const PDF_SCAN: u32 = 1 << 31;
 const SIDE: usize = 1400;
-enum Operation { Info, Text, Recognize, Raster(usize) }
+enum Operation { Info, Text, Page(usize), Recognize, Raster(usize) }
 
 fn convert(input: &[u8], op: Operation, until: Instant) -> Option<Vec<u8>> {
     let now = Instant::now();
@@ -70,6 +70,10 @@ fn convert(input: &[u8], op: Operation, until: Instant) -> Option<Vec<u8>> {
         c
     } else {
         let mut c = Command::new("/usr/bin/pdftotext");
+        if let Operation::Page(page) = op {
+            let number = page.to_string();
+            c.args(["-f", &number, "-l", &number]);
+        }
         c.args(["-enc", "UTF-8", "-nopgbrk", "-", "-"]);
         c
     };
@@ -130,11 +134,16 @@ fn page_text(pdf: &[u8], page: usize, until: Instant) -> Option<String> {
     let (width, height) = std::str::from_utf8(parts.next()?).ok()?.split_once(' ')?;
     let width = width.parse::<usize>().ok()?;
     let height = height.parse::<usize>().ok()?;
+    let max_value = parts.next()?;
+    let pixels = parts.next()?;
     if !(1..=SIDE).contains(&width) || !(1..=SIDE).contains(&height)
-        || parts.next()? != b"255" || parts.next()?.len() != width * height {
+        || max_value != b"255" || pixels.len() != width * height {
         return None;
     }
-    String::from_utf8(convert(&raster, Operation::Recognize, until)?).ok()
+    if pixels.iter().all(|&pixel| pixel == 255) { return Some(String::new()); }
+    let text = String::from_utf8(convert(&raster, Operation::Recognize, until)?).ok()?;
+    if text.trim().is_empty() { return None; }
+    Some(text)
 }
 
 fn document_text(pdf: &[u8], scan: bool, until: Instant) -> Option<String> {
@@ -149,16 +158,22 @@ fn document_text(pdf: &[u8], scan: bool, until: Instant) -> Option<String> {
     if field("Encrypted:")? != "no" || !(1..=32).contains(&pages) {
         return None;
     }
-    let text = String::from_utf8(convert(pdf, Operation::Text, until)?).ok()?;
-    if !text.trim().is_empty() { return Some(text); }
-    if !scan || pages > 3 { return None; }
+    if !scan || pages > 3 {
+        return String::from_utf8(convert(pdf, Operation::Text, until)?).ok();
+    }
+    // A cover sheet with selectable text does not imply a text layer on later pages.
     let mut result = String::new();
     for page in 1..=pages {
-        let recognized = page_text(pdf, page, until)?;
-        if recognized.trim().is_empty() { return None; }
-        if page > 1 { result.push_str("\n\n"); }
-        if result.len() + recognized.len() > LIMIT { return None; }
-        result.push_str(&recognized);
+        let text = String::from_utf8(convert(pdf, Operation::Page(page), until)?).ok()?;
+        let content = if text.trim().is_empty() {
+            page_text(pdf, page, until)?
+        } else {
+            text
+        };
+        if content.is_empty() { continue; }
+        if !result.is_empty() { result.push_str("\n\n"); }
+        if result.len() + content.len() > LIMIT { return None; }
+        result.push_str(&content);
     }
     Some(result)
 }

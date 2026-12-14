@@ -129,7 +129,7 @@ struct GeminiView: View {
                                 prompt = draft
                             } catch { notice = "File not added. Choose a small UTF-8 file within the remaining prompt budget." }
                         }
-                    Text("Select an English PNG scan, PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Optional English OCR supports textless PDFs up to three pages. Review for missing content and recognition errors. Gemini only receives text you add and approve.").font(.caption)
+                    Text("Select an English PNG scan, PDF, DOCX or ODT up to 32 KiB to send to the workspace server for text extraction. Optional English OCR supports pages without text in PDFs up to three pages long. Review for missing content and recognition errors. Gemini only receives text you add and approve.").font(.caption)
                     Button("Select and upload for extraction") { choosingDocument = true }
                         .disabled(busy || pending != nil || (source != nil && turnAction == "regenerate"))
                         .fileImporter(isPresented:$choosingDocument,allowedContentTypes:
