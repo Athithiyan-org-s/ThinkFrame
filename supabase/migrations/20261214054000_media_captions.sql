@@ -76,7 +76,7 @@ begin
     if p_route->>'family' in ('blip-vqa','stable-edit','image-filter','audio-filter','video-frame','video-clip','video-understanding') then
       select x into src from private.vision_sources(p_workspace,actor) x where x->>'token'=p_source;
       if not found then raise exception 'Unavailable source' using errcode='42501'; end if;
-      if not case p_route->>'family'
+      if (case p_route->>'family'
         when 'video-understanding' then src->>'mime' in ('video/mp4','video/quicktime','video/webm','video/x-matroska')
         when 'blip-vqa' then src->>'mime' in ('image/png','image/jpeg','image/webp','image/bmp','video/mp4','video/quicktime','video/webm','video/x-matroska')
         when 'stable-edit' then src->>'mime' in ('image/png','image/jpeg','image/webp','image/bmp')
@@ -84,7 +84,7 @@ begin
         when 'audio-filter' then src->>'mime' in ('audio/wav','audio/mpeg','audio/aiff','audio/flac','audio/ogg','audio/mp4','video/mp4','video/quicktime','video/webm','video/x-matroska')
         when 'video-frame' then src->>'mime' in ('video/mp4','video/quicktime','video/webm','video/x-matroska')
         when 'video-clip' then src->>'mime' in ('video/mp4','video/quicktime','video/webm','video/x-matroska')
-        else false end then
+        else false end) is distinct from true then
         raise exception 'Unsupported source format' using errcode='22023';
       end if;
     elsif p_source is not null then raise exception 'Unexpected source' using errcode='22023'; end if;
