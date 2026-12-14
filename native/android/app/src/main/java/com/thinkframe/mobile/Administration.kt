@@ -121,6 +121,7 @@ fun Administration(api:NativeApi,workspace:String,back:()->Unit){
     if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Apply changes to this workspace?")},
         confirmButton={TextButton({confirm=false;send(true)}){Text("Confirm")}},dismissButton={TextButton({confirm=false}){Text("Cancel")}})
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        item{BillingPanel(api,workspace)}
         item{
             TextButton(back,enabled=!busy){Text("Back")}
             Box{

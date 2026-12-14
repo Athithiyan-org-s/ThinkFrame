@@ -1,4 +1,5 @@
 'use client';
+import BillingPanel from "./billing-panel";
 import { useState } from 'react';
 import { roleReport, type RoleReport, jobKinds, governedRoles, type QuoteAction, capacityReport, type CapacityReport, statementResponse, type StatementResponse, policyReport, type PolicyReport } from '@/lib/execution-policy';
 
@@ -30,6 +31,7 @@ export default function ExecutionBudget({workspaceId}: {workspaceId:string}) {
     <CapacityPanel key={workspaceId} workspaceId={workspaceId}/>
     <RoleAdmission key={"roles"+workspaceId} workspaceId={workspaceId}/>
     <Statements workspaceId={workspaceId} />
+    <BillingPanel key={"billing"+workspaceId} workspace={workspaceId}/>
     <h3>Daily job budget</h3>
     <button type="button" disabled={busy} onClick={() => void load()}>Refresh job usage</button>
     <p role="status">{message}</p>

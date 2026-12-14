@@ -19,6 +19,7 @@ struct Administration: View {
 
     var body:some View {
         Form {
+            NavigationLink("Internal plans and invoices"){BillingView(api:api,workspace:workspace)}
             Picker("Report",selection:$panel){
                 ForEach(["Daily","Capacity","Roles","Statements"],id:\.self){ Text($0).tag($0) }
             }.onChange(of:panel){_,_ in clear()}
