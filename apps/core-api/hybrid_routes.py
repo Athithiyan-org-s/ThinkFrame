@@ -52,14 +52,21 @@ class RouteCommand(BaseModel):
     unavailable_dependencies: list[str] = Field(default_factory=list, max_length=14)
 
 
-def graph_prompt(task, allow_cloud):
-    policy="local, gemini, tool, knowledge" if allow_cloud else "local, tool, knowledge"
+def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge):
+    actions=["local"]
+    if allow_cloud:
+        actions.append("gemini")
+    if allow_tools:
+        actions.append("tool")
+    if allow_knowledge:
+        actions.append("knowledge")
+    policy=", ".join(actions)
     return ("THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: "+policy+".\n"
         "Decompose the objective into a bounded team graph with at most fourteen specialist tasks and one final local synthesis. "
         "Choose the smallest useful team; independent tasks may run concurrently and dependent tasks must wait for every prerequisite. "
         "Build a topologically ordered DAG. Each specialist may depend on zero or more earlier tasks, including multi-parent joins. "
         "Pure tool nodes use action tool, a tool name from text_stats, sha256, json_keys, line_diff or media_info, an exact input string and max_output 0. "
-        "Read-only knowledge nodes use action knowledge, tool knowledge_search, input as JSON {\\"query\\":\\"bounded search text\\"}, and max_output 0. "
+        "If knowledge is allowed, read-only knowledge nodes use action knowledge, tool knowledge_search, an input JSON object with one bounded query property and max_output 0. "
         "Every tool and knowledge node needs its own explicit user approval before execution. "
         "Each objective must be self-contained and at most 240 UTF-8 bytes. "
         "Return only JSON, no markdown: {\"version\":1,\"tasks\":["
@@ -380,6 +387,10 @@ def install_hybrid(app, credentials, authenticated_user, client):
                                    or not item.get("digest") for item in dependency_sources)):
                         raise HTTPException(409,"Released graph dependencies unavailable")
                     if graph_node["action"] in ("tool","knowledge"):
+                        if graph_node["action"]=="tool" and not (tools_enabled() and workflows_enabled()):
+                            raise HTTPException(403,"Pure tool workflow is disabled")
+                        if graph_node["action"]=="knowledge" and not workflows_enabled():
+                            raise HTTPException(403,"Knowledge workflow is disabled")
                         if body.operation=="preview":
                             return {**scope,"id":str(body.id),"graph_root":str(body.graph_root),
                                 "graph_node":body.graph_node,"graph_digest":body.graph_digest,
@@ -461,7 +472,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         raise HTTPException(403,"Gemini evidence access required")
                     snapshot["peers"]=peers
                 if body.graph_outline:
-                    task=graph_prompt(body.objective,hosted and body.preference!="local")
+                    task=graph_prompt(body.objective,hosted and body.preference!="local",
+                        tools_enabled() and workflows_enabled(),workflows_enabled())
                 elif graph_node:
                     if not snapshot["source"]:
                         raise HTTPException(409,"Graph dependency release unavailable")
