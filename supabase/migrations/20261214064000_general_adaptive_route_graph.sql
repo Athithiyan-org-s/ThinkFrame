@@ -360,7 +360,11 @@ begin
   if jsonb_typeof(prompt_value) is distinct from 'object'
     or prompt_value->>'objective' is distinct from node->>'objective'
     or jsonb_typeof(prompt_value->'sources') is distinct from 'array'
-    or jsonb_array_length(prompt_value->'sources')<>jsonb_array_length(sources) then
+    or jsonb_array_length(prompt_value->'sources')<>jsonb_array_length(sources)
+    or coalesce(prompt_value->'skipped_dependencies','[]'::jsonb)
+       is distinct from coalesce(node->'skipped_dependencies','[]'::jsonb)
+    or coalesce(prompt_value->'unavailable_dependencies','[]'::jsonb)
+       is distinct from coalesce(node->'unavailable_dependencies','[]'::jsonb) then
     raise exception 'Graph prompt changed' using errcode='23505';
   end if;
   for expected_source in select value from jsonb_array_elements(sources) loop
