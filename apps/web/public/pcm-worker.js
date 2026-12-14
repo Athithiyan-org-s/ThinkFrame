@@ -1,9 +1,16 @@
 // Browser-only PCM conversion. No credentials, object URLs or network access.
-self.onmessage = ({data}) => {
+self.onmessage = async ({data}) => {
   try {
     if(data.score)return renderScore(data.score);
-    const {buffer,start,end,normalize,mono} = data;
+    const {start,end,normalize,mono} = data;
+    let buffer = data.buffer;
     if (!(buffer instanceof ArrayBuffer) || buffer.byteLength > 33554432) throw Error();
+    if(data.mp3){
+      if(typeof AudioDecoder==='undefined'||typeof EncodedAudioChunk==='undefined'){
+        self.postMessage({error:'codec'});return;
+      }
+      buffer=await decodeMp3(buffer);
+    }
     const input = new DataView(buffer);
     const u32 = index => input.getUint32(index,true);
     const u16 = index => input.getUint16(index,true);
@@ -95,4 +102,89 @@ function renderScore({bpm,notes}){
   const {wav,out}=pcm(count*2,1,rate);
   for(let i=0;i<count;i++)out.setInt16(44+i*2,Math.round(mix[i]*26500/peak),true);
   self.postMessage({wav,seconds:count/rate},[wav]);
+}
+
+// Parse Layer III boundaries first so the decoder never receives ID3 payloads,
+// unbounded samples, a second stream or an arbitrary container.
+function layerThree(bytes) {
+  let pos=0,end=bytes.length;
+  const tag=(at,name)=>[...name].every((ch,i)=>bytes[at+i]===ch.charCodeAt(0));
+  if(tag(0,'ID3')){
+    if(bytes.length<10 || ![2,3,4].includes(bytes[3]))throw Error();
+    let size=0;
+    for(let i=6;i<10;i++){
+      if(bytes[i]>127)throw Error();
+      size=size*128+bytes[i];
+    }
+    if(size>1048576)throw Error();
+    pos=10+size+(bytes[3]===4&&(bytes[5]&16)?10:0);
+  }
+  if(end>=128&&tag(end-128,'TAG'))end-=128;
+  const frames=[];
+  let samples=0,rate=0,channels=0;
+  while(pos<end){
+    const b=bytes[pos+1],c=bytes[pos+2],d=bytes[pos+3];
+    const version=(b>>3)&3,frequency=(c>>2)&3,bitrate=c>>4;
+    if(pos+4>end||bytes[pos]!==255||(b&224)!==224||version===1||((b>>1)&3)!==1||
+       frequency===3||!bitrate||bitrate===15||(d&3)===2)throw Error();
+    const full=version===3;
+    const hz=[44100,48000,32000][frequency]/(full?1:version===2?2:4);
+    const count=(d>>6)===3?1:2;
+    if(rate&&(hz!==rate||count!==channels))throw Error();
+    rate=hz;channels=count;
+    const kbps=(full?[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320]:
+      [0,8,16,24,32,40,48,56,64,80,96,112,128,144,160])[bitrate];
+    const length=Math.floor((full?144000:72000)*kbps/hz)+((c>>1)&1);
+    if(pos+length>end)throw Error();
+    frames.push({timestamp:Math.round(samples*1000000/hz),data:bytes.subarray(pos,pos+length)});
+    samples+=full?1152:576;
+    if(samples>150*hz||frames.length>13000)throw Error();
+    pos+=length;
+  }
+  if(frames.length<2||pos!==end)throw Error();
+  return {rate,channels,samples,frames};
+}
+
+async function decodeMp3(buffer){
+  const {rate,channels,samples,frames}=layerThree(new Uint8Array(buffer));
+  const config={codec:'mp3',sampleRate:rate,numberOfChannels:channels};
+  if(!(await AudioDecoder.isConfigSupported(config)).supported)throw Error();
+  const {wav,out}=pcm(samples*channels*2,channels,rate);
+  let written=0,failed=false,wake;
+  const signal=()=>{if(wake){wake();wake=undefined;}};
+  const decoder=new AudioDecoder({
+    error(){failed=true;signal();},
+    output(block){
+      try{
+        if(block.sampleRate!==rate||block.numberOfChannels!==channels||
+           written+block.numberOfFrames>samples)throw Error();
+        const plane=new Float32Array(block.numberOfFrames);
+        for(let ch=0;ch<channels;ch++){
+          block.copyTo(plane,{planeIndex:ch,format:'f32-planar'});
+          for(let i=0;i<plane.length;i++){
+            if(!Number.isFinite(plane[i]))throw Error();
+            const value=Math.max(-32768,Math.min(32767,Math.round(plane[i]*32768)));
+            out.setInt16(44+2*((written+i)*channels+ch),value,true);
+          }
+        }
+        written+=block.numberOfFrames;
+      }catch{failed=true;signal();}
+      finally{block.close();}
+    }
+  });
+  try{
+    decoder.ondequeue=signal;
+    decoder.configure(config);
+    for(const frame of frames){
+      while(!failed&&decoder.decodeQueueSize>=16)await new Promise(resolve=>{wake=resolve;});
+      if(failed)throw Error();
+      decoder.decode(new EncodedAudioChunk({type:'key',...frame}));
+    }
+    await decoder.flush();
+    if(failed||!written||written>samples)throw Error();
+    // Some codecs trim encoder delay. Never pad a missing tail with silence.
+    const size=written*channels*2;
+    out.setUint32(4,36+size,true);out.setUint32(40,size,true);
+    return written===samples?wav:wav.slice(0,44+size);
+  }finally{if(decoder.state!=='closed')decoder.close();}
 }

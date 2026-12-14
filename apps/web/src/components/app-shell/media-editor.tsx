@@ -68,7 +68,7 @@ export default function MediaEditor({workspaceId, storage, transcription}: {work
   }
   return <section aria-label="On-device media">
     <MediaComposer key={workspaceId} workspaceId={workspaceId} publish={file=>{
-      if(file.type==='audio/wav')setAudio(file);
+      if(file.type==='audio/wav'||file.type==='audio/mpeg')setAudio(file);
       else {reset();setOutput(URL.createObjectURL(file));}
     }}/>
     <h3>Image and video frames</h3>
@@ -104,7 +104,7 @@ export default function MediaEditor({workspaceId, storage, transcription}: {work
     <VideoExport source={source?.video ? source.url : null} output={movie} publish={setMovie}/>
     <AudioEditor file={audio} select={setAudio} clip={clip} publish={setClip}/>
     {storage && <MediaLibrary transcription={transcription} movie={movie} workspaceId={workspaceId} output={output} clip={clip} edit={file=>{
-      if(file.type==='audio/wav')setAudio(file);
+      if(file.type==='audio/wav'||file.type==='audio/mpeg')setAudio(file);
       else {reset();setSource({url:URL.createObjectURL(file),video:file.type.startsWith('video/')});}
     }}/>}
     <h3>On-device speech</h3>
@@ -157,7 +157,7 @@ function MediaLibrary({workspaceId, output,clip,movie,edit,transcription}:{trans
         if (result.error) throw Error();
         if(operation==='edit'){
           const mime=result.data.type;
-          if(!['audio/wav','image/png','image/jpeg','image/webp','video/mp4','video/webm'].includes(mime)
+          if(!['audio/wav','audio/mpeg','image/png','image/jpeg','image/webp','video/mp4','video/webm'].includes(mime)
               || result.data.size>33554432)throw Error();
           edit(new File([result.data],'source',{type:mime}));setStatus('Opened a private copy for local editing.');return;
         }
@@ -190,7 +190,7 @@ function MediaLibrary({workspaceId, output,clip,movie,edit,transcription}:{trans
     {transcription&&<SpeechJobs key={items.map(item=>item.path).join(',')} items={items} workspaceId={workspaceId}/>}
     {items.map(item=><article key={item.path}>
       <p>{item.title} · {new Date(item.created_at).toLocaleString()}</p>
-      {!item.path.endsWith('.mp3')&&<button type="button" onClick={()=>void act('edit',item.path)}>Open in editor</button>}
+      <button type="button" onClick={()=>void act('edit',item.path)}>Open in editor</button>
       <button type="button" onClick={()=>void act('download',item.path)}>Download</button>
       <button type="button" onClick={()=>{if(confirm('Permanently delete this stored file?'))void act('delete',item.path);}}>Delete</button>
     </article>)}
@@ -221,7 +221,7 @@ function AudioEditor({file,select,clip,publish}:{
   }
   async function convert(){
     if(!file||current.current)return;
-    if(!file.size||file.size>33554432){setStatus('Choose a WAV file within 32 MiB.');return;}
+    if(!file.size||file.size>33554432){setStatus('Choose a WAV or MP3 file within 32 MiB.');return;}
     setBusy(true);setStatus('Processing locally…');publish('');
     let worker:Worker;
     try {worker=new Worker('/pcm-worker.js');}
@@ -231,20 +231,22 @@ function AudioEditor({file,select,clip,publish}:{
     worker.onerror=()=>{if(current.current===worker)stop('Could not process audio.');};
     worker.onmessage=({data})=>{
       if(current.current!==worker)return;
-      if(data.error){stop('Choose 16-bit mono or stereo PCM WAV and a valid time range.');return;}
+      if(data.error==='codec'){stop('MP3 decoding is unavailable in this browser. Choose PCM WAV.');return;}
+      if(data.error){stop('Check the time range and format. Use 16-bit mono or stereo PCM WAV or a supported MP3 up to 150 seconds.');return;}
       publish(URL.createObjectURL(new Blob([data.wav],{type:'audio/wav'})));
       stop(data.seconds.toFixed(2)+' s · '+data.rate+' Hz · '+data.tracks+
         ' channels · Before normalization, peak '+data.peak.toFixed(3)+' and RMS '+data.rms.toFixed(3));
     };
     try{
       const buffer=await file.arrayBuffer();
-      if(current.current===worker)worker.postMessage({buffer,start:Number(start),end:end?Number(end):null,mono,normalize},[buffer]);
+      if(current.current===worker)worker.postMessage({buffer,mp3:file.type==='audio/mpeg'||/\\.mp3$/i.test(file.name),start:Number(start),end:end?Number(end):null,mono,normalize},[buffer]);
     }catch{if(current.current===worker)stop('Could not read file.');}
   }
   return <section aria-label="Audio editor">
     <h3>Trim and normalize audio</h3>
-    <fieldset disabled={busy}><legend>16-bit PCM WAV · up to 32 MiB</legend>
-      <label>Source<input type="file" accept=".wav,audio/wav" onChange={e=>{
+    <fieldset disabled={busy}><legend>16-bit PCM WAV or MP3 · up to 32 MiB</legend>
+      <p>MP3 up to 150 seconds requires local WebCodecs support. Export a WAV clip of 0.25–20 seconds for private transcription. Listen before uploading.</p>
+      <label>Source<input type="file" accept=".wav,audio/wav,.mp3,audio/mpeg" onChange={e=>{
         const source=e.target.files?.[0];e.target.value='';if(source)select(source);
       }}/></label>
       {file && <p>{file.name}</p>}
