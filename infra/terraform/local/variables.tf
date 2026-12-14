@@ -249,3 +249,9 @@ variable "png_ocr" {
   type = bool
   default = false
 }
+
+variable "pdf_ocr" {
+  description = "Allow English OCR for textless PDFs of up to three pages via the private parser socket"
+  type = bool
+  default = false
+}

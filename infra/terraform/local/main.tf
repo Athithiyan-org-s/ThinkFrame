@@ -32,6 +32,7 @@ locals {
   local_flags = {
     THINKFRAME_DISTRIBUTED_SPECIALISTS = tostring(var.distributed_specialists)
     THINKFRAME_PNG_OCR = tostring(var.png_ocr && var.pdf_socket_dir != "")
+    THINKFRAME_PDF_OCR = tostring(var.pdf_ocr && var.pdf_socket_dir != "")
     THINKFRAME_PDF_PREVIEW = tostring(var.pdf_socket_dir != "")
     THINKFRAME_SCHEDULED_OBJECTIVES = tostring(var.enable_scheduled_objectives)
     THINKFRAME_LOCAL_INFERENCE_ENABLED = tostring(local.local_model_enabled)

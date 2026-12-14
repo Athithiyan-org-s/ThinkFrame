@@ -255,7 +255,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
                 setPrompt(combined);setRecover(false);
                 setConsent(false);
                 setNotice('Review the appended text before sending.');
-              } catch { setNotice('Choose a smaller document within the message limit. English PNG recognition, PDF, DOCX and ODT require the local Knowledge service.'); }
+              } catch { setNotice('Choose a smaller document within the message limit. PDF, DOCX, ODT and PNG need local Knowledge. Optional English OCR supports PNG and textless PDFs up to three pages.'); }
             }} />
           </label>
           <p>New objectives up to 1,200 bytes may begin with a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>

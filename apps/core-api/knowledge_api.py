@@ -144,7 +144,9 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                         elif body.kind == "pdf":
                             if os.getenv("THINKFRAME_PDF_PREVIEW") != "true":
                                 raise HTTPException(404, "PDF preview disabled")
-                            text = await pdf_text(body.content)
+                            text = await pdf_text(
+                                body.content, scan_pdf=os.getenv("THINKFRAME_PDF_OCR") == "true"
+                            )
                         else:
                             text = await asyncio.to_thread(office_text, body.kind, body.content)
                     except OSError:

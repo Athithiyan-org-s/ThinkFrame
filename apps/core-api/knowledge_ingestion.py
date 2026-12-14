@@ -191,7 +191,7 @@ def office_text(kind: str, encoded: str) -> str:
     return rendered
 
 
-async def pdf_text(encoded: str, *, recognize: bool = False) -> str:
+async def pdf_text(encoded: str, *, recognize: bool = False, scan_pdf: bool = False) -> str:
     """Pass one bounded document to the networkless converter."""
     import asyncio
     from base64 import b64decode
@@ -203,7 +203,9 @@ async def pdf_text(encoded: str, *, recognize: bool = False) -> str:
     async with asyncio.timeout(6):
         reader, writer = await asyncio.open_unix_connection("/run/thinkframe/pdf/preview.sock", limit=32772)
         try:
-            writer.write(len(data).to_bytes(4, "big") + data)
+            # Older converters refuse a flagged frame as an oversized request.
+            frame = len(data) | (1 << 31 if scan_pdf and not recognize else 0)
+            writer.write(frame.to_bytes(4, "big") + data)
             await writer.drain()
             size = int.from_bytes(await reader.readexactly(4), "big")
             if not 1 <= size <= 32768:

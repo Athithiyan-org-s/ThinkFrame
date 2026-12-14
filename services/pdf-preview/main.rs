@@ -43,10 +43,24 @@ fn png_pixels(input: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-enum Operation { Info, Text, Recognize }
+const PDF_SCAN: u32 = 1 << 31;
+const SIDE: usize = 1400;
+enum Operation { Info, Text, Recognize, Raster(usize) }
 
-fn convert(input: &[u8], op: Operation) -> Option<Vec<u8>> {
-    let mut converter = if matches!(op, Operation::Recognize) {
+fn convert(input: &[u8], op: Operation, until: Instant) -> Option<Vec<u8>> {
+    let now = Instant::now();
+    if now >= until { return None; }
+    let deadline = until.min(now + Duration::from_secs(2));
+    let mut cap = LIMIT;
+    let mut converter = if let Operation::Raster(page) = op {
+        // Output one grayscale PGM to stdout, never a file chosen by the document.
+        cap = SIDE * SIDE + 64;
+        let mut c = Command::new("/usr/bin/pdftoppm");
+        let number = page.to_string();
+        c.args(["-f", &number, "-l", &number, "-singlefile", "-gray", "-scale-to"])
+            .arg(SIDE.to_string()).arg("-");
+        c
+    } else if matches!(op, Operation::Recognize) {
         let mut c = Command::new("/usr/bin/tesseract");
         c.args(["stdin", "stdout", "-l", "eng", "--psm", "6"]);
         c
@@ -63,13 +77,12 @@ fn convert(input: &[u8], op: Operation) -> Option<Vec<u8>> {
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let stdout = child.stdout.take()?;
-    let deadline = Instant::now() + Duration::from_secs(2);
     thread::scope(|scope| {
         let writer = scope.spawn(move || stdin.write_all(input));
         let reader = scope.spawn(move || {
             let mut bytes = Vec::new();
-            stdout.take((LIMIT + 1) as u64).read_to_end(&mut bytes).ok()?;
-            (bytes.len() <= LIMIT).then_some(bytes)
+            stdout.take((cap + 1) as u64).read_to_end(&mut bytes).ok()?;
+            (bytes.len() <= cap).then_some(bytes)
         });
         loop {
             match child.try_wait() {
@@ -92,32 +105,62 @@ fn preview(mut stream: UnixStream) -> Option<()> {
     stream.set_write_timeout(Some(Duration::from_secs(1))).ok()?;
     let mut length = [0; 4];
     stream.read_exact(&mut length).ok()?;
-    let n = u32::from_be_bytes(length) as usize;
+    let frame = u32::from_be_bytes(length);
+    let scan = frame & PDF_SCAN != 0;
+    let n = (frame & !PDF_SCAN) as usize;
     if !(8..=LIMIT).contains(&n) { return None; }
     let mut pdf = vec![0; n];
     stream.read_exact(&mut pdf).ok()?;
+    let until = Instant::now() + Duration::from_millis(5200);
     let text = if pdf.starts_with(b"%PDF-") {
-        document_text(&pdf)?
+        document_text(&pdf, scan, until)?
     } else {
-        String::from_utf8(convert(&png_pixels(&pdf)?, Operation::Recognize)?).ok()?
+        if scan { return None; }
+        String::from_utf8(convert(&png_pixels(&pdf)?, Operation::Recognize, until)?).ok()?
     };
     if text.trim().is_empty() || text.contains('\0') { return None; }
     stream.write_all(&(text.len() as u32).to_be_bytes()).ok()?;
     stream.write_all(text.as_bytes()).ok()
 }
 
-fn document_text(pdf: &[u8]) -> Option<String> {
-    let metadata = String::from_utf8(convert(pdf, Operation::Info)?).ok()?;
+fn page_text(pdf: &[u8], page: usize, until: Instant) -> Option<String> {
+    let raster = convert(pdf, Operation::Raster(page), until)?;
+    let mut parts = raster.splitn(4, |b| *b == b'\n');
+    if parts.next()? != b"P5" { return None; }
+    let (width, height) = std::str::from_utf8(parts.next()?).ok()?.split_once(' ')?;
+    let width = width.parse::<usize>().ok()?;
+    let height = height.parse::<usize>().ok()?;
+    if !(1..=SIDE).contains(&width) || !(1..=SIDE).contains(&height)
+        || parts.next()? != b"255" || parts.next()?.len() != width * height {
+        return None;
+    }
+    String::from_utf8(convert(&raster, Operation::Recognize, until)?).ok()
+}
+
+fn document_text(pdf: &[u8], scan: bool, until: Instant) -> Option<String> {
+    let metadata = String::from_utf8(convert(pdf, Operation::Info, until)?).ok()?;
     // Treat duplicate metadata lines as ambiguous, including embedded newlines.
     let field = |prefix: &str| {
         let mut values = metadata.lines().filter_map(|s| s.strip_prefix(prefix));
         let first = values.next()?.trim().to_owned();
         values.next().is_none().then_some(first)
     };
-    if field("Encrypted:")? != "no" || !(1..=32).contains(&field("Pages:")?.parse::<usize>().ok()?) {
+    let pages = field("Pages:")?.parse::<usize>().ok()?;
+    if field("Encrypted:")? != "no" || !(1..=32).contains(&pages) {
         return None;
     }
-    String::from_utf8(convert(pdf, Operation::Text)?).ok()
+    let text = String::from_utf8(convert(pdf, Operation::Text, until)?).ok()?;
+    if !text.trim().is_empty() { return Some(text); }
+    if !scan || pages > 3 { return None; }
+    let mut result = String::new();
+    for page in 1..=pages {
+        let recognized = page_text(pdf, page, until)?;
+        if recognized.trim().is_empty() { return None; }
+        if page > 1 { result.push_str("\n\n"); }
+        if result.len() + recognized.len() > LIMIT { return None; }
+        result.push_str(&recognized);
+    }
+    Some(result)
 }
 
 fn main() -> io::Result<()> {
