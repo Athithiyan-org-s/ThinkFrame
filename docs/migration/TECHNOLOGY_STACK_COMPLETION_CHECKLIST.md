@@ -471,3 +471,8 @@ S4-05, S5-06 and S5-07 include comparable Gemini evidence, explicit task joins a
 [Source after e13836a](INTEGRATION_IMPLEMENTATION.md#continuation-after-e13836a) covers private Gemini dispatch, scoped pgvector retrieval, Python media and project interfaces, DataCite grants, native selectors and local TLS. Two further SQL files are prepared through 20261214010000. External acceptance remains open.
 
 [Source after c930df4](INTEGRATION_IMPLEMENTATION.md#continuation-after-c930df4) adds Python approval controls, an opt-in Terraform consumer and private SQL ranking (20261214011000). No acceptance or infrastructure activation is recorded.
+
+
+### Source continuation — ORCID public works pagination · 2026-12-14
+
+S3-02/S5-08/S7-02/S7-03/S8-01: add ORCID public works pagination across the Python broker, Next.js BFF, SwiftUI and Compose selectors. The one-use HMAC cursor ledger is bound to actor, workspace, identity revision and public snapshot; file-backed signing remains fail-closed. The forward migration is prepared only. No tests, builds, CI inspection, native platform acceptance or hosted migration apply were performed. Existing verified task counts remain unchanged.
