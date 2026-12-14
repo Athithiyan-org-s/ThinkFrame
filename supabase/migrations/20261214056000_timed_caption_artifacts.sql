@@ -122,7 +122,7 @@ end $$;
 
 
 create or replace function private.publish_neural(p_id uuid,p_worker uuid,p_fence bigint,p_route jsonb,p_bytes text,p_sha text)
-returns text language plpgsql security definer set search_path='' as $
+returns text language plpgsql security definer set search_path='' as $$
 declare ctx jsonb; media bytea; mime text; result text;
 begin
   ctx:=public.neural_context(p_id,p_worker,p_fence);
@@ -166,7 +166,7 @@ begin
     if not found then raise exception 'Publication conflict' using errcode='23505'; end if;
   end if;
   return result;
-end $;
+end $$;
 
 
 create or replace function public.search_private_outputs(p_workspace uuid,p_query text)
