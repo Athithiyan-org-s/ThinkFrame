@@ -1672,3 +1672,35 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
 - `supabase/migrations/20261214030000_bound_local_model_route.sql`
 - `supabase/migrations/20261214031000_specialist_dispatch_fence.sql`
+
+## c370ee4 / da8d9ff / c605cce Private background renders
+
+- `services/tool-sandbox/src/render.rs`
+- `services/tool-sandbox/src/main.rs`
+- `apps/core-api/media_render_contracts.py`
+- `apps/core-api/tool_registry.py`
+- `apps/core-api/tool_api.py`
+- `apps/core-api/workflow_runtime.py`
+- `apps/core-api/workflow_worker.py`
+- `apps/core-api/workflow_api.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/web_media.py`
+- `apps/web/src/lib/workflows.ts`
+- `apps/web/src/server/ai/python-workflows.ts`
+- `apps/web/src/components/app-shell/media-render-panel.tsx`
+- `apps/web/src/components/app-shell/media-editor.tsx`
+- `native/apple/Sources/MediaLibrary.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/PrivateMedia.kt`
+- `supabase/migrations/20261214032000_private_media_renders.sql`
+- `compose.workflows.yaml`
+- `infra/terraform/local/main.tf`
+
+## 846a398 / 9201899 Registered local claims and reviewed model selection
+
+- `apps/core-api/local_registry.py`
+- `apps/core-api/local_run_worker.py`
+- `supabase/migrations/20261214030000_bound_local_model_route.sql`
+- `supabase/migrations/20261214032000_private_media_renders.sql`
+- `supabase/migrations/20261214033000_registered_local_claim.sql`
+- `services/model-training/select_bundle.py`
+- `services/model-training/README.md`

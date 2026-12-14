@@ -68,3 +68,6 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 
 - `20261214030000_bound_local_model_route.sql` — prepared only. Persists the first fenced local route, retains legacy/unbound history, binds the specialist assignment and filters reservation by registered alias and inventory digest. Requires prior local checkpoint, grants and specialist migrations. Upgrade registered model listeners and all consumers together.
 - `20261214031000_specialist_dispatch_fence.sql` — prepared only. Rechecks the exact specialist claim, root lease, context and expiry at the final pre-dispatch boundary. No application.
+
+- `20261214032000_private_media_renders.sql` — prepared only. Dedicated one-node render admission, caller-scoped lifecycle, fenced workflow checkpoints, digest-validated small artifacts, erase and 24-hour cleanup. Depends on existing durable workflow and progress migrations. Ordinary workflow catalog and history exclude private renders.
+- `20261214033000_registered_local_claim.sql` — prepared only. Shares the existing durable lease transition with a registered-only scope/route filter and atomic first route binding. Requires the prior local run and registered route migrations. Legacy claim cannot select a registered-bound local run. Migration 30000's SQL function delimiter was corrected before application. No migrations applied.
