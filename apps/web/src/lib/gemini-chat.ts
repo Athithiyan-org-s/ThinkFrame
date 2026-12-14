@@ -18,6 +18,9 @@ export const geminiCommand = z.discriminatedUnion('operation', [
     max_output: z.number().int().min(1).max(512), consent: z.literal(true) }).strict(),
   z.object({ ...scope, operation: z.literal('objective_stop'), root_id: id }).strict(),
   z.object({ ...scope, operation: z.literal('objective_read'), root_id: id }).strict(),
+  z.object({ ...scope, operation: z.literal('objective_recovery'), root_id: id }).strict(),
+  z.object({ ...scope, operation: z.literal('objective_forget'), root_id: id,
+    ids:z.array(id).min(1).max(4),consent:z.literal(true) }).strict(),
   z.object({ ...scope, operation: z.literal('objective_advance'), root_id: id,
     digest: z.string().regex(/^[a-f0-9]{64}$/), consent: z.literal(true) }).strict(),
   z.object({...scope,operation:z.literal('routes'),source_id:id,priority:routePriority.optional()}).strict(),
@@ -172,7 +175,16 @@ export const geminiContextPreview = z.object({
 export type GeminiContextPreview = z.infer<typeof geminiContextPreview>;
 
 
+const objectiveBudget = z.object({
+  limit:z.number().int().min(1).max(1280), reserved:z.number().int().min(0).max(1280),
+  released:z.number().int().min(0).max(1280), support_limit:z.number().int().min(0).max(768),
+  support_reserved:z.number().int().min(0).max(768),
+}).strict().refine(b=>b.released<=b.reserved && b.reserved<=b.limit &&
+  b.support_reserved<=b.support_limit && b.support_reserved<=b.reserved &&
+  b.limit-b.support_limit>=1 && b.limit-b.support_limit<=512);
+
 export const objectiveView = z.object({
+  budget:objectiveBudget.optional(),
   ...scope, root_id: id, actor_id: id, task: z.string().min(1).max(2400),
   local_job:id.nullish(),local_outcome:z.enum(['pending','queued','expired','unavailable']).optional(),
   reason:z.enum(['stopped','missing_request']).optional(),
@@ -189,6 +201,11 @@ export const objectiveView = z.object({
   }).strict().nullable(),
 }).strict().refine((v) => {
   const root = v.steps[0]?.run;
+  const budget=v.budget;
+  if(budget && (budget.reserved!==v.steps.reduce((sum,step)=>sum+step.run.max_output,0) ||
+      budget.released!==v.steps.reduce((sum,step)=>sum+(step.run.usage?.output_tokens??0),0) ||
+      budget.support_reserved!==v.steps.reduce((sum,step)=>sum+(step.node==='answer'?0:step.run.max_output),0) ||
+      (v.next && budget.reserved+v.next.max_output>budget.limit))) return false;
   return root?.id === v.root_id && v.steps.every(({ run }) =>
     run.workspace_id === v.workspace_id && run.actor_id === v.actor_id && run.model_id === root.model_id) &&
     (v.status === 'ready') === !!v.next &&
@@ -197,6 +214,23 @@ export const objectiveView = z.object({
       v.next.model_id === root.model_id && v.steps.every(({ run }) => run.answer_state === 'available')));
 });
 export type ObjectiveView = z.infer<typeof objectiveView>;
+
+const retainedObjectiveEntry=z.object({
+  id,node:z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/),
+  state:z.enum(['queued','running','succeeded','failed','cancelled','reconciliation_required']),
+  created_at:z.string().datetime({offset:true}),expires_at:z.string().datetime({offset:true}),
+  answer_state:z.enum(['not_available','accounting_pending','available']),
+  receipt_id:id.nullable(),released_output_tokens:z.number().int().min(1).max(512).nullable(),
+}).strict().refine(row=>Date.parse(row.expires_at)>Date.parse(row.created_at) &&
+  (row.answer_state==='available')===(row.released_output_tokens!==null) &&
+  (row.answer_state==='available'?row.state==='succeeded':row.receipt_id===null));
+export const objectiveRecoveryView=z.object({
+  ...scope,root_id:id,actor_id:id,root_status:z.enum(['retained','unavailable']),
+  entries:z.array(retainedObjectiveEntry).min(1).max(4),
+}).strict().refine(view=>new Set(view.entries.map(row=>row.id)).size===view.entries.length &&
+  new Set(view.entries.map(row=>row.node)).size===view.entries.length &&
+  view.entries.some(row=>row.id===view.root_id)===(view.root_status==='retained'));
+export type ObjectiveRecoveryView=z.infer<typeof objectiveRecoveryView>;
 
 
 export const historyIndex = z.array(z.object({

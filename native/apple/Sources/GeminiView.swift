@@ -20,6 +20,9 @@ struct GeminiView: View {
     @State private var history: [GeminiRun] = []
     @State private var key = ""
     @State private var objective: GeminiObjective?
+    @State private var retainedObjective: RetainedGeminiObjective?
+    @State private var retainedID = ""
+    @State private var forgetObjective = false
     @State private var prompt = ""
     @State private var consent = false
     @State private var thread: UUID?
@@ -170,6 +173,9 @@ struct GeminiView: View {
             if let view = objective, available {
                 Section("Objective · " + view.status) {
                     Text(view.task)
+                    if let budget=view.budget {
+                        Text("\(budget.reserved) / \(budget.limit) output tokens reserved · \(budget.released) verified. Support \(budget.support_reserved) / \(budget.support_limit).").font(.caption)
+                    }
                     if let reason = view.reason { Text(reason.replacingOccurrences(of:"_",with:" ")) }
                     if let outcome = view.local_outcome { Text("Local recovery · " + outcome) }
                     if let local = localResult, local.id == view.local_job {
@@ -195,8 +201,35 @@ struct GeminiView: View {
                             Task { await openObjective(view.root_id, stop:true) }
                         }.disabled(busy)
                     }
+                    Button("Inspect retained group") { Task { await inspectRetained(view.root_id) } }.disabled(busy)
                     Button("Refresh objective") { Task { await openObjective(view.root_id) } }.disabled(busy)
                     Button("Close activity") { objective = nil }.disabled(busy)
+                }
+            }
+            Section("Retained objective activity") {
+                Text("Inspect separately retained requests by the original objective ID. No inference is resumed and expired content is not restored.").font(.caption)
+                TextField("Objective ID",text:$retainedID).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Inspect retained group") {
+                    if let root=UUID(uuidString:retainedID.trimmingCharacters(in:.whitespacesAndNewlines)) {
+                        Task { await inspectRetained(root) }
+                    }
+                }.disabled(busy || UUID(uuidString:retainedID.trimmingCharacters(in:.whitespacesAndNewlines)) == nil)
+                if let view=retainedObjective,retainedID.lowercased()==view.root_id.uuidString.lowercased() {
+                    Text("Root · "+view.root_status)
+                    ForEach(view.entries) { row in
+                        Text(row.node+" · "+row.state+" · "+row.answer_state)
+                        Text("Expires "+row.expires_at).font(.caption)
+                        if let receipt=row.receipt_id { Text("Receipt "+receipt.uuidString).font(.caption) }
+                        if let tokens=row.released_output_tokens { Text("\(tokens) verified output tokens").font(.caption) }
+                    }
+                    if view.root_status=="retained" {
+                        Button("Open retained root") {Task {await openObjective(view.root_id)}}.disabled(busy)
+                    }
+                    Button("Forget retained objective group",role:.destructive){forgetObjective=true}
+                        .disabled(busy || !view.deletable)
+                        .confirmationDialog("Permanently remove the displayed retained requests? Accounting and audit evidence remain.",isPresented:$forgetObjective,titleVisibility:.visible){
+                            Button("Forget displayed requests",role:.destructive){Task {await deleteRetained(view)}}
+                        }
                 }
             }
             if let id = unresolvedRoute {
@@ -427,6 +460,7 @@ struct GeminiView: View {
         do {
             localResult = nil
             objective = try await api.objective(workspace: membership.id, root:root, approvedDigest:digest, stop:stop)
+            retainedID=root.uuidString.lowercased();retainedObjective=nil
             if let current = objective, current.local_job != nil {
                 do { localResult = try await api.recoveryRun(workspace:membership.id,objective:current) }
                 catch { notice = "Saved local recovery unavailable or expired." }
@@ -434,8 +468,34 @@ struct GeminiView: View {
             if digest != nil { await reload() }
         } catch {
             objective = nil
-            notice = "Objective unavailable. Refresh history before another request."
+            retainedID=root.uuidString.lowercased();retainedObjective=nil
+            notice = "Objective unavailable. Inspect retained activity by ID; no request will be replayed."
         }
+    }
+
+    @MainActor private func inspectRetained(_ root:UUID) async {
+        guard !busy else{return}
+        busy=true
+        defer{busy=false}
+        retainedObjective=nil
+        retainedID=root.uuidString.lowercased()
+        do{
+            retainedObjective=try await api.retainedObjective(workspace:membership.id,root:root)
+            objective=nil;localResult=nil
+        }catch{notice="No retained activity confirmed. Nothing has been replayed."}
+    }
+
+    @MainActor private func deleteRetained(_ view:RetainedGeminiObjective) async {
+        guard !busy,retainedObjective?.root_id==view.root_id,retainedID.lowercased()==view.root_id.uuidString.lowercased() else{return}
+        busy=true
+        defer{busy=false}
+        do{
+            try await api.forgetRetainedObjective(workspace:membership.id,view:view)
+            retainedObjective=nil;retainedID="";objective=nil;localResult=nil
+            thread=nil;offset=0;history=[];selected=[];comparison=[];source=nil;prompt="";consent=false
+            await reload()
+            notice="Retained objective group removed. Accounting evidence remains."
+        }catch{retainedObjective=nil;notice="Deletion not confirmed. Inspect the retained group again."}
     }
 
     private func prepare(_ run: GeminiRun, _ action: String) {

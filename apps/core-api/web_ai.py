@@ -1729,6 +1729,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             item=check_gemini_run(value,workspace,session)
             items.append(link(path+'/'+item['id'],item['state'].replace('_',' '))+' · '+e(item['answer_state'].replace('_',' ')))
         content+='<h2>Recent Gemini runs</h2>'+listing(items)+link(workspace_path(workspace,'ai-settings'),'Connection settings')
+        content+='<h2>Retained objective activity</h2><p>Inspect activity by the original objective ID. This does not replay a request or restore expired content.</p>'
+        content+=action(request,workspace_path(workspace,'gemini-objective-recovery'),input_box('Objective ID','root_id',limit=36),'Inspect retained group')
         content+='<p>'+link(workspace_path(workspace,'gemini-compare'),'Compare saved verified answers')+'</p>'
         if gemini_context_enabled() and row['role']!='viewer':
             content+='<p>'+link(workspace_path(workspace,'gemini-context'),'Preview private context for a new request')+'</p>'
@@ -1758,6 +1760,80 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             check_gemini_run(await invoke(session,'POST','/v1/gemini/chats',payload),workspace,session,identifier)
         return redirect(workspace_path(workspace,'gemini-chat/'+identifier))
 
+    async def retained_objective(session,workspace,identifier):
+        view=record(await invoke(session,'POST','/v1/gemini/chats',
+            {'operation':'objective_recovery','workspace_id':workspace,'root_id':identifier}))
+        if (view.get('workspace_id'),view.get('actor_id'),view.get('root_id'))!=(workspace,str(session.user_id),identifier):
+            bad_core()
+        status=view.get('root_status')
+        entries=rows(view.get('entries'),4)
+        ids=set()
+        nodes=set()
+        for entry in entries:
+            key=uid(entry.get('id'),upstream=True)
+            node=entry.get('node')
+            if (not isinstance(node,str) or not re.fullmatch('[a-z][a-z0-9_-]{0,23}',node)
+                    or key in ids or node in nodes or entry.get('state') not in STATES
+                    or entry.get('answer_state') not in ('available','not_available','accounting_pending')):
+                bad_core()
+            ids.add(key);nodes.add(node)
+            tokens=entry.get('released_output_tokens')
+            if ((entry['answer_state']=='available') != (tokens is not None)
+                    or tokens is not None and (type(tokens) is not int or not 1<=tokens<=512 or entry['state']!='succeeded')
+                    or entry.get('receipt_id') is not None and entry['answer_state']!='available'):
+                bad_core()
+            if entry.get('receipt_id') is not None:
+                uid(entry['receipt_id'],upstream=True)
+        if not entries or status not in ('retained','unavailable') or (identifier in ids)!=(status=='retained'):
+            bad_core()
+        return view,entries
+
+    @app.post('/app/workspaces/{workspace_id}/gemini-objective-recovery')
+    async def gemini_recovery_search(request: Request,workspace_id: UUID):
+        if not gemini_chat_enabled():
+            raise HTTPException(404,'Gemini chat disabled')
+        await access(request,workspace_id)
+        values=await read_form(request)
+        exact(values,'root_id')
+        return redirect(workspace_path(workspace_id,'gemini-objective-recovery/'+uid(values['root_id'])))
+
+    @app.get('/app/workspaces/{workspace_id}/gemini-objective-recovery/{root_id}')
+    async def gemini_recovery_page(request: Request,workspace_id: UUID,root_id: UUID):
+        if not gemini_chat_enabled():
+            raise HTTPException(404,'Gemini chat disabled')
+        session,row=await access(request,workspace_id)
+        workspace,identifier=str(workspace_id),str(root_id)
+        view,entries=await retained_objective(session,workspace,identifier)
+        content='<p>Objective '+e(identifier)+' · root '+e(view['root_status'])+'</p>'
+        content+='<p>Only independently retained request metadata is shown. No request is replayed, and no expired root content is restored.</p>'
+        content+=listing([link(workspace_path(workspace,'gemini-chat/'+item['id']),item['node'])
+            +' · '+e(item['state'])+' · '+e(item['answer_state'])+' · expires '+e(item['expires_at'])
+            +(' · receipt '+e(item['receipt_id']) if item.get('receipt_id') else '')
+            +(' · '+e(item['released_output_tokens'])+' verified output tokens' if item.get('released_output_tokens') else '')
+            for item in entries])
+        if all(item['state'] in ('succeeded','failed','cancelled') and item['answer_state']!='accounting_pending' for item in entries):
+            content+=action(request,workspace_path(workspace,'gemini-objective-recovery/'+identifier+'/forget'),
+                hidden('ids',','.join(item['id'] for item in entries))
+                +confirm('Permanently remove these displayed retained requests. Accounting and audit evidence remain.'),
+                'Forget retained objective group')
+        return ui(request,'Retained objective activity',content+link(workspace_path(workspace,'gemini-chat'),'Return to Gemini chat'),row=row)
+
+    @app.post('/app/workspaces/{workspace_id}/gemini-objective-recovery/{root_id}/forget')
+    async def gemini_recovery_forget(request: Request,workspace_id: UUID,root_id: UUID):
+        if not gemini_chat_enabled():
+            raise HTTPException(404,'Gemini chat disabled')
+        session,row=await access(request,workspace_id)
+        values=await read_form(request)
+        exact(values,'ids','confirm')
+        ids=[uid(value) for value in values['ids'].split(',')]
+        if values['confirm']!='yes' or not 1<=len(ids)<=4 or len(set(ids))!=len(ids):
+            invalid()
+        result=record(await invoke(session,'POST','/v1/gemini/chats',{
+            'operation':'objective_forget','workspace_id':str(workspace_id),'root_id':str(root_id),'ids':ids,'consent':True}))
+        if result.get('removed') is not True:
+            bad_core()
+        return redirect(workspace_path(workspace_id,'gemini-chat'))
+
     @app.get('/app/workspaces/{workspace_id}/gemini-chat/{run_id}')
     async def gemini_chat_detail(request: Request,workspace_id: UUID,run_id: UUID):
         session,row=await access(request,workspace_id)
@@ -1774,6 +1850,12 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     workspace,str(session.user_id),identifier):
                 bad_core()
             content+='<h2>Objective · '+e(view['status'])+'</h2><p>'+e(view['task'])+'</p>'
+            content+='<p>'+link(workspace_path(workspace,'gemini-objective-recovery/'+identifier),'Inspect retained group')+'</p>'
+            if view.get('budget') is not None:
+                budget=record(view['budget'])
+                if any(type(budget.get(k)) is not int for k in ('limit','reserved','released','support_limit','support_reserved')) or not (0<=budget['released']<=budget['reserved']<=budget['limit']<=1280 and 0<=budget['support_reserved']<=budget['support_limit']<=768 and 1<=budget['limit']-budget['support_limit']<=512):
+                    bad_core()
+                content+='<p>Output ceiling '+e(budget['limit'])+' · '+e(budget['reserved'])+' reserved · '+e(budget['released'])+' verified. Support '+e(budget['support_reserved'])+' / '+e(budget['support_limit'])+'</p>'
             released={}
             for step in rows(view['steps'],4):
                 child=check_gemini_run(step.get('run'),workspace,session)

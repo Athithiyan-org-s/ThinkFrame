@@ -14,7 +14,7 @@ from run_events import DurableRunEvents
 from gemini_chat_contracts import (AgentAdvance, AgentList, AgentRead, AgentStart, Command, Compare, Continue, RunAction,
                                    ContextPreview, ContextSubmit, GeminiContextPreview,
                                    GeminiAgentView, GeminiRun, ListRuns, Regenerate, Submit, caller_allowed)
-from gemini_chat_contracts import ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectivePlanState
+from gemini_chat_contracts import ForgetThread, ObjectiveStop, ObjectiveControl, ThreadPage, Edit, Browse, Organize, HistoryEntry, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectivePlanState, ObjectiveRecovery, ObjectiveForget, ObjectiveRecoveryView
 from gemini_objective import objective_view, root_request
 from gemini_context import build_preview
 from gemini_agent import agent_prompt, continuation_prompt, output_limit, read_agent, root_manifest
@@ -36,7 +36,7 @@ def ranking(entry, priority):
 
 def install_gemini_chat_routes(app,credentials,authenticated_user,client):
     streams = DurableRunEvents()
-    @app.post("/v1/gemini/chats",response_model=GeminiRun | list[GeminiRun] | list[HistoryEntry] | GeminiAgentView | GeminiContextPreview | dict)
+    @app.post("/v1/gemini/chats",response_model=GeminiRun | list[GeminiRun] | list[HistoryEntry] | GeminiAgentView | GeminiContextPreview | ObjectiveRecoveryView | dict)
     async def gemini_chats(request: Request,authorization: Bearer):
         if request.headers.get("content-type","").split(";",1)[0].strip().lower()!="application/json":
             raise HTTPException(400,"JSON required")
@@ -83,10 +83,15 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                     return data
 
                 async def current_objective(root):
-                    if os.getenv("THINKFRAME_GEMINI_OBJECTIVE_PLAN_LEDGER") == "true":
-                        async def plan_call(action, revision=None, plan=None, shape=ObjectivePlanState):
-                            manifest = json.loads(root.prompt)
-                            digest = sha256(root.prompt.encode()).hexdigest()
+                    stop = isinstance(body, ObjectiveStop)
+                    control = None
+                    if stop:
+                        # A damaged optional checkpoint must never prevent a stop.
+                        control = await rpc(upstream, headers, "objective_control", {
+                            **params, "p_root": str(root.id), "p_stop": True, "p_active": None,
+                        }, ObjectiveControl)
+                    if not stop and os.getenv("THINKFRAME_GEMINI_OBJECTIVE_PLAN_LEDGER") == "true":
+                        async def plan_call(action, manifest, digest, revision=None, plan=None, shape=ObjectivePlanState):
                             state = await rpc(upstream, headers, "gemini_objective_plan", {
                                 **params, "p_root": str(root.id), "p_action": action,
                                 "p_revision": revision, "p_manifest_digest": digest,
@@ -101,26 +106,41 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                             return state
 
                         async def read_plan(manifest, digest):
-                            return await plan_call("read", shape=ObjectivePlanState | None)
+                            return await plan_call("read", manifest, digest, shape=ObjectivePlanState | None)
 
                         async def save_plan(revision, manifest, digest, plan):
-                            return await plan_call("save", revision, plan, ObjectivePlanState)
+                            return await plan_call("save", manifest, digest, revision, plan, ObjectivePlanState)
 
                         view = await objective_view(root, read, read_plan, save_plan)
                     else:
                         view = await objective_view(root, read)
-                    last = view["steps"][-1]["run"]
-                    stop = isinstance(body, ObjectiveStop)
-                    control = await rpc(upstream, headers, "objective_control", {
-                        **params, "p_root": str(root.id), "p_stop": stop,
-                        "p_active": str(last.id) if stop else None,
-                    }, ObjectiveControl)
+                    if control is None:
+                        control = await rpc(upstream, headers, "objective_control", {
+                            **params, "p_root": str(root.id), "p_stop": False, "p_active": None,
+                        }, ObjectiveControl)
                     if control.local_outcome:
                         view.update(local_job=control.local_job,local_outcome=control.local_outcome)
                     if control.stopped or control.missing:
                         view.update(status="blocked", next=None,
                                     reason="stopped" if control.stopped else "missing_request")
                     return view
+
+                if isinstance(body, ObjectiveRecovery):
+                    result = await rpc(upstream, headers, "hosted_objective_recovery", {
+                        **params, "p_root": str(body.root_id),
+                    }, ObjectiveRecoveryView)
+                    if (result.root_id, result.workspace_id, result.actor_id) != (body.root_id, body.workspace_id, actor):
+                        raise HTTPException(502, "Invalid objective recovery scope")
+                    return result
+
+                if isinstance(body, ObjectiveForget):
+                    removed = await rpc(upstream, headers, "forget_hosted_objective", {
+                        **params, "p_root": str(body.root_id),
+                        "p_ids": [str(identifier) for identifier in body.ids], "p_consent": body.consent,
+                    }, bool)
+                    if not removed:
+                        raise HTTPException(409, "Objective group changed")
+                    return {"removed": True}
 
                 if isinstance(body, (ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveStop)):
                     if isinstance(body, (ObjectiveRead, ObjectiveStop)):
@@ -149,9 +169,10 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
                             or root.model_id != os.getenv("AI_GEMINI_MODEL_ID")
                             or not caller_allowed(actor, body.workspace_id)):
                         raise HTTPException(409, "Objective changed or unavailable")
-                    child = bind(await rpc(upstream, headers, "submit_gemini_child", {
+                    child = bind(await rpc(upstream, headers, "submit_confirmed_gemini_child", {
                         **params, "p_root": str(root.id), "p_id": pending["id"],
                         "p_prompt": pending["prompt"], "p_max_output": pending["max_output"],
+                        "p_digest": body.digest, "p_consent": body.consent,
                         # The RPC locks and checks the root independently. A structural
                         # root is also evidence, so list only the other two sources.
                         "p_sources": [key for key in pending["sources"] if key!=str(root.id)],

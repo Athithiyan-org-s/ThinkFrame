@@ -5,7 +5,7 @@ import { boundedText } from '@/server/ai/python-offline';
 import { geminiChatAvailable, geminiContextAvailable } from '@/server/ai/python-gemini-chat';
 import { relayRunEvents } from '@/server/ai/run-events';
 import {
-  routeChoices, historyIndex, objectiveView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
+  routeChoices, historyIndex, objectiveView, objectiveRecoveryView, geminiCommand, geminiRun, geminiHistory, geminiCancel, geminiForget, geminiAgent, geminiContextPreview,
   type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -73,6 +73,14 @@ export async function POST(request: Request) {
           row.id !== command.id.toLowerCase() || row.revision !== command.revision+1 :
           row.archived !== command.archived))) return error(502);
       data = rows;
+    } else if (command.operation === 'objective_recovery') {
+      const view=objectiveRecoveryView.parse(raw);
+      if(view.root_id!==command.root_id.toLowerCase()||view.workspace_id!==command.workspace_id.toLowerCase()||view.actor_id!==user.id) return error(502);
+      data=view;
+    } else if (command.operation === 'objective_forget') {
+      const removed=geminiForget.parse(raw);
+      if(!removed.removed) return error(502);
+      data=removed;
     } else if (command.operation === 'objective_start' || command.operation === 'objective_stop' || command.operation === 'objective_read' || command.operation === 'objective_advance') {
       const view = objectiveView.parse(raw);
       const expected = command.operation === 'objective_start' ? command.id : command.root_id;

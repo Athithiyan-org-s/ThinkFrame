@@ -57,8 +57,13 @@ data class LocalRun(val id: String,val mode: String,val state: String,val prompt
 }
 
 data class PendingRequest(val sources:List<String>,val role:String,val model:String,val prompt:String,val maximum:Int,val digest:String)
+data class ObjectiveBudget(val limit:Int,val reserved:Int,val released:Int,val supportLimit:Int,val supportReserved:Int)
+data class RetainedObjectiveEntry(val id:String,val node:String,val state:String,val answerState:String,val expires:String,val receipt:String?,val output:Int?)
+data class RetainedObjective(val root:String,val workspace:String,val actor:String,val rootStatus:String,val entries:List<RetainedObjectiveEntry>){
+    val deletable:Boolean get()=entries.all{it.state in setOf("succeeded","failed","cancelled") && it.answerState!="accounting_pending"}
+}
 data class GeminiObjective(val root:String,val task:String,val state:String,val steps:List<Pair<String,GeminiRun>>,val next:PendingRequest?,
-    val localJob:String?,val localOutcome:String?,val reason:String?)
+    val localJob:String?,val localOutcome:String?,val reason:String?,val budget:ObjectiveBudget?=null)
 data class GeminiConnection(val state: String, val revision: Int, val model: String?)
 data class GeminiAlternative(val model:String, val inputBound:Int, val digest:String, val timing:String)
 data class GeminiRun(val id: String, val state: String, val prompt: String, val model: String,
@@ -572,13 +577,64 @@ class NativeApi(context: Context) {
         require((localJob!=null)==(outcome=="queued"))
         require(outcome==null || outcome in setOf("queued","pending","expired","unavailable"))
         require(reason==null || (reason in setOf("stopped","missing_request") && state=="blocked"))
-        return GeminiObjective(id,task,state,steps,next,localJob,outcome,reason)
+        val budget=data.optJSONObject("budget")?.let{b->
+            ObjectiveBudget(b.getInt("limit"),b.getInt("reserved"),b.getInt("released"),b.getInt("support_limit"),b.getInt("support_reserved")).also {
+                require(it.limit in 1..1280 && it.supportLimit in 0..768 && it.limit-it.supportLimit in 1..512 &&
+                    it.reserved in 0..it.limit && it.released in 0..it.reserved && it.supportReserved in 0..it.supportLimit &&
+                    it.reserved==steps.sumOf{step->step.second.maxOutput} &&
+                    it.released==steps.sumOf{step->step.second.outputTokens?:0} &&
+                    it.supportReserved==steps.filter{step->step.first!="answer"}.sumOf{step->step.second.maxOutput} &&
+                    (next==null||it.reserved+next.maximum<=it.limit))
+            }
+        }
+        return GeminiObjective(id,task,state,steps,next,localJob,outcome,reason,budget)
     }
     suspend fun objective(workspace:String,root:String,approvedDigest:String?=null,stop:Boolean=false):GeminiObjective = withContext(Dispatchers.IO) {
         mutex.withLock {
             val body=JSONObject().put("operation",if(stop)"objective_stop" else "objective_read").put("root_id",root)
             if(approvedDigest!=null) body.put("operation","objective_advance").put("digest",approvedDigest).put("consent",true)
             decodeObjective(JSONObject(geminiRequest(workspace,body)),workspace,root)
+        }
+    }
+    suspend fun retainedObjective(workspace:String,root:String):RetainedObjective {
+        val actor=approvalIdentity()
+        val canonical=UUID.fromString(root).toString()
+        return withContext(Dispatchers.IO){
+            mutex.withLock {
+                val row=JSONObject(geminiRequest(workspace,JSONObject().put("operation","objective_recovery").put("root_id",canonical)))
+                require(row.getString("root_id")==canonical && row.getString("workspace_id")==workspace && row.getString("actor_id")==actor)
+                val status=row.getString("root_status")
+                val raw=row.getJSONArray("entries")
+                require(status in setOf("retained","unavailable") && raw.length() in 1..4)
+                val entries=List(raw.length()){i->
+                    val entry=raw.getJSONObject(i)
+                    val node=entry.getString("node")
+                    val state=entry.getString("state")
+                    val answer=entry.getString("answer_state")
+                    val receipt=if(entry.isNull("receipt_id"))null else UUID.fromString(entry.getString("receipt_id")).toString()
+                    val output=if(entry.isNull("released_output_tokens"))null else entry.getInt("released_output_tokens")
+                    require(node.matches(Regex("[a-z][a-z0-9_-]{0,23}")) &&
+                        state in setOf("queued","running","succeeded","failed","cancelled","reconciliation_required") &&
+                        answer in setOf("not_available","accounting_pending","available") &&
+                        ((answer=="available")== (output!=null)) &&
+                        (output==null||output in 1..512&&state=="succeeded") && (answer=="available"||receipt==null))
+                    RetainedObjectiveEntry(UUID.fromString(entry.getString("id")).toString(),node,state,answer,entry.getString("expires_at"),receipt,output)
+                }
+                require(entries.map{it.id}.distinct().size==entries.size && entries.map{it.node}.distinct().size==entries.size &&
+                    entries.any{it.id==canonical}==(status=="retained"))
+                RetainedObjective(canonical,workspace,actor,status,entries)
+            }
+        }
+    }
+    suspend fun forgetRetainedObjective(workspace:String,view:RetainedObjective) {
+        val actor=approvalIdentity()
+        require(view.workspace==workspace&&view.actor==actor&&view.deletable&&view.entries.size in 1..4)
+        withContext(Dispatchers.IO){
+            mutex.withLock {
+                val raw=geminiRequest(workspace,JSONObject().put("operation","objective_forget").put("root_id",view.root)
+                    .put("ids",JSONArray(view.entries.map{it.id})).put("consent",true))
+                require(JSONObject(raw).getBoolean("removed"))
+            }
         }
     }
     suspend fun recoveryRun(workspace:String,objective:GeminiObjective):LocalRun = withContext(Dispatchers.IO) {

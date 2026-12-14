@@ -302,6 +302,64 @@ class ObjectiveStop(Strict):
     workspace_id: UUID
     root_id: UUID
 
+class ObjectiveRecovery(Strict):
+    operation: Literal["objective_recovery"]
+    workspace_id: UUID
+    root_id: UUID
+
+
+class ObjectiveForget(Strict):
+    operation: Literal["objective_forget"]
+    workspace_id: UUID
+    root_id: UUID
+    ids: list[UUID] = Field(min_length=1, max_length=4)
+    consent: Literal[True]
+
+    @model_validator(mode="after")
+    def unique_ids(self):
+        if len(set(self.ids)) != len(self.ids) or self.consent is not True:
+            raise ValueError("Exact group consent required")
+        return self
+
+
+class ObjectiveRecoveryEntry(Strict):
+    id: UUID
+    node: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,23}$")
+    state: Literal["queued","running","succeeded","failed","cancelled","reconciliation_required"]
+    created_at: datetime
+    expires_at: datetime
+    answer_state: Literal["not_available","accounting_pending","available"]
+    receipt_id: UUID | None
+    released_output_tokens: int | None = Field(ge=1, le=512)
+
+    @model_validator(mode="after")
+    def released(self):
+        if (self.created_at.utcoffset() is None or self.expires_at.utcoffset() is None
+                or self.expires_at <= self.created_at
+                or (self.answer_state == "available") != (self.released_output_tokens is not None)
+                or self.answer_state != "available" and self.receipt_id is not None
+                or self.answer_state == "available" and self.state != "succeeded"):
+            raise ValueError("Invalid retained evidence")
+        return self
+
+
+class ObjectiveRecoveryView(Strict):
+    root_id: UUID
+    workspace_id: UUID
+    actor_id: UUID
+    root_status: Literal["retained","unavailable"]
+    entries: list[ObjectiveRecoveryEntry] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def scope(self):
+        ids = {entry.id for entry in self.entries}
+        if (len(ids) != len(self.entries)
+                or len({entry.node for entry in self.entries}) != len(self.entries)
+                or (self.root_id in ids) != (self.root_status == "retained")):
+            raise ValueError("Invalid objective lineage")
+        return self
+
+
 class ObjectiveControl(Strict):
     local_job: UUID | None = None
     local_outcome: Literal["pending","queued","expired","unavailable"] | None = None
@@ -317,7 +375,7 @@ class ObjectivePlanState(Strict):
     manifest_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     manifest: dict[str, object]
     plan: dict[str, object]
-    plan_digest: str = Field(pattern=r"^[a-f0-9]{32}$")
+    plan_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class ObjectiveAdvance(Strict):
@@ -334,7 +392,7 @@ class ObjectiveAdvance(Strict):
         return self
 
 
-Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
+Command = Annotated[Union[ForgetThread, Routes, Reroute, ObjectiveStop, ThreadPage, Edit, Browse, Organize, ObjectiveStart, ObjectiveRead, ObjectiveAdvance, ObjectiveRecovery, ObjectiveForget, ListRuns, Submit, RunAction, Regenerate, Compare, Continue,
                           AgentStart, AgentList, AgentRead, AgentAdvance, ContextPreview, ContextSubmit],
                     Field(discriminator="operation")]
 

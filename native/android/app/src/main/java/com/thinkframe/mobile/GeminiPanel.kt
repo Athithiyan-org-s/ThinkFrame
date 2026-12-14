@@ -32,6 +32,9 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var history by remember(workspace.id) { mutableStateOf(emptyList<GeminiRun>()) }
     var key by remember(workspace.id) { mutableStateOf("") }
     var objective by remember(workspace.id) { mutableStateOf<GeminiObjective?>(null) }
+    var retainedObjective by remember(workspace.id){mutableStateOf<RetainedObjective?>(null)}
+    var retainedID by remember(workspace.id){mutableStateOf("")}
+    var forgetGroup by remember(workspace.id){mutableStateOf(false)}
     var prompt by remember(workspace.id) { mutableStateOf("") }
     var consent by remember(workspace.id) { mutableStateOf(false) }
     var pending by remember(workspace.id) { mutableStateOf<String?>(null) }
@@ -118,6 +121,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 localResult=null
                 val current=api.objective(workspace.id,root,digest,stop)
                 objective=current
+                retainedID=root;retainedObjective=null
                 if(current.localJob!=null){
                     try { localResult=api.recoveryRun(workspace.id,current) }
                     catch(e:CancellationException){throw e}
@@ -125,7 +129,20 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 }
                 if(digest!=null)reload()
             }catch(e:CancellationException){throw e}
-            catch(_:Exception){objective=null;notice="Objective unavailable. Refresh history before another request."}
+            catch(_:Exception){objective=null;retainedID=root;retainedObjective=null;notice="Objective unavailable. Inspect retained activity by ID; no request will be replayed."}
+            finally{busy=false}
+        }
+    }
+    fun inspectRetained(root:String){
+        if(busy)return
+        scope.launch{
+            busy=true;retainedObjective=null
+            try{
+                retainedID=UUID.fromString(root.trim()).toString()
+                retainedObjective=api.retainedObjective(workspace.id,retainedID)
+                objective=null;localResult=null
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){notice="No retained activity confirmed. No request has been replayed."}
             finally{busy=false}
         }
     }
@@ -267,6 +284,25 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             }
         }
         item {
+            if(available)Column {
+                Text("Retained objective activity")
+                Text("Inspect by original objective ID. This does not restore expired content or resume inference.")
+                OutlinedTextField(value=retainedID,onValueChange={retainedID=it.take(36);retainedObjective=null},label={Text("Objective ID")},enabled=!busy,singleLine=true)
+                OutlinedButton({inspectRetained(retainedID)},enabled=!busy&&runCatching{UUID.fromString(retainedID.trim())}.isSuccess){Text("Inspect retained group")}
+                retainedObjective?.let { view ->
+                    Text("Root · "+view.rootStatus)
+                    view.entries.forEach{entry->
+                        Text(entry.node+" · "+entry.state+" · "+entry.answerState)
+                        Text("Expires "+entry.expires)
+                        entry.receipt?.let{Text("Receipt "+it)}
+                        entry.output?.let{Text("$it verified output tokens")}
+                    }
+                    if(view.rootStatus=="retained")OutlinedButton({openObjective(view.root)},enabled=!busy){Text("Open retained root")}
+                    OutlinedButton({forgetGroup=true},enabled=!busy&&view.deletable){Text("Forget retained objective group")}
+                }
+            }
+        }
+        item {
             if(available) objective?.let { view ->
                 if(view.reason==null && (view.state in setOf("ready","waiting") ||
                     view.localOutcome=="pending" || view.localJob!=null)) OutlinedButton({
@@ -275,6 +311,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                 Column {
                     Text("Objective · "+view.state)
                     Text(view.task)
+                    view.budget?.let{Text("Output ceiling "+it.limit+" · "+it.reserved+" reserved · "+it.released+" verified. Support "+it.supportReserved+" / "+it.supportLimit)}
                     view.reason?.let { Text(it.replace('_',' ')) }
                     view.localOutcome?.let { Text("Local recovery · "+it) }
                     localResult?.takeIf { it.id==view.localJob }?.let { run ->
@@ -294,6 +331,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                             Text("Authorize this Gemini request")
                         }
                     }
+                    OutlinedButton({inspectRetained(view.root)},enabled=!busy){Text("Inspect retained group")}
                     OutlinedButton({openObjective(view.root)},enabled=!busy){Text("Refresh objective")}
                     OutlinedButton({objective=null},enabled=!busy){Text("Close activity")}
                 }
@@ -411,6 +449,24 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             }
         }
     }
+    if(forgetGroup)AlertDialog(onDismissRequest={forgetGroup=false},
+        title={Text("Forget retained objective group?")},text={Text("Permanently remove the displayed retained requests? Accounting and audit evidence remain.")},
+        confirmButton={TextButton(onClick={
+            forgetGroup=false
+            val view=retainedObjective
+            if(view!=null && !busy && view.root==retainedID)scope.launch{
+                busy=true
+                try{
+                    api.forgetRetainedObjective(workspace.id,view)
+                    retainedObjective=null;retainedID="";objective=null;localResult=null
+                    thread=null;offset=0;history=emptyList();comparison=emptyList();selected=emptyList();source=null;prompt="";consent=false
+                    reload()
+                    notice="Retained objective group removed. Accounting evidence remains."
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){retainedObjective=null;notice="Deletion not confirmed. Inspect the retained group again."}
+                finally{busy=false}
+            }
+        }){Text("Forget displayed requests")}},dismissButton={TextButton(onClick={forgetGroup=false}){Text("Cancel")}})
     if(disconnect)AlertDialog(onDismissRequest={disconnect=false},title={Text("Disconnect Gemini key?")},
         text={Text("The connection is revoked on the server. Accounting evidence remains.")},
         dismissButton={TextButton({disconnect=false}){Text("Cancel")}},

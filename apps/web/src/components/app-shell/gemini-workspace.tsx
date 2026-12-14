@@ -5,7 +5,7 @@ import { evidencePreview, localRun } from '@/lib/local-ai';
 import ConversationArchive from './conversation-archive';
 import { watchRun } from '@/lib/run-events';
 import {
-  routePriority, routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, geminiHistory, geminiRun, geminiCancel, geminiForget,
+  routePriority, routeChoices, historyIndex, type HistoryEntry, objectiveView, type ObjectiveView, objectiveRecoveryView, type ObjectiveRecoveryView, geminiHistory, geminiRun, geminiCancel, geminiForget,
   type GeminiCommand, type GeminiRun,
 } from '@/lib/gemini-chat';
 
@@ -68,6 +68,8 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
   const [priority,setPriority]=useState<ReturnType<typeof routePriority.parse>>('bound');
   const [choices,setChoices]=useState<ReturnType<typeof routeChoices.parse>|null>(null);
   const [objective, setObjective] = useState<ObjectiveView | null>(null);
+  const [recovery,setRecovery]=useState<ObjectiveRecoveryView|null>(null);
+  const [recoveryId,setRecoveryId]=useState('');
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState<HistoryEntry[]>([]);
   const [term, setTerm] = useState('');
@@ -136,6 +138,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       } catch {
         if (!abort.signal.aborted) {
           setRuns([]); setChoices(null); setIndex([]); setFocused(null); setObjective(null);
+          if(objective) setRecoveryId(objective.root_id);
           setComparison([]);
           setNotice('History unavailable. Refresh before another submission.');
         }
@@ -175,8 +178,21 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       } else if (input.operation === 'read') {
         const row = geminiRun.parse(raw);
         setThread(null); setFocused(row); setQuery(''); setObjective(null);
+      } else if(input.operation==='objective_recovery'){
+        const view=objectiveRecoveryView.parse(raw);
+        if(view.root_id!==input.root_id.toLowerCase()||view.workspace_id!==workspaceId.toLowerCase())throw Error();
+        setRecovery(view);
+        setRecoveryId(view.root_id);
+        setObjective(null);
+      } else if(input.operation==='objective_forget'){
+        if(!geminiForget.parse(raw).removed)throw Error();
+        setRecovery(null);setRecoveryId('');setObjective(null);setRuns([]);setFocused(null);
+        setThread(null);setIndex([]);setComparison([]);setSelected([]);setEditing(null);setSource(null);setConsent(false);
+        setReload(n=>n+1);
+        setNotice('The confirmed retained objective group was removed. Accounting and audit evidence remain.');
       } else if (input.operation === 'objective_start' || input.operation === 'objective_stop' || input.operation === 'objective_read' || input.operation === 'objective_advance') {
-        setObjective(objectiveView.parse(raw));
+        const view=objectiveView.parse(raw);
+        setObjective(view);setRecovery(null);setRecoveryId(view.root_id);
         if (input.operation === 'objective_start') { setRecover(false); setThread(null); setConsent(false); setPrompt(''); }
       } else if (input.operation === 'compare') {
         setComparison(geminiHistory.parse(raw));
@@ -184,6 +200,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         geminiCancel.parse(raw);
       } else if (input.operation === 'forget' || input.operation === 'forget_thread') {
         if (!geminiForget.parse(raw).removed) throw new Error('Not removed');
+        setRecovery(null);
         setObjective(null); setIndex([]); setFocused(null); setThread(null); setEditing(null); setSource(null); setConsent(false);
         setSelected([]);
         if(input.operation==='forget_thread'){
@@ -200,8 +217,15 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         if (input.operation === 'edit' || input.operation === 'submit' || input.operation === 'continue') { setPrompt(''); setConsent(false); setSource(null); }
       }
     } catch {
-      if (!abort.signal.aborted)
-        setNotice('Operation not confirmed. Refresh history before another request. No automatic retry.');
+      if (!abort.signal.aborted) {
+        if(input.operation==='objective_read'||input.operation==='objective_stop'){
+          setObjective(null);setRecovery(null);setRecoveryId(input.root_id);
+          setNotice('Objective unavailable. Inspect retained activity by its ID; no request will be replayed.');
+        } else {
+          if(input.operation==='objective_recovery'||input.operation==='objective_forget')setRecovery(null);
+          setNotice('Operation not confirmed. Refresh history before another request. No automatic retry.');
+        }
+      }
     } finally {
       if (controller.current === abort) controller.current = null;
       mutation.current = false;
@@ -273,6 +297,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       {objective && <section aria-label="Objective activity" className="feedback">
         <h3>Objective · {objective.status}</h3>
         <p>{objective.task}</p>
+        {objective.budget && <p>Objective output ceiling: {objective.budget.limit} tokens · {objective.budget.reserved} reserved · {objective.budget.released} verified output. Support allowance: {objective.budget.support_reserved} / {objective.budget.support_limit}. Reservations are not refunded for uncertain requests.</p>}
         {objective.reason && <p>{objective.reason==='stopped' ? 'Stopped. Previously dispatched requests may still settle.' : 'A required request was removed or expired.'}</p>}
         {objective.local_outcome && <p>Local recovery · {objective.local_outcome}</p>}
         {objective.local_job && localEvidence && <RecoveryRun key={objective.local_job} objective={objective} />}
@@ -296,8 +321,40 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
         </>}
         <button type="button" disabled={busy} onClick={() => void send({operation:'objective_read',
           workspace_id:workspaceId, root_id:objective.root_id})}>Refresh objective</button>
+        <button type="button" disabled={busy} onClick={()=>void send({operation:"objective_recovery",workspace_id:workspaceId,root_id:objective.root_id})}>Inspect retained group</button>
         <button type="button" disabled={busy} onClick={() => setObjective(null)}>Close activity</button>
       </section>}
+      <details open={recovery!==null||undefined}>
+        <summary>Recover retained objective activity</summary>
+        <p>Use the original objective ID. If its root has expired or is absent, only separately retained request metadata is shown. This does not resume inference or restore deleted content.</p>
+        <form onSubmit={event=>{
+          event.preventDefault();
+          const root=recoveryId.trim();
+          if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(root))
+            void send({operation:'objective_recovery',workspace_id:workspaceId,root_id:root});
+        }}>
+          <label>Objective ID<input required maxLength={36} value={recoveryId} disabled={busy}
+            onChange={event=>{setRecoveryId(event.target.value);setRecovery(null);}}/></label>
+          <button disabled={busy}>Inspect retained activity</button>
+        </form>
+        {recovery && <article className="feedback">
+          <h3>Retained objective · {recovery.root_status}</h3>
+          <p>{recovery.root_id}</p>
+          {recovery.entries.map(row=><div key={row.id}>
+            <p>{row.node} · {row.state.replaceAll('_',' ')} · {row.answer_state.replaceAll('_',' ')}
+              {row.released_output_tokens!==null?' · '+row.released_output_tokens+' verified output tokens':''}</p>
+            <p>Expires {new Date(row.expires_at).toLocaleString()}</p>
+            {row.receipt_id && <p>Receipt {row.receipt_id}</p>}
+            <button type="button" disabled={busy} onClick={()=>void send({operation:'read',workspace_id:workspaceId,id:row.id})}>Open retained request</button>
+          </div>)}
+          {recovery.root_status==='retained' && <button type="button" disabled={busy}
+            onClick={()=>void send({operation:'objective_read',workspace_id:workspaceId,root_id:recovery.root_id})}>Open retained root</button>}
+          <button type="button" disabled={busy||recovery.entries.some(row=>!['succeeded','failed','cancelled'].includes(row.state)||row.answer_state==='accounting_pending')} onClick={()=>{
+            if(window.confirm('Permanently delete these '+recovery.entries.length+' retained objective requests? Accounting evidence remains.'))
+              void send({operation:'objective_forget',workspace_id:workspaceId,root_id:recovery.root_id,ids:recovery.entries.map(row=>row.id),consent:true});
+          }}>Forget retained objective group</button>
+        </article>}
+      </details>
       <details>
         <summary>Search all retained requests</summary>
         <form onSubmit={event => {

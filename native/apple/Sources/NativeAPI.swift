@@ -161,7 +161,55 @@ struct GeminiUsage: Decodable {
     let total_tokens: Int
     let cost_status: String
 }
+struct GeminiObjectiveBudget: Decodable {
+    let limit: Int
+    let reserved: Int
+    let released: Int
+    let support_limit: Int
+    let support_reserved: Int
+}
+
+struct RetainedGeminiObjective: Decodable {
+    struct Entry: Decodable, Identifiable {
+        let id: UUID
+        let node: String
+        let state: String
+        let created_at: String
+        let expires_at: String
+        let answer_state: String
+        let receipt_id: UUID?
+        let released_output_tokens: Int?
+    }
+    let root_id: UUID
+    let actor_id: UUID
+    let workspace_id: UUID
+    let root_status: String
+    let entries: [Entry]
+    var deletable: Bool {
+        entries.allSatisfy { ["succeeded","failed","cancelled"].contains($0.state) && $0.answer_state != "accounting_pending" }
+    }
+    func validate(workspace: UUID, root: UUID, actor: UUID) throws {
+        guard workspace_id == workspace, root_id == root, actor_id == actor,
+              ["retained","unavailable"].contains(root_status),
+              (1...4).contains(entries.count),
+              Set(entries.map(\.id)).count == entries.count,
+              Set(entries.map(\.node)).count == entries.count,
+              entries.contains(where: { $0.id == root }) == (root_status == "retained")
+        else { throw APIError.invalidResponse }
+        for row in entries {
+            guard row.node.range(of:"^[a-z][a-z0-9_-]{0,23}$",options:.regularExpression) != nil,
+                  ["queued","running","succeeded","failed","cancelled","reconciliation_required"].contains(row.state),
+                  ["not_available","accounting_pending","available"].contains(row.answer_state),
+                  (row.answer_state == "available") == (row.released_output_tokens != nil),
+                  row.released_output_tokens.map({ (1...512).contains($0) && row.state == "succeeded" }) ?? true,
+                  row.answer_state == "available" || row.receipt_id == nil
+            else { throw APIError.invalidResponse }
+        }
+    }
+}
+
 struct GeminiObjective: Decodable {
+    let budget: GeminiObjectiveBudget?
     let local_job: UUID?
     let local_outcome: String?
     let reason: String?
@@ -198,6 +246,17 @@ struct GeminiObjective: Decodable {
             try step.run.validate(workspace: workspace)
             guard step.run.actor_id == actor_id, step.run.model_id == steps.first?.run.model_id,
                   next == nil || step.run.answer_state == "available" else { throw APIError.invalidResponse }
+        }
+        if let budget {
+            guard (1...1280).contains(budget.limit), (0...768).contains(budget.support_limit),
+                  (1...512).contains(budget.limit - budget.support_limit),
+                  (0...budget.limit).contains(budget.reserved), (0...budget.reserved).contains(budget.released),
+                  (0...budget.support_limit).contains(budget.support_reserved),
+                  budget.reserved == steps.reduce(0, { $0 + $1.run.max_output }),
+                  budget.released == steps.reduce(0, { $0 + ($1.run.usage?.output_tokens ?? 0) }),
+                  budget.support_reserved == steps.reduce(0, { $0 + ($1.node == "answer" ? 0 : $1.run.max_output) }),
+                  next.map({ budget.reserved + $0.max_output <= budget.limit }) ?? true
+            else { throw APIError.invalidResponse }
         }
         if let next {
             guard next.sources.count<=3,Set(next.sources).count==next.sources.count,
@@ -666,6 +725,24 @@ actor NativeAPI {
         let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace, values:values))
         try view.validate(workspace:workspace, root:root)
         return view
+    }
+
+    func retainedObjective(workspace: UUID, root: UUID) async throws -> RetainedGeminiObjective {
+        let actor = try await approvalIdentity()
+        let raw = try await geminiRequest(workspace:workspace,values:["operation":"objective_recovery","root_id":root.uuidString.lowercased()])
+        let view = try JSONDecoder().decode(RetainedGeminiObjective.self,from:raw)
+        try view.validate(workspace:workspace,root:root,actor:actor)
+        return view
+    }
+
+    func forgetRetainedObjective(workspace: UUID, view: RetainedGeminiObjective) async throws {
+        let actor = try await approvalIdentity()
+        try view.validate(workspace:workspace,root:view.root_id,actor:actor)
+        guard view.deletable else { throw APIError.invalidResponse }
+        let raw = try await geminiRequest(workspace:workspace,values:["operation":"objective_forget",
+            "root_id":view.root_id.uuidString.lowercased(),"ids":view.entries.map{$0.id.uuidString.lowercased()},"consent":true])
+        struct Removed: Decodable { let removed: Bool }
+        guard try JSONDecoder().decode(Removed.self,from:raw).removed else { throw APIError.invalidResponse }
     }
 
     func recoveryRun(workspace: UUID, objective: GeminiObjective) async throws -> LocalRun {
