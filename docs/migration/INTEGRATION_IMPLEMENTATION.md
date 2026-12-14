@@ -368,12 +368,6 @@ For rollback, disable new browser and native controls before disabling core serv
 
 Prepare 20261214002000_workflow_progress.sql after the existing private workflow reader, tool workflow runs and durable worker lease definitions. The service-only checkpoint RPC reauthorizes each write, matches the source digest and bounds saved results to 48 KB. Terminal transition or parent deletion removes progress. Next, 20261214003000_workflow_activity.sql reads this table under caller scope. Then 20261214004000_schedule_halt.sql requires the existing answer lifetime, branch, join and durable cancellation definitions. Apply none until separately authorized. Expose clients after SQL and Python. To roll back, hide the controls and disable worker checkpoint use, drain in-flight jobs and retain all SQL and receipts. Replaying previously uncommitted pure nodes can consume compute. No external side effects are eligible for node replay.
 
-## Resume checkpoint · 2026-12-14
-
-The latest source included here is 4795d17 on feat/thinkframe-autonomous-integration. Resume from the live head of draft PR #90 against Develop. The continuation tables after cf10913, 35abaa8 and da74a5f cover completed changes, dependencies and six prepared migrations. See [changed paths by commit](CONTINUATION_FILES.md). Guided scheduling is in 02705f8. The next item is native video frame selection and export from private media on Apple and Android. Reuse the explicit save and local export controls for generated PNGs. Continue open phase and AAI rows without duplicating earlier work.
-
-No development verification commands ran under the implementation-only instruction. No production acceptance, deployment, migration application or merge. External activation still requires provider consent and eligibility evidence, service credentials, deployment resources, isolated native SDKs, GPU hardware and independent acceptance. The [requested recurrence](#requested-recurrence--inactive) remains inactive.
-
 ## Continuation after da74a5f
 
 | Commit | Source coverage | Dependencies and limits |
@@ -389,3 +383,25 @@ No development verification commands ran under the implementation-only instructi
 Prepare 20261214005000_durable_tool_grants.sql after 04000 and the existing agent policy, journal, line comparison and specialist migrations. It extends private.local_ai_runs, keeps the earlier projection as a helper and uses the existing context authorization and fence checks. Upgrade consumers first. Drain prior workers. Merge compose.agent-tools.yaml with the coordination and local inference profiles and set THINKFRAME_DURABLE_TOOL_GRANTS and THINKFRAME_RUST_TOOLS_ENABLED on the core and local coordinator. Terraform local uses durable_tool_grants with tools and durable execution enabled. Only the coordinator receives the tools socket. A requested inspection without a recorded outcome is unresolved. Disable new submissions before draining or stopping coordinators. Preserve grant states and receipts.
 
 Prepare 20261214006000_schedule_history.sql after 04000 and the scheduled branch and answer-retention definitions. It adds an ordering index and a caller-only read RPC with no new table access. Release the Python route before the web and native readers. Roll back by hiding the controls and retaining both additive migrations. Neither migration has been applied.
+
+## Continuation after 9b7b6d4
+
+| Commit | Source coverage | Boundaries |
+| --- | --- | --- |
+| 46a4eba | Apple and Android video frame export to PNG, including a separately requested new private copy | Nearby frame in a locally decodable MP4 or Android WebM, up to 32 MiB, ten minutes, 4096 px per axis and 8847360 pixels. |
+| 1bf31cd | Rank eligible Gemini choices using comparable released receipts from the same actor, workspace, credential and model | Up to 24 samples each in 24 hours within half to twice the prompt bytes and the same output ceiling. Three samples needed for median first text, stream time, settled token or truncation priority. A ranking never grants execution. |
+| 9c8c407 | Explicit task joins, bounded reassignment and incremental local sibling checkpoints | Only independently completed results can be reused. A caller cancellation or ambiguous hosted outcome cannot initiate another paid or free request. |
+| 5f450be | Structured Gemini objectives with an explicit task list start with useful specialist work. Additional released sources are shown on review. | Two or three explicit tasks, 1600 serialized bytes and at least 128 output tokens for this path. Four calls maximum, each separately approved and settled. Hosted execution is serial. |
+| eba3907 | Workspace owner and admin views of daily admissions, remaining capacity and warnings from 90% | The monthly remainder divided by UTC days remaining is a planning figure. It confers no entitlement. |
+| 92e1fa0 | Opt-in systemd completion markers, private Python metrics, operator dashboard, Compose and production Terraform switches | Only the last successful process exit is recorded. See the backup instructions for the separate timer thresholds and archive recovery requirements. |
+| 4cde119 | Python web workflow activity, scheduled objectives, retained trigger history, halt and one-use local role grants | Uses the same authenticated Python routes, migration dependencies and worker gates as browser and native clients. |
+
+### Route and capacity reader dependencies
+
+Prepare 20261214007000_comparable_routes.sql after 20261213161000_route_observations.sql and 20261213165000 released receipts. Prepare 20261214008000_capacity_timeline.sql after 20261213142000_capacity_policy.sql and the workspace admission ledger. Preserve the caller-only projections. Release database readers and Python services before new clients. Keep older clients on existing read operations. For rollback hide the new views, restore legacy request defaults and retain the additive SQL. Upgrade objective replay readers before emitting structured-v1 and keep support for active plans when disabling new admissions. No migration has been run.
+
+## Resume checkpoint · 2026-12-14
+
+Latest source at this checkpoint is 4cde119. Continue from the live head of draft PR #90, feat/thinkframe-autonomous-integration into Develop. Tables after cf10913, 35abaa8, da74a5f and 9b7b6d4 record completed work and eight prepared forward migrations. See [changed paths by commit](CONTINUATION_FILES.md). Next implement the authenticated Python media workspace for the desktop launcher, reusing private storage and job policies. Continue open phase and AAI rows without duplicating earlier work.
+
+No development verification commands ran under the implementation-only instruction. No production acceptance, deployment, migration application or merge. External activation still requires provider consent and eligibility evidence, service credentials, deployment resources, isolated native SDKs, GPU hardware and independent acceptance. The [requested recurrence](#requested-recurrence--inactive) remains inactive.

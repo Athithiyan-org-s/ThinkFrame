@@ -1163,3 +1163,68 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 - `native/apple/Sources/KnowledgeView.swift`
 - `native/apple/Sources/NativeAPI.swift`
 - `packages/contracts/src/knowledge.ts`
+
+## 46a4eba Capture bounded local video frames to PNG in the mobile private media editors
+
+- `native/android/app/src/main/java/com/thinkframe/mobile/MediaDraft.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/PrivateMedia.kt`
+- `native/apple/Sources/MediaDraft.swift`
+- `native/apple/Sources/MediaLibrary.swift`
+
+## 1bf31cd Rank authorized Gemini alternatives using comparable released token, latency and truncation evidence
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/app/api/ai/gemini-chat/route.ts`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `supabase/migrations/20261214007000_comparable_routes.sql`
+
+## 9c8c407 Checkpoint local siblings as they finish and support explicit fan-in barriers and bounded reassignment
+
+- `apps/core-api/local_agent.py`
+
+## 5f450be Schedule explicit hosted deliverables without a planner call and reuse released specialist evidence under per-step consent
+
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/local_agent.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## eba3907 Show UTC admission trends, remaining workspace capacity and near-limit warnings across admin clients
+
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `apps/web/src/lib/execution-policy.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Administration.kt`
+- `native/apple/Sources/Administration.swift`
+- `supabase/migrations/20261214008000_capacity_timeline.sql`
+
+## 92e1fa0 Expose optional backup and archive freshness through private core metrics and the operations dashboard
+
+- `apps/core-api/ops_dashboard.py`
+- `apps/core-api/runtime_metrics.py`
+- `compose.backup-metrics.yaml`
+- `infra/backup/README.md`
+- `infra/systemd/thinkframe-archive.service.d/freshness.conf`
+- `infra/systemd/thinkframe-backup-status.conf`
+- `infra/systemd/thinkframe-backup.service.d/freshness.conf`
+- `infra/terraform/production/main.tf`
+
+## 4cde119 Bring scheduled objective creation, history, node progress and confirmed role grants to the Python web client
+
+- `apps/core-api/web_ai.py`
+- `compose.agent-tools.yaml`

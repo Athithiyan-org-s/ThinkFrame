@@ -136,3 +136,5 @@ The same browser origin supports registration and password recovery. Apple and A
 ### Workflow and Knowledge controls
 
 In Templates, open a private workflow version and select Schedule this version. Review the copied plan, trigger and local objective before authorizing it. Schedules shows retained run pages and offers separate future-only revocation and schedule-wide halt. Team runs can authorize a one-time sandbox inspection when durable grants are enabled. File extraction in Knowledge and Chat sends the original to the configured workspace API for preview. Queueing private ingestion or sending prompt text to Gemini is a separate decision. PDF and PNG conversion require their respective server profiles.
+
+The private editor can capture a nearby frame from a locally decodable MP4 or Android WebM. Frame extraction uses device APIs and the private upload action creates a new item. Install compatible Python readers and the comparable route and capacity timeline migrations before releasing clients with those controls. Hosted structured plans require a new review for every call.
