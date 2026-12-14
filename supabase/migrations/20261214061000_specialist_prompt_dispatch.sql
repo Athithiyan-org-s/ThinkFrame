@@ -525,6 +525,11 @@ begin
     into run_input,run_output from private.local_prompt_reservations where run_id=p_id;
   return jsonb_build_object('available',true,'root_id',root,
     'run_input_reserved',run_input,'run_output_reserved',run_output,
+    'node_reservations',coalesce((
+      select jsonb_agg(jsonb_build_object('node',pr.node,
+        'input_tokens',pr.input_tokens,'output_tokens',pr.output_tokens) order by pr.node)
+      from private.local_prompt_reservations pr where pr.run_id=p_id
+    ),'[]'::jsonb),
     'root_input_reserved',b.input_reserved,'root_input_limit',b.input_limit,
     'root_output_reserved',b.output_reserved,'root_output_limit',b.output_limit,
     'root_input_remaining',b.input_limit-b.input_reserved,
