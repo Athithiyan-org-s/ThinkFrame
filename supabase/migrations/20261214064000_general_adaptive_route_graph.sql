@@ -186,7 +186,7 @@ begin
           dependencies_ready:=false;
         else
           sources:=jsonb_build_array(jsonb_build_object('node','planner','id',p_root,
-            'digest',dep_src->>'digest','kind',dep_src->>'kind','excerpt',dep_src->>'excerpt'));
+            'digest',dep_src->>'digest','kind',dep_src->>'kind','excerpt',left(dep_src->>'excerpt',240)));
         end if;
       else
         foreach dep in array deps loop
@@ -200,7 +200,7 @@ begin
               dependencies_blocked:=true;
             else
               sources:=sources||jsonb_build_array(jsonb_build_object('node',dep,'id',dep_leg,
-                'digest',dep_src->>'digest','kind',dep_src->>'kind','excerpt',dep_src->>'excerpt'));
+                'digest',dep_src->>'digest','kind',dep_src->>'kind','excerpt',left(dep_src->>'excerpt',240)));
             end if;
           elsif dep_state='skipped' then
             dependencies_skipped:=true;
@@ -266,7 +266,7 @@ begin
           node_ready:=false;
         else
           sources:=jsonb_build_array(jsonb_build_object('node','planner','id',p_root,
-            'digest',dep_src->>'digest','kind',dep_src->>'kind','excerpt',dep_src->>'excerpt'));
+            'digest',dep_src->>'digest','kind',dep_src->>'kind','excerpt',left(dep_src->>'excerpt',240)));
           node_state:='ready';
           node_ready:=status='bound';
         end if;
