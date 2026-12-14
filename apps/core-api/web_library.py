@@ -13,6 +13,16 @@ from web_ai import (area, bad_core, bound, choice, confirm, e, enabled, exact, i
 KINDS = {"artifact":"Studio artifacts","agent":"Agent presets","workflow":"Workflow templates"}
 STUDIOS = ("research","coding","data","documents","creative")
 STATES = ("planned","active","done")
+ACTION_PATHS = {"create_work_item_v1":"/thinkframe/work-items",
+                "publish_review_notice_v1":"/thinkframe/review-notices"}
+
+
+def delivery_path(effect):
+    if effect is None:
+        return "/thinkframe/artifacts"
+    if effect not in ACTION_PATHS:
+        bad_core()
+    return ACTION_PATHS[effect]
 
 
 def encode(value):
@@ -331,8 +341,14 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         if (result.get("actor_id")!=str(session.user_id) or result.get("workspace_id")!=workspace
                 or type(result.get("admin")) is not bool or (op!="list" and len(entries)!=1)):
             bad_core()
+        actions=result.get("enabled_actions") or []
+        if not isinstance(actions,list) or len(actions)>2 or any(a not in ACTION_PATHS for a in actions):
+            bad_core()
         for entry in entries:
             bound(entry,workspace,params.get("id"))
+            delivery_path(entry.get("external_action"))
+            if op in ("request","approve","reject","queue","revoke") and entry.get("external_action")!=params.get("external_action"):
+                bad_core()
             if entry["author"]!=str(session.user_id) and not result["admin"]:
                 bad_core()
             if not re.fullmatch(r"[a-z0-9.-]{1,253}",entry.get("host","")) or not re.fullmatch(
@@ -363,10 +379,12 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             item=history[0]
             payload=encode(item["content"])
             content+="<h2>"+e(item["title"])+" · v"+str(version)+"</h2><pre>"+e(payload)+"</pre>"
-            content+="<p>Destination https://"+e(host)+"/thinkframe/artifacts</p>"
+            content+="<p>Configured host https://"+e(host)+". Select an action to review its fixed endpoint.</p>"
             fields=hidden("id",str(uuid4()))+hidden("artifact",str(artifact))+hidden("revision",str(version))
             fields+=hidden("host",host)+hidden("content",payload)
-            fields+='<label>Released local objective ID (optional)<input name="objective_id" maxlength="36"></label>'
+            fields+=select("External action","external_action",("deliver_artifact_v1",*(data.get("enabled_actions") or [])))
+            content+="<p>Artifact delivery: /thinkframe/artifacts</p>" + "".join("<p>"+e(a)+" — "+e(ACTION_PATHS[a])+"</p>" for a in data.get("enabled_actions") or [])
+            fields+='<label>Released local objective ID (required for additional actions)<input name="objective_id" maxlength="36"></label>'
             fields+='<label>Task ID (answer for final output)<input name="agent_id" value="answer" maxlength="24"></label>'
             fields+='<p>For objective-bound delivery, the saved text must match the retained output exactly.</p>'
             content+=action(request,path+"/request",fields+confirm("Show this exact version to administrators for delivery review"),"Request approval")
@@ -378,12 +396,12 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             mine=item["author"]==str(session.user_id)
             content+="<article><h2>"+e(state)+" · version "+e(item["revision"])+"</h2>"
             content+="<p>Artifact "+e(item["artifact"])+" · author "+e(item["author"])+" · expires "+e(item["expires_at"])+"</p>"
-            content+="<p>Destination https://"+e(item["host"])+"/thinkframe/artifacts</p>"
+            content+="<p>Action "+e(item.get("external_action") or "deliver_artifact_v1")+" · https://"+e(item["host"])+e(delivery_path(item.get("external_action")))+"</p>"
             if item.get("objective_id"):
                 content+="<p>Objective "+e(item["objective_id"])+" · task "+e(item["agent_id"])+"</p><p>Action binding "+e(item["binding_digest"])+"</p>"
             if item.get("receipt_outcome"):
                 content+="<p>Authenticated receiver receipt: "+e(item["receipt_outcome"])+" · "+e(item["receipt_observed_at"])+". No replay authorized.</p>"
-            if state=="accepted":
+            if state=="accepted" and not item.get("receipt_outcome"):
                 content+="<p>The endpoint returned HTTP success. Downstream processing is unconfirmed.</p>"
             if state=="unknown":
                 content+="<p>Outcome unknown. The worker will not resend this delivery.</p>"
@@ -394,6 +412,8 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
                     fields=hidden("id",item["id"])+hidden("host",item["host"])+hidden("digest",item["digest"])
                     if item.get("binding_digest"):
                         fields+=hidden("binding_digest",item["binding_digest"])
+                    if item.get("external_action"):
+                        fields+=hidden("external_action",item["external_action"])
                     def decide(op,label):
                         return action(request,path+"/"+op,fields+confirm(label),label)
                     if data.get("body"):
@@ -420,8 +440,13 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             invalid()
         key=uid(fields.pop("id",None))
         params={"id":key,"host":text(fields.pop("host",None),253),"consent":True}
+        effect=fields.pop("external_action",None)
+        if effect is not None and effect!="deliver_artifact_v1":
+            params["external_action"]=choice(effect,ACTION_PATHS)
         if operation=="request":
             objective=fields.pop("objective_id","").strip()
+            if params.get("external_action") and not objective:
+                invalid()
             agent=fields.pop("agent_id","").strip()
             if objective:
                 if not re.fullmatch(r"[a-z][a-z0-9_-]{0,23}",agent): invalid()

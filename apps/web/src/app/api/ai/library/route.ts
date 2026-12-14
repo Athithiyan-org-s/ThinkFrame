@@ -36,8 +36,8 @@ export async function POST(request: Request) {
         (cmd.action!=='list' && (data.entries.length!==1 || data.entries[0]?.id!==cmd.id.toLowerCase()))||
         data.entries.some(row=>row.workspace_id!==data.workspace_id||(!data.admin&&row.author!==user.id)))return fail(502);
       const row=data.entries[0];
-      if(cmd.action==='request' && (!row || row.author!==user.id || row.artifact!==cmd.artifact.toLowerCase() || row.revision!==cmd.revision || row.host!==cmd.host || row.objective_id!==cmd.objective_id?.toLowerCase() || row.agent_id!==cmd.agent_id)) return fail(502);
-      if('digest' in cmd && (!row || row.digest!==cmd.digest || row.host!==cmd.host || row.binding_digest!==cmd.binding_digest))return fail(502);
+      if(cmd.action==='request' && (!row || row.author!==user.id || row.artifact!==cmd.artifact.toLowerCase() || row.revision!==cmd.revision || row.host!==cmd.host || row.objective_id!==cmd.objective_id?.toLowerCase() || row.agent_id!==cmd.agent_id || row.external_action!==cmd.external_action)) return fail(502);
+      if('digest' in cmd && (!row || row.digest!==cmd.digest || row.host!==cmd.host || row.binding_digest!==cmd.binding_digest || row.external_action!==cmd.external_action))return fail(502);
       return Response.json({data},{headers});
     }
     if(cmd.operation==='board'){
