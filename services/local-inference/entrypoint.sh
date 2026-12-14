@@ -41,5 +41,5 @@ context_size=$((4096 * slots))
 # no tools or browser UI. Runtime GPU visibility is controlled by the operator.
 exec env -i PATH=/usr/bin:/bin LD_LIBRARY_PATH=/opt/llama/bin:/usr/local/cuda/lib64 \
   /opt/llama/bin/llama-server --model /models/model.gguf --alias "$alias_name" \
-  --host 127.0.0.1 --port 8040 --ctx-size "$context_size" --parallel "$slots" --threads 4 \
+  --host 127.0.0.1 --port 8040 --ctx-size "$context_size" --no-context-shift --parallel "$slots" --threads 4 \
   --n-gpu-layers "$layers" --api-key-file /run/secrets/local-model-token --no-webui

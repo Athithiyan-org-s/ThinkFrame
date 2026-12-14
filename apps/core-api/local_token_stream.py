@@ -101,7 +101,9 @@ async def generate(runtime, body: StreamRequest, expected_route: ModelRoute | No
             base_url=ORIGIN, trust_env=False, follow_redirects=False,
             timeout=httpx.Timeout(58, connect=2)
         ) as client:
-            await require_listener(client,alias,key)
+            context=await require_listener(client,alias,key)
+            if body.max_output_tokens>=context:
+                raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
             if active_route(body.workspace_id,body.max_output_tokens)!=route:
                 raise LocalUnavailable("LOCAL_ROUTE_CHANGED")
             async with client.stream("POST", "/v1/chat/completions", headers={
@@ -169,8 +171,8 @@ async def generate(runtime, body: StreamRequest, expected_route: ModelRoute | No
                             raise ValueError("Unexpected usage")
                         i,o,t=(value.get(name) for name in ("prompt_tokens","completion_tokens","total_tokens"))
                         if (type(i) is not int or type(o) is not int or type(t) is not int
-                                or not 1<=i<=4096 or not 1<=o<=body.max_output_tokens
-                                or t!=i+o or t>4096):
+                                or not 1<=i<=context or not 1<=o<=body.max_output_tokens
+                                or t!=i+o or t>context):
                             raise ValueError("Invalid local usage")
                         usage=(i,o)
                     elif not choices:
