@@ -163,3 +163,7 @@ AAI-06 and AAI-08 now include private-only ranking before excerpt allocation and
 ### Route selection and retained evidence
 
 AAI-01 reconciliation is unchanged. AAI-02–05 now include governed route intake for the shared adaptive runtimes and persistent source-linked decisions. AAI-06/07 recheck authorization, worker identity, retained evidence, quota and leases. AAI-08/09 add web and native review, private generation and operational profiles. The [checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#route-and-media-checkpoint) distinguishes separate authorized roots from outstanding mixed-root planning. No new milestone accepted.
+
+### Shared route decisions
+
+AAI-02–07 use one root for reviewed model handoffs, admission counters and retained-source checks. Each engine retains its own worker and receipt requirements. AAI-08 exposes the revision, budget and transfer details. AAI-09 includes [migration staging guidance](migration/INTEGRATION_IMPLEMENTATION.md#migration-replay-prerequisite). Automatic cross-engine assignment remains open.

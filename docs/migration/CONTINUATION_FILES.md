@@ -1784,3 +1784,72 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `infra/terraform/local/main.tf`
 - `infra/terraform/local/neural.tf`
 - `infra/terraform/local/variables.tf`
+
+## 97d9870 feat(billing): add revisioned seat plans and non-collectible usage invoices with owner review
+- `apps/core-api/Dockerfile`
+- `apps/core-api/billing.py`
+- `apps/core-api/grpc_bridge.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `compose.billing.yaml`
+- `services/api-gateway/gateway.go`
+- `supabase/migrations/20261214038000_workspace_billing.sql`
+
+## 2190780 feat(admin): review seat terms and manage internal invoices on web and native clients
+- `apps/core-api/web_ai.py`
+- `apps/web/src/app/api/ai/billing/route.ts`
+- `apps/web/src/components/app-shell/billing-panel.tsx`
+- `apps/web/src/components/app-shell/execution-budget.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Administration.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/BillingPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/Administration.swift`
+- `native/apple/Sources/BillingView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+
+## 3bf3f1d feat(marketplace): track scoped installs and protect private edits during template upgrades
+- `apps/core-api/library_api.py`
+- `apps/core-api/offline_api.py`
+- `supabase/migrations/20261214039000_template_installations.sql`
+
+## ec88c53 feat(web): search workspace templates and review tracked installation changes
+- `apps/core-api/web_library.py`
+- `apps/web/src/app/api/ai/library/route.ts`
+- `apps/web/src/components/app-shell/installations.tsx`
+- `apps/web/src/components/app-shell/project-library.tsx`
+
+## 42d2448 feat(native): review template permissions and installation history on Apple and Android
+- `native/android/app/src/main/java/com/thinkframe/mobile/Installations.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/Templates.kt`
+- `native/apple/Sources/Installations.swift`
+- `native/apple/Sources/Templates.swift`
+
+## 8c73b09 feat(knowledge): isolate Office parsing and extract reviewed embedded images and mixed PDF text
+- `apps/core-api/knowledge_api.py`
+- `apps/core-api/knowledge_ingestion.py`
+- `apps/core-api/public_web_assets/import-document.js`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/gemini-workspace.tsx`
+- `apps/web/src/components/app-shell/knowledge-workspace.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GeminiPanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/KnowledgePanel.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/apple/Sources/GeminiView.swift`
+- `native/apple/Sources/KnowledgeView.swift`
+- `native/apple/Sources/NativeAPI.swift`
+- `packages/contracts/src/knowledge.ts`
+- `services/pdf-preview/main.rs`
+
+## 6cb16a2 Restore aggregate cap expressions and stage first replay without modifying historical SQL
+- `scripts/stage_migrations.py`
+- `supabase/migrations/20261214040000_hosted_budget_repair.sql`
+
+## f6014d0 Bind reviewed model handoffs to a shared root with immutable token allocations and ancestry checks
+- `apps/core-api/hybrid_routes.py`
+- `supabase/migrations/20261214041000_shared_route_roots.sql`
+
+## 343e95b Show shared allocations and chain reviewed evidence on web and native clients
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/route-chooser.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
+- `native/apple/Sources/ObjectiveRouting.swift`

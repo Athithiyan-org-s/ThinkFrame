@@ -592,3 +592,21 @@ Continued #90 from `94d7fa452783c52760af50398384aca08e6496e6`. GitHub confirmed 
 Implementation criteria include exact source and device binding, separate hosted consent, fail-closed dispatch and stale-worker publication refusal. Migrations 20261214034000 through 20261214037000 are prepared only. The owner excluded development validation. Runtime acceptance, independent evidence, approved weights and hardware, issuer and infrastructure configuration, platform builds, signing and production release remain pending. No hosted changes or payment activation.
 
 Next source unit is workspace subscription, entitlement and invoice lifecycle beyond the existing reporting and internal estimates. Reuse the workspace statement, administration and governance routes. Preserve historical estimates and leave charging disabled.
+
+## Shared route checkpoint
+
+GitHub confirmed PR #90 through `343e95b70b9eeb695e7b67bb295d9cc9f8091139` on the existing integration branch. [Changed files by commit](CONTINUATION_FILES.md) include the following source increments.
+
+- [x] `97d9870`, `2190780` add owner-reviewed internal billing on the existing statement and seat quote system. Use 20261214038000 after the reporting and quote migrations. The Compose billing overlay requires Python usage reads and both statement and billing write gates in the application and database. Entitlement is limited to internal invoicing. Legal tax rules, real charges and payment activation are excluded.
+- [x] `3bf3f1d`, `ec88c53`, `42d2448` add searchable workspace template maintenance after the library migration via 20261214039000. Installations pin reviewed content. Updates and uninstall protect edited copies. Copies receive no credentials or execution authority.
+- [x] `8c73b09` isolates Office parsing and supports bounded mixed PDF pages and opt-in embedded PNG OCR. Requires the parser service and configured OCR. Unsupported active content remains excluded.
+- [x] `6cb16a2` prepares 20261214040000 and the offline replay path below.
+- [x] `f6014d0`, `343e95b` add 20261214041000 after route decisions, readiness and budget repair. Reviewed local and hosted legs share a root, immutable allocations, revision fencing and reauthorization of retained predecessors. Roll out the API and clients with the new RPC signature.
+- [ ] Next extend `apps/core-api/neural_media.py`, the private media worker and `services/model-training/neural.py` with bounded image and video understanding. Bind source identity, digest, retention, model and device at claim and publish. Keep unsupported deployments undiscoverable.
+- [ ] Further cross-engine planning, cancellation across route branches, hosted scheduling, broader connectors, native parity, governance and infrastructure items remain in the roadmap.
+
+### Migration replay prerequisite
+
+The preserved 20261214029000 file contains two truncated regex literals and repeated function fragments. A direct first replay of that file cannot reach a later repair. For a database that has yet to record that version, prepare a separate offline workdir with `python3 scripts/stage_migrations.py /absolute/new/workdir`. Review and use that workdir as the migration source after approval. It substitutes the corrected budget function at the original version only for the known historical blob. All other SQL files are copied verbatim including the later idempotent 20261214040000 repair. The function depends on the 20261214023000 anchors and existing quota ledger. For a database that already recorded 20261214029000, retain the existing history and include 20261214040000 in normal order. Never skip a version or edit applied history. No database operations were performed.
+
+Runtime acceptance is pending. No validation commands were executed. External activation still requires approved identities, provider evidence and receipts, models, hardware, secrets and platform tooling. Production deployment is pending.

@@ -117,3 +117,8 @@ The [current checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#resume-checkpoi
 ### Route and private media implementation
 
 Phases 06, 08–10, 13, 16, 17 and 19–21 remain in progress. [Source increments and pending work](migration/INTEGRATION_IMPLEMENTATION.md#route-and-media-checkpoint) include the route chooser, retained source transfers, local compute admission, private neural jobs, native media and optional infrastructure. No new verification or release status.
+
+### Shared route source
+
+- [x] Retained transfer allocations, template lifecycle, internal subscription records and mixed ingestion on API and clients.
+- [ ] Remaining phase work and [first replay prerequisite](migration/INTEGRATION_IMPLEMENTATION.md#shared-route-checkpoint). No acceptance or activation recorded.

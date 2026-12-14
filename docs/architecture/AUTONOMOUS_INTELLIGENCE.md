@@ -301,3 +301,7 @@ Two opt-in external effects (create work item and publish private review notice)
 ### Compute placement and transfers
 
 The [shared route contract](COMPUTE_ROUTING.md) binds each reviewed objective to an immutable local deployment or a current Gemini connection. Independent roots can exchange one bounded excerpt with explicit review. The dispatcher rechecks the source, credential revision and current authorization. The existing worker lease determines resource occupancy. The neural worker receives typed generation requests and cannot issue hosted calls or grant tools.
+
+### Versioned route roots
+
+Migration 20261214041000 groups individually approved route decisions under a [shared budget](COMPUTE_ROUTING.md). Each downstream transfer depends on a retained result and matching ancestor digests. Changes to the tree require a fresh preview. Route allocations do not authorize hosted child calls.

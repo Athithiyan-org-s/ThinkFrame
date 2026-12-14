@@ -543,3 +543,7 @@ S4/S5/S6/S7/S8: Reviewed local procedural graphics and melodies now have a dedic
 ### Route and media source increments
 
 S1 preserves the existing PR. S2–S5 extend Python policy, Go and gRPC ingress, Redis wakeups and the existing adaptive queues. S6 adds lease-based device selection and isolated PyTorch media generation. S7 extends SwiftUI, Compose and shared desktop surfaces. S8 adds Docker and Terraform profiles and metrics. See [commit evidence](INTEGRATION_IMPLEMENTATION.md#route-and-media-checkpoint). No change to verified counts or sprint acceptance.
+
+### Shared route and administration changes
+
+S2–S5 include the Python policy, gateway, Rust parser and shared PostgreSQL route allocations. S6–S7 include local deployment handoffs and native review. S8 includes billing gates and [offline migration staging](INTEGRATION_IMPLEMENTATION.md#shared-route-checkpoint). Prior sprint acceptance remains unchanged.
