@@ -114,7 +114,25 @@ select is(pg_temp.gemini_scoped(1,100,true),'FREE_PROVIDER_NOT_VERIFIED','claim 
 reset role;
 update private.ai_gemini_project_attestations set billing_disabled=true
 where account_id='b3b3b3b3-b3b3-43b3-83b3-b3b3b3b3b3b3';
+set local role authenticated;
+set local request.jwt.claim.sub = 'b1b1b1b1-b1b1-41b1-81b1-b1b1b1b1b1b1';
+do $fixture$
+begin
+  perform public.submit_authorized_gemini(
+    'b4000000-0000-4000-8000-000000000001',
+    (select id from public.workspaces where created_by=auth.uid() and kind='personal'),
+    'Synthetic scoped execution 1',16,'models/gemini-fixture',true);
+end $fixture$;
+reset role;
 set local role service_role;
+do $fixture$
+declare job jsonb;
+begin
+  job:=public.claim_durable_job('b5000000-0000-4000-8000-000000000001',60,array['gemini_chat']);
+  if job->>'id' is distinct from 'b4000000-0000-4000-8000-000000000001' then
+    raise exception 'Expected synthetic Gemini job';
+  end if;
+end $fixture$;
 select is(pg_temp.gemini_scoped(1,100,true),'CLAIMED','claim with fresh evidence and scopes');
 select is(pg_temp.gemini_settle(1,'zero_reported'),'INVALID_REQUEST','Gemini cannot invent reported-zero cost');
 select is(pg_temp.gemini_settle(1,'unknown'),'AMBIGUOUS','token counts with unknown cost remain ambiguous');
@@ -146,6 +164,33 @@ returns jsonb language sql security invoker as $$
 $$;
 
 set local role service_role;
+do $fixture$
+begin
+  if public.finish_durable_job('b4000000-0000-4000-8000-000000000001',
+    'b5000000-0000-4000-8000-000000000001',1,'failed',null,'SYNTHETIC_END') is distinct from 'FAILED' then
+    raise exception 'Expected first synthetic job to finish';
+  end if;
+end $fixture$;
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = 'b1b1b1b1-b1b1-41b1-81b1-b1b1b1b1b1b1';
+do $fixture$
+begin
+  perform public.submit_authorized_gemini(
+    'b4000000-0000-4000-8000-000000000003',
+    (select id from public.workspaces where created_by=auth.uid() and kind='personal'),
+    'Synthetic scoped execution 3',16,'models/gemini-fixture',true);
+end $fixture$;
+reset role;
+set local role service_role;
+do $fixture$
+declare job jsonb;
+begin
+  job:=public.claim_durable_job('b5000000-0000-4000-8000-000000000001',60,array['gemini_chat']);
+  if job->>'id' is distinct from 'b4000000-0000-4000-8000-000000000003' then
+    raise exception 'Expected synthetic Gemini job';
+  end if;
+end $fixture$;
 select is(pg_temp.gemini_scoped(3),'RESERVED','third reservation available for private broker');
 reset role;
 select is(pg_temp.gemini_broker(3),null::jsonb,'missing health prevents credential release');
