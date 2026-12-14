@@ -297,3 +297,7 @@ When enabled after migration acceptance, the Python objective reader stores the 
 ### Explicit external effects
 
 Two opt-in external effects (create work item and publish private review notice) extend the existing objective-bound artifact ledger, with fixed receiver paths, an expiring operator registration revision, exact saved payload, independent administrator/author decisions, a one-use dispatch claim, separate receiver authentication, and no ambiguous replay. Next.js, Python web, SwiftUI and Compose expose action selection and review. An isolated reference receiver commits the actual work-item/inbox record with its receipt; no third-party account or public notification is enabled. Migration 20261214022000 is prepared only. See [the fixed receiver contract](EXTERNAL_ACTION_RECEIVERS.md). Agent output provides evidence only; no agent or model has authority to request or approve external effects.
+
+### Compute placement and transfers
+
+The [shared route contract](COMPUTE_ROUTING.md) binds each reviewed objective to an immutable local deployment or a current Gemini connection. Independent roots can exchange one bounded excerpt with explicit review. The dispatcher rechecks the source, credential revision and current authorization. The existing worker lease determines resource occupancy. The neural worker receives typed generation requests and cannot issue hosted calls or grant tools.

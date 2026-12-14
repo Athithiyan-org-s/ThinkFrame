@@ -113,3 +113,7 @@ The [2026-12-14 continuation](migration/INTEGRATION_IMPLEMENTATION.md#continuati
 See [private source protection and project integration](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-e13836a) for the latest Phase 06, 08, 10–12, 15–16, 18 and 20–21 additions. No automated checks or external providers were activated.
 
 The [current checkpoint](migration/INTEGRATION_IMPLEMENTATION.md#resume-checkpoint--2026-12-14) includes the private retrieval migration and delivery controls. All source increments remain separate from external acceptance.
+
+### Route and private media implementation
+
+Phases 06, 08–10, 13, 16, 17 and 19–21 remain in progress. [Source increments and pending work](migration/INTEGRATION_IMPLEMENTATION.md#route-and-media-checkpoint) include the route chooser, retained source transfers, local compute admission, private neural jobs, native media and optional infrastructure. No new verification or release status.

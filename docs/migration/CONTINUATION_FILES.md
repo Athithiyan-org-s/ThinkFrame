@@ -1704,3 +1704,83 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `supabase/migrations/20261214033000_registered_local_claim.sql`
 - `services/model-training/select_bundle.py`
 - `services/model-training/README.md`
+
+## 4696705 feat(routing): bind scoped capability previews and reviewed handoffs to fenced objective queues
+- `apps/core-api/Dockerfile`
+- `apps/core-api/gemini_chat_worker.py`
+- `apps/core-api/grpc_bridge.py`
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/offline_api.py`
+- `services/api-gateway/gateway.go`
+- `supabase/migrations/20261214034000_route_decisions.sql`
+
+## b4422bd feat(clients): review objective routes, resource limits and exact evidence transfers across clients
+- `apps/core-api/web_ai.py`
+- `apps/web/src/app/api/ai/routes/route.ts`
+- `apps/web/src/app/app/[module]/page.tsx`
+- `apps/web/src/components/app-shell/route-chooser.tsx`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MainActivity.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/ObjectiveRouting.swift`
+- `native/apple/Sources/ThinkFrameApp.swift`
+- `native/desktop/index.html`
+
+## daa1ca5 feat(media): fence private neural generation with pinned offline models and atomic artifact receipts
+- `apps/core-api/Dockerfile`
+- `apps/core-api/Dockerfile.public-web`
+- `apps/core-api/durable_worker.py`
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/neural_media.py`
+- `apps/core-api/neural_worker.py`
+- `apps/core-api/offline_api.py`
+- `apps/core-api/usage.py`
+- `apps/core-api/worker_observability.py`
+- `apps/core-api/workflow_api.py`
+- `apps/web/src/lib/execution-policy.ts`
+- `compose.metrics.neural.yaml`
+- `compose.neural-cuda.yaml`
+- `compose.neural.yaml`
+- `native/android/app/src/main/java/com/thinkframe/mobile/GovernanceControls.kt`
+- `native/apple/Sources/GovernanceControls.swift`
+- `services/model-training/Dockerfile.neural`
+- `services/model-training/neural.py`
+- `supabase/migrations/20261214035000_neural_media.sql`
+
+## ec49f8c feat(media): manage approved generation jobs, private previews and exports across clients
+- `apps/core-api/web_media.py`
+- `apps/web/src/components/app-shell/media-editor.tsx`
+- `apps/web/src/components/app-shell/neural-panel.tsx`
+- `apps/web/src/lib/workflows.ts`
+- `apps/web/src/server/ai/python-workflows.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MediaDraft.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NeuralMedia.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/PrivateMedia.kt`
+- `native/apple/Sources/MediaDraft.swift`
+- `native/apple/Sources/MediaLibrary.swift`
+- `native/apple/Sources/NeuralMedia.swift`
+
+## df34066 feat(compute): place text and generation jobs using live scoped devices and lease-backed slots
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/local_api.py`
+- `apps/core-api/local_run_worker.py`
+- `apps/core-api/neural_media.py`
+- `apps/core-api/neural_worker.py`
+- `apps/core-api/offline_api.py`
+- `services/model-training/neural.py`
+- `supabase/migrations/20261214036000_compute_capacity.sql`
+
+## 6de303a feat(gemini): require live credential-bound route evidence and recheck lineage at dispatch
+- `apps/core-api/gemini_chat_worker.py`
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/offline_api.py`
+- `supabase/migrations/20261214037000_route_readiness.sql`
+
+## 911895f feat(infra): wire isolated neural workers into Terraform and the operator dashboard
+- `apps/core-api/ops_dashboard.py`
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/neural.tf`
+- `infra/terraform/local/variables.tf`
