@@ -17,6 +17,10 @@ private func thumbnail(_ bytes:Data, suffix:String, side:Int, grayscale:Bool) th
         kCGImageSourceThumbnailMaxPixelSize:bound,kCGImageSourceCreateThumbnailFromImageAlways:true]
     guard let frame=CGImageSourceCreateThumbnailAtIndex(source,0,settings as CFDictionary),
           max(frame.width,frame.height)<=side else{throw APIError.invalidResponse}
+    return try renderPixels(frame,grayscale:grayscale)
+}
+
+private func renderPixels(_ frame:CGImage,grayscale:Bool)throws->Data{
     // Render only pixels. Do not copy EXIF location, camera or user metadata.
     let colors=grayscale ? CGColorSpaceCreateDeviceGray():CGColorSpaceCreateDeviceRGB()
     guard let context=CGContext(data:nil,width:frame.width,height:frame.height,bitsPerComponent:8,
@@ -29,6 +33,58 @@ private func thumbnail(_ bytes:Data, suffix:String, side:Int, grayscale:Bool) th
     CGImageDestinationAddImage(dest,image,nil)
     guard CGImageDestinationFinalize(dest),output.length<=33554432 else{throw APIError.unavailable}
     return output as Data
+}
+
+private final class MovieSource:NSObject,AVAssetResourceLoaderDelegate {
+    let url:URL
+    let bytes:Data
+    init(_ url:URL,_ bytes:Data){self.url=url;self.bytes=bytes;super.init()}
+
+    func resourceLoader(_ resourceLoader:AVAssetResourceLoader,
+                        shouldWaitForLoadingOfRequestedResource request:AVAssetResourceLoadingRequest)->Bool{
+        guard request.request.url==url else{return false}
+        if let info=request.contentInformationRequest {
+            info.contentType=UTType.mpeg4Movie.identifier
+            info.contentLength=Int64(bytes.count)
+            info.isByteRangeAccessSupported=true
+        }
+        if let data=request.dataRequest {
+            let offset=data.currentOffset
+            guard offset>=0,offset<Int64(bytes.count),data.requestedLength>=0 else {
+                request.finishLoading(with:APIError.invalidResponse);return true
+            }
+            let begin=Int(offset)
+            let count=data.requestsAllDataToEndOfResource ? bytes.count-begin:min(bytes.count-begin,data.requestedLength)
+            data.respond(with:bytes.subdata(in:begin..<(begin+count)))
+        }
+        request.finishLoading()
+        return true
+    }
+}
+
+private func captureFrame(_ raw:Data,offset:Int,side:Int,gray:Bool) async throws -> Data {
+    guard (12...33554432).contains(raw.count),raw[4..<8]==Data("ftyp".utf8),
+          (0..<600000).contains(offset),let url=URL(string:"tfmovie://memory/clip.mp4")
+    else {throw APIError.invalidResponse}
+    let source=MovieSource(url,raw)
+    let asset=AVURLAsset(url:url,options:[AVURLAssetReferenceRestrictionsKey:AVAssetReferenceRestrictions.forbidAll.rawValue])
+    asset.resourceLoader.setDelegate(source,queue:DispatchQueue(label:"org.thinkframe.frame"))
+    defer {asset.resourceLoader.setDelegate(nil,queue:nil);withExtendedLifetime(source){}}
+    let duration=try await asset.load(.duration).seconds
+    guard duration.isFinite,duration<=600,Double(offset)<duration*1000,
+          let video=try await asset.loadTracks(withMediaType:.video).first else{throw APIError.invalidResponse}
+    let size=try await video.load(.naturalSize)
+    guard size.width>0,size.height>0,max(size.width,size.height)<=4096,size.width*size.height<=8847360
+    else {throw APIError.invalidResponse}
+    let generator=AVAssetImageGenerator(asset:asset)
+    generator.appliesPreferredTrackTransform=true
+    generator.maximumSize=CGSize(width:side,height:side)
+    generator.requestedTimeToleranceBefore=CMTime(value:100,timescale:1000)
+    generator.requestedTimeToleranceAfter=generator.requestedTimeToleranceBefore
+    try Task.checkCancellation()
+    let frame=try await generator.image(at:CMTime(value:Int64(offset),timescale:1000)).image
+    guard max(frame.width,frame.height)<=side else{throw APIError.invalidResponse}
+    return try renderPixels(frame,grayscale:gray)
 }
 
 private func speechClip(_ data:Data, start:Int, seconds:Int, normalize:Bool)throws->Data{
@@ -93,17 +149,22 @@ struct MediaDraft:View {
     @State private var message=""
     @State private var active:Task<Void,Never>?
     private var audio:Bool {row.suffix=="wav"}
-    private var filename:String {audio ? "thinkframe-clip.wav":"thinkframe-image.png"}
+    private var movie:Bool {row.suffix=="mp4"}
+    private var filename:String {audio ? "thinkframe-clip.wav":movie ? "thinkframe-frame.png":"thinkframe-image.png"}
     private func clear(){player?.stop();player=nil;preview=nil;message=""}
 
     var body:some View {
-        DisclosureGroup(audio ? "Create speech clip":"Resize private image"){
+        DisclosureGroup(audio ? "Create speech clip":movie ? "Capture a frame":"Resize private image"){
             if audio {
                 Text("16-bit PCM WAV at 8–48 kHz. The output is mono and stops at the end of the source.")
                 TextField("Start in whole seconds",text:$start).keyboardType(.numberPad)
                 Stepper("Up to \(length) seconds",value:$length,in:1...20)
                 Toggle("Normalize peak to 95%",isOn:$normalize)
             }else{
+                if movie {
+                    Text("Select a nearby frame in an MP4 up to ten minutes. Codec support depends on your device.")
+                    TextField("Time in milliseconds",text:$start).keyboardType(.numberPad)
+                }
                 Picker("Longest side",selection:$side){
                     ForEach([320,640,960,1280,1920],id:\.self){Text("\($0) px").tag($0)}
                 }
@@ -141,6 +202,7 @@ struct MediaDraft:View {
                 try Task.checkCancellation()
                 let bytes=try await Task.detached {
                     if file.suffix=="wav"{return try speechClip(raw,start:offset,seconds:duration,normalize:boost)}
+                    if file.suffix=="mp4"{return try await captureFrame(raw,offset:offset,side:size,gray:mono)}
                     return try thumbnail(raw,suffix:file.suffix,side:size,grayscale:mono)
                 }.value
                 guard try await api.approvalIdentity()==file.actor_id,!Task.isCancelled else{return}

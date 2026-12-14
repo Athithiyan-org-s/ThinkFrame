@@ -154,7 +154,7 @@ fun PrivateMedia(api:NativeApi,workspace:String,back:()->Unit){
             val path=row.getString("path")
             Text(row.getString("title")+" · "+path.substringAfterLast('.'))
             TextButton({selected=path;save.launch("thinkframe."+path.substringAfterLast('.'))},enabled=!busy){Text("Save to device")}
-            if(path.substringAfterLast('.') in listOf("png","jpg","webp","wav")){
+            if(path.substringAfterLast('.') in listOf("png","jpg","webp","wav","mp4","webm")){
                 TextButton({editing=if(editing==path)null else path},enabled=!busy){
                     Text(if(editing==path)"Close editor" else "Edit on device")
                 }

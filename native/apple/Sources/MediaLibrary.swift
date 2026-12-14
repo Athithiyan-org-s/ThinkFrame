@@ -64,7 +64,7 @@ struct MediaLibrary:View {
                     DisclosureGroup(item.title){
                         Text(item.path).font(.caption)
                         Button("Save to device"){load("download",item)}
-                        if ["wav","jpg","png","webp"].contains(item.suffix) {
+                        if ["wav","jpg","png","webp","mp4"].contains(item.suffix) {
                             Button(editing==item.path ? "Close editor":"Edit on device"){
                                 editing=editing==item.path ? nil:item.path
                             }

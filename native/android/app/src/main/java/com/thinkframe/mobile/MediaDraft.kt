@@ -8,6 +8,8 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.media.AudioAttributes
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.ExifInterface
@@ -43,6 +45,10 @@ private fun thumbnail(bytes:ByteArray,mime:String,side:Int,gray:Boolean):Render{
     options.inSampleSize=1
     while(maxOf(w,h)/(options.inSampleSize*2)>=side)options.inSampleSize*=2
     val input=requireNotNull(BitmapFactory.decodeByteArray(bytes,0,bytes.size,options))
+    return renderPixels(input,orientation,side,gray)
+}
+
+private fun renderPixels(input:Bitmap,orientation:Int,side:Int,gray:Boolean):Render{
     val scale=minOf(1f,side.toFloat()/maxOf(input.width,input.height))
     val width=maxOf(1,(input.width*scale).roundToInt())
     val height=maxOf(1,(input.height*scale).roundToInt())
@@ -69,6 +75,36 @@ private fun thumbnail(bytes:ByteArray,mime:String,side:Int,gray:Boolean):Render{
     val buffer=ByteArrayOutputStream()
     require(out.compress(Bitmap.CompressFormat.PNG,100,buffer)&&buffer.size() in 1..33554432)
     return Render(buffer.toByteArray(),image=out)
+}
+
+private fun captureFrame(bytes:ByteArray,mp4:Boolean,ms:Long,side:Int,gray:Boolean):Render{
+    require(bytes.size in 12..33554432 && ms in 0L until 600000L)
+    if(mp4) require(String(bytes,4,4,Charsets.US_ASCII)=="ftyp")
+    else require(ByteBuffer.wrap(bytes).int==0x1a45dfa3)
+    val source=object:MediaDataSource(){
+        override fun getSize()=bytes.size.toLong()
+        override fun close(){}
+        override fun readAt(position:Long,buffer:ByteArray,offset:Int,size:Int):Int{
+            require(position>=0 && size>=0 && offset>=0 && offset<=buffer.size-size)
+            if(size==0)return 0
+            if(position>=bytes.size)return -1
+            val count=minOf(size,bytes.size-position.toInt())
+            bytes.copyInto(buffer,offset,position.toInt(),position.toInt()+count)
+            return count
+        }
+    }
+    val decoder=MediaMetadataRetriever()
+    try{
+        decoder.setDataSource(source)
+        fun field(key:Int)=requireNotNull(decoder.extractMetadata(key)).toLong()
+        val w=field(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+        val h=field(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+        val duration=field(MediaMetadataRetriever.METADATA_KEY_DURATION)
+        require(duration in 1L..600000L && ms<duration && w in 1L..4096L && h in 1L..4096L && w*h<=8847360L)
+        val input=requireNotNull(decoder.getFrameAtTime(ms*1000,MediaMetadataRetriever.OPTION_CLOSEST))
+        require(input.width in 1..4096 && input.height in 1..4096 && input.width*input.height<=8847360)
+        return renderPixels(input,1,side,gray)
+    }finally{decoder.release();source.close()}
 }
 
 private fun speechClip(bytes:ByteArray,start:Int,seconds:Int,normalize:Boolean):Render{
@@ -127,7 +163,8 @@ internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,
     val scope=rememberCoroutineScope()
     val resolver=LocalContext.current.contentResolver
     val audio=path.endsWith(".wav")
-    val filename=if(audio)"thinkframe-clip.wav" else "thinkframe-image.png"
+    val movie=path.endsWith(".mp4")||path.endsWith(".webm")
+    val filename=if(audio)"thinkframe-clip.wav" else if(movie)"thinkframe-frame.png" else "thinkframe-image.png"
     var side by remember{mutableIntStateOf(960)}
     var gray by remember{mutableStateOf(false)}
     var start by remember{mutableStateOf("0")}
@@ -161,6 +198,10 @@ internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,
         OutlinedTextField(seconds,{seconds=it;clear()},enabled=ready,label={Text("Length in seconds (1–20)")})
         Row{Checkbox(normalize,{normalize=it;clear()},enabled=ready);Text("Normalize peak to 95%")}
     }else{
+        if(movie){
+            Text("Select a nearby frame in an MP4 or WebM up to ten minutes. Codec support depends on your device.")
+            OutlinedTextField(start,{start=it;clear()},enabled=ready,label={Text("Time in milliseconds")})
+        }
         Text("Longest side · "+side+" pixels")
         Row{
             listOf(320,640,960,1280,1920).forEach{size->
@@ -176,6 +217,7 @@ internal fun MediaDraft(api:NativeApi,workspace:String,actor:String,path:String,
                 val bytes=api.mediaObject(workspace,actor,path,"download")
                 val rendered=withContext(Dispatchers.Default){
                     if(audio)speechClip(bytes,start.toInt(),seconds.toInt(),normalize)
+                    else if(movie)captureFrame(bytes,path.endsWith(".mp4"),start.toLong(),side,gray)
                     else thumbnail(bytes,mediaType(workspace,actor,path),side,gray)
                 }
                 require(api.approvalIdentity()==actor)
