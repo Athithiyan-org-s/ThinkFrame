@@ -241,7 +241,8 @@ begin
   result:=private.transition_ai_free_execution_before_token_count(
     p_request_id,p_account_id,p_credential_id,p_model_id,p_workspace_id,p_user_id,p_action,
     p_input_tokens,p_output_tokens,p_total_tokens,p_cost_status,p_reconciliation_id);
-  if p_action not in ('settle','reconcile') or p_input_tokens is null then
+  if result not in ('AMBIGUOUS','SETTLED','ALREADY_SETTLED')
+    or p_action not in ('settle','reconcile') or p_input_tokens is null then
     return result;
   end if;
   select * into strict q from public.ai_free_quota_reservations
