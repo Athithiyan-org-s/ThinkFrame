@@ -116,6 +116,14 @@ function routes(){
     for(const r of report.routes??[]){
       const node=card(r.model+" · "+r.state);
       text(node,r.reason);if(r.allocation)text(node,r.allocation);
+      if(r.provider==="local"){
+        text(node,"Context: "+(r.context_state??"unavailable"));
+        const p=r.context_profile;
+        if(p)text(node,"Advertised "+p.advertised+" · configured "+p.configured+" · loaded "+p.loaded+
+          " · usable "+p.effective+" tokens · conservative input bound "+r.context_input_bound+
+          " · reserved output "+r.context_output_reserved+" · remaining "+r.context_remaining+
+          " · registered output ceiling "+r.registered_output_ceiling);
+      }
       details(node,"Deployment and limits",r);
       if(!r.decision)continue;
       text(node,r.destination);text(node,r.prompt,"pre");

@@ -1768,6 +1768,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<h2>'+e(result['strategy'])+'</h2><p>'+e(result['reason'])+'</p>'
             for option in rows(result.get('routes',[]),64):
                 content+='<h3>'+e(option['model'])+' · '+e(option['state'])+'</h3><p>'+e(option['reason'])+'</p>'
+                if option['provider']=='local':
+                    content+='<p>Context: '+e(option.get('context_state','unavailable'))+'</p>'
+                    p=option.get('context_profile')
+                    if p:
+                        content+='<p>'+e(f"Advertised {p['advertised']} · configured {p['configured']} · loaded {p['loaded']} · usable {p['effective']} tokens · conservative input bound {option['context_input_bound']} · reserved output {option['context_output_reserved']} · remaining {option['context_remaining']} · registered output ceiling {option['registered_output_ceiling']}")+'</p>'
                 content+='<pre>'+e(json.dumps({k:v for k,v in option.items() if k not in ('prompt','decision','binding')},indent=2))+'</pre>'
                 if option.get('decision'):
                     content+='<pre>'+e(option['prompt'])+'</pre>'+action(request,path,hidden('payload',json.dumps(body))

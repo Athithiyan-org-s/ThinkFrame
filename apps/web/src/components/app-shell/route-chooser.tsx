@@ -4,7 +4,9 @@ import { useState } from 'react';
 
 type Item = { provider:string; model:string; state:string; reason:string; destination?:string;
   deployment?:unknown; health?:string; context?:number|null; remaining?:number; slots?:number; profile?:unknown;
-  allocation?:string; prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string };
+  allocation?:string; prompt?:string; decision?:string; max_output:number; input_bound?:number; expires?:string;
+  context_state?:string;context_profile?:{engine:string;advertised:number;configured:number;loaded:number;effective:number;slots:number}|null;
+  context_input_bound?:number;context_output_reserved?:number;context_remaining?:number|null;registered_output_ceiling?:number };
 type Report = { routes?:Item[]; strategy?:string; reason?:string; recommended?:string;
   capabilities:{name:string; state:string; reason:string}[];
   history:{id:string; model:string; kind:string; state:string; budget?:{stopped_at?:string}; root_id?:string; revision?:number; source_id?:string; peers?:{id:string}[]; available_at:string; created_at:string}[] };
@@ -66,6 +68,11 @@ export default function RouteChooser({workspace}:{workspace:string}) {
       <h3 style={{overflowWrap:'anywhere'}}>{item.provider} · {item.model}</h3>
       <p>{item.state} · {item.reason} {item.decision && item.decision===report.recommended && '· Recommended'}</p>
       {item.allocation && <p>{item.allocation}</p>}
+      {item.provider==='local'&&<p>Context: {item.context_state??'unavailable'}{item.context_profile&&
+        ' · advertised '+item.context_profile.advertised+' · configured '+item.context_profile.configured+
+        ' · loaded '+item.context_profile.loaded+' · usable '+item.context_profile.effective+
+        ' tokens · conservative input bound '+item.context_input_bound+' · reserved output '+item.context_output_reserved+
+        ' · remaining '+item.context_remaining+' · registered output ceiling '+item.registered_output_ceiling}</p>}
       <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify({destination:item.destination,profile:item.profile,
         deployment:item.deployment,health:item.health,slots:item.slots,context:item.context,output:item.max_output,
         remaining:item.remaining,inputBound:item.input_bound,evidenceExpires:item.expires},null,2)}</pre>

@@ -127,6 +127,8 @@ def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
         signed = [str(actor), body.model_dump(mode="json", exclude={"operation","consent","decision"}),
                   provider, model, prompt, maximum, facts.get("deployment"), facts.get("binding"),
                   facts.get("evidence"), facts.get("source_digest"), facts.get("destination"), budget, facts.get("hosted_tokens"), facts.get("context"), facts.get("peers")]
+        if provider=="local":
+            signed.append(facts.get("context_profile"))
         record.update(prompt=prompt, decision=sha256(json.dumps(signed, sort_keys=True,
                       separators=(",", ":")).encode()).hexdigest(),
                       reason="Review exact transfer and authorize Gemini" if provider == "gemini"
@@ -155,25 +157,46 @@ def local_candidates(body, actor, task, inventory, local):
                 matches.append((listener,route))
         for listener,route in matches or [(None,None)]:
             reason = None
+            from local_inference import ContextProfile
             context=listener.get("context") if listener else None
+            context_state=listener.get("context_state","unavailable") if listener else "unavailable"
+            context_profile=None
+            input_bound=len(task.encode())+96
+            if listener and listener.get("context_profile") is not None:
+                try:
+                    observed=ContextProfile.model_validate(listener["context_profile"])
+                    if observed.engine!=route.engine or observed.effective!=context:
+                        context_state="incompatible"
+                    else:
+                        context_profile=observed.model_dump(mode="json")
+                except ValueError:
+                    context_state="incompatible"
+            if context_state=="eligible" and context_profile is None:
+                context_state="unavailable"
             if not enabled() or "local_chat" in inventory["denied"]:
                 reason = "Local execution disabled for this workspace or role"
             elif not listener:
                 reason = "No fresh registered worker for this approved artifact"
-            elif not listener["available"] or inventory["local_active"] >= 2:
-                reason = "Local capacity busy"
-            elif type(context) is not int or not 128<=context<=4096:
-                reason = "Current model context unavailable"
-            elif len(task.encode()) + body.max_output + 96 > context:
+            elif context_state!="eligible":
+                reason = "Registered model context "+context_state+"; review again after the listener reports current capacity"
+            elif input_bound + body.max_output > context:
+                context_state="incompatible"
                 reason = "Objective and output exceed conservative context allowance"
             elif body.max_output > profile.max_output or len(task.encode()) > 2000:
+                context_state="incompatible"
                 reason = "Local objective or output exceeds deployment limit"
+            elif not listener["available"] or inventory["local_active"] >= 2:
+                reason = "Local capacity busy"
             rows.append(candidate(body,actor,"local",route.alias if route else profile.name,
                 task,body.max_output,reason,budget=route_budget(body,inventory),profile=profile.model_dump(),
                 deployment=route.model_dump() if route else None,destination="Registered local worker",
                 health=("ready" if listener["available"] else "busy") if listener else "unavailable",
                 slots=listener["slots"] if listener else 0,observed=listener["observed"] if listener else None,
-                context=context,peers=inventory.get("peers",[]),source_digest=(inventory["source"] or {}).get("digest")))
+                context=context,context_profile=context_profile,context_state=context_state,
+                context_input_bound=input_bound,context_output_reserved=body.max_output,
+                context_remaining=max(0,context-input_bound-body.max_output) if context_profile else None,
+                registered_output_ceiling=profile.max_output,
+                peers=inventory.get("peers",[]),source_digest=(inventory["source"] or {}).get("digest")))
     return rows or [candidate(body,actor,"local","Local text",None,body.max_output,
                               "No approved local deployment for this workspace")]
 
@@ -331,6 +354,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     "p_workspace":workspace,"p_id":str(body.id),"p_prompt":selected["prompt"],
                     "p_maximum":selected["max_output"],"p_model":selected["model"],
                     "p_context":selected["context"] if selected["provider"]=="local" else None,
+                    "p_context_profile":selected.get("context_profile") if selected["provider"]=="local" else None,
                     "p_peers":selected.get("peers",[]),"p_route":selected.get("deployment"),"p_binding":selected.get("binding"),
                     "p_evidence":selected.get("evidence"),"p_decision":body.decision,
                     "p_source":str(body.source_id) if body.source_id else None,

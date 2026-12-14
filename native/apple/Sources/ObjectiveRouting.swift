@@ -5,6 +5,13 @@ private struct RouteReport: Decodable {
         let model, provider, state, reason: String
         let decision, prompt, destination, health, allocation: String?
         let context, slots, remaining, input_bound, max_output: Int?
+        let context_state: String?
+        let context_input_bound, context_output_reserved, context_remaining, registered_output_ceiling: Int?
+        let context_profile: ContextProfile?
+        struct ContextProfile: Decodable {
+            let engine: String
+            let advertised, configured, loaded, effective, slots: Int
+        }
         let deployment: Deployment?
         struct Deployment: Decodable {
             let device_identity, revision, artifact_digest, engine: String
@@ -55,7 +62,15 @@ struct ObjectiveRouting: View {
                             Text([deployment.engine, deployment.revision, deployment.device_identity,
                                   deployment.artifact_digest, route.health ?? ""].joined(separator: " · "))
                         }
-                        if let n = route.context { Text("Context \(n) · Output \(route.max_output ?? output)") }
+                        if route.provider=="local" {
+                            Text("Context: "+(route.context_state ?? "unavailable"))
+                            if let p=route.context_profile, let input=route.context_input_bound,
+                               let reserved=route.context_output_reserved, let remaining=route.context_remaining,
+                               let ceiling=route.registered_output_ceiling {
+                                Text("Advertised \(p.advertised) · configured \(p.configured) · loaded \(p.loaded) · usable \(p.effective) tokens")
+                                Text("Input bound \(input) · reserved output \(reserved) · remaining \(remaining) · registered output ceiling \(ceiling)")
+                            }
+                        } else if let n = route.context { Text("Context \(n) · Output \(route.max_output ?? output)") }
                         if let n = route.slots { Text("Configured slots \(n)") }
                         if let n = route.remaining { Text("Remaining requests \(n)") }
                         if let digest = route.decision, let prompt = route.prompt {

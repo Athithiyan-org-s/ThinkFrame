@@ -104,6 +104,15 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     val r=routes.getJSONObject(i)
                     Text(r.getString("model")+" · "+r.getString("state"))
                     Text(r.getString("reason"))
+                    if(r.getString("provider")=="local"){
+                        Text("Context: "+r.optString("context_state","unavailable"))
+                        r.optJSONObject("context_profile")?.let{p->
+                            Text("Advertised "+p.getInt("advertised")+" · configured "+p.getInt("configured")+
+                                " · loaded "+p.getInt("loaded")+" · usable "+p.getInt("effective")+" tokens")
+                            Text("Input bound "+r.getInt("context_input_bound")+" · reserved output "+r.getInt("context_output_reserved")+
+                                " · remaining "+r.getInt("context_remaining")+" · registered output ceiling "+r.getInt("registered_output_ceiling"))
+                        }
+                    }
                     listOf("allocation","destination","health","deployment","context","max_output","slots","remaining","input_bound").forEach { key->
                         if(!r.isNull(key))Text(key+" · "+r.get(key).toString())
                     }

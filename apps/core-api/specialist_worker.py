@@ -11,7 +11,7 @@ from pydantic import Field, ValidationError
 from durable_worker import WorkerRPC, WorkerUnavailable
 from agent_sdk import execute_bound_step
 from local_agent import Strict, TaskId, SUPPORT_OUTPUT_BYTES
-from local_inference import LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
+from local_inference import ContextProfile, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
 from local_run_contracts import enabled
 from local_registry import LegacyRoute, ModelRoute, specialist_identity
 
@@ -30,6 +30,7 @@ class Reservation(Strict):
 class Assignment(Reservation):
     request: LocalChatRequest
     model_route: ModelRoute | None = None
+    context_profile: ContextProfile | None = None
 
 
 class Observation(Strict):
@@ -86,7 +87,7 @@ async def serve():
                 binding = {"p_worker":worker, "p_id":str(ticket.id), "p_node":ticket.node,
                            "p_claim":str(ticket.claim), "p_fence":ticket.fence}
                 job = Assignment.model_validate_json(await rpc("local_specialist", {**binding,"p_op":"start"}))
-                if ticket.model_dump()!=job.model_dump(exclude={"request","model_route"}):
+                if ticket.model_dump()!=job.model_dump(exclude={"request","model_route","context_profile"}):
                     raise WorkerUnavailable("Unexpected specialist identity")
                 try:
                     if job.request.max_output_tokens > 256 or len(job.request.messages) != 2:
@@ -95,8 +96,11 @@ async def serve():
                         reply=json.loads(await rpc("local_specialist",{**binding,"p_op":"authorize"}))
                         if reply!={"authorized":True}:
                             raise LocalUnavailable("SPECIALIST_LEASE_LOST")
+                    if job.model_route and job.model_route.mode=="registered" and job.context_profile is None:
+                        raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
                     response = await execute_bound_step(lambda: runtime.execute(job.request,
-                        expected_route=job.model_route or LegacyRoute(),reauthorize=reauthorize))
+                        expected_route=job.model_route or LegacyRoute(),expected_profile=job.context_profile,
+                        reauthorize=reauthorize))
                     if (len(response.text.encode()) > SUPPORT_OUTPUT_BYTES or not response.text.strip()
                             or response.completion_tokens > job.request.max_output_tokens):
                         raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")
