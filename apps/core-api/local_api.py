@@ -250,7 +250,7 @@ def install_local_routes(app, credentials, authenticated_user, client):
     from local_token_stream import install_local_stream
     install_local_stream(app,runtime,credentials,authenticated_user,client)
     from hybrid_routes import install_hybrid
-    install_hybrid(app,runtime,credentials,authenticated_user,client,configured_deployment)
+    install_hybrid(app,credentials,authenticated_user,client)
 
     @app.get("/v1/local/status",response_model=LocalStatus)
     async def local_status(workspace_id: UUID,authorization: Bearer,request: Request,fresh: bool=False):

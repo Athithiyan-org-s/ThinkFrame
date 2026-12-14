@@ -127,8 +127,25 @@ class NeuralView(BaseModel):
     jobs: list[NeuralJob]
 
 
+async def capacity_view(upstream,headers,workspace,actor):
+    status=await rpc(upstream,headers,"compute_availability",{"p_workspace":str(workspace)},dict)
+    if status.get("workspace_id")!=str(workspace) or status.get("actor_id")!=str(actor):
+        raise HTTPException(502,"Invalid compute scope")
+    return status
+
+
+def ready_deployments(workspace,status):
+    if "neural_media" in status["denied"]:
+        return []
+    return [r for r in deployments(workspace) if any(listener["route"]==r.model_dump()
+            and listener["available"] is True for listener in status["listeners"])]
+
+
 async def execute_neural(body,upstream,headers,actor):
-    routes=deployments(body.workspace_id)
+    routes=[]
+    if body.action in ("list","submit"):
+        status=await capacity_view(upstream,headers,body.workspace_id,actor)
+        routes=ready_deployments(body.workspace_id,status)
     if body.route and body.route not in routes:
         raise HTTPException(409,"Neural deployment changed")
     jobs=await rpc(upstream,headers,"neural_jobs",{

@@ -20,13 +20,31 @@ class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","publish_neural"}
 
 
+async def healthy_routes():
+    # The disconnected generator must independently acknowledge its pinned
+    # device and inventory before the broker advertises any availability.
+    routes=registry()
+    async with asyncio.timeout(2):
+        reader,writer=await asyncio.open_unix_connection(SOCKET)
+        try:
+            writer.write(bytes(4))
+            await writer.drain()
+            status=json.loads(await reader.readline())
+        finally:
+            writer.close()
+    import os
+    if status["registry"]!=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]:
+        return []
+    return [r for r in routes if r.device==status["device"] and r.digest in status["mounted"]]
+
+
 class Store(WorkerStore):
     async def claim(self,worker,lease_seconds,kinds):
         try:
-            routes=registry()
+            routes=await healthy_routes()
             if not routes or kinds!=("neural_media",):
                 raise ValueError()
-        except (ValueError,OSError,RecursionError):
+        except (ValueError,OSError,RecursionError,KeyError,TypeError):
             raise WorkerUnavailable("No authorized deployments") from None
         job=await self._job("claim_neural_job",{"p_worker":str(worker),"p_lease_seconds":lease_seconds,
                                                 "p_routes":[r.model_dump() for r in routes]})

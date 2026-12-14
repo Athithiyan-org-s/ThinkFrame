@@ -182,6 +182,22 @@ async def serve():
         try:
             async with asyncio.timeout(5):
                 length=int.from_bytes(await reader.readexactly(4),"big")
+                if length==0:
+                    path=Path("/run/thinkframe/neural.json")
+                    checksum=digest(path,32768)[0]
+                    if checksum!=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]:
+                        return
+                    device=os.getenv("THINKFRAME_GPU_UUID","cpu")
+                    mounted=[]
+                    for item in json.loads(path.read_bytes(),object_pairs_hook=object_pairs):
+                        key=item["digest"]
+                        if (item["device"]==device and len(key)==64 and all(c in "0123456789abcdef" for c in key)
+                            and (Path("/models")/key).is_dir()
+                            and (Path("/manifests")/(key+".json")).is_file()):
+                            mounted.append(key)
+                    writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted)).encode()+b"\n")
+                    await writer.drain()
+                    return
                 if not 1<=length<=4096:
                     return
                 raw=await reader.readexactly(length)

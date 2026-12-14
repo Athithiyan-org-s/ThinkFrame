@@ -41,7 +41,7 @@ class RouteCommand(BaseModel):
     consent: StrictBool = False
 
 
-def media_capabilities(workspace, local):
+def media_capabilities(workspace, local, capacity):
     storage = local and workflows_enabled() and tools_enabled() and os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") == "true"
     speech = (storage and os.getenv("THINKFRAME_LOCAL_SPEECH") == "true"
               and os.getenv("THINKFRAME_SPEECH_WORKSPACE") == str(workspace)
@@ -53,8 +53,8 @@ def media_capabilities(workspace, local):
         ("Semantic search", "text", "embedding", local and semantic_enabled()),
         ("Sandbox tools", "typed input", "receipt", local and tools_enabled()),
     ]
-    from neural_media import deployments, MIME
-    neural = deployments(workspace) if storage else []
+    from neural_media import ready_deployments, MIME
+    neural = ready_deployments(workspace,capacity) if storage else []
     for family,mime in MIME.items():
         matches=[r for r in neural if r.family==family]
         features.extend((family+" · "+r.model+" "+r.revision+" on "+r.device,"text",mime,True) for r in matches)
@@ -97,32 +97,41 @@ def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
     return record
 
 
-async def local_candidates(body, actor, task, inventory, runtime, deployment, local):
+def local_candidates(body, actor, task, inventory, local):
     rows = []
     try:
         profiles = local_registry.inventory(body.workspace_id) if local else []
-        active = local_registry.active_route(body.workspace_id) if profiles else None
-        health = await runtime.health() if active and enabled() else "disabled"
     except (KeyError, ValueError, OSError, RecursionError):
         profiles = []
     for profile in profiles:
-        mounted = active and profile.digest == active.artifact_digest
-        reason = None
-        if not mounted or not deployment:
-            reason = "Approved artifact is not loaded on this listener"
-        elif health != "ready":
-            reason = "Inference listener " + health
-        elif runtime.capacity.locked() or inventory["local_active"] >= 2:
-            reason = "Local capacity busy"
-        elif body.max_output > profile.max_output or len(task.encode()) > 2000:
-            reason = "Local objective or output exceeds deployment limit"
-        elif inventory["source"] and inventory["source"]["kind"] != "gemini_chat":
-            reason = "Select released Gemini evidence for local synthesis"
-        rows.append(candidate(body,actor,"local",active.alias if mounted else profile.name,task,body.max_output,reason,
-            profile=profile.model_dump(),deployment=active.model_dump() if mounted else None,
-            destination="Registered local worker",health=health if mounted else "unloaded",
-            slots=deployment.slots if deployment and mounted else 0,context=deployment.context_tokens if deployment and mounted else None,
-            source_digest=(inventory["source"] or {}).get("digest")))
+        matches=[]
+        for listener in inventory["listeners"]:
+            if listener["route"].get("mode")!="registered":
+                continue
+            route=local_registry.RegisteredRoute.model_validate(listener["route"])
+            if (route.artifact_digest==profile.digest and route.revision==profile.revision
+                    and route.inventory_digest==os.environ.get("THINKFRAME_LOCAL_REGISTRY_SHA256")
+                    and route.engine==profile.engine and route.device in profile.devices
+                    and route.max_output==profile.max_output):
+                matches.append((listener,route))
+        for listener,route in matches or [(None,None)]:
+            reason = None
+            if not enabled() or "local_chat" in inventory["denied"]:
+                reason = "Local execution disabled for this workspace or role"
+            elif not listener:
+                reason = "No fresh registered worker for this approved artifact"
+            elif not listener["available"] or inventory["local_active"] >= 2:
+                reason = "Local capacity busy"
+            elif body.max_output > profile.max_output or len(task.encode()) > 2000:
+                reason = "Local objective or output exceeds deployment limit"
+            elif inventory["source"] and inventory["source"]["kind"] != "gemini_chat":
+                reason = "Select released Gemini evidence for local synthesis"
+            rows.append(candidate(body,actor,"local",route.alias if route else profile.name,
+                task,body.max_output,reason,profile=profile.model_dump(),
+                deployment=route.model_dump() if route else None,destination="Registered local worker",
+                health=("ready" if listener["available"] else "busy") if listener else "unavailable",
+                slots=listener["slots"] if listener else 0,observed=listener["observed"] if listener else None,
+                context=4096,source_digest=(inventory["source"] or {}).get("digest")))
     return rows or [candidate(body,actor,"local","Local text",None,body.max_output,
                               "No approved local deployment for this workspace")]
 
@@ -140,7 +149,9 @@ def hosted_candidates(body, actor, task, inventory, allowed):
             profile.check_bounds(model,prompt,limit,entry["input_limit"],entry["output_limit"])
             details.update(context=profile.context_window,input_bound=profile.input_tokens_upper_bound,
                            evidence=profile.evidence_sha256,expires=profile.expires_at.isoformat())
-            if not entry["primary_model"] or model != os.getenv("AI_GEMINI_MODEL_ID"):
+            if "gemini_chat" in inventory["denied"]:
+                reason = "Gemini disabled for this workspace role"
+            elif not entry["primary_model"] or model != os.getenv("AI_GEMINI_MODEL_ID"):
                 reason = "Separate comparison or reroute consent required"
             elif inventory["source"] and inventory["source"]["kind"] != "local_chat":
                 reason = "Select a completed local result for Gemini transfer"
@@ -161,7 +172,7 @@ def hosted_candidates(body, actor, task, inventory, allowed):
         "No caller authorization" if not allowed else "Fresh account, model, free quota and provider health evidence required")]
 
 
-def install_hybrid(app, runtime, credentials, authenticated_user, client, configured_deployment):
+def install_hybrid(app, credentials, authenticated_user, client):
     @app.post("/v1/intelligence/routes")
     @app.post("/v1/local/routes")
     @app.post("/v1/gemini/routes")
@@ -200,15 +211,19 @@ def install_hybrid(app, runtime, credentials, authenticated_user, client, config
                 scope={"actor_id":str(actor),"workspace_id":workspace}
                 if any(snapshot.get(k)!=v for k,v in scope.items()):
                     raise HTTPException(502,"Route scope mismatch")
-                view={**scope,"id":str(body.id),"capabilities":media_capabilities(body.workspace_id,local),
+                from neural_media import capacity_view
+                capacity=await capacity_view(upstream,headers,body.workspace_id,actor)
+                snapshot.update(denied=capacity["denied"],listeners=capacity["listeners"])
+                view={**scope,"id":str(body.id),"capabilities":media_capabilities(body.workspace_id,local,capacity),
                       "history":[r for r in snapshot["history"] if
                         (r["kind"]=="local_chat" and local) or (r["kind"]=="gemini_chat" and hosted)]}
                 if body.operation=="history":
                     return view
                 task=objective(body,snapshot["source"])
-                choices=await local_candidates(body,actor,task,snapshot,runtime,configured_deployment(),local)
+                choices=local_candidates(body,actor,task,snapshot,local)
                 choices.extend(hosted_candidates(body,actor,task,snapshot,discover))
-                choices.sort(key=lambda r:(r["state"]!="eligible",r["provider"]!=("gemini" if body.preference=="gemini" else "local")))
+                choices.sort(key=lambda r:(r["state"]!="eligible",r["provider"]!=("gemini" if body.preference=="gemini" else "local",
+                                           -r.get("slots",0),r.get("model","")) )
                 adaptive,signal=intake(body.objective)
                 if body.operation=="preview":
                     return dict(**view, routes=choices, strategy="adaptive" if adaptive else "single",
