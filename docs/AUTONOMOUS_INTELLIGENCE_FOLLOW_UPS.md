@@ -153,3 +153,7 @@ AAI-04 through AAI-08 additionally cover durable one-use specialist grants, page
 ### Structured objectives and recovery · 2026-12-14
 
 AAI-02/03/05 use explicit ordered work and joins for hosted specialist intake (5f450be). AAI-04/07 save successful local siblings as they arrive and allow a bounded reassignment after an unusable result (9c8c407). AAI-06/08 include explicit Python web role grants, retained trigger history and node activity (4cde119). AAI-09 includes private backup age signals (92e1fa0) and capacity trends (eba3907). Hosted parallelism, deeper nested delegation and independent runtime acceptance remain open.
+
+### Private context and collaboration
+
+AAI-02/03/05 use only the caller message to schedule structured private objectives. AAI-04/06/07 bind approved private source digests to Gemini work, reject dispatch after revocation, and limit a public DOI grant to one registry. AAI-08 extends local retrieval, private artifacts, marketplace and project boards to the Python UI and collection-scoped Gemini retrieval to browser and native clients. AAI-09 adds opt-in loopback TLS, research and storage configuration. See [changes and migration dependencies](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-e13836a). No acceptance status changes.

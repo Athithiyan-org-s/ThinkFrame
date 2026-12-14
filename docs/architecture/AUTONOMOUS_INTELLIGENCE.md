@@ -277,3 +277,7 @@ A durable local team grant is separate from a reusable policy or marketplace def
 ### Explicit dependencies and replay
 
 A structured-v1 request binds the serialized objective, task selection and authorized source receipts. When the intent already identifies separate deliverables the first request can perform specialist work. A later join receives released prerequisite evidence within the same budget. No grant carries over to a second Gemini call. Recovery reconstructs the original request version. Preserve legacy readers across rollouts. The local coordinator can persist independent replies before its slowest sibling completes. Worker lease and actor checks still apply. Comparable account-local receipt observations influence model ordering only.
+
+### Private source availability
+
+Knowledge retrieval uses the actor session and optional personal filing filter. The local embedding model can supply the vector query. Only the approved private excerpts appear in Gemini input. The server reconstructs and binds the selection on confirmation. New structured context roots use context-structured-v1. Only the message supplies assignments. PostgreSQL retains compact prefix digests with the queued prompt and checks the referenced private rows at the dispatch barrier. Removing a source after that boundary cannot retract provider input. The existing history retention and forget commands still govern saved copies.

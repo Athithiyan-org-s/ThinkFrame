@@ -1228,3 +1228,69 @@ Source changes after 714ee61. The [integration record](INTEGRATION_IMPLEMENTATIO
 
 - `apps/core-api/web_ai.py`
 - `compose.agent-tools.yaml`
+
+## ae6d057 Connect Python workspace media to private Storage and local transcripts and expose shared desktop destinations
+
+- `apps/core-api/Dockerfile.public-web`
+- `apps/core-api/public_web_assets/media-upload.js`
+- `apps/core-api/python_web.py`
+- `apps/core-api/web_ai.py`
+- `apps/core-api/web_media.py`
+- `native/desktop/index.html`
+- `native/desktop/src-tauri/src/main.rs`
+
+## 7b85440 Support explicit DataCite or Crossref role grants in Research Studio across all clients
+
+- `apps/core-api/local_api.py`
+- `apps/core-api/public_citation.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/app/api/ai/local/route.ts`
+- `apps/web/src/components/app-shell/productivity-workspace.tsx`
+- `apps/web/src/lib/local-ai.ts`
+- `compose.research.yaml`
+- `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`
+- `native/android/app/src/main/java/com/thinkframe/mobile/StudioPanel.kt`
+- `native/apple/Sources/NativeAPI.swift`
+- `native/apple/Sources/Studios.swift`
+- `supabase/migrations/20261214009000_datacite_activity.sql`
+
+## 1feda34 Connect Python studios to private revisions, project boards, template installation and explicit local execution
+
+- `apps/core-api/Dockerfile.public-web`
+- `apps/core-api/web_ai.py`
+- `apps/core-api/web_library.py`
+
+## cb13ca2 Reauthorize private Gemini excerpts at dispatch, bind model on admission and plan from the user message alone
+
+- `apps/core-api/durable_worker.py`
+- `apps/core-api/gemini_chat_api.py`
+- `apps/core-api/gemini_chat_worker.py`
+- `apps/core-api/gemini_context.py`
+- `apps/core-api/gemini_objective.py`
+- `apps/core-api/offline_api.py`
+- `supabase/migrations/20261214010000_gemini_private_sources.sql`
+
+## 8aaa1dd Scope Gemini private previews to named collections and shared semantic retrieval across clients
+
+- `apps/core-api/gemini_chat_contracts.py`
+- `apps/core-api/gemini_context.py`
+- `apps/core-api/knowledge_api.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/gemini-context-workspace.tsx`
+- `apps/web/src/lib/gemini-chat.ts`
+- `native/android/app/src/main/java/com/thinkframe/mobile/PrivateContext.kt`
+- `native/apple/Sources/PrivateContext.swift`
+
+## 4070e1d Connect reviewed text attachment previews and collection filing to Python chat, studios and durable teams
+
+- `apps/core-api/public_web_assets/import-document.js`
+- `apps/core-api/python_web.py`
+- `apps/core-api/web_ai.py`
+
+## 1aaa2d2 Isolate optional loopback browser TLS, scoped citation adapters, ORCID credentials and private media in Terraform
+
+- `infra/edge/local-browser.cfg`
+- `infra/terraform/local/README.md`
+- `infra/terraform/local/main.tf`
+- `infra/terraform/local/research.tf`
+- `infra/terraform/local/speech.tf`

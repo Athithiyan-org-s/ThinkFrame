@@ -109,3 +109,5 @@ acceptance is deferred until after Phase 21 implementation.
 Phases 12, 14, 16, 20 and 21 have additional [source evidence and rollout dependencies](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-35abaa8) for isolated recognition, workflow recovery, native controls and encrypted media archives. Acceptance status is unchanged.
 
 The [2026-12-14 continuation](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-9b7b6d4) records model ranking, specialist intake, recovery, Python workflow controls, mobile frame capture, capacity views and timer metrics. Phase and acceptance gates remain unchanged.
+
+See [private source protection and project integration](migration/INTEGRATION_IMPLEMENTATION.md#continuation-after-e13836a) for the latest Phase 06, 08, 10–12, 15–16, 18 and 20–21 additions. No automated checks or external providers were activated.

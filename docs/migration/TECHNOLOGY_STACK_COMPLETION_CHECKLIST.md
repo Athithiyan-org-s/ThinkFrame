@@ -467,3 +467,5 @@ S4-05 and S5-06/07 include mixed PDF page OCR and PostgreSQL recovery of pure no
 See [the latest integration record](INTEGRATION_IMPLEMENTATION.md#continuation-after-da74a5f) for CUDA UUID binding, partial PyTorch fine-tuning, consumer and worker deployment order, durable Rust grants, schedule receipts and mobile Knowledge import. No platform acceptance is recorded.
 
 S4-05, S5-06 and S5-07 include comparable Gemini evidence, explicit task joins and local sibling recovery. S7-02/03/04 include native video extraction, objective consent and capacity readers. S8-01/02/06 add optional private timer telemetry. See [source references and reader order](INTEGRATION_IMPLEMENTATION.md#continuation-after-9b7b6d4). Acceptance remains open.
+
+[Source after e13836a](INTEGRATION_IMPLEMENTATION.md#continuation-after-e13836a) covers private Gemini dispatch, scoped pgvector retrieval, Python media and project interfaces, DataCite grants, native selectors and local TLS. Two further SQL files are prepared through 20261214010000. External acceptance remains open.
