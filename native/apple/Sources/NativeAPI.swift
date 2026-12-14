@@ -3,7 +3,7 @@ import Security
 
 let previewExtensions = ["docx","odt","pdf","png","xlsx","pptx"]
 
-enum APIError: Error { case configuration, invalidResponse, denied, unavailable }
+enum APIError: Error { case configuration, invalidResponse, denied, unavailable, conflict }
 
 struct NativeSession: Codable {
     let access: String
@@ -383,6 +383,7 @@ actor NativeAPI {
         let (bytes, response) = try await http.bytes(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw APIError.invalidResponse }
         if status == 401 || status == 403 { throw APIError.denied }
+        if status == 409 { throw APIError.conflict }
         guard (200...299).contains(status) else { throw APIError.unavailable }
         var data = Data()
         for try await byte in bytes {
