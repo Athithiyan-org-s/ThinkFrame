@@ -96,7 +96,7 @@ locals {
     core = {
       network = "host"
       command = ["python", "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
-      env = merge(local.public_env, local.research_flags, local.delivery_flags, local.speech_flags, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
+      env = merge(local.public_env, local.neural_flags, local.research_flags, local.delivery_flags, local.speech_flags, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
         PYTHON_INVITATION_EMAIL_MODE = "preview"
         PYTHON_INVITATION_APP_URL = "http://127.0.0.1:8010"
         PYTHON_OFFLINE_EXECUTION_ENABLED      = "false"
@@ -108,7 +108,7 @@ locals {
         THINKFRAME_REDIS_CACHE_REVISION      = var.redis_cache_revision
         THINKFRAME_RUST_TOOLS_ENABLED        = tostring(var.enable_tools)
       })
-      mounts = local.core_mounts
+      mounts = concat(local.core_mounts,local.neural_registry)
       memory = 512
     }
     web = {
@@ -294,7 +294,7 @@ locals {
       memory = 64
     }
   } : {}
-  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.browser_service, local.browser_edge_service, local.speech_services)
+  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.browser_service, local.browser_edge_service, local.speech_services, local.neural_services)
 }
 
 resource "docker_image" "service" {
@@ -335,7 +335,7 @@ resource "docker_container" "service" {
   memory        = each.value.memory
   pids_limit    = 128
   entrypoint    = each.key == "speech-recognizer" ? ["python", "/app/speech.py"] : null
-  tmpfs         = each.key == "browser" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/app/apps/web/.next/cache" = "rw,nosuid,nodev,uid=65532,gid=65532,mode=0700,size=128m" } : each.key == "redis" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/data" = "rw,noexec,nosuid,size=16m" } : { "/tmp" = "rw,noexec,nosuid,size=16m" }
+  tmpfs         = each.key == "neural-generator" ? { "/tmp" = "rw,noexec,nosuid,nodev,size=64m" } : each.key == "browser" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/app/apps/web/.next/cache" = "rw,nosuid,nodev,uid=65532,gid=65532,mode=0700,size=128m" } : each.key == "redis" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/data" = "rw,noexec,nosuid,size=16m" } : { "/tmp" = "rw,noexec,nosuid,size=16m" }
   restart       = "no"
   start         = var.start_services
   must_run      = var.start_services
