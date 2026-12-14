@@ -571,3 +571,8 @@ Phases 06, 09, 13, 17 and 20, AAI-03/04/05/06/07/08 and S2/S5/S6/S7 now include 
 ### Private media operations
 
 Phases 12, 16, 17 and 20, AAI-06/07/08 and S2/S6/S7 include scoped offline processing, source receipts and retained visual answer search in five clients. [Source records and open work](INTEGRATION_IMPLEMENTATION.md#private-processing-checkpoint). No runtime acceptance recorded.
+
+
+## Registered loaded-context binding · 2026-12-14
+
+Source commits `70f394e65e859d59349e7ad1b50cdfd28a8c04db` and `419816f078cddd2efcd8638647b165eef3cbadac`. AAI-03/04/05/07/08/09. Runtime profiles and exact input reservations extend the existing 49000 registry. Forward migration 20261214055000_context_profile_binding.sql is prepared. Updated local_run_worker.py, specialist_worker.py, hybrid_routes.py and all five route previews, including Next.js, Python web, desktop, SwiftUI and Compose. No validation or activation performed. The original remote head did not contain migration 54000 or the documented composite-media code; the missing media source is not complete. Existing 4,096 platform ceiling remains.

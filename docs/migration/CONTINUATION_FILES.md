@@ -2049,3 +2049,8 @@ This checkpoint also preserves individual-child admission when a sibling pair do
 - `apps/core-api/local_token_stream.py` — same profile and reservation, authorization after waiting for capacity, pinned adaptive synthesis.
 - `services/model-training/serve.py` — loaded context metadata and non-generating input count endpoint.
 - `apps/core-api/local_agent.py` — model context-aware planning and evidence budgeting without trimming the original objective.
+
+
+## Registered loaded-context binding · 2026-12-14
+
+Source commits `70f394e65e859d59349e7ad1b50cdfd28a8c04db` and `419816f078cddd2efcd8638647b165eef3cbadac`. AAI-03/04/05/07/08/09. Runtime profiles and exact input reservations extend the existing 49000 registry. Forward migration 20261214055000_context_profile_binding.sql is prepared. Updated local_run_worker.py, specialist_worker.py, hybrid_routes.py and all five route previews, including Next.js, Python web, desktop, SwiftUI and Compose. No validation or activation performed. The original remote head did not contain migration 54000 or the documented composite-media code; the missing media source is not complete. Existing 4,096 platform ceiling remains.
