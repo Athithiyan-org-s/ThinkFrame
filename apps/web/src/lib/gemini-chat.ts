@@ -16,6 +16,7 @@ export const routePriority=z.enum(['bound','first','elapsed','tokens','completio
 export const geminiCommand = z.discriminatedUnion('operation', [
   z.object({...scope,operation:z.literal('hosted_capacity')}).strict(),
   z.object({ ...scope, operation: z.literal('objective_start'), allow_local_recovery:z.literal(true).optional(), id, task: z.string().min(1).max(2400),
+    aggregate_input_limit:z.number().int().min(1).max(3999996).optional(),aggregate_total_limit:z.number().int().min(2).max(4001280).optional(),
     max_output: z.number().int().min(1).max(512), consent: z.literal(true) }).strict(),
   z.object({ ...scope, operation: z.literal('objective_stop'), root_id: id }).strict(),
   z.object({ ...scope, operation: z.literal('objective_read'), root_id: id }).strict(),

@@ -25,6 +25,10 @@ struct GeminiView: View {
     @State private var retainedID = ""
     @State private var forgetObjective = false
     @State private var prompt = ""
+    @State private var inputCap = ""
+    @State private var totalCap = ""
+    private var capsEligible:Bool {source == nil && prompt.utf8.count<=2400}
+    private var validCaps:Bool {(inputCap.isEmpty && totalCap.isEmpty) || (capsEligible && (inputCap.isEmpty || Int(inputCap).map{(1...3999996).contains($0)} == true) && (totalCap.isEmpty || Int(totalCap).map{(2...4001280).contains($0)} == true))}
     @State private var consent = false
     @State private var thread: UUID?
     @State private var offset = 0
@@ -181,10 +185,18 @@ struct GeminiView: View {
                             .disabled(busy || pending != nil)
                             .onChange(of:recovery) { _, _ in consent = false }
                     }
+                    if capsEligible || !inputCap.isEmpty || !totalCap.isEmpty {
+                        TextField("Aggregate hosted input ceiling (optional)",text:$inputCap).keyboardType(.numberPad)
+                            .disabled(busy || pending != nil).onChange(of:inputCap){_,_ in consent=false}
+                        TextField("Aggregate hosted total ceiling (optional)",text:$totalCap).keyboardType(.numberPad)
+                            .disabled(busy || pending != nil).onChange(of:totalCap){_,_ in consent=false}
+                        Text("Blank uses the model-derived limit. Unsettled claims count in full; separate local recovery is not included.").font(.caption)
+                        if !capsEligible {Text("Clear the ceilings to submit a direct request or continuation.").font(.caption)}
+                    }
                     Toggle("Send this prompt to Google Gemini", isOn: $consent).disabled(busy || pending != nil)
                     Button(pending == nil ? "Submit Gemini prompt" : "Retry same request ID") {
                         Task { await submit() }
-                    }.disabled(busy || !consent || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
+                    }.disabled(busy || !consent || !validCaps || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || prompt.utf8.count > (source != nil && turnAction == "continue" ? 2000 : 4000))
                 }
             }
             if let view = objective, available {
@@ -458,7 +470,7 @@ struct GeminiView: View {
             history = try await api.geminiRuns(workspace: membership.id, thread:thread, offset:offset)
             available = true
             if let pending, history.contains(where: { $0.id == pending }) {
-                self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false; recovery = false
+                self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
             }
             notice = connection == nil ? "Connection status unavailable." : ""
         } catch { notice = "Gemini history unavailable. No automatic retry." }
@@ -542,8 +554,9 @@ struct GeminiView: View {
         let id = pending ?? UUID()
         pending = id
         do {
-            _ = try await api.submitGeminiRun(workspace: membership.id, id: id, prompt: prompt, consent: consent, source:source, action:turnAction, recovery:recovery)
-            pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false; recovery = false
+            _ = try await api.submitGeminiRun(workspace: membership.id, id: id, prompt: prompt, consent: consent, source:source, action:turnAction, recovery:recovery,
+                aggregateInput:Int(inputCap),aggregateTotal:Int(totalCap))
+            pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
             await reload()
         } catch { notice = "Outcome unavailable. Read the same request ID or explicitly retry that ID; do not create another run." }
     }
@@ -554,7 +567,7 @@ struct GeminiView: View {
         defer { busy = false }
         do {
             _ = try await api.readGeminiRun(workspace: membership.id, id: pending)
-            self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; consent = false; recovery = false
+            self.pending = nil; source = nil; thread = nil; offset = 0; prompt = ""; inputCap=""; totalCap=""; consent = false; recovery = false
             await reload()
         } catch { notice = "The request could not be confirmed. It may still exist." }
     }

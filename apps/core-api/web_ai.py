@@ -1773,6 +1773,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+='<p>Objectives up to 2,400 bytes may begin with a planning call. You approve each subsequent request individually.</p>'
             content+=action(request,path,hidden('id',str(uuid4()))+importer(workspace_id)+area('Prompt','prompt',4000)
                 +input_box('Maximum output tokens','max_output',256,kind='number',min_value=1,max_value=512)
+                +'<fieldset><legend>Optional aggregate hosted ceilings</legend><label>Input tokens<input type="number" name="aggregate_input_limit" min="1" max="3999996" step="1"></label><label>Input plus output tokens<input type="number" name="aggregate_total_limit" min="2" max="4001280" step="1"></label><p>Leave blank for the model-derived ceiling. New objectives only, not long direct prompts or local recovery.</p></fieldset>'
                 +confirm('Send this prompt to Google Gemini using my authorized connection'),'Submit Gemini prompt')
         items=[]
         for value in records:
@@ -1815,7 +1816,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if not gemini_chat_enabled():
             raise HTTPException(404,'Gemini chat disabled')
         values=await read_form(request,max_bytes=16384)
-        exact(values,'id','prompt','max_output','confirm')
+        caps = {key:integer(values[key],minimum,maximum) for key,minimum,maximum in (
+            ('aggregate_input_limit',1,3999996),('aggregate_total_limit',2,4001280)) if values.get(key)}
+        exact(values,'id','prompt','max_output','confirm',*(key for key in ('aggregate_input_limit','aggregate_total_limit') if key in values))
         if values['confirm']!='yes':
             invalid()
         session,row=await access(request,workspace_id)
@@ -1825,12 +1828,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         payload={'operation':'submit','workspace_id':workspace,'id':identifier,
             'prompt':text(values['prompt'],4000),'max_output':integer(values['max_output'],1,512),'consent':True}
         if len(payload['prompt'].encode())<=2400:
-            payload.update(operation='objective_start',task=payload.pop('prompt'))
+            payload.update(operation='objective_start',task=payload.pop('prompt'),**caps)
             view=record(await invoke(session,'POST','/v1/gemini/chats',payload))
             if (view.get('workspace_id'),view.get('actor_id'),view.get('root_id'),view.get('task')) != (
                     workspace,str(session.user_id),identifier,payload['task']):
                 bad_core()
         else:
+            if caps:
+                invalid()
             check_gemini_run(await invoke(session,'POST','/v1/gemini/chats',payload),workspace,session,identifier)
         return redirect(workspace_path(workspace,'gemini-chat/'+identifier))
 
@@ -2307,6 +2312,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if row['role']!='viewer':
             content+=action(request,path,hidden('id',str(uuid4()))+importer(workspace_id,'task')+area('Objective','task',2400)
                 +input_box('Final output tokens','max_output',256,kind='number',min_value=1,max_value=512)
+                +'<fieldset><legend>Optional aggregate hosted ceilings</legend><label>Input tokens<input type="number" name="aggregate_input_limit" min="1" max="3999996" step="1"></label><label>Input plus output tokens<input type="number" name="aggregate_total_limit" min="2" max="4001280" step="1"></label><p>Leave blank for the model-derived ceiling. New objectives only, not long direct prompts or local recovery.</p></fieldset>'
                 +confirm('Authorize the first Gemini request for this objective'),'Start objective')
         items=[]
         for raw in records:
@@ -2322,7 +2328,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if not gemini_chat_enabled():
             raise HTTPException(404,'Gemini agents disabled')
         values=await read_form(request,max_bytes=16384)
-        exact(values,'id','task','max_output','confirm')
+        caps = {key:integer(values[key],minimum,maximum) for key,minimum,maximum in (
+            ('aggregate_input_limit',1,3999996),('aggregate_total_limit',2,4001280)) if values.get(key)}
+        exact(values,'id','task','max_output','confirm',*(key for key in ('aggregate_input_limit','aggregate_total_limit') if key in values))
         if values['confirm']!='yes':
             invalid()
         session,row=await access(request,workspace_id)
@@ -2332,7 +2340,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         task=text(values['task'],2400)
         view=record(await invoke(session,'POST','/v1/gemini/chats',{'operation':'objective_start',
             'workspace_id':workspace,'id':identifier,'task':task,
-            'max_output':integer(values['max_output'],1,512),'consent':True}))
+            'max_output':integer(values['max_output'],1,512),'consent':True,**caps}))
         if (view.get('workspace_id'),view.get('actor_id'),view.get('root_id'),view.get('task')) != (
                 workspace,str(session.user_id),identifier,task):
             bad_core()

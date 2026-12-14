@@ -876,9 +876,11 @@ class NativeApi(context: Context) {
         }
     }
 
-    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue",recovery:Boolean=false): GeminiRun = withContext(Dispatchers.IO) {
+    suspend fun submitGeminiRun(workspace: String,id: String,prompt: String,consent: Boolean,source:String?=null,action:String="continue",recovery:Boolean=false,aggregateInput:Int?=null,aggregateTotal:Int?=null): GeminiRun = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(!recovery || (source==null && prompt.encodeToByteArray().size<=1200))
+            require((aggregateInput==null&&aggregateTotal==null)||(source==null&&prompt.encodeToByteArray().size<=2400&&
+                (aggregateInput==null||aggregateInput in 1..3999996)&&(aggregateTotal==null||aggregateTotal in 2..4001280)))
             require(consent && prompt.isNotBlank() && prompt.encodeToByteArray().size in 1..4000)
             if(source!=null) {
                 require(action in setOf("continue","edit","regenerate") && (action!="continue" || prompt.encodeToByteArray().size<=2000))
@@ -890,8 +892,12 @@ class NativeApi(context: Context) {
             if(prompt.encodeToByteArray().size<=2400){
                 val start=JSONObject().put("operation","objective_start").put("id",id).put("allow_local_recovery",recovery)
                     .put("task",prompt).put("max_output",256).put("consent",true)
+                aggregateInput?.let{start.put("aggregate_input_limit",it)}
+                aggregateTotal?.let{start.put("aggregate_total_limit",it)}
                 val view=decodeObjective(JSONObject(geminiRequest(workspace,start)),workspace,id)
-                require(view.task==prompt)
+                val manifest=JSONObject(view.steps.first().second.prompt)
+                require(view.task==prompt && (if(manifest.isNull("aggregate_input_limit"))null else manifest.getInt("aggregate_input_limit"))==aggregateInput &&
+                    (if(manifest.isNull("aggregate_total_limit"))null else manifest.getInt("aggregate_total_limit"))==aggregateTotal)
                 return@withLock view.steps.first().second
             }
             val body=JSONObject().put("operation","submit").put("id",UUID.fromString(id).toString())

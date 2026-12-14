@@ -963,8 +963,10 @@ actor NativeAPI {
             else { throw APIError.invalidResponse }
     }
 
-    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue", recovery: Bool = false) async throws -> GeminiRun {
+    func submitGeminiRun(workspace: UUID, id: UUID, prompt: String, consent: Bool, source: UUID? = nil, action: String = "continue", recovery: Bool = false, aggregateInput:Int?=nil,aggregateTotal:Int?=nil) async throws -> GeminiRun {
         guard !recovery || (source == nil && prompt.utf8.count <= 1200) else { throw APIError.configuration }
+        guard (aggregateInput == nil && aggregateTotal == nil) || (source == nil && prompt.utf8.count<=2400 &&
+            (aggregateInput.map{(1...3999996).contains($0)} ?? true) && (aggregateTotal.map{(2...4001280).contains($0)} ?? true)) else {throw APIError.configuration}
         guard consent, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               (1...4000).contains(prompt.utf8.count) else { throw APIError.configuration }
         if let source {
@@ -979,10 +981,15 @@ actor NativeAPI {
             return row
         }
         if prompt.utf8.count <= 2400 {
-            let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace,
-                values:["operation":"objective_start","allow_local_recovery":recovery,"id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]))
+            var values:[String:Any]=["operation":"objective_start","allow_local_recovery":recovery,"id":id.uuidString.lowercased(),"task":prompt,"max_output":256,"consent":true]
+            if let aggregateInput {values["aggregate_input_limit"]=aggregateInput}
+            if let aggregateTotal {values["aggregate_total_limit"]=aggregateTotal}
+            let view = try JSONDecoder().decode(GeminiObjective.self, from: await geminiRequest(workspace:workspace,values:values))
             try view.validate(workspace:workspace, root:id)
-            guard view.task == prompt, let row = view.steps.first?.run else { throw APIError.invalidResponse }
+            guard view.task == prompt, let row = view.steps.first?.run,
+                let manifest=try JSONSerialization.jsonObject(with:Data(row.prompt.utf8)) as? [String:Any],
+                (manifest["aggregate_input_limit"] as? Int) == aggregateInput,
+                (manifest["aggregate_total_limit"] as? Int) == aggregateTotal else { throw APIError.invalidResponse }
             return row
         }
         let row = try JSONDecoder().decode(GeminiRun.self, from: await geminiRequest(workspace: workspace,

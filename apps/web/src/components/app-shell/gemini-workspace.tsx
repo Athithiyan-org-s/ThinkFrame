@@ -82,6 +82,10 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
   const [editing, setEditing] = useState<string | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [maximum, setMaximum] = useState(256);
+  const [inputCap,setInputCap]=useState('');
+  const [totalCap,setTotalCap]=useState('');
+  const capEligible=!source&&!editing&&new TextEncoder().encode(prompt).length<=2400;
+  const validCaps=(!inputCap&&!totalCap)||(capEligible&&(!inputCap||/^[0-9]+$/.test(inputCap)&&Number(inputCap)>=1&&Number(inputCap)<=3999996)&&(!totalCap||/^[0-9]+$/.test(totalCap)&&Number(totalCap)>=2&&Number(totalCap)<=4001280));
   const [recover,setRecover]=useState(false);
   const [consent, setConsent] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -196,7 +200,7 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       } else if (input.operation === 'objective_start' || input.operation === 'objective_stop' || input.operation === 'objective_read' || input.operation === 'objective_advance' || input.operation === 'objective_siblings') {
         const view=objectiveView.parse(raw);
         setObjective(view);setRecovery(null);setRecoveryId(view.root_id);
-        if (input.operation === 'objective_start') { setRecover(false); setThread(null); setConsent(false); setPrompt(''); }
+        if (input.operation === 'objective_start') { setRecover(false); setInputCap('');setTotalCap('');setThread(null); setConsent(false); setPrompt(''); }
       } else if (input.operation === 'compare') {
         setComparison(geminiHistory.parse(raw));
       } else if (input.operation === 'cancel') {
@@ -258,11 +262,11 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
       {!compare && (
         <form onSubmit={(event) => {
           event.preventDefault();
-          if (!consent || !prompt.trim() || new TextEncoder().encode(prompt).length > (source ? 2000 : 4000)) return;
+          if (!consent || !validCaps || !prompt.trim() || new TextEncoder().encode(prompt).length > (source ? 2000 : 4000)) return;
           if (editing) void send({ operation:'edit', workspace_id:workspaceId, id:crypto.randomUUID(), source_id:editing, prompt, max_output:maximum, consent:true });
           else if (source) void send({ operation: 'continue', workspace_id: workspaceId, id: crypto.randomUUID(), source_id: source, prompt, max_output: maximum, consent: true });
           else if (new TextEncoder().encode(prompt).length <= 2400)
-            void send({ operation: 'objective_start', ...(recover ? {allow_local_recovery:true as const}:{}), workspace_id: workspaceId, id: crypto.randomUUID(), task: prompt, max_output: maximum, consent: true });
+            void send({ operation: 'objective_start', ...(recover ? {allow_local_recovery:true as const}:{}), ...(inputCap?{aggregate_input_limit:Number(inputCap)}:{}),...(totalCap?{aggregate_total_limit:Number(totalCap)}:{}), workspace_id: workspaceId, id: crypto.randomUUID(), task: prompt, max_output: maximum, consent: true });
           else void send({ operation: 'submit', workspace_id: workspaceId, id: crypto.randomUUID(), prompt, max_output: maximum, consent: true });
         }}>
           {editing && <p>Saving an edited message as a new turn. The original stays in this conversation.
@@ -299,13 +303,21 @@ export default function GeminiWorkspace({ workspaceId, compare, hybrid=false, lo
           </label>
           <p>Objectives up to 2,400 bytes may start with a direct answer, an assignment from an explicit task list or a planning request. Each additional Gemini request needs your confirmation. Longer messages and continuations use one direct request.</p>
           <label>Maximum output tokens<input type="number" required min={1} max={512} value={maximum} onChange={(event) => { setMaximum(Number(event.target.value)); setConsent(false); }} /></label>
+          {(capEligible||inputCap||totalCap)&&<fieldset><legend>Optional aggregate hosted token ceilings</legend>
+            <label>Input across all requests<input type="number" min={1} max={3999996} step={1} value={inputCap}
+              onChange={e=>{setInputCap(e.target.value);setConsent(false);}} disabled={busy}/></label>
+            <label>Input plus output across all requests<input type="number" min={2} max={4001280} step={1} value={totalCap}
+              onChange={e=>{setTotalCap(e.target.value);setConsent(false);}} disabled={busy}/></label>
+            <p>Blank uses the original model-derived ceiling. Each cap only narrows it. Unsettled claims count at their full reserved bound. Separate local recovery is not covered by these hosted limits.</p>
+            {!capEligible&&<p>Clear the ceilings to submit a direct request or continuation.</p>}
+          </fieldset>}
           {hybrid && localEvidence && !source && !editing && new TextEncoder().encode(prompt).length<=1200 &&
             <label><input type="checkbox" checked={recover} disabled={busy}
               onChange={e=>{setRecover(e.target.checked);setConsent(false);}}/>
               Save and run this objective locally once if Gemini evidence is unavailable before dispatch.
             </label>}
           <label><input type="checkbox" required checked={consent} onChange={(event) => setConsent(event.target.checked)} /> Send this message to Google Gemini using my authorized connection.</label>
-          <button className="button-primary" disabled={busy || !consent || !prompt.trim()}>Send message</button>
+          <button className="button-primary" disabled={busy || !consent || !validCaps || !prompt.trim()}>Send message</button>
         </form>
       )}
       {objective && <section aria-label="Objective activity" className="feedback">

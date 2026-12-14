@@ -91,6 +91,13 @@ export async function POST(request: Request) {
       if (view.root_id !== expected.toLowerCase() || view.workspace_id !== command.workspace_id.toLowerCase() ||
           view.actor_id !== user.id || (command.operation === 'objective_start' && command.task !== view.task))
         return error(502);
+      if(command.operation==='objective_start'){
+        const root=view.steps[0]?.run;
+        if(!root)return error(502);
+        const manifest=JSON.parse(root.prompt);
+        if(manifest.aggregate_input_limit!==command.aggregate_input_limit||
+           manifest.aggregate_total_limit!==command.aggregate_total_limit)return error(502);
+      }
       data = view;
     } else if (command.operation === 'context_preview') {
       const preview = geminiContextPreview.parse(raw);

@@ -37,6 +37,10 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
     var retainedID by remember(workspace.id){mutableStateOf("")}
     var forgetGroup by remember(workspace.id){mutableStateOf(false)}
     var prompt by remember(workspace.id) { mutableStateOf("") }
+    var inputCap by remember(workspace.id){mutableStateOf("")}
+    var totalCap by remember(workspace.id){mutableStateOf("")}
+    val capsEligible=source==null&&prompt.encodeToByteArray().size<=2400
+    val validCaps=(inputCap.isEmpty()&&totalCap.isEmpty())||(capsEligible&&(inputCap.isEmpty()||inputCap.toIntOrNull()?.let{it in 1..3999996}==true)&&(totalCap.isEmpty()||totalCap.toIntOrNull()?.let{it in 2..4001280}==true))
     var consent by remember(workspace.id) { mutableStateOf(false) }
     var pending by remember(workspace.id) { mutableStateOf<String?>(null) }
     var notice by remember(workspace.id) { mutableStateOf("") }
@@ -108,7 +112,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             catch(e:CancellationException){throw e}
             catch(_:Exception){notice="Connection unavailable."}
             history=api.geminiRuns(workspace.id,thread,offset); available=true
-            if(pending!=null && history.any { it.id==pending }) {pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false}
+            if(pending!=null && history.any { it.id==pending }) {pending=null;source=null;thread=null;offset=0;prompt="";inputCap="";totalCap="";consent=false;recovery=false}
             notice=if(connection==null)"Connection unavailable." else ""
         } catch(e:CancellationException){throw e}
         catch(_:Exception){notice="Gemini history unavailable. No automatic retry."}
@@ -227,7 +231,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     OutlinedButton({
                         scope.launch{
                             busy=true
-                            try{api.readGeminiRun(workspace.id,id);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false;reload()}
+                            try{api.readGeminiRun(workspace.id,id);pending=null;source=null;thread=null;offset=0;prompt="";inputCap="";totalCap="";consent=false;recovery=false;reload()}
                             catch(e:CancellationException){throw e}
                             catch(_:Exception){notice="Request could not be confirmed. It may still exist."}
                             finally{busy=false}
@@ -260,6 +264,12 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     Checkbox(recovery,{recovery=it;consent=false},enabled=!busy&&pending==null)
                     Text("Allow one saved run on the server’s local model if eligibility evidence fails before dispatch")
                 }
+                if(capsEligible||inputCap.isNotEmpty()||totalCap.isNotEmpty()){
+                    OutlinedTextField(inputCap,{inputCap=it;consent=false},label={Text("Aggregate hosted input ceiling (optional)")},enabled=!busy&&pending==null)
+                    OutlinedTextField(totalCap,{totalCap=it;consent=false},label={Text("Aggregate hosted total ceiling (optional)")},enabled=!busy&&pending==null)
+                    Text("Blank uses the model-derived limit. Unsettled claims count in full; separate local recovery is not included.")
+                    if(!capsEligible)Text("Clear the ceilings to submit a direct request or continuation.")
+                }
                 Row {
                     Checkbox(consent,{consent=it},enabled=!busy&&pending==null)
                     Text("Send this prompt to Google Gemini")
@@ -268,12 +278,12 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
                     scope.launch{
                         busy=true
                         val id=pending?:UUID.randomUUID().toString();pending=id
-                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action,recovery);pending=null;source=null;thread=null;offset=0;prompt="";consent=false;recovery=false;reload()}
+                        try{api.submitGeminiRun(workspace.id,id,prompt,consent,source,action,recovery,inputCap.toIntOrNull(),totalCap.toIntOrNull());pending=null;source=null;thread=null;offset=0;prompt="";inputCap="";totalCap="";consent=false;recovery=false;reload()}
                         catch(e:CancellationException){throw e}
                         catch(_:Exception){notice="Outcome unavailable. Read or retry the same request ID; do not create another."}
                         finally{busy=false}
                     }
-                },enabled=!busy&&consent&&prompt.isNotBlank()&&prompt.encodeToByteArray().size in 1..(if(source!=null&&action=="continue") 2000 else 4000)){
+                },enabled=!busy&&consent&&validCaps&&prompt.isNotBlank()&&prompt.encodeToByteArray().size in 1..(if(source!=null&&action=="continue") 2000 else 4000)){
                     Text(if(pending==null)"Submit Gemini prompt" else "Retry same request ID")
                 }
             }
