@@ -22,7 +22,8 @@ from pydantic import Field
 
 
 class LocalRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity","local_context_binding","reserve_local_prompt_tokens"}
+    _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity","local_context_binding",
+        "reserve_local_prompt_tokens","dispatch_local_prompt_tokens","settle_local_prompt_tokens","mark_local_prompt_uncertain"}
 
 
 class LocalWorkerStore(WorkerStore):
@@ -126,6 +127,7 @@ def make_handler(rpc,store,worker_id):
             bound_runtime=BoundLocalInference(runtime,saved,reauthorize=authorize,profile=profile)
             reserved_input_tokens=0
             reserved_output_tokens=0
+            prompt_reservations={}
 
             async def reserve_prompt(node, prompt, measurement):
                 nonlocal reserved_input_tokens,reserved_output_tokens
@@ -145,8 +147,42 @@ def make_handler(rpc,store,worker_id):
                         or reply.get("profile")!=measurement.profile.model_dump(mode="json")
                         or reply.get("root_id")!=manifest.get("root")):
                     raise JobOutcomeUnknown
-                reserved_input_tokens+=measurement.input_tokens
-                reserved_output_tokens+=measurement.output_reserved
+                existing=prompt_reservations.get(node)
+                if existing is not None and existing!=measurement.prompt_digest:
+                    raise JobFailure("LOCAL_PROMPT_RESERVATION_CONFLICT")
+                if existing is None:
+                    prompt_reservations[node]=measurement.prompt_digest
+                    reserved_input_tokens+=measurement.input_tokens
+                    reserved_output_tokens+=measurement.output_reserved
+
+            async def dispatch_prompt(node,prompt,measurement):
+                reply=json.loads(await rpc("dispatch_local_prompt_tokens",{
+                    **binding,"p_node":node,"p_prompt_digest":measurement.prompt_digest,
+                    "p_route":measurement.route.model_dump(mode="json"),
+                    "p_profile":measurement.profile.model_dump(mode="json"),
+                }))
+                if reply!={"authorized":True,"prompt_digest":measurement.prompt_digest}:
+                    raise JobOutcomeUnknown
+
+            async def settle_prompt(node,prompt,measurement,result):
+                reply=json.loads(await rpc("settle_local_prompt_tokens",{
+                    **binding,"p_node":node,"p_prompt_digest":measurement.prompt_digest,
+                    "p_input_tokens":measurement.input_tokens,
+                    "p_actual_output_tokens":result.completion_tokens,
+                    "p_route":measurement.route.model_dump(mode="json"),
+                    "p_profile":measurement.profile.model_dump(mode="json"),
+                }))
+                if (not isinstance(reply,dict) or reply.get("state")!="settled"
+                        or reply.get("prompt_digest")!=measurement.prompt_digest
+                        or reply.get("actual_output_tokens")!=result.completion_tokens):
+                    raise JobOutcomeUnknown
+
+            async def uncertain_prompt(node,measurement):
+                reply=json.loads(await rpc("mark_local_prompt_uncertain",{
+                    **binding,"p_node":node,"p_prompt_digest":measurement.prompt_digest,
+                }))
+                if reply!={"state":"uncertain","prompt_digest":measurement.prompt_digest}:
+                    raise JobOutcomeUnknown
 
             grant = context.grant
             explicit = context.explicit_plan
@@ -343,9 +379,12 @@ def make_handler(rpc,store,worker_id):
             ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
                 bound_tool_for=tool_for if grant else None, delegate=delegate if distributed() else None,
                 reserve_prompt=reserve_prompt if saved.mode=="registered" else None,
+                dispatch_prompt=dispatch_prompt if saved.mode=="registered" else None,
+                settle_prompt=settle_prompt if saved.mode=="registered" else None,
+                uncertain_prompt=uncertain_prompt if saved.mode=="registered" else None,
                 explicit_plan=explicit, execute_tool_node=execute_node if explicit else None)
             if (saved.mode=="registered"
-                    and (result.total_prompt_tokens!=reserved_input_tokens
+                    and (result.total_prompt_tokens>reserved_input_tokens
                          or result.total_completion_tokens>reserved_output_tokens)):
                 raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
         except WorkerUnavailable:
