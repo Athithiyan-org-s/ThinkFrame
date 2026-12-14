@@ -18,7 +18,7 @@ from provider_routing import RouteCandidate, RouteTarget
 from provider_runtime import RuntimeErrorCode
 
 class GeminiChatRPC(WorkerRPC):
-    _names=WorkerRPC._names | {"worker_provider_readiness","hosted_listener_poll","route_still_current","read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats"}
+    _names=WorkerRPC._names | {"worker_provider_readiness","hosted_listener_poll","route_still_current","read_gemini_chat_context","hold_timed_gemini","purge_expired_gemini_chats","record_gemini_token_count_evidence"}
 
 class HostedStore(WorkerStore):
     next_poll=0.0
@@ -110,6 +110,17 @@ def make_handler(rpc,store,worker_id):
                 raise RuntimeErrorCode("CONTEXT_REVOKED") from None
             if not marked:
                 raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
+        async def record_token_count(evidence):
+            try:
+                status=json.loads(await rpc("record_gemini_token_count_evidence",{
+                    **binding,"p_evidence":evidence}))
+            except Exception:
+                raise RuntimeErrorCode("TOKEN_EVIDENCE_OUTCOME_UNKNOWN") from None
+            if (not isinstance(status,dict) or status.get("state") not in ("recorded","already_recorded")
+                    or not isinstance(status.get("evidence_digest"),str)
+                    or not re.fullmatch(r"[a-f0-9]{64}",status["evidence_digest"])):
+                raise RuntimeErrorCode("TOKEN_EVIDENCE_OUTCOME_UNKNOWN")
+
         async def hold(answer,reason,usage,first_ms,stream_ms):
             nonlocal committed, hold_attempted
             hold_attempted=True
@@ -122,7 +133,8 @@ def make_handler(rpc,store,worker_id):
             committed=True
         try:
             result=await dispatch(request,candidate,{context.health.scope:context.health},
-                before_dispatch=before_dispatch,hold_answer=hold)
+                before_dispatch=before_dispatch,record_token_count=record_token_count,
+                hold_answer=hold)
         except RuntimeErrorCode as error:
             if committed:
                 raise JobCommitted() from None
