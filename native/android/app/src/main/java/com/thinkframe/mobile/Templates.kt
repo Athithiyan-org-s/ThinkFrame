@@ -165,6 +165,7 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
             dismissButton={TextButton({confirmation=null}){Text("Cancel")}})
     }
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        item{Installations(api,workspace,kind)}
         item{
             Row{
                 TextButton({request("browse")},enabled=!busy){Text("My versions")}

@@ -79,6 +79,7 @@ private struct TemplateLibrary: View {
             Section("Workspace") {
                 Button("My saved versions"){ fetch("browse") }
                 Button("Marketplace"){ fetch("market") }
+                NavigationLink("Search and manage installs"){Installations(api:api,workspace:workspace,kind:kind)}
                 if busy { ProgressView() }
                 if !message.isEmpty { Text(message).textSelection(.enabled) }
             }
