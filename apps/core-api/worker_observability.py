@@ -13,6 +13,12 @@ OUTCOMES = frozenset({"LOST", "SUCCEEDED", "FAILED", "QUEUED", "CANCELLED",
     "RECONCILIATION_REQUIRED", "COMMITTED", "OUTCOME_UNKNOWN", "lease_lost", "interrupted"})
 
 
+QUEUE_KEYS=frozenset({"ready","delayed","oldest_seconds","leased","expired","reconciliation","cancelling"})
+DEVICE_KEYS=frozenset({"cpu_leases","gpu_leases","gpu_devices_in_use","gpu_routes","cpu_routes"})
+EXTRA_KEYS={"local_chat":DEVICE_KEYS|{"specialist_waiting","specialist_running"},"neural_media":DEVICE_KEYS,
+            "gemini_chat":{"provider_claims","provider_ambiguous"}}
+
+
 class WorkerMetrics:
     def __init__(self, kinds):
         self.kinds = tuple(sorted(kinds))
@@ -22,6 +28,25 @@ class WorkerMetrics:
         self.active = 0
         self.started = monotonic()
         self.last_poll = None
+        self.gauges=None
+        self.sampled=None
+
+    async def observe(self,load):
+        kind=self.kinds[0]
+        expected=QUEUE_KEYS|EXTRA_KEYS.get(kind,set())
+        while True:
+            try:
+                async with asyncio.timeout(3):
+                    values=await load(kind)
+                if not isinstance(values,dict) or set(values)!=expected or any(
+                        type(v) is not int or not 0<=v<=2**53-1 for v in values.values()):
+                    raise ValueError("Invalid pressure observation")
+                self.gauges=values
+                self.sampled=monotonic()
+            except Exception:
+                # A failed read cannot block the worker or report a false zero.
+                self.gauges=None
+            await asyncio.sleep(15)
 
     def poll(self, status):
         if status in {"idle", "claimed", "unavailable"}:
@@ -56,6 +81,14 @@ class WorkerMetrics:
                 labels = f'kind="{kind}",outcome="{outcome}"'
                 lines += [f"thinkframe_worker_attempts_total{{{labels}}} {self.attempts[key]}",
                           f"thinkframe_worker_attempt_seconds_total{{{labels}}} {self.elapsed[key]:.6f}"]
+        if self.kinds and self.kinds[0] in PORTS:
+            current=self.gauges is not None and self.sampled is not None and now-self.sampled<=45
+            lines.extend(["# TYPE thinkframe_worker_ledger_available gauge",
+                          f"thinkframe_worker_ledger_available {int(current)}"])
+            if current:
+                for key,value in sorted(self.gauges.items()):
+                    lines.extend([f"# TYPE thinkframe_worker_ledger_{key} gauge",
+                                  f"thinkframe_worker_ledger_{key} {value}"])
         return ("\n".join(lines) + "\n").encode("ascii")
 
 
@@ -69,7 +102,7 @@ def token(path):
 
 
 @asynccontextmanager
-async def metrics_listener(metrics):
+async def metrics_listener(metrics,load=None):
     if os.getenv("THINKFRAME_WORKER_METRICS_ENABLED") != "true":
         yield
         return
@@ -115,11 +148,12 @@ async def metrics_listener(metrics):
                 await asyncio.wait_for(writer.wait_closed(), timeout=1)
 
     server = await asyncio.start_server(request, "127.0.0.1", PORTS[metrics.kinds[0]], limit=8192, backlog=8)
+    sample=asyncio.create_task(metrics.observe(load)) if load else None
     try:
         async with server:
             yield
     finally:
-        pending = tuple(active)
+        pending = tuple(active)+((sample,) if sample else ())
         for task in pending:
             task.cancel()
         if pending:

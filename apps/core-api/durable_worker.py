@@ -66,7 +66,7 @@ class DurableJob(BaseModel):
 
 class WorkerRPC:
     """Fixed service-only Data API calls. Client is configured by trusted deployment code."""
-    _names = frozenset({"enqueue_durable_job", "claim_durable_job", "heartbeat_durable_job",
+    _names = frozenset({"worker_pressure","enqueue_durable_job", "claim_durable_job", "heartbeat_durable_job",
                         "mark_durable_job_effect", "finish_durable_job", "reap_durable_jobs", "read_durable_job"})
 
     def __init__(self, client: httpx.AsyncClient):
@@ -112,6 +112,9 @@ class WorkerStore:
         if not isinstance(value, str) or value not in allowed:
             raise WorkerUnavailable("Invalid worker status")
         return value
+
+    async def pressure(self,kind):
+        return json.loads(await self._rpc("worker_pressure",{"p_kind":kind}))
 
     async def claim(self, worker: UUID, lease_seconds: int, kinds: tuple[JobKind, ...]) -> DurableJob | None:
         job = await self._job("claim_durable_job", {"p_worker": str(worker), "p_lease_seconds": lease_seconds,
@@ -249,7 +252,7 @@ class DurableWorker:
         if not 0.1 <= poll_seconds <= 5:
             raise ValueError("Invalid polling bound")
         from redis_coordination import wait_for_job
-        async with metrics_listener(self.metrics):
+        async with metrics_listener(self.metrics,self.store.pressure):
             while not stop.is_set():
                 try:
                     worked = await self.run_once()

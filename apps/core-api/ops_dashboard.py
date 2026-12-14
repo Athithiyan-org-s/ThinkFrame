@@ -64,7 +64,9 @@ def aggregate(name, values):
         return {**markers,"requests": total(values, count_metric),
                 "errors": total(values,count_metric,STATUS,{"5xx"}),
                 "duration":total(values,time_metric)/(1 if name=="core" else 1000)}
-    return {"attempts":total(values,"thinkframe_worker_attempts_total"),
+    gauges={metric.removeprefix("thinkframe_worker_ledger_"):int(number)
+            for (metric,label),number in values.items() if not label and metric.startswith("thinkframe_worker_ledger_")}
+    return {"ledger":gauges,"attempts":total(values,"thinkframe_worker_attempts_total"),
             "attention":total(values,"thinkframe_worker_attempts_total",OUTCOME,
                 {"FAILED","RECONCILIATION_REQUIRED","OUTCOME_UNKNOWN","LOST","lease_lost","interrupted"}),
             "poll_errors":total(values,"thinkframe_worker_polls_total",OUTCOME,{"unavailable"}),
@@ -106,6 +108,29 @@ def timer_rows(current):
             alerts.append("clock unavailable")
         state="Running" if current.get(prefix+"running") else ("Attention" if alerts else "Completed")
         yield (job+" timer",state,when,", ".join(alerts))
+
+
+def ledger_rows(name,current):
+    gauges=current.get("ledger",{})
+    if gauges.get("available")!=1:
+        yield (name+" queue","Unavailable","No fresh ledger sample","Check worker RPC and migration 53000")
+        return
+    alerts=[]
+    if gauges.get("expired"):
+        alerts.append("Expired work awaits recovery")
+    if gauges.get("oldest_seconds",0)>=60:
+        alerts.append("Ready jobs waiting at least one minute")
+    if gauges.get("reconciliation") or gauges.get("provider_ambiguous"):
+        alerts.append("Review uncertain outcomes before any further dispatch")
+    groups=(("queue",("ready","delayed","leased","oldest_seconds","expired","cancelling","reconciliation")),
+            ("devices",("cpu_routes","gpu_routes","cpu_leases","gpu_leases","gpu_devices_in_use")),
+            ("specialists",("specialist_waiting","specialist_running")),
+            ("provider",("provider_claims","provider_ambiguous")))
+    for title,keys in groups:
+        items=[key.replace("_"," ")+" "+str(gauges[key]) for key in keys if key in gauges]
+        if items:
+            warnings=alerts if title=="queue" else []
+            yield (name+" "+title,"Attention" if warnings else "Current",", ".join(items),", ".join(warnings))
 
 
 def describe(name, current, prior):
@@ -184,6 +209,8 @@ async def dashboard(request: Request):
                 view.append((name,*describe(name,current,app.state.previous.get(name))))
                 if name=="core" and current is not None:
                     view.extend(timer_rows(current))
+                elif name!="gateway" and current is not None:
+                    view.extend(ledger_rows(name,current))
             app.state.previous={n:r for n,r in zip(app.state.names,results) if r is not None}
             app.state.view=view
             app.state.sampled=monotonic()
@@ -197,6 +224,6 @@ a{color:#174ea6}p{line-height:1.5}div{overflow-x:auto}</style>
 <main><h1>ThinkFrame operations</h1><p>Authenticated local metrics only. Ready means the exporter responded,
 not that inference, database writes, or external services are verified.</p>
 <p><a href="/">Refresh snapshot</a> (minimum interval: 5 seconds)</p>
-<div><table><thead><tr><th>Service</th><th>Exporter</th><th>Since last sample</th><th>Alerts</th></tr></thead><tbody>"""
+<div><table><thead><tr><th>Service</th><th>Exporter</th><th>Current gauges and interval changes</th><th>Alerts</th></tr></thead><tbody>"""
         +rows+"""</tbody></table></div><p>Thresholds: 5% server errors or 2-second mean latency over at least 10 requests;
-worker attempt and poll failures; idle polling stalled after 30 seconds. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p></main></html>""",headers=headers)
+worker attempt and poll failures; idle polling stalled after 30 seconds. Device figures describe registered routes and active leases. Hardware utilization is not measured. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p></main></html>""",headers=headers)
