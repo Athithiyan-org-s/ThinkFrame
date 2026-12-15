@@ -17,14 +17,15 @@ export async function orcid(command: {
   state?: string;
   code?: string;
   cursor?: string;
-}) {
-  if (process.env.THINKFRAME_ORCID_ENABLED !== 'true') throw Error();
+}, expectedActor?: string) {
+  if (process.env.THINKFRAME_ORCID_ENABLED !== 'true' && !['status', 'disconnect'].includes(command.operation)) throw Error();
   const client = await createSupabaseServerClient();
   const {
     data: { user },
     error,
   } = await client.auth.getUser();
   if (error || !user?.email_confirmed_at) throw Error();
+  if (expectedActor !== undefined && expectedActor !== user.id) throw Error();
   const {
     data: { session },
     error: sessionError,

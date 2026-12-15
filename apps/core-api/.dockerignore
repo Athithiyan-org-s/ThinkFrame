@@ -158,3 +158,6 @@
 !video_interval_media.py
 !video_interval_worker.py
 !capability_policy.py
+!connector_registry.py
+!connector_contracts.py
+!web_connectors.py

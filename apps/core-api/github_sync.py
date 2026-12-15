@@ -5,28 +5,33 @@ import os
 import logging
 from uuid import UUID
 
-import asyncpg
 import httpx
 
-from github_profile import options, read_profile
+from github_profile import GitHubReadError, options, profile_connection, read_profile
 
 
 async def sync_one(http):
-    db = await asyncpg.connect(**options(consumer=True))
+    db = await profile_connection(options(consumer=True))
     try:
         job = await db.fetchval("select private.claim_github_profile()")
         if not job:
             return False
         data = json.loads(job)
         payload = None
+        outcome = "unknown_failure"
         try:
             profile = await read_profile(http, data["token"])
             if profile.id == data["id"]:
                 payload = profile.model_dump_json()
+                outcome = "success"
+            else:
+                outcome = "credential_rejected"
+        except GitHubReadError as error:
+            outcome = error.outcome
         except (ValueError, TypeError, KeyError, httpx.HTTPError):
             pass
-        await db.fetchval("select private.finish_github_profile($1,$2,$3)",
-                          UUID(data["lease"]), data["revision"], payload)
+        await db.fetchval("select private.finish_github_profile($1,$2,$3,$4,$5)",
+                          UUID(data["lease"]), data["revision"], data["credential_revision"], payload, outcome)
         return True
     finally:
         await db.close(timeout=1)

@@ -54,7 +54,7 @@ struct GeminiView: View {
                 if let connection {
                     Text(connection.state.replacingOccurrences(of: "_", with: " "))
                     Text(connection.model_id ?? "No model")
-                    if membership.role == "owner" {
+                    if membership.role != "viewer" {
                         SecureField("Gemini API key", text: $key)
                             .textContentType(.password).textInputAutocapitalization(.never)
                             .autocorrectionDisabled().disabled(busy)

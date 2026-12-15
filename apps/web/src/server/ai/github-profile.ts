@@ -1,58 +1,26 @@
 import 'server-only';
-import { z } from 'zod';
+import { githubConnection } from '@/lib/connectors';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 import { privateCoreOrigin } from '@/server/python-core';
 import { boundedText } from '@/server/ai/python-offline';
-
-const status = z
-  .object({
-    snapshot: z
-      .string()
-      .regex(/^[0-9a-f]{64}$/)
-      .nullish(),
-    repositories: z
-      .array(
-        z
-          .object({
-            name: z.string().regex(/^[A-Za-z0-9._-]{1,100}$/),
-            language: z.string().max(80).nullable(),
-            open_items: z.number().int().nonnegative(),
-            stars: z.number().int().nonnegative(),
-            archived: z.boolean(),
-            updated_at: z.string().datetime(),
-          })
-          .strict(),
-      )
-      .max(5)
-      .nullish(),
-    auto_sync: z.boolean(),
-    failures: z.number().int().min(0).max(3),
-    workspace_id: z.string().uuid(),
-    revision: z.number().int().nonnegative(),
-    login: z
-      .string()
-      .regex(/^[a-zA-Z0-9-]{1,39}$/)
-      .nullable(),
-    public_repos: z.number().int().nonnegative().nullable(),
-    synced_at: z.string().nullable(),
-    authorize_url: z.string().max(2048).nullable(),
-  })
-  .strict();
 
 export async function githubProfile(command: {
   workspace_id: string;
   operation: string;
   revision?: number | undefined;
+  credential_revision?: number | undefined;
+  consent?: boolean;
   state?: string;
   code?: string;
-}) {
-  if (process.env.THINKFRAME_GITHUB_PROFILE_ENABLED !== 'true') throw Error();
+}, expectedActor?: string) {
+  if (process.env.THINKFRAME_GITHUB_PROFILE_ENABLED !== 'true' && !['status', 'disconnect', 'disable_sync'].includes(command.operation)) throw Error();
   const client = await createSupabaseServerClient();
   const {
     data: { user },
     error,
   } = await client.auth.getUser();
   if (error || !user?.email_confirmed_at) throw Error();
+  if (expectedActor !== undefined && expectedActor !== user.id) throw Error();
   const {
     data: { session },
     error: sessionError,
@@ -79,10 +47,11 @@ export async function githubProfile(command: {
     await response.body?.cancel();
     throw Error();
   }
-  const data = status.parse(JSON.parse(await boundedText(response, 8192)));
+  const data = githubConnection.parse(JSON.parse(await boundedText(response, 8192)));
   if (
     data.workspace_id !== command.workspace_id.toLowerCase() ||
-    (command.operation === 'start') !== Boolean(data.authorize_url) ||
+    data.actor_id !== user.id ||
+    (['start', 'reauthorize'].includes(command.operation)) !== Boolean(data.authorize_url) ||
     (command.operation === 'repositories') !== Boolean(data.snapshot) ||
     (command.operation === 'repositories') !== Array.isArray(data.repositories)
   )

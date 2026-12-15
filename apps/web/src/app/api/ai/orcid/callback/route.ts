@@ -25,12 +25,13 @@ export async function GET(request: NextRequest) {
       params.getAll('state').length !== 1
     )
       throw Error();
-    await orcid({
+    const connection = await orcid({
       operation: 'callback',
       workspace_id: binding[0],
       state,
       code,
     });
+    destination.searchParams.set('workspace_id', connection.workspace_id);
   } catch {
     destination.searchParams.set('orcid', 'unconfirmed');
   }

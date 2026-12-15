@@ -195,7 +195,7 @@ fun GeminiPanel(api: NativeApi, workspace: Workspace, foreground:Boolean,onBack:
             RunNotificationControl(runAlerts){runAlerts=it}
             connection?.let { c->
                 Text(c.state.replace('_',' ')+" · "+(c.model?:"No model"))
-                if(workspace.role=="owner"){
+                if(workspace.role!="viewer"){
                     OutlinedTextField(key,{key=it},label={Text("Gemini API key")},visualTransformation=PasswordVisualTransformation(),
                         modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=!busy)
                     Button({

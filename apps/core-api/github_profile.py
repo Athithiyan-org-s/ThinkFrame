@@ -13,7 +13,7 @@ from uuid import UUID
 import asyncpg
 from fastapi import HTTPException, Request
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from typing import Literal
 
 from knowledge_context import authorize_workspace
@@ -24,10 +24,21 @@ from worker_secret import worker_secret
 class Action(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     workspace_id: UUID
-    operation: Literal["status", "start", "callback", "sync", "repositories", "disconnect", "enable_sync", "disable_sync"]
+    operation: Literal["status", "start", "reauthorize", "callback", "sync", "repositories", "disconnect", "enable_sync", "disable_sync"]
     revision: int | None = Field(default=None, ge=0, le=2147483646)
+    credential_revision: int | None = Field(default=None, ge=0, le=2147483646)
+    consent: bool = False
     state: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{43}$", repr=False)
     code: SecretStr | None = Field(default=None, max_length=256)
+
+    @model_validator(mode="after")
+    def rotation_consent(self):
+        if self.operation == "reauthorize":
+            if not self.consent or self.revision is None or self.credential_revision is None or self.state is not None or self.code is not None:
+                raise ValueError("Review the exact GitHub credential before reauthorization")
+        elif self.credential_revision is not None or self.consent:
+            raise ValueError("Credential rotation fields require reauthorization")
+        return self
 
 
 class Repository(BaseModel):
@@ -45,6 +56,7 @@ class Status(BaseModel):
     repositories: list[Repository] | None = Field(default=None, max_length=5)
     model_config = ConfigDict(extra="forbid")
     workspace_id: UUID
+    actor_id: UUID
     revision: int
     login: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9-]{1,39}$")
     public_repos: int | None = Field(default=None, ge=0)
@@ -52,6 +64,12 @@ class Status(BaseModel):
     authorize_url: str | None = None
     auto_sync: bool = False
     failures: int = Field(default=0, ge=0, le=3)
+    credential_revision: int = Field(default=0, ge=0, le=2147483647)
+    credential_state: Literal["disconnected", "present", "rejected"] = "disconnected"
+    health_observed_at: str | None = None
+    last_success_at: str | None = None
+    last_outcome: Literal["success", "credential_rejected", "rate_limited", "provider_unavailable", "invalid_response", "unknown_failure"] | None = None
+    rotation_pending: bool = False
 
 
 class Profile(BaseModel):
@@ -96,9 +114,35 @@ def b64(value):
 
 async def read_profile(http, token):
     if not re.fullmatch(r"gho_[a-zA-Z0-9]{20,240}", token):
-        raise ValueError()
-    return Profile.model_validate(await exchange(http, "GET", "https://api.github.com/user",
-        headers={"Authorization": "Bearer " + token}))
+        raise GitHubReadError("invalid_response")
+    try:
+        async with http.stream("GET", "https://api.github.com/user", headers={"Authorization": "Bearer " + token}) as response:
+            if response.status_code != 200:
+                outcome = "credential_rejected" if response.status_code == 401 else (
+                    "rate_limited" if response.status_code == 429 or response.status_code == 403
+                    and response.headers.get("x-ratelimit-remaining") == "0" else "provider_unavailable"
+                )
+                raise GitHubReadError(outcome)
+            raw = bytearray()
+            async for part in response.aiter_bytes():
+                if len(raw) + len(part) > 65536:
+                    raise GitHubReadError("invalid_response")
+                raw.extend(part)
+        return Profile.model_validate_json(bytes(raw))
+    except GitHubReadError:
+        raise
+    except (ValueError, TypeError, KeyError):
+        raise GitHubReadError("invalid_response") from None
+    except httpx.HTTPError:
+        raise GitHubReadError("provider_unavailable") from None
+
+
+class GitHubReadError(ValueError):
+    """A bounded outcome code; never retain a provider body or credential."""
+
+    def __init__(self, outcome):
+        self.outcome = outcome
+        super().__init__(outcome)
 
 
 async def manage(body, actor, db):
@@ -110,7 +154,7 @@ async def manage(body, actor, db):
         return json.loads(value)
 
     def status(data, url=None):
-        return Status(workspace_id=body.workspace_id, authorize_url=url, **data)
+        return Status(workspace_id=body.workspace_id, actor_id=actor, authorize_url=url, **data)
 
     if body.operation in ("status", "disconnect"):
         return status(await call(body.operation, body.revision))
@@ -140,20 +184,43 @@ async def manage(body, actor, db):
                    [row.model_dump() for row in records]]
         digest = sha256(json.dumps(binding, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         return after.model_copy(update={"repositories": records, "snapshot": digest})
+    if body.operation == "sync":
+        credential = await call("credential", body.revision)
+        if (not isinstance(credential, dict) or type(credential.get("credential_revision")) is not int
+                or type(credential.get("github_id")) is not int or not isinstance(credential.get("token"), str)):
+            raise ValueError("Current credential unavailable")
+        async with httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False,
+                                     headers={"Accept": "application/json", "User-Agent": "ThinkFrame"}) as http:
+            try:
+                profile = await read_profile(http, credential["token"])
+                if profile.id != credential["github_id"]:
+                    raise GitHubReadError("credential_rejected")
+            except GitHubReadError as error:
+                try:
+                    await call("failure", body.revision, profile={
+                        "outcome": error.outcome, "credential_revision": credential["credential_revision"],
+                    })
+                except Exception:
+                    # A newer credential/membership wins. The failed read never
+                    # causes a second dispatch or overwrites newer health.
+                    pass
+                raise
+        return status(await call("sync", body.revision, profile=profile.model_dump()))
     client_id = os.environ["THINKFRAME_GITHUB_CLIENT_ID"]
     secret = worker_secret("THINKFRAME_GITHUB_CLIENT_SECRET")
     callback = os.environ["THINKFRAME_GITHUB_CALLBACK"]
     if (not re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]{1,5})?/api/ai/github/callback", callback)
             or len(secret) < 20 or not re.fullmatch("[a-zA-Z0-9_-]{6,80}", client_id)):
         raise ValueError()
-    state = secrets.token_urlsafe(32) if body.operation == "start" else body.state
-    if body.operation in ("start", "callback"):
+    state = secrets.token_urlsafe(32) if body.operation in ("start", "reauthorize") else body.state
+    if body.operation in ("start", "reauthorize", "callback"):
         if not state:
             raise ValueError()
         digest = sha256(state.encode()).hexdigest()
         verifier = b64(hmac.digest(secret.encode(), f"{actor}:{body.workspace_id}:{state}".encode(), "sha256"))
-        if body.operation == "start":
-            data = await call("start", body.revision, state=digest)
+        if body.operation in ("start", "reauthorize"):
+            rotation = {"consent": body.consent, "credential_revision": body.credential_revision} if body.operation == "reauthorize" else None
+            data = await call(body.operation, body.revision, state=digest, profile=rotation)
             url = "https://github.com/login/oauth/authorize?" + urlencode({
                 "client_id": client_id, "redirect_uri": callback, "state": state, "scope": "",
                 "code_challenge": b64(sha256(verifier.encode()).digest()), "code_challenge_method": "S256",
@@ -172,10 +239,6 @@ async def manage(body, actor, db):
                 raise ValueError()
             token = grant["access_token"]
             action = "connect"
-        elif body.operation == "sync":
-            version = body.revision
-            token = (await call("credential", version))["token"]
-            action = "sync"
         else:
             raise ValueError()
         profile = await read_profile(http, token)
@@ -221,8 +284,6 @@ async def read_granted_snapshot(workspace, actor, grant):
 def install_github(app, credentials, authenticated_user, client):
     @app.post("/v1/github-profile", response_model=Status)
     async def github(request: Request, authorization: Bearer):
-        if os.getenv("THINKFRAME_GITHUB_PROFILE_ENABLED") != "true":
-            raise HTTPException(404, "Unavailable")
         origin, headers = credentials(authorization)
         try:
             async with asyncio.timeout(18), client(origin) as upstream:
@@ -232,6 +293,9 @@ def install_github(app, credentials, authenticated_user, client):
                         raise HTTPException(413, "Invalid input")
                     data.extend(chunk)
                 body = Action.model_validate_json(bytes(data))
+                if (body.operation not in ("status", "disconnect", "disable_sync")
+                        and os.getenv("THINKFRAME_GITHUB_PROFILE_ENABLED") != "true"):
+                    raise HTTPException(404, "Unavailable")
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
                 db = await profile_connection()

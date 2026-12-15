@@ -257,7 +257,8 @@ def _timestamp(value):
 
 async def manage(user: UUID, workspace: UUID, action: str,
                  revision: int | None = None, key: SecretStr | None = None) -> GeminiConnectionStatus:
-    require_enabled()
+    if action not in ("get", "disconnect"):
+        require_enabled()
     if action == "verify":
         if revision is None or key is not None:
             raise HTTPException(400, "INVALID_CONNECTION_REQUEST")

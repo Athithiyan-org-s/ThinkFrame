@@ -22,6 +22,7 @@ export async function POST(request: Request) {
         operation: z.enum([
           'status',
           'start',
+          'reauthorize',
           'repositories',
           'sync',
           'disconnect',
@@ -30,10 +31,17 @@ export async function POST(request: Request) {
         ]),
         workspace_id: z.string().uuid(),
         revision: z.number().int().nonnegative().optional(),
+        credential_revision: z.number().int().min(0).max(2147483646).optional(),
+        consent: z.literal(true).optional(),
       })
       .strict()
+      .refine((value) => value.operation === 'reauthorize'
+        ? value.consent === true && value.revision !== undefined && value.credential_revision !== undefined
+        : value.consent === undefined && value.credential_revision === undefined)
       .parse(JSON.parse(await boundedText(request, 2048)));
-    const data = await githubProfile(command);
+    const actor = request.headers.get('x-thinkframe-actor');
+    if (command.operation !== 'status' && !z.string().uuid().safeParse(actor).success) throw Error();
+    const data = await githubProfile(command, actor ?? undefined);
     const response = NextResponse.json({ data }, { headers });
     if (data.authorize_url) {
       const url = new URL(data.authorize_url);

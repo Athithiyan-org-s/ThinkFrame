@@ -160,6 +160,36 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         return Ok(result);
     }
     let w=workspace.filter(|id|uuid(id)).ok_or(INVALID)?;
+    if resource=="geminiConnection"{
+        let operation=payload["operation"].as_str().ok_or(INVALID)?;
+        let fields=payload.as_object().ok_or(INVALID)?;
+        let allowed: &[&str]=match operation{
+            "status"=>&["operation"],
+            "save"=>&["operation","revision","api_key"],
+            "verify"|"disconnect"=>&["operation","revision"],
+            _=>return Err(INVALID.into())
+        };
+        if fields.len()!=allowed.len() || fields.keys().any(|key|!allowed.contains(&key.as_str())){
+            return Err(INVALID.into());
+        }
+        let endpoint=format!("{}/v1/workspaces/{}/gemini-connection",service.api,w);
+        let request=if operation=="status"{service.http.get(endpoint)}else{
+            let revision=payload["revision"].as_u64().filter(|value|*value<=2147483647).ok_or(INVALID)?;
+            if operation=="save"{
+                let key=payload["api_key"].as_str().filter(|value|(16..=4096).contains(&value.len())
+                    && value.bytes().all(|byte|(33..=126).contains(&byte))).ok_or(INVALID)?;
+                service.http.put(endpoint).json(&json!({"revision":revision,"api_key":key}))
+            }else if operation=="verify"{
+                service.http.post(endpoint).json(&json!({"revision":revision}))
+            }else{service.http.delete(endpoint).json(&json!({"revision":revision}))}
+        };
+        let result=read(request.bearer_auth(token),8192).await?;
+        if result["inference_enabled"]!=false || result["revision"].as_u64().is_none_or(|value|value>2147483647)
+            || !matches!(result["state"].as_str(),Some("disconnected"|"pending_verification"|"credential_verified"|"verification_expired")){
+            return Err(UNAVAILABLE.into());
+        }
+        return Ok(json!({"workspace_id":w,"actor_id":actor,"connection":result}));
+    }
     if resource=="members"{
         let endpoint=format!("{}/v1/workspaces/{}/members",service.api,w);
         if payload["action"]!="list"{
@@ -184,7 +214,7 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         "localRoutes"=>"/v1/local/routes","routes"=>"/v1/intelligence/routes","hostedRoutes"=>"/v1/gemini/routes",
         "knowledge"=>"/v1/knowledge","workflow"=>"/v1/workflows","schedules"=>"/v1/workflow-schedules",
         "github"=>"/v1/github-profile","orcid"=>"/v1/orcid-profile",
-        "library"=>"/v1/library","capacity"=>"/v1/execution-policy","billing"=>"/v1/billing","entitlements"=>"/v1/entitlements",
+        "library"=>"/v1/library","connectors"=>"/v1/connectors","capacity"=>"/v1/execution-policy","billing"=>"/v1/billing","entitlements"=>"/v1/entitlements",
         _=>return Err("Unknown service".into())
     };
     if matches!(resource.as_str(),"github"|"orcid") && !matches!(payload["operation"].as_str(),

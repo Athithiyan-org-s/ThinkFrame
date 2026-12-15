@@ -32,7 +32,7 @@ RPC_NAMES = {"search_private_outputs","route_siblings","submit_reviewed_turn","s
              "caption_revisions","read_graph_resource_usage","configure_graph_resource_limits",
              "read_graph_adaptation","propose_graph_revision","accept_graph_revision",
              "workspace_entitlements","check_workspace_execution_entitlement","read_neural_longform_progress",
-             "review_template_installation","template_governance",
+             "review_template_installation","template_governance","read_connector_registry",
              "read_neural_operation_capabilities","read_neural_video_progress"}
 
 

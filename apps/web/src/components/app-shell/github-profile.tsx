@@ -1,31 +1,18 @@
 'use client';
 import { directResult } from '@/lib/local-ai';
-import { useState } from 'react';
-
-type PublicRepo = {
-  name: string;
-  language: string | null;
-  archived: boolean;
-  open_items: number;
-  stars: number;
-  updated_at: string;
-};
+import { useEffect, useRef, useState } from 'react';
+import { githubConnection, type GitHubConnection } from '@/lib/connectors';
 
 export default function GitHubProfile({
   workspaceId,
+  actorId,
 }: {
   workspaceId: string;
+  actorId: string;
 }) {
-  const [profile, setProfile] = useState<{
-    snapshot?: string | null;
-    repositories?: PublicRepo[] | null;
-    auto_sync: boolean;
-    failures: number;
-    login: string | null;
-    revision: number;
-    public_repos: number | null;
-    synced_at: string | null;
-  } | null>(null);
+  const [profile, setProfile] = useState<GitHubConnection | null>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => {setProfile(null); return () => {request.current?.abort(); request.current = null;};}, [workspaceId]);
   const [agent, setAgent] = useState<'answer' | 'analyze'>('answer');
   const [analysis, setAnalysis] = useState('');
   const [notice, setNotice] = useState('');
@@ -40,14 +27,17 @@ export default function GitHubProfile({
       | 'enable_sync'
       | 'disable_sync',
   ) {
+    if (request.current) return;
+    const controller = new AbortController(); request.current = controller;
     setAnalysis('');
     setBusy(true);
     setNotice('');
     try {
       const response = await fetch('/api/ai/github', {
         method: 'POST',
+        signal: controller.signal,
         cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-ThinkFrame-Actor': actorId },
         body: JSON.stringify({
           workspace_id: workspaceId,
           operation,
@@ -55,9 +45,14 @@ export default function GitHubProfile({
         }),
       });
       if (!response.ok) throw Error();
-      const { data } = await response.json();
+      const data = githubConnection.parse((await response.json()).data);
+      if (controller.signal.aborted || request.current !== controller) return;
+      if (data.workspace_id !== workspaceId || data.actor_id !== actorId) throw Error();
       if (operation === 'start') {
-        window.location.assign(data.authorize_url);
+        if (!data.authorize_url) throw Error();
+        const target = new URL(data.authorize_url);
+        if (target.origin !== 'https://github.com' || target.pathname !== '/login/oauth/authorize') throw Error();
+        window.location.assign(target.href);
         return;
       }
       setProfile(data);
@@ -66,12 +61,13 @@ export default function GitHubProfile({
           'Local credentials removed. Revoke the app in GitHub settings to remove its authorization.',
         );
     } catch {
+      if (controller.signal.aborted || request.current !== controller) return;
       setProfile(null);
       setNotice(
         'GitHub action unconfirmed. Refresh the connection before retrying.',
       );
     } finally {
-      setBusy(false);
+      if (request.current === controller) {request.current = null; setBusy(false);}
     }
   }
   async function review() {
@@ -79,7 +75,7 @@ export default function GitHubProfile({
       !profile?.repositories?.length ||
       !profile.login ||
       !profile.snapshot ||
-      busy
+      busy || request.current
     )
       return;
     const prompt =
@@ -92,6 +88,7 @@ export default function GitHubProfile({
       )
     )
       return;
+    const controller = new AbortController(); request.current = controller;
     setAnalysis('');
     setBusy(true);
     setNotice('');
@@ -101,7 +98,7 @@ export default function GitHubProfile({
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
         redirect: 'error',
-        signal: AbortSignal.timeout(130000),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(130000)]),
         body: JSON.stringify({
           workspace_id: workspaceId,
           operation: 'direct',
@@ -122,6 +119,7 @@ export default function GitHubProfile({
       });
       if (!response.ok) throw Error();
       const value = directResult.parse((await response.json()).data);
+      if (controller.signal.aborted || request.current !== controller) return;
       if (value.tool_activity?.tool !== 'github_public') {
         setNotice(
           'The planner did not use the selected role. No repository evidence was retrieved.',
@@ -130,11 +128,12 @@ export default function GitHubProfile({
       }
       setAnalysis(value.result.text);
     } catch {
+      if (controller.signal.aborted || request.current !== controller) return;
       setNotice(
         'Local analysis unavailable or records changed. Refresh the public records before trying again.',
       );
     } finally {
-      setBusy(false);
+      if (request.current === controller) {request.current = null; setBusy(false);}
     }
   }
   return (
@@ -157,7 +156,7 @@ export default function GitHubProfile({
               {profile.synced_at}
             </p>
             <p>
-              Hourly sync {profile.auto_sync ? 'enabled' : 'off'} ·{' '}
+              Credential revision {profile.credential_revision} · {profile.credential_state} · Hourly sync {profile.auto_sync ? 'enabled' : 'off'} ·{' '}
               {profile.failures} consecutive failures
             </p>
             <button

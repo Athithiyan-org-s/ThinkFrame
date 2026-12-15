@@ -1041,3 +1041,12 @@ The017 source unit adds exact bounded video interval processing and all retained
 018 integrates current subscription/feature/role restrictions into the existing capability and adaptive-alternative projections. Physical availability, loaded context and cooperative occupancy remain independent facts. Restricted local routes skip new tokenizer work, media/video readiness honors device policy, and graph planning observes the agents feature for both local and Gemini routes. Independent authorization and admission remain necessary. Details: [CAPABILITY_POLICY_VISIBILITY.md](CAPABILITY_POLICY_VISIBILITY.md).
 
 019 concrete connector lifecycle/native controls and020 retained graph monitoring remain separate working source.021 caption regeneration and022 training/model lifecycle reconciliation continue next. Source implemented is distinct from runtime acceptance, external dependencies/activation and production deployment. No tests/builds/lint/format/type/browser/database validation, migration replay or manual CI operations were performed.
+
+
+## Confirmed capability-policy delivery and connector lifecycle · 2026-12-15
+
+018 is confirmed at remote `969651a206d4ef759dc2fb8b77a6e653170163a8`, source tree `320fc2241de95c57df612483e420b0b00975e972`, identical to preserved local checkpoint `5bb28fe2ddc4e56f4355c774e9d85ed4762821b5`. A fresh Git fetch confirmed delivery to the existing PR90 branch; no CI was inspected.
+
+019 implements concrete shared registry/health/activity, exact GitHub credential revision/rotation and synchronization lifecycle across the retained application surfaces. It preserves caller-owned credentials, one-use secure callbacks, remote isolation, current authorization boundaries and independent Gemini evidence. Browser/native reviewed-actor checks prevent a session switch from changing the owner of a credential mutation. Detailed source and limits: [CONNECTOR_LIFECYCLE.md](CONNECTOR_LIFECYCLE.md).
+
+020 extends monitoring coverage to retained older unsettled graphs.021 source-linked caption regeneration and022 managed training/compute lifecycle remain independent working source. Tauri Studios exact DOI intake is a further concrete native gap; no registry action is advertised for absent execution. Source implementation, external dependency blocks, runtime acceptance, external activation and production deployment remain distinct. No tests/builds/lint/format/type/browser/database validation, migration replay, manual CI or production/provider operations were performed.

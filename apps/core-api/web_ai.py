@@ -600,46 +600,54 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     @app.get('/app/workspaces/{workspace_id}/ai-settings')
     async def gemini(request: Request, workspace_id: UUID):
         session, row = await access(request, workspace_id)
-        if not enabled('PYTHON_GEMINI_BYOK_ENABLED'):
-            return ui(request, 'Gemini connection', '<p role="status">Credential management is not configured. Inference remains disabled.</p>', row=row)
         status = gemini_status(await invoke(session, 'GET', f'/v1/workspaces/{workspace_id}/gemini-connection'))
         content = '<p>One configured Gemini model. Inference remains disabled until independently verified free eligibility and runtime acceptance.</p><p>Connection: ' + e(status['state'].replace('_', ' ')) + '</p><p>Model: ' + e(status['model_id'] or 'Not configured') + '</p>'
         path = workspace_path(workspace_id, 'ai-settings')
-        if row['role'] == 'owner':
-            revision = hidden('revision', str(status['revision']))
-            content += action(request, path + '/save', revision + '<label>Your Gemini API key<input type="password" name="api_key" autocomplete="off" minlength="16" maxlength="4096" required></label>', 'Save or replace key')
+        if row['role'] != 'viewer':
+            revision = hidden('actor', str(session.user_id))+hidden('revision', str(status['revision']))
+            if enabled('PYTHON_GEMINI_BYOK_ENABLED'):
+                content += action(request, path + '/save', revision + '<label>Your Gemini API key<input type="password" name="api_key" autocomplete="off" minlength="16" maxlength="4096" required></label>', 'Save or replace key')
+                if status['state'] != 'disconnected':
+                    content += action(request, path + '/verify', revision + confirm('Verify model-list access with this key; this does not authorize inference'), 'Verify credential')
             if status['state'] != 'disconnected':
                 content += action(request, path + '/disconnect', revision + confirm('Disconnect this Gemini key'), 'Disconnect key')
         return ui(request, 'Gemini connection', content, row=row)
 
     @app.post('/app/workspaces/{workspace_id}/ai-settings/{operation}')
     async def gemini_mutation(request: Request, workspace_id: UUID, operation: str):
-        if not enabled('PYTHON_GEMINI_BYOK_ENABLED'):
+        if operation != 'disconnect' and not enabled('PYTHON_GEMINI_BYOK_ENABLED'):
             raise HTTPException(404, 'Credential management disabled')
         values = await read_form(request)
         session, row = await access(request, workspace_id)
-        if row['role'] != 'owner':
-            raise HTTPException(403, 'Workspace owner required')
+        if row['role'] == 'viewer' or values.get('actor') != str(session.user_id):
+            raise HTTPException(403, 'The reviewed active account is required')
         revision = integer(values.get('revision', ''), 0, 2147483647)
         payload = {'revision': revision}
         if operation == 'save':
-            exact(values, 'revision', 'api_key')
+            exact(values, 'actor', 'revision', 'api_key')
             key = values['api_key']
             if not re.fullmatch(r'[!-~]{16,4096}', key):
                 invalid()
             payload['api_key'] = key
             method = 'PUT'
         elif operation == 'disconnect':
-            exact(values, 'revision', 'confirm')
+            exact(values, 'actor', 'revision', 'confirm')
             if values['confirm'] != 'yes':
                 invalid()
             method = 'DELETE'
+        elif operation == 'verify':
+            exact(values, 'actor', 'revision', 'confirm')
+            if values['confirm'] != 'yes':
+                invalid()
+            method = 'POST'
         else:
             invalid()
         status = gemini_status(await invoke(session, method, f'/v1/workspaces/{workspace_id}/gemini-connection', payload))
         if operation == 'save' and (status['revision'] != revision + 1 or status['state'] != 'pending_verification'):
             bad_core()
         if operation == 'disconnect' and status['state'] != 'disconnected':
+            bad_core()
+        if operation == 'verify' and (status['revision'] != revision or status['state'] != 'credential_verified'):
             bad_core()
         return redirect(workspace_path(workspace_id, 'ai-settings'))
 
@@ -850,6 +858,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     from web_entitlements import install_entitlements
     install_entitlements(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
                          read_form=read_form,redirect=redirect)
+    from web_connectors import install_connector_forms
+    connector_summary=install_connector_forms(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
+                                               read_form=read_form,redirect=redirect)
 
     # Pure, deterministic workflow actions; arbitrary code and external tools
     # are not accepted by this UI or the underlying registry.
@@ -1506,8 +1517,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     async def integrations_page(request: Request,workspace_id: UUID):
         session,row=await access(request,workspace_id)
         workspace=str(workspace_id)
-        content='<p>Only explicitly supported connections. No arbitrary connector installation or paid fallback.</p><h2>Google Gemini</h2>'
-        content+=link(workspace_path(workspace,'ai-settings'),'Manage Gemini connection') if enabled('PYTHON_GEMINI_BYOK_ENABLED') else '<p>Connection disabled.</p>'
+        content=await connector_summary(request,session,workspace_id)
+        content+='<h2>Google Gemini</h2>'+link(workspace_path(workspace,'ai-settings'),'Manage Gemini connection')
         content+='<h2>Local inference</h2>'
         if enabled('THINKFRAME_LOCAL_INFERENCE_ENABLED') and row['role']!='viewer':
             try:

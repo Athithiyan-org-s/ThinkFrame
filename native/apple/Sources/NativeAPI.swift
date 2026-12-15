@@ -578,6 +578,18 @@ actor NativeAPI {
         try endpoint("ThinkFrameBrowserOrigin", path:"/app/integrations")
     }
 
+    func connectorLink(workspace:UUID,actor:UUID,connector:String,intent:String,revision:Int,credentialRevision:Int?) async throws -> URL {
+        guard try await approvalIdentity()==actor, ["github","orcid"].contains(connector),
+              ["connect","reauthorize"].contains(intent), (0..<2147483647).contains(revision),
+              intent != "reauthorize" || (connector=="github" && credentialRevision.map({(0..<2147483647).contains($0)})==true),
+              intent != "connect" || credentialRevision==nil else { throw APIError.denied }
+        var query=[URLQueryItem(name:"connector",value:connector),URLQueryItem(name:"intent",value:intent),
+            URLQueryItem(name:"workspace_id",value:workspace.uuidString.lowercased()),URLQueryItem(name:"actor_id",value:actor.uuidString.lowercased()),
+            URLQueryItem(name:"revision",value:String(revision))]
+        if let credentialRevision {query.append(URLQueryItem(name:"credential_revision",value:String(credentialRevision)))}
+        return try endpoint("ThinkFrameBrowserOrigin",path:"/app/integrations",query:query)
+    }
+
     func accountLink(register: Bool) throws -> URL {
         try endpoint("ThinkFrameBrowserOrigin", path: register ? "/signup" : "/forgot-password")
     }
@@ -816,26 +828,40 @@ actor NativeAPI {
         let data = try await localRunRequest(workspace: workspace, values: ["operation":"forget","id":id.uuidString.lowercased()])
         guard try JSONDecoder().decode(ForgetReply.self, from: data).removed else { throw APIError.invalidResponse }
     }
-    private func geminiConnectionRequest(workspace: UUID, method: String = "GET", body: [String: Any]? = nil) async throws -> GeminiConnection {
+    private func geminiConnectionRequest(workspace: UUID, method: String = "GET", body: [String: Any]? = nil, actor:UUID?=nil) async throws -> GeminiConnection {
         let path = "/v1/workspaces/" + workspace.uuidString.lowercased() + "/gemini-connection"
+        let bearer=try await access(),epoch=generation
+        if let actor {
+            struct Identity:Decodable {let id:UUID}
+            let identity=try JSONDecoder().decode(Identity.self,from:await request(endpoint("ThinkFrameSupabaseOrigin",path:"/auth/v1/user"),bearer:bearer,key:publicKey()))
+            guard identity.id==actor,generation==epoch else {throw APIError.denied}
+        }
+        try Task.checkCancellation()
         let result = try JSONDecoder().decode(GeminiConnection.self, from: await request(
-            endpoint("ThinkFrameAPIOrigin", path: path), method: method, bearer: access(), body: body))
+            endpoint("ThinkFrameAPIOrigin", path: path), method: method, bearer: bearer, body: body))
+        guard generation==epoch else {throw APIError.denied}
         try result.validate()
         return result
     }
     func geminiConnection(workspace: UUID) async throws -> GeminiConnection {
         try await geminiConnectionRequest(workspace: workspace)
     }
-    func saveGeminiConnection(workspace: UUID, revision: Int, key: String) async throws -> GeminiConnection {
+    func saveGeminiConnection(workspace: UUID, revision: Int, key: String, actor:UUID?=nil) async throws -> GeminiConnection {
         guard (0..<2147483647).contains(revision), (16...4096).contains(key.utf8.count),
               key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw APIError.configuration }
-        let result = try await geminiConnectionRequest(workspace: workspace, method: "PUT", body: ["revision":revision,"api_key":key])
+        let result = try await geminiConnectionRequest(workspace: workspace, method: "PUT", body: ["revision":revision,"api_key":key],actor:actor)
         guard result.revision == revision + 1, result.state == "pending_verification" else { throw APIError.invalidResponse }
         return result
     }
-    func disconnectGeminiConnection(workspace: UUID, revision: Int) async throws -> GeminiConnection {
-        let result = try await geminiConnectionRequest(workspace: workspace, method: "DELETE", body: ["revision":revision])
+    func disconnectGeminiConnection(workspace: UUID, revision: Int, actor:UUID?=nil) async throws -> GeminiConnection {
+        let result = try await geminiConnectionRequest(workspace: workspace, method: "DELETE", body: ["revision":revision],actor:actor)
         guard result.state == "disconnected" else { throw APIError.invalidResponse }
+        return result
+    }
+    func verifyGeminiConnection(workspace:UUID,revision:Int,actor:UUID?=nil) async throws -> GeminiConnection {
+        guard (0...2147483647).contains(revision) else {throw APIError.configuration}
+        let result=try await geminiConnectionRequest(workspace:workspace,method:"POST",body:["revision":revision],actor:actor)
+        guard result.revision==revision else {throw APIError.invalidResponse}
         return result
     }
     private func geminiRequest(workspace: UUID, values: [String: Any]) async throws -> Data {
@@ -1356,13 +1382,23 @@ actor NativeAPI {
     }
 
     func templateCommand(_ workspace:UUID,_ actor:UUID,_ kind:String,_ values:[String:Any]) async throws -> Data {
-        guard try await approvalIdentity()==actor else { throw APIError.denied }
+        let bearer=try await access(),epoch=generation
+        struct Identity:Decodable {let id:UUID}
+        let identity=try JSONDecoder().decode(Identity.self,from:await request(endpoint("ThinkFrameSupabaseOrigin",path:"/auth/v1/user"),bearer:bearer,key:publicKey()))
+        guard identity.id==actor,generation==epoch else {throw APIError.denied}
         guard let route=["billing":"/v1/billing","entitlements":"/v1/entitlements","routes":"/v1/intelligence/routes","localRoutes":"/v1/local/routes","hostedRoutes":"/v1/gemini/routes","library":"/v1/library","agent":"/v1/local/runs","workflow":"/v1/workflows","schedules":"/v1/workflow-schedules",
-                         "orcid":"/v1/orcid-profile","limits":"/v1/execution-policy","statements":"/v1/workspace-statement"][kind]
+                         "orcid":"/v1/orcid-profile","github":"/v1/github-profile","connectors":"/v1/connectors","limits":"/v1/execution-policy","statements":"/v1/workspace-statement"][kind]
             else { throw APIError.configuration }
+        if ["github","orcid"].contains(kind) {
+            let allowed=kind=="github" ? ["status","repositories","sync","enable_sync","disable_sync","disconnect"] : ["status","works","disconnect"]
+            guard let operation=values["operation"] as? String,allowed.contains(operation) else {throw APIError.denied}
+        }
         var body=values
         body["workspace_id"]=workspace.uuidString.lowercased()
-        return try await request(endpoint("ThinkFrameAPIOrigin",path:route),method:"POST",bearer:access(),body:body)
+        try Task.checkCancellation()
+        let result=try await request(endpoint("ThinkFrameAPIOrigin",path:route),method:"POST",bearer:bearer,body:body)
+        guard generation==epoch else {throw APIError.denied}
+        return result
     }
 
     func artifactRequest(workspace: UUID, actor: UUID, values: [String:Any]) async throws -> Data {

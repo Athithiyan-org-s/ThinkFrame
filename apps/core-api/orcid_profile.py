@@ -132,6 +132,12 @@ def _decode_cursor(token, key):
     return cursor
 
 
+class PublicWorksReadError(ValueError):
+    def __init__(self, outcome):
+        self.outcome = outcome
+        super().__init__(outcome)
+
+
 async def public_works(http, researcher, page=0, group_index=0, summary_index=0,
                        expected_modified=None, expected_count=None, check_snapshot=False):
     url = "https://pub.orcid.org/v3.0/" + checked_id(researcher) + "/works?" + urlencode({
@@ -140,8 +146,10 @@ async def public_works(http, researcher, page=0, group_index=0, summary_index=0,
     # Public works only. Never attach or forward an OAuth access token.
     async with http.stream("GET", url, headers={"Accept": "application/vnd.orcid+json",
                                                 "Accept-Encoding": "identity"}) as response:
-        if response.status_code != 200 or response.headers.get("content-encoding", "identity") != "identity":
-            raise ValueError()
+        if response.status_code != 200:
+            raise PublicWorksReadError("rate_limited" if response.status_code == 429 else "provider_unavailable")
+        if response.headers.get("content-encoding", "identity") != "identity":
+            raise PublicWorksReadError("invalid_response")
         raw = bytearray()
         async for part in response.aiter_raw():
             if len(raw) + len(part) > WORKS_RESPONSE_LIMIT:
@@ -253,6 +261,17 @@ async def manage(body, actor, authorize):
         finally:
             await db.close(timeout=1)
 
+    async def observe_works(revision, outcome):
+        await authorize()
+        db = await profile_connection(config)
+        try:
+            recorded = await db.fetchval("select private.observe_orcid_public_works($1,$2,$3,$4)",
+                                         body.workspace_id, actor, revision, outcome)
+            if recorded is not True:
+                raise HTTPException(409, "Researcher identity changed")
+        finally:
+            await db.close(timeout=1)
+
     if body.operation != "works" and body.cursor is not None:
         raise HTTPException(400, "Continuation is only valid for public works")
     if body.operation in ("status", "disconnect"):
@@ -273,14 +292,25 @@ async def manage(body, actor, authorize):
             page, group_index, summary_index = (
                 (cursor.page, cursor.group_index, cursor.summary_index) if cursor else (0, 0, 0)
             )
-            works, position, modified, count = await public_works(
-                http, link.researcher, page, group_index, summary_index,
-                cursor.snapshot_modified if cursor else None,
-                cursor.snapshot_count if cursor else None,
-                check_snapshot=cursor is not None,
-            )
+            try:
+                works, position, modified, count = await public_works(
+                    http, link.researcher, page, group_index, summary_index,
+                    cursor.snapshot_modified if cursor else None,
+                    cursor.snapshot_count if cursor else None,
+                    check_snapshot=cursor is not None,
+                )
+            except (httpx.HTTPError, ValueError, TypeError, KeyError) as error:
+                outcome = error.outcome if isinstance(error, PublicWorksReadError) else (
+                    "provider_unavailable" if isinstance(error, httpx.HTTPError) else "invalid_response"
+                )
+                try:
+                    await observe_works(link.revision, outcome)
+                except Exception:
+                    pass
+                raise
             if await call("status") != link:
                 raise HTTPException(409, "Researcher identity changed")
+            await observe_works(link.revision, "success")
             next_cursor = None
             if position:
                 issued_at = int(time.time())
@@ -326,8 +356,6 @@ async def manage(body, actor, authorize):
 def install_orcid(app, credentials, authenticated_user, client):
     @app.post("/v1/orcid-profile", response_model=Status)
     async def profile(request: Request, authorization: Bearer):
-        if os.getenv("THINKFRAME_ORCID_ENABLED") != "true":
-            raise HTTPException(404, "Unavailable")
         origin, headers = credentials(authorization)
         try:
             async with asyncio.timeout(18), client(origin) as upstream:
@@ -337,6 +365,9 @@ def install_orcid(app, credentials, authenticated_user, client):
                         raise HTTPException(413, "Invalid input")
                     raw.extend(part)
                 body = Command.model_validate_json(bytes(raw))
+                if (body.operation not in ("status", "disconnect")
+                        and os.getenv("THINKFRAME_ORCID_ENABLED") != "true"):
+                    raise HTTPException(404, "Unavailable")
                 actor = await authenticated_user(upstream, headers)
 
                 async def authorize():

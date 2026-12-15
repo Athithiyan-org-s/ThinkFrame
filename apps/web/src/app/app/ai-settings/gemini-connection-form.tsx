@@ -8,7 +8,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import type { GeminiConnectionStatus } from '@/server/ai/gemini-connection';
+import { connectionStatus, type GeminiConnectionStatus } from '@/lib/gemini-connection';
 import styles from '../account-settings/account-settings.module.css';
 
 const stateLabels = {
@@ -20,8 +20,12 @@ const stateLabels = {
 
 export default function GeminiConnectionForm({
   workspaceId,
+  actorId,
+  enabled,
 }: {
   workspaceId: string;
+  actorId: string;
+  enabled: boolean;
 }) {
   const [status, setStatus] = useState<GeminiConnectionStatus | null>(null);
   const [message, setMessage] = useState('');
@@ -44,6 +48,7 @@ export default function GeminiConnectionForm({
     try {
       const response = await fetch(url, {
         cache: 'no-store',
+        headers: {'X-ThinkFrame-Actor': actorId},
         signal: controller.signal,
       });
       if (!response.ok)
@@ -53,7 +58,7 @@ export default function GeminiConnectionForm({
             : 'Could not load your connection.',
         );
       const body = await response.json();
-      if (!controller.signal.aborted) setStatus(body.data);
+      if (!controller.signal.aborted) setStatus(connectionStatus.parse(body.data));
     } catch (cause) {
       if (!controller.signal.aborted) {
         setStatus(null);
@@ -64,7 +69,7 @@ export default function GeminiConnectionForm({
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
-  }, [url]);
+  }, [url, actorId]);
 
   useEffect(() => {
     void load();
@@ -74,6 +79,10 @@ export default function GeminiConnectionForm({
   async function mutate(method: 'PUT' | 'DELETE' | 'POST', event?: FormEvent) {
     event?.preventDefault();
     if (busy || !status || (method === 'PUT' && !input.current?.value)) return;
+    if (method !== 'DELETE' && !enabled) return;
+    if (!window.confirm(method === 'PUT' ? 'Save or replace your Gemini key for this workspace? This does not authorize inference.'
+      : method === 'POST' ? 'Verify this exact key revision through Google Models API? Free eligibility and inference consent remain separate.'
+      : 'Disconnect your stored Gemini key for this workspace?')) return;
     if (mutating.current) return;
     mutating.current = true;
     const controller = new AbortController();
@@ -90,7 +99,7 @@ export default function GeminiConnectionForm({
     try {
       const response = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-ThinkFrame-Actor': actorId },
         body: JSON.stringify(body),
         cache: 'no-store',
         signal: controller.signal,
@@ -107,8 +116,12 @@ export default function GeminiConnectionForm({
         throw new Error(message);
       }
       const result = await response.json();
+      const confirmed = connectionStatus.parse(result.data);
+      if (method === 'POST' ? confirmed.revision !== status.revision || confirmed.state !== 'credential_verified'
+        : confirmed.revision !== status.revision + 1 || confirmed.state !== (method === 'PUT' ? 'pending_verification' : 'disconnected'))
+        throw new Error('Connection response changed. Refresh before another decision.');
       if (!controller.signal.aborted) {
-        setStatus(result.data);
+        setStatus(confirmed);
         setMessage(
           method === 'PUT'
             ? 'Key saved securely. Verify it before use.'
@@ -174,7 +187,8 @@ export default function GeminiConnectionForm({
         )}
         {error && <p role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
-        {status && (
+        {!enabled && <p>New credential changes and verification are disabled. Existing connection status and disconnection remain available.</p>}
+        {status && enabled && (
           <form
             className={styles.root}
             onSubmit={(event) => void mutate('PUT', event)}
@@ -205,7 +219,7 @@ export default function GeminiConnectionForm({
             </button>
           </form>
         )}
-        {status &&
+        {status && enabled &&
           (status.state === 'pending_verification' ||
             status.state === 'verification_expired') && (
             <button

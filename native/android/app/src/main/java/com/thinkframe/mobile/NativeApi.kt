@@ -158,6 +158,17 @@ class NativeApi(context: Context) {
         endpoint(BuildConfig.BROWSER_ORIGIN,"/app/integrations").toExternalForm()
     }.getOrNull()
 
+    suspend fun connectorLink(workspace:String,actor:String,connector:String,intent:String,revision:Int,credentialRevision:Int?):String {
+        require(approvalIdentity()==actor && connector in listOf("github","orcid") && intent in listOf("connect","reauthorize") &&
+            revision in 0 until Int.MAX_VALUE &&
+            (intent!="reauthorize" || connector=="github" && credentialRevision!=null && credentialRevision in 0 until Int.MAX_VALUE) &&
+            (intent!="connect" || credentialRevision==null))
+        val fields=linkedMapOf("connector" to connector,"intent" to intent,"workspace_id" to UUID.fromString(workspace).toString(),
+            "actor_id" to UUID.fromString(actor).toString(),"revision" to revision.toString())
+        if(credentialRevision!=null)fields["credential_revision"]=credentialRevision.toString()
+        return endpoint(BuildConfig.BROWSER_ORIGIN,"/app/integrations",fields.entries.joinToString("&"){it.key+"="+it.value}).toExternalForm()
+    }
+
     fun accountLink(register:Boolean):String?=runCatching{
         endpoint(BuildConfig.BROWSER_ORIGIN,if(register)"/signup" else "/forgot-password").toExternalForm()
     }.getOrNull()
@@ -532,9 +543,11 @@ class NativeApi(context: Context) {
             require(data.getBoolean("removed"))
         }
     }
-    private fun connectionRequest(workspace: String, method: String = "GET", body: JSONObject? = null): GeminiConnection {
+    private fun connectionRequest(workspace: String, method: String = "GET", body: JSONObject? = null, actor:String?=null): GeminiConnection {
         val path="/v1/workspaces/"+UUID.fromString(workspace).toString()+"/gemini-connection"
-        val row=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,path),method,access(),body=body))
+        val bearer=access()
+        if(actor!=null)require(JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),bearer=bearer,key=publicKey())).getString("id")==actor)
+        val row=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,path),method,bearer,body=body))
         val state=row.getString("state")
         val revision=row.getInt("revision")
         val model=if(row.isNull("model_id")) null else row.getString("model_id")
@@ -545,16 +558,22 @@ class NativeApi(context: Context) {
     suspend fun geminiConnection(workspace: String): GeminiConnection = withContext(Dispatchers.IO) {
         mutex.withLock { connectionRequest(workspace) }
     }
-    suspend fun saveGeminiConnection(workspace: String,revision: Int,key: String): GeminiConnection = withContext(Dispatchers.IO) {
+    suspend fun saveGeminiConnection(workspace: String,revision: Int,key: String,actor:String?=null): GeminiConnection = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(revision in 0 until Int.MAX_VALUE && key.length in 16..4096 && key.all { it.code in 33..126 })
-            connectionRequest(workspace,"PUT",JSONObject().put("revision",revision).put("api_key",key)).also {
+            connectionRequest(workspace,"PUT",JSONObject().put("revision",revision).put("api_key",key),actor).also {
                 require(it.revision==revision+1 && it.state=="pending_verification")
             }
         }
     }
-    suspend fun disconnectGeminiConnection(workspace: String,revision: Int): GeminiConnection = withContext(Dispatchers.IO) {
-        mutex.withLock { connectionRequest(workspace,"DELETE",JSONObject().put("revision",revision)).also { require(it.state=="disconnected") } }
+    suspend fun disconnectGeminiConnection(workspace: String,revision: Int,actor:String?=null): GeminiConnection = withContext(Dispatchers.IO) {
+        mutex.withLock { connectionRequest(workspace,"DELETE",JSONObject().put("revision",revision),actor).also { require(it.state=="disconnected") } }
+    }
+    suspend fun verifyGeminiConnection(workspace:String,revision:Int,actor:String?=null):GeminiConnection=withContext(Dispatchers.IO){
+        mutex.withLock{
+            require(revision>=0)
+            connectionRequest(workspace,"POST",JSONObject().put("revision",revision),actor).also{require(it.revision==revision)}
+        }
     }
     private fun geminiRequest(workspace: String,body: JSONObject): String {
         body.put("workspace_id",UUID.fromString(workspace).toString())
@@ -1317,9 +1336,15 @@ class NativeApi(context: Context) {
                 "workflow"->"/v1/workflows"
                 "schedules"->"/v1/workflow-schedules"
                 "orcid"->"/v1/orcid-profile"
+                "github"->"/v1/github-profile"
+                "connectors"->"/v1/connectors"
                 "limits"->"/v1/execution-policy"
                 "statements"->"/v1/workspace-statement"
                 else->error("Unsupported command")
+            }
+            if(kind in listOf("github","orcid")){
+                val allowed=if(kind=="github")listOf("status","repositories","sync","enable_sync","disable_sync","disconnect") else listOf("status","works","disconnect")
+                require(body.getString("operation") in allowed)
             }
             request(endpoint(BuildConfig.API_ORIGIN,path),"POST",bearer,body=body.put("workspace_id",workspace))
         }

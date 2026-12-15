@@ -34,7 +34,9 @@ export async function POST(request: Request) {
         (value) => value.cursor === undefined || value.operation === 'works',
       )
       .parse(JSON.parse(await boundedText(request, 2048)));
-    const data = await orcid(input);
+    const actor = request.headers.get('x-thinkframe-actor');
+    if (input.operation !== 'status' && !z.string().uuid().safeParse(actor).success) throw Error();
+    const data = await orcid(input, actor ?? undefined);
     const response = NextResponse.json({ data }, { headers });
     if (data.authorize_url) {
       const url = new URL(data.authorize_url);

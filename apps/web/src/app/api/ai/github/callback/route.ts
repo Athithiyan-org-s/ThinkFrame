@@ -14,18 +14,23 @@ export async function GET(request: NextRequest) {
     const state = request.nextUrl.searchParams.get('state');
     if (
       !binding?.[0] ||
+      binding.length !== 2 ||
       !state ||
       binding[1] !== state ||
       !code ||
-      code.length > 256
+      code.length > 256 ||
+      request.nextUrl.searchParams.has('error') ||
+      request.nextUrl.searchParams.getAll('code').length !== 1 ||
+      request.nextUrl.searchParams.getAll('state').length !== 1
     )
       throw Error();
-    await githubProfile({
+    const connection = await githubProfile({
       operation: 'callback',
       workspace_id: binding[0],
       state,
       code,
     });
+    destination.searchParams.set('workspace_id', connection.workspace_id);
   } catch {
     destination.searchParams.set('github', 'unconfirmed');
   }

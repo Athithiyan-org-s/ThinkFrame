@@ -18,7 +18,10 @@ export default function ResearcherPanel({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const current = useRef<AbortController | null>(null);
-  useEffect(() => () => current.current?.abort(), []);
+  useEffect(() => {
+    setProfile(null); setWorks([]); setMessage(''); setBusy(false);
+    return () => {current.current?.abort(); current.current = null;};
+  }, [workspaceId]);
   async function run(
     operation: 'start' | 'works' | 'status' | 'disconnect',
     cursor?: string,
@@ -41,7 +44,7 @@ export default function ResearcherPanel({
         signal: controller.signal,
         cache: 'no-store',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(profile ? {'X-ThinkFrame-Actor': profile.actor_id} : {}) },
         redirect: 'error',
         body: JSON.stringify({
           workspace_id: workspaceId,
@@ -50,6 +53,7 @@ export default function ResearcherPanel({
           ...(cursor ? { cursor } : {}),
         }),
       });
+      if (controller.signal.aborted || current.current !== controller) return;
       if (response.status === 409) {
         setWorks([]);
         setProfile((current) =>
@@ -72,7 +76,7 @@ export default function ResearcherPanel({
       }
       if (!response.ok) throw Error();
       const row = researcher.parse((await response.json()).data);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || current.current !== controller) return;
       if (
         row.workspace_id !== workspaceId ||
         (operation !== 'status' && row.actor_id !== profile?.actor_id)
@@ -117,7 +121,7 @@ export default function ResearcherPanel({
           'Workspace link removed. Manage provider access separately in ORCID.',
         );
     } catch {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && current.current === controller) {
         setProfile(null);
         setWorks([]);
         setMessage(
@@ -125,8 +129,10 @@ export default function ResearcherPanel({
         );
       }
     } finally {
-      current.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (current.current === controller) {
+        current.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      }
     }
   }
   return (

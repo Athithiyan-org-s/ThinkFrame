@@ -1,11 +1,15 @@
 'use client';
 import ResearcherPanel from './researcher';
 import GitHubProfile from './github-profile';
+import ConnectorRegistryPanel from './connector-registry';
+import type { ConnectorHandoff } from '@/lib/connectors';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { localStatus, type LocalStatus } from '@/lib/local-status';
 export default function IntegrationsWorkspace({
   workspaceId,
+  actorId,
+  handoff,
   local,
   gemini,
   workflows,
@@ -16,6 +20,8 @@ export default function IntegrationsWorkspace({
   orcid?: boolean;
   github?: boolean;
   workspaceId: string;
+  actorId: string;
+  handoff: ConnectorHandoff | null;
   local: boolean;
   gemini: boolean;
   workflows: boolean;
@@ -69,8 +75,9 @@ export default function IntegrationsWorkspace({
   return (
     <section aria-label="Integration settings">
       <h2>Integrations</h2>
+      <ConnectorRegistryPanel workspace={workspaceId} actor={actorId} handoff={handoff} />
       {orcid && <ResearcherPanel workspaceId={workspaceId} />}
-      {github && <GitHubProfile workspaceId={workspaceId} />}
+      {github && <GitHubProfile workspaceId={workspaceId} actorId={actorId} />}
       <p>
         Only explicitly supported connections are available. There is no
         arbitrary connector installation or paid fallback.

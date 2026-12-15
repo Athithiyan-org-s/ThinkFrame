@@ -134,7 +134,7 @@ async def core(transport, session, method: str, path: str, body=None, *, array=F
                65 if path in ('/internal/invitations', '/internal/profile/avatar') else
                125 if path == '/v1/local/context-chat' else
                75 if path == '/v1/local/chat' else
-               20 if path.endswith('/gemini-connection') else 12)
+               20 if path.endswith('/gemini-connection') or path in ('/v1/github-profile','/v1/orcid-profile') else 12)
     try:
         async with httpx.AsyncClient(base_url=origin, transport=transport, follow_redirects=False, timeout=timeout, trust_env=False) as client:
             headers = {"Authorization": "Bearer " + session.access}

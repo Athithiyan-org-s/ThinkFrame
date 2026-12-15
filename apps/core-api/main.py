@@ -30,6 +30,7 @@ from approval_api import install_approval_routes
 from usage import install_execution_policy
 from github_profile import install_github
 from orcid_profile import install_orcid
+from connector_registry import install_connector_routes
 from library_api import install_library_routes
 from private_media import install_private_media
 from workflow_api import install_workflow_routes
@@ -507,7 +508,8 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
             raise HTTPException(502, "Usage unavailable") from None
 
     async def gemini_connection(workspace_id: str, authorization: BearerHeader, request: Request, action: str):
-        require_gemini_byok()
+        if action not in {"get", "disconnect"}:
+            require_gemini_byok()
         if request.query_params:
             raise HTTPException(400, "INVALID_CONNECTION_REQUEST")
         origin, headers = credentials(authorization)
@@ -627,6 +629,7 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     install_execution_policy(app, credentials, authenticated_user, client)
     install_github(app, credentials, authenticated_user, client)
     install_orcid(app, credentials, authenticated_user, client)
+    install_connector_routes(app, credentials, authenticated_user, client)
     install_library_routes(app, credentials, authenticated_user, client)
     install_private_media(app, credentials, authenticated_user, client, transport)
     install_workflow_routes(app, credentials, authenticated_user, client)

@@ -19,7 +19,7 @@ async function handle(request: Request, method: 'GET' | 'PUT' | 'DELETE' | 'POST
     return response;
   };
   try {
-    if (process.env.PYTHON_GEMINI_BYOK_ENABLED !== 'true')
+    if (process.env.PYTHON_GEMINI_BYOK_ENABLED !== 'true' && method !== 'GET' && method !== 'DELETE')
       return error('NOT_FOUND', 'Gemini connection is unavailable.', 404);
     const url = new URL(request.url);
     const workspace = z
@@ -41,6 +41,9 @@ async function handle(request: Request, method: 'GET' | 'PUT' | 'DELETE' | 'POST
     } = await supabase.auth.getUser();
     if (userError || !user || !user.email_confirmed_at)
       return error('UNAUTHORIZED', 'A verified account is required.', 401);
+    const expectedActor = request.headers.get('x-thinkframe-actor');
+    if ((method !== 'GET' && expectedActor === null) || (expectedActor !== null && expectedActor !== user.id))
+      return error('ACTOR_CHANGED', 'Your signed-in account changed. Read the connection again.', 409);
     const {
       data: { session },
       error: sessionError,

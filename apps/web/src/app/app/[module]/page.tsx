@@ -28,13 +28,37 @@ import AgentWorkspace from '@/components/app-shell/agent-workspace';
 import OfflineWorkspace from '@/components/app-shell/offline-workspace';
 import { navigationItems } from '@/components/app-shell/routes';
 import MarketplaceWorkspace from '@/components/app-shell/marketplace-workspace';
+import { connectorHandoff, type ConnectorHandoff } from '@/lib/connectors';
 
 export default async function ModulePlaceholder({
   params,
+  searchParams,
 }: {
   params: Promise<{ module: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { module } = await params;
+  let handoff: ConnectorHandoff | null = null;
+  let requestedWorkspace: string | undefined;
+  if (module === 'integrations') {
+    const query = searchParams ? await searchParams : {};
+    if (query.workspace_id !== undefined) {
+      if (typeof query.workspace_id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(query.workspace_id))
+        return <p role="alert">The requested connection workspace is invalid.</p>;
+      requestedWorkspace = query.workspace_id;
+    }
+    if (query.connector !== undefined || query.intent !== undefined || query.actor_id !== undefined || query.revision !== undefined || query.credential_revision !== undefined) {
+      const allowed = ['connector', 'intent', 'workspace_id', 'actor_id', 'revision', 'credential_revision'];
+      if (Object.keys(query).some((key) => !allowed.includes(key) || typeof query[key] !== 'string')
+          || typeof query.revision !== 'string' || !/^[0-9]{1,10}$/.test(query.revision)
+          || query.credential_revision !== undefined && (typeof query.credential_revision !== 'string' || !/^[0-9]{1,10}$/.test(query.credential_revision)))
+        return <p role="alert">The connection handoff is invalid. Return to the native connection view and read its current state.</p>;
+      const parsed = connectorHandoff.safeParse({...query, revision: Number(query.revision),
+        ...(query.credential_revision === undefined ? {} : {credential_revision: Number(query.credential_revision)})});
+      if (!parsed.success) return <p role="alert">The connection handoff is incomplete.</p>;
+      handoff = parsed.data;
+    }
+  }
   const marketplace = module === 'marketplace';
   const mode = module === 'knowledge' ? knowledgeMode() : null;
   const gemini =
@@ -66,7 +90,7 @@ export default async function ModulePlaceholder({
     workflows: workflowsAvailable(),
     approvals: approvalsAvailable(),
   };
-  const integrations = connections && Object.values(connections).some(Boolean);
+  const integrations = connections;
   if (
     marketplace ||
     mode ||
@@ -85,8 +109,10 @@ export default async function ModulePlaceholder({
       data: { user },
     } = await supabase.auth.getUser();
     if (!user?.email_confirmed_at) return null;
+    if (handoff && handoff.actor_id !== user.id)
+      return <p role="alert">This connection handoff belongs to a different account. Sign in with the account shown in the native application.</p>;
     const store = await cookies();
-    const active = store.get('active-workspace')?.value;
+    const active = requestedWorkspace ?? store.get('active-workspace')?.value;
     const python = await pythonModuleMembership(supabase, user.id, active);
     const { member, error } =
       python ??
@@ -108,6 +134,7 @@ export default async function ModulePlaceholder({
     if (
       error ||
       !member ||
+      (requestedWorkspace !== undefined && member.workspace_id !== requestedWorkspace) ||
       (member.role === 'viewer' && module !== 'knowledge' && !approvals)
     )
       return <p role="alert">An active writable workspace is required.</p>;
@@ -125,6 +152,8 @@ export default async function ModulePlaceholder({
           {...connections}
           key={member.workspace_id}
           workspaceId={member.workspace_id}
+          actorId={user.id}
+          handoff={handoff}
         />
       );
     if (approvals)

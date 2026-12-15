@@ -22,11 +22,11 @@ _BEARER = re.compile(r"Bearer [A-Za-z0-9._-]{1,8185}")
 _READ = {"/ready", "/v1/profile", "/v1/workspaces", "/v1/dashboard/summary",
          "/v1/models", "/v1/models/detail", "/v1/models/preferences",
          "/v1/offline/threads", "/v1/offline/runs"}
-_POST = {"/v1/workspaces", "/v1/knowledge", "/v1/agents", "/v1/tools/execute", "/v1/workspace-statement", "/v1/billing", "/v1/entitlements", "/v1/execution-policy", "/v1/library", "/v1/workflows", "/v1/workflow-schedules", "/v1/approvals", "/v1/models/preferences",
+_POST = {"/v1/workspaces", "/v1/knowledge", "/v1/agents", "/v1/tools/execute", "/v1/workspace-statement", "/v1/billing", "/v1/entitlements", "/v1/execution-policy", "/v1/library", "/v1/connectors", "/v1/workflows", "/v1/workflow-schedules", "/v1/approvals", "/v1/models/preferences",
          "/v1/offline/threads", "/v1/offline/runs"}
 
 
-def route_allowed(method: str, path: str) -> bool:
+def route_allowed(method: str, path: str, command: dict | None = None) -> bool:
     if method == "GET":
         if _GEMINI_EVENTS.fullmatch(path):
             return os.getenv("THINKFRAME_GRPC_GEMINI_CHAT_ENABLED") == "true"
@@ -38,12 +38,16 @@ def route_allowed(method: str, path: str) -> bool:
     if os.getenv("THINKFRAME_GRPC_WRITES_ENABLED") != "true":
         return False
     if method in ("PUT","DELETE") and _WORKSPACE.fullmatch(path) is not None and path.endswith("/gemini-connection"):
-        return os.getenv("THINKFRAME_GRPC_GEMINI_CONNECTION_ENABLED") == "true"
+        return method == "DELETE" or os.getenv("THINKFRAME_GRPC_GEMINI_CONNECTION_ENABLED") == "true"
     if method == "POST":
+        if _WORKSPACE.fullmatch(path) is not None and path.endswith("/gemini-connection"):
+            return os.getenv("THINKFRAME_GRPC_GEMINI_CONNECTION_ENABLED") == "true"
         if path == "/v1/orcid-profile":
-            return os.getenv("THINKFRAME_GRPC_ORCID_PROFILE_ENABLED") == "true"
+            return (os.getenv("THINKFRAME_GRPC_ORCID_PROFILE_ENABLED") == "true"
+                    or isinstance(command, dict) and command.get("operation") in {"status", "disconnect"})
         if path == "/v1/github-profile":
-            return os.getenv("THINKFRAME_GRPC_GITHUB_PROFILE_ENABLED") == "true"
+            return (os.getenv("THINKFRAME_GRPC_GITHUB_PROFILE_ENABLED") == "true"
+                    or isinstance(command, dict) and command.get("operation") in {"status", "disconnect", "disable_sync"})
         if path == "/v1/intelligence/routes":
             return all(os.getenv(key) == "true" for key in ("THINKFRAME_GRPC_LOCAL_AI_ENABLED","THINKFRAME_GRPC_GEMINI_CHAT_ENABLED"))
         if path in {"/v1/gemini/chats","/v1/gemini/routes"}:
@@ -66,8 +70,6 @@ class CoreBridge(rpc.CoreTransportServicer):
         identities = context.auth_context().get("x509_common_name", [])
         if b"thinkframe-gateway" not in identities:
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, "Invalid service identity")
-        if not route_allowed(request.method, request.path):
-            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "Route unavailable")
         if request.path != "/ready" and not _BEARER.fullmatch(request.bearer):
             await context.abort(grpc.StatusCode.UNAUTHENTICATED, "Caller required")
         if request.path == "/ready" and request.bearer:
@@ -96,6 +98,8 @@ class CoreBridge(rpc.CoreTransportServicer):
                     raise ValueError
         except (ValueError, UnicodeError, RecursionError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid request")
+        if not route_allowed(request.method, request.path, command):
+            await context.abort(grpc.StatusCode.PERMISSION_DENIED, "Route unavailable")
         headers = {"Accept-Encoding": "identity", "Accept": "text/event-stream" if stream else "application/json"}
         if request.bearer:
             headers["Authorization"] = request.bearer

@@ -3,6 +3,7 @@ import {workspaceEntitlements} from "./workspace-entitlements";
 import {longformMedia} from "./longform-media";
 import {videoIntervalMedia} from "./video-interval-media";
 import {workspaceMarketplace} from "./workspace-marketplace";
+import {workspaceConnectors} from "./workspace-connectors";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -1090,7 +1091,8 @@ async function memberships(){
   space.replaceChildren();render();
   const reply=await call("workspaces");
   for(const row of reply.workspaces){
-    space.add(new Option((row.workspaces?.name??row.workspace_id)+" · "+row.role,row.workspace_id));
+    const option=new Option((row.workspaces?.name??row.workspace_id)+" · "+row.role,row.workspace_id);
+    option.dataset.role=row.role;space.add(option);
   }
   if(reply.workspaces.some((r:Row)=>r.workspace_id===previous))space.value=previous;
   render();
@@ -1164,22 +1166,12 @@ function schedules(){
 }
 
 function integrations(){
-  text(page,"Connect identities through the approved workspace sign-in. Review each external metadata request separately.");
-  for(const service of ["github","orcid"])button(page,"Read "+service+" status",async()=>{
-    const current=await call(service,{operation:"status"});
-    output.replaceChildren();text(output,JSON.stringify(current,null,2),"pre");
-    if(!current.login&&!current.researcher)return;
-    async function request(operation:string,cursor?:string){
-      const reply=await call(service,{operation,revision:current.revision,cursor});
-      show(reply);
-      if(reply.next_cursor)button(output,"Request next public works page",()=>request("works",reply.next_cursor));
-    }
-    for(const operation of service==="github"?["repositories","sync",current.auto_sync?"disable_sync":"enable_sync","disconnect"]:["works","disconnect"]){
-      button(output,operation.replaceAll("_"," "),async()=>{
-        if(window.confirm("Authorize "+operation.replaceAll("_"," ")+" for "+(current.login??current.researcher)+"?"))await request(operation);
-      });
-    }
-  });
+  const container=document.createElement("section");page.append(container);
+  const workspace=space.value,user=actor,role=space.selectedOptions[0]?.dataset.role??"viewer";
+  const current=()=>container.isConnected&&workspace===space.value&&user===actor;
+  workspaceConnectors(container,workspace,user,role,(resource,payload)=>call(resource,payload),current,
+    async fields=>{if(!current())throw Error();await invoke("open_connector",{actor:user,workspace,...fields});},
+    surface=>{if(current()){tab.value=surface;render();}});
 }
 
 function administration(){

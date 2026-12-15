@@ -2387,3 +2387,17 @@ Exact operation/readiness/receipt boundaries and remaining source are in [VIDEO_
 - [CAPABILITY_POLICY_VISIBILITY.md](CAPABILITY_POLICY_VISIBILITY.md)
 
 The existing retained application contracts consume these policy-aware rows. No second authorization or entitlement service was created.
+
+
+## Concrete connector registry and credential lifecycle · 2026-12-15
+
+- `supabase/migrations/20261215001900_connector_lifecycle_registry.sql`
+- `apps/core-api/connector_contracts.py`, `connector_registry.py`, `github_profile.py`, `github_sync.py`, `orcid_profile.py`, `gemini_byok.py` and `main.py`
+- Existing authenticated RPC, Go/gRPC fixed routes, core/compatibility source lists and context exclusions
+- `apps/core-api/web_connectors.py`, `web_ai.py`, `python_web.py`
+- Next `lib/connectors.ts`, `lib/gemini-connection.ts`, connector BFF/panel, integration module, existing GitHub/ORCID callbacks, caller-key forms and server bridges
+- SwiftUI `ConnectorModels.swift`, `Connectors.swift`, native API/application integration and caller-key scope
+- Compose `Connectors.kt`, native API/application integration and caller-key scope
+- Tauri `workspace-connectors.ts`, `workspace.ts`, narrow Rust session routes and `open_connector` browser handoff
+
+[CONNECTOR_LIFECYCLE.md](CONNECTOR_LIFECYCLE.md) records exact scopes, credentials, receipts, native state fencing and pending acceptance.
