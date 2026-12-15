@@ -21,7 +21,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from api_contracts import AvatarCleanupReport, DurableReapReport, LocalRetentionReport, RecoveryReport, failure, request_id_for, success
+from api_contracts import AvatarCleanupReport, DurableReapReport, KnowledgeRetentionReport, LocalRetentionReport, RecoveryReport, failure, request_id_for, success
+from worker_secret import worker_secret
 
 from catalog_publication import CatalogPublicationError, publish_catalog
 
@@ -34,6 +35,7 @@ PATH = re.compile(
 RPC_NAMES = frozenset({
     "claim_profile_avatar_cleanup", "finish_profile_avatar_cleanup_job",
     "expire_due_ai_free_executions", "reap_durable_jobs", "purge_expired_local_ai_runs",
+    "purge_expired_knowledge",
     "store_ai_catalog_snapshot", "store_ai_direct_catalog_snapshot",
 })
 
@@ -44,8 +46,8 @@ class MaintenanceUnavailable(Exception):
 
 def privileged_connection() -> tuple[str, str]:
     origin = os.getenv("PYTHON_MAINTENANCE_SUPABASE_URL", "").rstrip("/")
-    key = os.getenv("PYTHON_MAINTENANCE_SERVICE_ROLE_KEY", "")
     try:
+        key = worker_secret("PYTHON_MAINTENANCE_SERVICE_ROLE_KEY")
         url = urlsplit(origin)
         _ = url.port
         if (not url.hostname or url.username or url.password or url.path or url.query or url.fragment
@@ -149,6 +151,12 @@ async def purge_local_runs(db: MaintenanceRPC) -> LocalRetentionReport:
     return LocalRetentionReport(removed=await db.rpc("purge_expired_local_ai_runs", {"p_limit": 100}))
 
 
+async def purge_knowledge(db: MaintenanceRPC) -> KnowledgeRetentionReport:
+    # Fixed source-only retention. SQL rechecks expiry under locks and keeps
+    # original job identities, unresolved effects and independently held usage.
+    return KnowledgeRetentionReport.model_validate(await db.rpc("purge_expired_knowledge", {"p_limit": 100}))
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="ThinkFrame private maintenance", docs_url=None,
                   redoc_url=None, openapi_url=None)
@@ -168,7 +176,10 @@ def create_app() -> FastAPI:
                 return JSONResponse({"error": message.rstrip(".")}, status_code=status)
             return failure(code, message, status, request_id)
 
-        secret = os.getenv(secret_name, "")
+        try:
+            secret = worker_secret(secret_name)
+        except ValueError:
+            return reject("NOT_FOUND", "Not found.", 404)
         if (os.getenv(flag) != "true" or (additional_flag and os.getenv(additional_flag) != "true")
                 or not 32 <= len(secret) <= 1017):
             return reject("NOT_FOUND", "Not found.", 404)
@@ -220,6 +231,11 @@ def create_app() -> FastAPI:
     async def local_retention(request: Request):
         return await invoke(request,flag="THINKFRAME_LOCAL_RETENTION_ENABLED",
                             secret_name="THINKFRAME_LOCAL_RETENTION_SECRET",operation=purge_local_runs)
+
+    @app.post("/internal/knowledge/retention")
+    async def knowledge_retention(request: Request):
+        return await invoke(request,flag="THINKFRAME_KNOWLEDGE_RETENTION_ENABLED",
+                            secret_name="THINKFRAME_KNOWLEDGE_RETENTION_SECRET",operation=purge_knowledge)
 
     async def catalog_operation(request: Request, provider):
         request_id = request_id_for(request.headers.get("x-request-id"))

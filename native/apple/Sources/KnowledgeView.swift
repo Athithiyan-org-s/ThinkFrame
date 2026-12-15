@@ -48,16 +48,12 @@ struct KnowledgeView: View {
     @State private var days = 30
     @State private var busy = false
     @State private var message = ""
-    @State private var removal: Removal?
-    private struct Removal {
-        let id:UUID
-        let operation:String
-    }
     private var folder: String { collection.trimmingCharacters(in:.whitespacesAndNewlines) }
 
     var body: some View {
         Form {
             Section("Library") {
+                NavigationLink("Source retention, exact citations and deletion history") {KnowledgeLifecycleView(api:api,workspace:workspace)}
                 Button("Refresh documents and memory") { perform("list") }
                 if busy { ProgressView() }
                 if !message.isEmpty { Text(message) }
@@ -71,6 +67,7 @@ struct KnowledgeView: View {
                     Text(verbatim:hit.content).textSelection(.enabled)
                     Text("\(hit.document_id.uuidString) · excerpt \(hit.ordinal) · character \(hit.start_character) · \(hit.revision)")
                         .font(.caption).textSelection(.enabled)
+                    NavigationLink("Read current exact citation") {KnowledgeLifecycleView(api:api,workspace:workspace,initialKind:"document",initialID:hit.document_id,initialOrdinal:hit.ordinal)}
                 }
             }
             Section("Private document") {
@@ -114,8 +111,8 @@ struct KnowledgeView: View {
                             .disabled(folder.count>80)
                         if row.visibility=="private" {
                             Button("Rebuild index") { perform("reindex",row.id) }
-                            Button("Forget document",role:.destructive) { removal = Removal(id:row.id,operation:"forget_document") }
                         }
+                        NavigationLink("Review source retention or deletion") {KnowledgeLifecycleView(api:api,workspace:workspace,initialKind:"document",initialID:row.id)}
                     }.buttonStyle(.borderless)
                 }
             }
@@ -127,17 +124,11 @@ struct KnowledgeView: View {
                     VStack(alignment:.leading) {
                         Text(verbatim:row.content)
                         Text(row.visibility + " · expires " + row.expires_at).font(.caption)
-                        if row.visibility=="private" {
-                            Button("Forget memory",role:.destructive) { removal = Removal(id:row.id,operation:"forget_memory") }
-                        }
+                        NavigationLink("Review memory retention or deletion") {KnowledgeLifecycleView(api:api,workspace:workspace,initialKind:"memory",initialID:row.id)}
                     }.buttonStyle(.borderless)
                 }
             }
         }.navigationTitle("Knowledge").disabled(busy).task { await run("list",nil) }
-        .alert("Forget this item?",isPresented:Binding(get:{removal != nil},set:{if !$0 {removal=nil}}),presenting:removal) { item in
-            Button("Forget",role:.destructive){ perform(item.operation,item.id) }
-            Button("Cancel",role:.cancel){}
-        } message: { _ in Text("This removes the original. Previously saved copies remain.") }
     }
 
     private func perform(_ op:String,_ id:UUID?=nil) { Task { await run(op,id) } }
@@ -170,13 +161,11 @@ struct KnowledgeView: View {
                 _ = try await api.knowledge(UUID.self,workspace:workspace,operation:op,
                     fields:["content":note,"visibility":"private","retention_days":days])
                 note = ""
-            case "file","forget_document","forget_memory":
+            case "file":
                 guard let id else { throw APIError.configuration }
                 var fields:[String:Any] = [:]
-                if op=="file" {
-                    fields["document_id"] = id.uuidString.lowercased()
-                    if folder.isEmpty { fields["collection"] = NSNull() } else { fields["collection"] = folder }
-                } else { fields["id"] = id.uuidString.lowercased() }
+                fields["document_id"] = id.uuidString.lowercased()
+                if folder.isEmpty { fields["collection"] = NSNull() } else { fields["collection"] = folder }
                 guard try await api.knowledge(Bool.self,workspace:workspace,operation:op,fields:fields)
                     else { throw APIError.invalidResponse }
             default: break

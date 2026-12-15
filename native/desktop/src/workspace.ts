@@ -8,6 +8,7 @@ import {workspaceConnectors} from "./workspace-connectors";
 import {workspaceTraining} from "./workspace-training";
 import {workspaceResearch} from "./workspace-research";
 import {workspaceBilling} from "./workspace-billing";
+import {workspaceKnowledgeLifecycle} from "./workspace-knowledge-lifecycle";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -926,6 +927,10 @@ function render(){
       break;
     }
     case "Knowledge":{
+      const lifecycleContainer=document.createElement("section");page.append(lifecycleContainer);
+      const reviewedWorkspace=space.value,reviewedActor=actor;
+      const lifecycle=workspaceKnowledgeLifecycle(lifecycleContainer,reviewedWorkspace,reviewedActor,payload=>call("knowledgeLifecycle",payload),
+        ()=>lifecycleContainer.isConnected&&space.value===reviewedWorkspace&&actor===reviewedActor&&tab.value==="Knowledge");
       for(const operation of ["documents","ingests","filing","memories"])
         command(operation,"knowledge",()=>({operation}));
       const query=field("Query"),collection=field("Collection filter"),method=select("Search method",["text","vector"]);
@@ -939,8 +944,8 @@ function render(){
       command("Save private memory","knowledge",()=>({operation:"remember",content:body.value,visibility:"private",retention_days:Number(days.value)}));
       const id=field("Document or memory ID");
       command("Reindex document","knowledge",()=>({operation:"reindex",document_id:id.value,id:uuid()}));
-      for(const item of ["document","memory"])button(page,"Forget "+item,async()=>{
-        if(window.confirm("Delete this "+item+"?"))show(await call("knowledge",{operation:"forget_"+item,id:id.value}));
+      for(const item of ["document","memory"])button(page,"Inspect "+item+" lifecycle before deletion",async()=>{
+        await lifecycle.read(item,id.value);lifecycleContainer.scrollIntoView({block:"start"});
       });
       break;
     }

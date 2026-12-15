@@ -32,6 +32,7 @@ from github_profile import install_github
 from orcid_profile import install_orcid
 from connector_registry import install_connector_routes
 from model_training import install_training_routes
+from knowledge_lifecycle import install_knowledge_lifecycle
 from library_api import install_library_routes
 from private_media import install_private_media
 from workflow_api import install_workflow_routes
@@ -632,6 +633,7 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     install_orcid(app, credentials, authenticated_user, client)
     install_connector_routes(app, credentials, authenticated_user, client)
     install_training_routes(app, credentials, authenticated_user, client)
+    install_knowledge_lifecycle(app, credentials, authenticated_user, client)
     install_library_routes(app, credentials, authenticated_user, client)
     install_private_media(app, credentials, authenticated_user, client, transport)
     install_workflow_routes(app, credentials, authenticated_user, client)

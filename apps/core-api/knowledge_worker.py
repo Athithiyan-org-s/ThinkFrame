@@ -1,5 +1,6 @@
 """Fenced deterministic embeddings on the shared worker. No external effects."""
 import json
+from hashlib import sha256
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +29,8 @@ def make_knowledge_handler(rpc,store,worker_id,*,semantic=False):
         context=IngestContext.model_validate_json(await rpc("read_knowledge_ingest",binding))
         if context.document_id!=job.resource_id or [c.ordinal for c in context.chunks]!=list(range(len(context.chunks))):
             raise JobFailure("INVALID_INGEST_CONTEXT")
+        if sha256("".join(chunk.content for chunk in context.chunks).encode("utf-8")).hexdigest() != context.revision:
+            raise JobFailure("KNOWLEDGE_SOURCE_REVISION_CHANGED")
         if semantic:
             if not semantic_enabled():
                 raise JobFailure("SEMANTIC_EMBEDDING_DISABLED")

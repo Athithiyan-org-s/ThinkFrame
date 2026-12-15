@@ -165,7 +165,8 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
             if current != context:
                 raise JobFailure("WORKFLOW_CONTEXT_CHANGED")
 
-        durable = rendering or advancing or os.getenv("THINKFRAME_WORKFLOW_CHECKPOINTS") == "true"
+        durable = (rendering or advancing or any(node.tool == "knowledge_search" for node in context.plan)
+                   or os.getenv("THINKFRAME_WORKFLOW_CHECKPOINTS") == "true")
 
         async def checkpoint(node=None, output=None):
             try:

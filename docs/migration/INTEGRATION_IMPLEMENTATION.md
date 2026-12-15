@@ -1117,3 +1117,27 @@ The preceding023 invoice source is confirmed at remote
 `7f5f5dc3e0cebbba9540205d682382eb9abb47ba`, identical to preserved local checkpoint
 `c74fe380301d66f80b1815e6af09b7270dd4e146`. A fresh Git fetch established delivery
 to PR90 without CI inspection.024 and025 working source is outside that tree.
+
+
+## Exact knowledge lifecycle and expiry · 2026-12-15
+
+Prepared024 adds immutable original/chunk identity, exact citation reads beyond
+the newest metadata page, author-reviewed retention/forget commands and bounded
+physical expiry through existing maintenance. Durable knowledge checkpoints and
+graph evidence release recheck current source identity/access before reuse.
+Existing job leases, receipts and unresolved usage remain; separately approved
+historical model/provider copies keep their independent retention. All retained
+clients use explicit current revision/actor review and server-confirmed results.
+
+Source paths, limits and boundaries:
+[KNOWLEDGE_LIFECYCLE.md](KNOWLEDGE_LIFECYCLE.md). This bounded source unit is implemented;025
+semantic artifact attestation and backup/recovery source continue independently.
+Broad phase/AAI/technology source remains under reconciliation. Runtime
+acceptance, external dependencies/activation and deployment remain pending.
+No prohibited validation, CI, hosted migration or production operation occurred.
+
+The preceding infrastructure frontend alignment is confirmed by fresh Git fetch
+at remote `a10aea99d043c19d099cee8f45c79c2a507f9923`, tree
+`1cc0ecb3e6e3b0ead0577398f726ed7601a99506`, identical to preserved local checkpoint
+`856b6014f7723d422211451bcb6138e98b14ab41`.024/025 working source is separate from
+that delivered tree. No CI was inspected.

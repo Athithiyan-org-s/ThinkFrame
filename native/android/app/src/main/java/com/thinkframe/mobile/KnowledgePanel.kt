@@ -23,7 +23,12 @@ private fun Any.asRows(limit:Int=100):List<JSONObject>{
 }
 
 @Composable
-fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
+fun KnowledgePanel(api:NativeApi,workspace:String,foreground:Boolean,back:()->Unit){
+    var lifecycle by remember(workspace){mutableStateOf(false)}
+    var lifecycleKind by remember(workspace){mutableStateOf<String?>(null)}
+    var lifecycleID by remember(workspace){mutableStateOf<String?>(null)}
+    var lifecycleOrdinal by remember(workspace){mutableStateOf<Int?>(null)}
+    if(lifecycle){KnowledgeLifecyclePanel(api,workspace,foreground,lifecycleKind,lifecycleID,lifecycleOrdinal){lifecycle=false};return}
     val scope=rememberCoroutineScope()
     var documents by remember{mutableStateOf(emptyList<JSONObject>())}
     var groups by remember{mutableStateOf(emptyMap<String,String>())}
@@ -39,7 +44,6 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
     var days by remember{mutableStateOf("30")}
     var busy by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf("")}
-    var removal by remember{mutableStateOf<Pair<String,String>?>(null)}
     val resolver=LocalContext.current.contentResolver
     var includeImages by remember(workspace){mutableStateOf(false)}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
@@ -94,9 +98,6 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
                             .put("collection",if(collection.isBlank())JSONObject.NULL else collection.trim())
                         require(api.knowledge(workspace,operation,body)==true)
                     }
-                    "forget_memory","forget_document"->{
-                        require(api.knowledge(workspace,operation,body.put("id",checkNotNull(id)))==true)
-                    }
                 }
                 suspend fun rows(op:String)=api.knowledge(workspace,op,JSONObject()).asRows()
                 val docs=rows("documents")
@@ -113,18 +114,13 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
         }
     }
     LaunchedEffect(workspace){run("list")}
-    removal?.let { (operation,id) ->
-        AlertDialog(onDismissRequest={removal=null},title={Text("Forget this item?")},
-            text={Text("This removes the original. Previously saved copies remain.")},
-            confirmButton={TextButton({removal=null;run(operation,id)},enabled=!busy){Text("Forget")}},
-            dismissButton={TextButton({removal=null}){Text("Cancel")}})
-    }
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
         item{
             Row{
                 TextButton(back,enabled=!busy){Text("Back")}
                 OutlinedButton({run("list")},enabled=!busy){Text("Refresh library")}
             }
+            OutlinedButton({lifecycleKind=null;lifecycleID=null;lifecycleOrdinal=null;lifecycle=true},enabled=!busy&&foreground){Text("Source retention, exact citations and deletion history")}
             if(busy)LinearProgressIndicator()
             Text(message)
             OutlinedTextField(collection,{if(it.length<=80){collection=it;hits=emptyList()}},
@@ -137,6 +133,7 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
         items(hits){ row ->
             SelectionContainer{Text(row.getString("content")+"\n"+row.getString("document_id")+" · excerpt "+
                 row.getInt("ordinal")+" · character "+row.getInt("start_character")+" · "+row.getString("revision"))}
+            TextButton({lifecycleKind="document";lifecycleID=row.getString("document_id");lifecycleOrdinal=row.getInt("ordinal");lifecycle=true},enabled=!busy&&foreground){Text("Read current exact citation")}
         }
         item{
             Text("Private document",style=MaterialTheme.typography.titleLarge)
@@ -163,8 +160,8 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
             }
             if(row.getString("visibility")=="private"){
                 TextButton({run("reindex",id)},enabled=!busy){Text("Rebuild index")}
-                TextButton({removal="forget_document" to id},enabled=!busy){Text("Forget document")}
             }
+            TextButton({lifecycleKind="document";lifecycleID=id;lifecycleOrdinal=null;lifecycle=true},enabled=!busy&&foreground){Text("Review source retention or deletion")}
         }
         item{
             Text("Memory",style=MaterialTheme.typography.titleLarge)
@@ -177,8 +174,7 @@ fun KnowledgePanel(api:NativeApi,workspace:String,back:()->Unit){
         items(notes){row->
             Text(row.getString("content"))
             Text(row.getString("visibility")+" · expires "+row.getString("expires_at"))
-            if(row.getString("visibility")=="private")TextButton(
-                {removal="forget_memory" to row.getString("id")},enabled=!busy){Text("Forget memory")}
+            TextButton({lifecycleKind="memory";lifecycleID=row.getString("id");lifecycleOrdinal=null;lifecycle=true},enabled=!busy&&foreground){Text("Review memory retention or deletion")}
         }
     }
 }

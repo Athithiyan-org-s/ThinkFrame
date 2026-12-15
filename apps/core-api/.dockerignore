@@ -169,3 +169,7 @@
 !web_training.py
 !billing_contracts.py
 !web_billing.py
+!knowledge_lifecycle.py
+!knowledge_lifecycle_contracts.py
+
+!web_knowledge_lifecycle.py

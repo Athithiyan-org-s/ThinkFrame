@@ -781,3 +781,21 @@ recovery continue independently. Broad phase/AAI/technology source remains under
 reconciliation; runtime acceptance, external dependencies/activation and
 production deployment remain pending. No prohibited validation or CI operation
 was performed.
+
+
+## Exact knowledge lifecycle and expiry · 2026-12-15
+
+Prepared024 adds immutable original/chunk identity, exact citation reads beyond
+the newest metadata page, author-reviewed retention/forget commands and bounded
+physical expiry through existing maintenance. Durable knowledge checkpoints and
+graph evidence release recheck current source identity/access before reuse.
+Existing job leases, receipts and unresolved usage remain; separately approved
+historical model/provider copies keep their independent retention. All retained
+clients use explicit current revision/actor review and server-confirmed results.
+
+Source paths, limits and boundaries:
+[KNOWLEDGE_LIFECYCLE.md](KNOWLEDGE_LIFECYCLE.md). This bounded source unit is implemented;025
+semantic artifact attestation and backup/recovery source continue independently.
+Broad phase/AAI/technology source remains under reconciliation. Runtime
+acceptance, external dependencies/activation and deployment remain pending.
+No prohibited validation, CI, hosted migration or production operation occurred.

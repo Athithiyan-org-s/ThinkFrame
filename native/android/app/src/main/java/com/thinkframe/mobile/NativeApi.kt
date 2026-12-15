@@ -1339,6 +1339,7 @@ class NativeApi(context: Context) {
                 "github"->"/v1/github-profile"
                 "connectors"->"/v1/connectors"
                 "training"->"/v1/training"
+                "knowledgeLifecycle"->"/v1/knowledge-lifecycle"
                 "limits"->"/v1/execution-policy"
                 "statements"->"/v1/workspace-statement"
                 else->error("Unsupported command")

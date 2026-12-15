@@ -30,6 +30,7 @@ import { navigationItems } from '@/components/app-shell/routes';
 import MarketplaceWorkspace from '@/components/app-shell/marketplace-workspace';
 import { connectorHandoff, type ConnectorHandoff } from '@/lib/connectors';
 import TrainingWorkspace from '@/components/app-shell/training-workspace';
+import KnowledgeLifecyclePanel from '@/components/app-shell/knowledge-lifecycle-panel';
 
 export default async function ModulePlaceholder({
   params,
@@ -63,6 +64,7 @@ export default async function ModulePlaceholder({
   const marketplace = module === 'marketplace';
   const training = module === 'training';
   const mode = module === 'knowledge' ? knowledgeMode() : null;
+  const knowledgeLifecycle = module === 'knowledge';
   const gemini =
     (module === 'chat' || module === 'compare') && geminiChatAvailable();
   const geminiAgent =
@@ -96,6 +98,7 @@ export default async function ModulePlaceholder({
   if (
     marketplace ||
     training ||
+    knowledgeLifecycle ||
     mode ||
     gemini ||
     geminiAgent ||
@@ -152,6 +155,9 @@ export default async function ModulePlaceholder({
     if (training)
       return <TrainingWorkspace key={member.workspace_id + user.id} workspace={member.workspace_id} actor={user.id}
         canStart={['owner', 'admin'].includes(member.role) && process.env.THINKFRAME_TRAINING_ENABLED === 'true'} />;
+    if (knowledgeLifecycle && !mode)
+      return <section className="app-page"><h2>Knowledge and memory</h2><p>New ingestion is disabled. Current source lifecycle and citation reads remain governed by backend membership and retention policy.</p>
+        <KnowledgeLifecyclePanel key={member.workspace_id + user.id} workspace={member.workspace_id} actor={user.id} /></section>;
     if (integrations)
       return (
         <IntegrationsWorkspace
@@ -279,8 +285,9 @@ export default async function ModulePlaceholder({
     if (module === 'knowledge')
       return (
         <KnowledgeWorkspace
-          key={member.workspace_id}
+          key={member.workspace_id + user.id}
           workspaceId={member.workspace_id}
+          actorId={user.id}
           canWrite={member.role !== 'viewer'}
           semantic={mode === 'semantic'}
         />

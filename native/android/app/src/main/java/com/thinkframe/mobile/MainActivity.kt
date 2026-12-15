@@ -136,7 +136,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
         } else if (studios) {
             StudioPanel(api,checkNotNull(selected).id) { studios=false }
         } else if (knowledge) {
-            KnowledgePanel(api,checkNotNull(selected).id) { knowledge=false }
+            if(checkNotNull(selected).role=="viewer")KnowledgeLifecyclePanel(api,checkNotNull(selected).id,foreground,onBack={knowledge=false})
+            else KnowledgePanel(api,checkNotNull(selected).id,foreground) { knowledge=false }
         } else if (connectors) {
             ConnectorsPanel(api,checkNotNull(selected),foreground,
                 onGemini={connectors=false;gemini=true},onStudios={connectors=false;studios=true},onBack={connectors=false})
@@ -161,7 +162,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             if(workspace.role!="viewer") OutlinedButton({media=true},enabled=!busy){Text("Private media")}
             if(workspace.role!="viewer") OutlinedButton({templates=true},enabled=!busy){Text("Agents and workflows")}
             if(workspace.role!="viewer") OutlinedButton({studios=true},enabled=!busy){Text("Productivity studios")}
-            if(workspace.role!="viewer") OutlinedButton({knowledge=true},enabled=!busy){Text("Knowledge and memory")}
+            OutlinedButton({knowledge=true},enabled=!busy){Text(if(workspace.role=="viewer")"Retained knowledge lifecycle" else "Knowledge and memory")}
             if(workspace.role!="viewer") OutlinedButton({connectors=true},enabled=!busy){Text("Integrations and connector activity")}
             if(workspace.role!="viewer") OutlinedButton({training=true},enabled=!busy){Text("Managed training and retained jobs")}
             if (workspace.kind=="organization") OutlinedButton({ approvals=true },enabled=!busy){Text("Organization approvals")}

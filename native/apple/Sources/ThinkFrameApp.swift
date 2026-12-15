@@ -119,6 +119,9 @@ struct WorkspaceView: View {
                 NavigationLink("Integrations and connector activity") { ConnectorsView(api:api,membership:membership) }
                 NavigationLink("Managed training and retained jobs") { TrainingView(api:api,membership:membership) }
             }
+            if membership.role=="viewer" {
+                NavigationLink("Retained knowledge lifecycle") {KnowledgeLifecycleView(api:api,workspace:membership.id)}
+            }
             Section("Gemini") {
                 NavigationLink("Connection and chat") { GeminiView(api: api, membership: membership) }
             }

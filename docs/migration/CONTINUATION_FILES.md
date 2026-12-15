@@ -2467,3 +2467,18 @@ No SQL, Terraform state or live service is changed.023 delivery is confirmed at
 remote `c8acc7b64c1bb8514710422e0de757bf18afd92c` with equivalent local checkpoint
 `c74fe380301d66f80b1815e6af09b7270dd4e146`. Retained Python compatibility remains
 available only when explicitly selected.
+
+## Exact retained knowledge lifecycle · 2026-12-15
+
+- `supabase/migrations/20261215002400_knowledge_lifecycle.sql`
+- `knowledge_lifecycle.py`, `knowledge_lifecycle_contracts.py`, `web_knowledge_lifecycle.py`
+- Existing context/ingest/workflow and maintenance modules; fixed API bridges
+- Next lifecycle DTO/BFF/panel plus Tauri/SwiftUI/Compose focused controls
+- Existing image source closures, launcher and `compose.knowledge-retention.yaml`
+- `infra/maintenance/knowledge-retention.py` and optional timer/service definitions
+- [KNOWLEDGE_LIFECYCLE.md](KNOWLEDGE_LIFECYCLE.md)
+
+All historical SQL and staging identities remain unchanged. Frontend consolidation
+is confirmed at remote `a10aea99d043c19d099cee8f45c79c2a507f9923` with equivalent
+local checkpoint `856b6014f7723d422211451bcb6138e98b14ab41`.025 artifact attestation
+is a separate reserved forward migration, not part of024.

@@ -70,3 +70,19 @@ class DurableReapReport(BaseModel):
 class LocalRetentionReport(BaseModel):
     model_config = ConfigDict(strict=True, extra='forbid')
     removed: Count
+
+
+class KnowledgeRetentionReport(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    documents_removed: Count
+    memories_removed: Count
+    chunks_removed: int = Field(strict=True, ge=0, le=51200)
+    more_pending: bool
+    historical_copies_retained: Literal[True]
+
+    @model_validator(mode="after")
+    def bounded_retention(self):
+        if (self.documents_removed + self.memories_removed > 100
+                or self.chunks_removed > self.documents_removed * 512):
+            raise ValueError("Invalid knowledge retention batch")
+        return self

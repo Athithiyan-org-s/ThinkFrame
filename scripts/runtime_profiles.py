@@ -90,6 +90,17 @@ def operator_secret(source, name):
     return value
 
 
+def maintenance_secret(source, name, *, service=False):
+    """Keep mounted maintenance credentials outside caller-facing processes."""
+    filename = source.get(name + "_FILE", "")
+    if filename:
+        path = Path(filename).expanduser()
+        if source.get(name) or path.is_symlink() or not path.is_file():
+            raise RuntimeError("Use one existing private maintenance credential file for " + name)
+        return {name + "_FILE": str(path.resolve())}
+    return {name: service_key(source.get(name, "")) if service else operator_secret(source, name)}
+
+
 def https_origin(value: str) -> str:
     value = value.rstrip("/")
     try:
@@ -438,9 +449,8 @@ def profiles(args, source=None):
             raise RuntimeError("Maintenance must use the same local database")
         maintenance = base | {
             "PYTHON_MAINTENANCE_SUPABASE_URL": origin,
-            "PYTHON_MAINTENANCE_SERVICE_ROLE_KEY": service_key(source.get("PYTHON_MAINTENANCE_SERVICE_ROLE_KEY", "")),
             "PYTHON_CATALOG_MAINTENANCE_ENABLED": "false",
-        }
+        } | maintenance_secret(source, "PYTHON_MAINTENANCE_SERVICE_ROLE_KEY", service=True)
         # Only enable explicitly selected operator operations. The process
         # never schedules itself or invokes the RPCs at startup.
         for flag, secret, prerequisite in (
@@ -448,11 +458,12 @@ def profiles(args, source=None):
             ("PYTHON_AI_RECOVERY_ENABLED", "AI_GATEWAY_RECOVERY_SECRET", "AI_GATEWAY_RECOVERY_ENABLED"),
             ("PYTHON_DURABLE_REAPER_ENABLED", "WORKER_SECRET", "WORKER_ENABLED"),
             ("THINKFRAME_LOCAL_RETENTION_ENABLED", "THINKFRAME_LOCAL_RETENTION_SECRET", None),
+            ("THINKFRAME_KNOWLEDGE_RETENTION_ENABLED", "THINKFRAME_KNOWLEDGE_RETENTION_SECRET", None),
         ):
             enabled = source.get(flag) == "true"
             maintenance[flag] = "true" if enabled else "false"
             if enabled:
-                maintenance[secret] = operator_secret(source, secret)
+                maintenance.update(maintenance_secret(source, secret))
                 if prerequisite:
                     maintenance[prerequisite] = "true"
         result["maintenance"] = maintenance

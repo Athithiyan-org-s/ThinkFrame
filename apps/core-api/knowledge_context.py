@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from knowledge_api import Document, Memory
+from knowledge_lifecycle import exact_references
 from offline_api import rpc
 
 
@@ -40,14 +41,25 @@ async def visible_context(upstream, headers, workspace, *, documents, memories):
     return docs, mems
 
 
+async def documents_for_references(upstream, headers, workspace, references, *, private_only=False, actor=None):
+    resolved = await exact_references(upstream, headers, workspace, references, [], private_only=private_only, actor=actor)
+    docs = {}
+    for expected, row in zip(references, resolved.documents, strict=True):
+        if (hasattr(expected, "content") and expected.content != row.content
+                or hasattr(expected, "start_character") and expected.start_character != row.start_character):
+            raise HTTPException(403, "Knowledge citation changed")
+        docs[row.document_id] = Document(id=row.document_id, title=row.title, visibility=row.visibility,
+            revision=row.revision, created_at=row.created_at, expires_at=row.expires_at)
+    return docs
+
+
 async def confirm_context(upstream, headers, workspace, references, memories, *, private_only=False):
-    # Fail closed if a document was removed/reindexed or a memory changed
-    # while the local model was running. Do not rerun the model.
-    docs, mems = await visible_context(upstream, headers, workspace,
-                                      documents=bool(references), memories=bool(memories))
-    if any(ref.document_id not in docs or docs[ref.document_id].revision != ref.revision
-           or (private_only and docs[ref.document_id].visibility != "private") for ref in references):
-        raise HTTPException(403, "Knowledge access changed")
+    # Exact identities remain resolvable outside the newest list page. This
+    # rechecks current scope, source revision, chunk offsets and full digest;
+    # a failed confirmation never reruns a model or broadens context transfer.
+    resolved = await exact_references(upstream, headers, workspace, references, memories, private_only=private_only)
+    mems = {row.id: Memory(id=row.id, author_id=row.author_id, content=row.content, visibility=row.visibility,
+        created_at=row.created_at, expires_at=row.expires_at) for row in resolved.memories}
     if any(mems.get(memory.id) != memory for memory in memories):
         raise HTTPException(403, "Memory access changed")
 

@@ -192,8 +192,9 @@ async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id,
         await runtime.measure_prompt(base_request,route,context_profile)
     except LocalUnavailable:
         raise HTTPException(503,"Exact local tokenizer context unavailable") from None
-    docs, mems = await visible_context(upstream, headers, body.workspace_id,
-                                      documents=body.use_documents, memories=body.use_memories)
+    _, mems = await visible_context(upstream, headers, body.workspace_id,
+                                   documents=False, memories=body.use_memories)
+    docs = {}
     params = {"p_workspace": str(body.workspace_id)}
     hits = []
     if body.use_documents:
@@ -213,6 +214,8 @@ async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id,
             raise HTTPException(409, "No matching documents in the selected collection")
         if len(hits) > 4 or len({(x.document_id, x.revision, x.ordinal) for x in hits}) != len(hits):
             raise ValueError("Invalid knowledge citations")
+        from knowledge_context import documents_for_references
+        docs = await documents_for_references(upstream, headers, body.workspace_id, hits, actor=user_id)
     payload, references, selected_memories = [], [], []
     async def append(value):
         proposed = json.dumps(payload + [value], ensure_ascii=False, separators=(",", ":"))
