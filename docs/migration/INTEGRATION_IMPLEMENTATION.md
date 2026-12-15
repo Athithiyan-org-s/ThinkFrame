@@ -1141,3 +1141,30 @@ at remote `a10aea99d043c19d099cee8f45c79c2a507f9923`, tree
 `1cc0ecb3e6e3b0ead0577398f726ed7601a99506`, identical to preserved local checkpoint
 `856b6014f7723d422211451bcb6138e98b14ab41`.024/025 working source is separate from
 that delivered tree. No CI was inspected.
+
+
+## Artifact-bound semantic retrieval · 2026-12-15
+
+Prepared025 binds the existing semantic service and knowledge worker to a reviewed
+complete artifact manifest, exact runtime/model identity and request/source/lease
+evidence. Python and PostgreSQL independently verify source hashes and float32
+vector publication. New queries select the exact manifest-derived version;
+migration does not relabel historical vectors, and explicit reindex/rollback
+retains original source identity. Current workspace policy is checked before
+embedding. Local infrastructure supplies read-only artifact files, explicit
+digest bindings and bounded CPU/memory configuration.
+
+Details: [SEMANTIC_ARTIFACT_ATTESTATION.md](SEMANTIC_ARTIFACT_ATTESTATION.md). The same source increment
+corrects local TLS invitation-preview origin handling without sending mail or
+permitting hosted database preview. This bounded source unit is implemented;
+hard embedding-process cancellation, native audit activity and backup/recovery
+remain independent continuation units. Broad source scope is still under
+reconciliation. Runtime acceptance, actual approved artifacts, external
+activation and deployment remain pending. No prohibited validation or CI
+operation was performed.
+
+The024 lifecycle source is confirmed by fresh Git fetch at remote
+`b012fa8c65c7cbc70b74426d2d417cc1fd879a8e`, tree
+`5dd3a3c54caf56a5188ecee314214461f5c2eddf`, identical to preserved local checkpoint
+`cdca0aa4f5ac1ac888475b8f2bb529413bc5e905`.025 and concurrent operational/native
+working source are separate from that delivery. No CI was inspected.

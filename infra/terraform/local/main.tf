@@ -45,6 +45,7 @@ locals {
     THINKFRAME_APPROVALS_ENABLED       = tostring(var.enable_approvals)
     PYTHON_SEMANTIC_KNOWLEDGE_ENABLED   = tostring(local.semantic_enabled)
     AI_EMBEDDING_MODEL_REVISION         = try(var.semantic_model.revision, "")
+    AI_EMBEDDING_MODEL_MANIFEST_SHA256   = try(var.semantic_model.manifest_sha256, "")
   }
   read_flags = {
     PYTHON_WORKSPACE_READS_ENABLED = "true"
@@ -226,8 +227,18 @@ locals {
         env = {
           AI_EMBEDDING_MODEL_REVISION = var.semantic_model.revision
           AI_EMBEDDING_MODEL_DIR = "/models/${var.semantic_model.revision}"
+          AI_EMBEDDING_MODEL_MANIFEST_FILE = "/run/thinkframe/embedding-manifest.json"
+          AI_EMBEDDING_MODEL_MANIFEST_SHA256 = var.semantic_model.manifest_sha256
+          HF_HUB_OFFLINE = "1"
+          TRANSFORMERS_OFFLINE = "1"
+          HF_HUB_DISABLE_TELEMETRY = "1"
+          OMP_NUM_THREADS = "4"
+          MKL_NUM_THREADS = "4"
         }
-        mounts = [{source=var.semantic_model.directory,target="/models/${var.semantic_model.revision}",ro=true}]
+        mounts = [
+          {source=var.semantic_model.directory,target="/models/${var.semantic_model.revision}",ro=true},
+          {source=var.semantic_model.manifest_file,target="/run/thinkframe/embedding-manifest.json",ro=true}
+        ]
         memory = 4096
       }
       "knowledge-worker" = {
@@ -325,8 +336,8 @@ resource "docker_container" "service" {
   security_opts = ["no-new-privileges:true"]
   memory        = each.value.memory
   pids_limit    = 128
-  cpu_period    = each.key == "training-supervisor" ? 100000 : null
-  cpu_quota     = each.key == "training-supervisor" ? 400000 : null
+  cpu_period    = contains(["training-supervisor", "embeddings"], each.key) ? 100000 : null
+  cpu_quota     = contains(["training-supervisor", "embeddings"], each.key) ? 400000 : null
   entrypoint    = each.key == "speech-recognizer" ? ["python", "/app/speech.py"] : each.key == "training-supervisor" ? ["python", "/app/training_server.py"] : null
   tmpfs         = each.key == "training-supervisor" ? { "/tmp" = "rw,noexec,nosuid,nodev,size=256m" } : each.key == "neural-generator" ? { "/tmp" = "rw,noexec,nosuid,nodev,size=64m" } : each.key == "browser" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/app/apps/web/.next/cache" = "rw,nosuid,nodev,uid=65532,gid=65532,mode=0700,size=128m" } : each.key == "redis" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/data" = "rw,noexec,nosuid,size=16m" } : { "/tmp" = "rw,noexec,nosuid,size=16m" }
   restart       = "no"

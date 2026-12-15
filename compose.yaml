@@ -29,6 +29,7 @@ services:
       PYTHON_VAULT_RUNTIME_ENABLED: "false"
       PYTHON_SEMANTIC_KNOWLEDGE_ENABLED: ${PYTHON_SEMANTIC_KNOWLEDGE_ENABLED:-false}
       AI_EMBEDDING_MODEL_REVISION: ${AI_EMBEDDING_MODEL_REVISION:-}
+      AI_EMBEDDING_MODEL_MANIFEST_SHA256: ${AI_EMBEDDING_MODEL_MANIFEST_SHA256:-}
       PYTHON_OFFLINE_EXECUTION_ENABLED: "false"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=6).close()"]
@@ -98,7 +99,11 @@ services:
     network_mode: host
     environment:
       AI_EMBEDDING_MODEL_REVISION: ${AI_EMBEDDING_MODEL_REVISION:-}
+      AI_EMBEDDING_MODEL_MANIFEST_SHA256: ${AI_EMBEDDING_MODEL_MANIFEST_SHA256:-}
       AI_EMBEDDING_MODEL_DIR: /models/${AI_EMBEDDING_MODEL_REVISION:-unconfigured}
+      AI_EMBEDDING_MODEL_MANIFEST_FILE: /run/thinkframe/embedding-manifest.json
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
     volumes:
       - type: bind
         source: ${AI_EMBEDDING_MODEL_DIR:-./.local-models/unconfigured}
@@ -106,8 +111,17 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${AI_EMBEDDING_MODEL_MANIFEST_FILE:-./.local-models/embedding-manifest.json}
+        target: /run/thinkframe/embedding-manifest.json
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
-    tmpfs: ["/tmp"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=128m"]
+    mem_limit: 4g
+    cpus: 4
+    pids_limit: 64
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     restart: "no"
@@ -123,6 +137,7 @@ services:
       PYTHON_SEMANTIC_KNOWLEDGE_ENABLED: "true"
       PYTHON_OFFLINE_EXECUTION_ENABLED: "false"
       AI_EMBEDDING_MODEL_REVISION: ${AI_EMBEDDING_MODEL_REVISION:-}
+      AI_EMBEDDING_MODEL_MANIFEST_SHA256: ${AI_EMBEDDING_MODEL_MANIFEST_SHA256:-}
       THINKFRAME_KNOWLEDGE_WORKER_SUPABASE_URL: ${THINKFRAME_KNOWLEDGE_WORKER_SUPABASE_URL:-}
       THINKFRAME_KNOWLEDGE_WORKER_SERVICE_ROLE_KEY: ${THINKFRAME_KNOWLEDGE_WORKER_SERVICE_ROLE_KEY:-}
     read_only: true

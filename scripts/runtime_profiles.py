@@ -410,22 +410,34 @@ def profiles(args, source=None):
         revision = source.get("AI_EMBEDDING_MODEL_REVISION", "")
         if not re.fullmatch(r"[0-9a-f]{40}", revision):
             raise RuntimeError("Configure the approved local embedding model revision")
-        directory = Path(source.get("AI_EMBEDDING_MODEL_DIR", "")).expanduser().resolve()
-        if not directory.is_dir() or directory.name != revision:
-            raise RuntimeError("Configure the local model directory named by its revision")
+        selected_directory = Path(source.get("AI_EMBEDDING_MODEL_DIR", "")).expanduser()
+        directory = selected_directory.resolve()
+        manifest_digest = source.get("AI_EMBEDDING_MODEL_MANIFEST_SHA256", "")
+        manifest_path = Path(source.get("AI_EMBEDDING_MODEL_MANIFEST_FILE", "")).expanduser()
+        if (selected_directory.is_symlink() or not directory.is_dir() or directory.name != revision
+                or not re.fullmatch(r"[0-9a-f]{64}", manifest_digest)
+                or manifest_path.is_symlink() or not manifest_path.is_file()):
+            raise RuntimeError("Configure the approved local model directory and independently reviewed artifact manifest")
+        manifest_path = manifest_path.resolve()
+        if manifest_path == directory or directory in manifest_path.parents:
+            raise RuntimeError("Keep the approved embedding manifest separate from the immutable model directory")
         worker_origin = local_origin(source.get("THINKFRAME_KNOWLEDGE_WORKER_SUPABASE_URL", origin))
         if worker_origin != origin:
             raise RuntimeError("Knowledge worker must use the same local database")
         core["AI_EMBEDDING_MODEL_REVISION"] = revision
+        core["AI_EMBEDDING_MODEL_MANIFEST_SHA256"] = manifest_digest
         web["AI_EMBEDDING_MODEL_REVISION"] = revision
+        web["AI_EMBEDDING_MODEL_MANIFEST_SHA256"] = manifest_digest
         result["embeddings"] = base | {
             "AI_EMBEDDING_MODEL_REVISION": revision, "AI_EMBEDDING_MODEL_DIR": str(directory),
+            "AI_EMBEDDING_MODEL_MANIFEST_FILE": str(manifest_path), "AI_EMBEDDING_MODEL_MANIFEST_SHA256": manifest_digest,
+            "OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4",
             "PYTHON_SEMANTIC_KNOWLEDGE_ENABLED": "true", "HF_HUB_OFFLINE": "1",
             "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1",
         }
         result["knowledge-worker"] = base | {
             "PYTHON_SEMANTIC_KNOWLEDGE_ENABLED": "true", "PYTHON_OFFLINE_EXECUTION_ENABLED": "false",
-            "AI_EMBEDDING_MODEL_REVISION": revision,
+            "AI_EMBEDDING_MODEL_REVISION": revision, "AI_EMBEDDING_MODEL_MANIFEST_SHA256": manifest_digest,
             "THINKFRAME_KNOWLEDGE_WORKER_SUPABASE_URL": worker_origin,
             "THINKFRAME_KNOWLEDGE_WORKER_SERVICE_ROLE_KEY": service_key(source.get("THINKFRAME_KNOWLEDGE_WORKER_SERVICE_ROLE_KEY", "")),
         }

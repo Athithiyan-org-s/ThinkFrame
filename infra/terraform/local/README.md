@@ -123,3 +123,20 @@ registry, input versions and output root while any attempt or retention hold is
 unsettled; missing storage never establishes that an execution did not happen.
 No Terraform initialization, plan, apply, build, activation or runtime acceptance
 was performed for this source addition.
+
+
+### Reviewed semantic embedding artifacts
+
+The optional `semantic_model` now requires `directory`, the exact40-character
+`revision`, a separate read-only `manifest_file` and its independently reviewed
+`manifest_sha256`. The local service attests the complete approved file inventory,
+supported module graph and pinned runtime before loading. Core and the knowledge
+worker receive the nonsecret digest; only the isolated embedding service receives
+the file and model mount. No operator credential or model file enters the browser.
+
+A model directory name alone no longer establishes an embedding identity.
+Previously stored vectors are retained. A separately authorized reindex selects
+the new artifact-bound version; rollback requires explicitly choosing a previously
+approved manifest and reindexing, without rewriting original source text. Missing,
+changed, undeclared or unsafe artifact content prevents new semantic work.
+No model is downloaded, activated or attested by this source change.

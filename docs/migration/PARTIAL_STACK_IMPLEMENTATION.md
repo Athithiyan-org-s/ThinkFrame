@@ -26,3 +26,14 @@ The custom plan executor now owns bounded DAG selection, immutable request scope
 S3-02/S3-03/S3-04/S3-05, S5-01, S8-01. Go commit 782f30e043d781bfad3426cdee979ce000deff64 replaced malformed route declarations from increment 1 with explicit anchored patterns and added optional JSON domain mutations, offline run SSE forwarding with flush, byte/time bounds, per-bearer in-flight limits, and fixed caller identity. No automatic write replay, privileged credential routes or production ingress. Both writes and SSE remain opt-in. The default ingress is not switched.
 
 Compose now has optional semantic embedding, knowledge worker and maintenance profiles. Model weights are mounted read-only; privileged worker credentials are isolated from web/core. Maintenance flags remain false. The core image also supports an optional agent SDK build argument, default false. For semantic development set the model revision, directory and local worker project credentials as in increment 2; set PYTHON_SEMANTIC_KNOWLEDGE_ENABLED=true and use docker compose --profile semantic up --build. The optional dependency closure and model artifact manifest are not locked. The custom engine supports model-proposed plan execution with a mandatory plan-record callback and counts the planning call against its budgets. The current agent persistence schema remains synthetic; live durable integration and real response release remain pending. gRPC/mTLS and public ingress, existing document reindexing, and containers for future Rust/Redis/GPU services are outstanding. No container builds, model downloads, database migrations, manual tests or CI checks performed.
+
+## Current semantic continuation · 2026-12-15
+
+Historical directory-revision-only embedding limitations above are superseded
+in source by prepared025 and [SEMANTIC_ARTIFACT_ATTESTATION.md](SEMANTIC_ARTIFACT_ATTESTATION.md).
+The existing service now requires a reviewed safe artifact inventory and returns
+exact request/source/vector evidence; the current worker and PostgreSQL bind
+publication to it.024 supplies exact source lifecycle/citation/expiry fencing.
+Neither source increment establishes artifact activation, complete platform
+dependency closure or runtime acceptance. Hard embedding process cancellation
+remains the next source unit; do not duplicate the completed attestation path.

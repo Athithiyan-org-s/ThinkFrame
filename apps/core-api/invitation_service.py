@@ -237,7 +237,15 @@ def delivery_settings(supabase_origin):
         elif mode == "preview":
             local = {"localhost", "127.0.0.1", "::1"}
             database = urlsplit(supabase_origin)
-            valid = valid and url.scheme == "http" and url.hostname in local and database.scheme == "http" and database.hostname in local
+            # The approved local TLS edge uses one explicit *.localhost
+            # name. Preview still needs a loopback database and never sends
+            # mail; a hosted database cannot expose invitation tokens here.
+            local_browser = url.hostname in local or (
+                url.scheme == "https" and url.hostname is not None
+                and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]localhost", url.hostname) is not None
+            )
+            valid = (valid and url.scheme in {"http", "https"} and local_browser
+                     and database.scheme == "http" and database.hostname in local)
         else:
             valid = False
     except ValueError:

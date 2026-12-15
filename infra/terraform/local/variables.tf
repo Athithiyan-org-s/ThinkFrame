@@ -116,15 +116,23 @@ variable "local_model" {
 }
 variable "semantic_model" {
   type = object({
-    directory = string
-    revision  = string
+    directory  = string
+    revision   = string
+    manifest_file = string
+    manifest_sha256 = string
   })
   default = null
   validation {
     condition = var.semantic_model == null ? true : (
-      startswith(var.semantic_model.directory, "/") && can(regex("^[0-9a-f]{40}$", var.semantic_model.revision))
+      startswith(var.semantic_model.directory, "/") &&
+      startswith(var.semantic_model.manifest_file, "/") &&
+      abspath(var.semantic_model.directory) == var.semantic_model.directory &&
+      abspath(var.semantic_model.manifest_file) == var.semantic_model.manifest_file &&
+      var.semantic_model.directory != var.semantic_model.manifest_file &&
+      can(regex("^[0-9a-f]{40}$", var.semantic_model.revision)) &&
+      can(regex("^[0-9a-f]{64}$", var.semantic_model.manifest_sha256))
     )
-    error_message = "Supply the approved local embedding snapshot directory and exact revision."
+    error_message = "Supply the approved local embedding directory, exact revision and independent read-only artifact manifest with its reviewed SHA-256."
   }
 }
 variable "worker_secret_files" {

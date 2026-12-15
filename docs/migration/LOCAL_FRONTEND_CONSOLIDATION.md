@@ -61,3 +61,14 @@ Source implemented: this infrastructure frontend alignment. Source incomplete:
 remaining phase/AAI/technology requirements under source reconciliation. Runtime
 acceptance, external dependency configuration, activation and deployment remain
 separate pending statuses. Existing safeguards and automated CI are unchanged.
+
+
+## Local TLS invitation origin follow-up
+
+The preview delivery gate accepts the approved HTTPS loopback edge, including
+one explicitly configured subdomain of localhost, while still requiring a
+loopback HTTP Supabase project. This keeps manual invitation links at the
+official configured origin when the optional TLS edge is selected. Hosted
+database preview remains refused; required real email delivery still needs
+its existing independent HTTPS configuration and sender credential.
+No invitation was issued or sent by this source change.

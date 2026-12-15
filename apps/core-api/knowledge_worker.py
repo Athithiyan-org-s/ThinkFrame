@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from durable_worker import JobCommitted, JobFailure, WorkerUnavailable
 from knowledge_ingestion import offline_embedding
-from semantic_embeddings import embed, embedding_version, semantic_enabled
+from semantic_embeddings import EmbeddingScope, embed_attested, semantic_enabled
 
 
 class StoredChunk(BaseModel):
@@ -35,12 +35,15 @@ def make_knowledge_handler(rpc,store,worker_id,*,semantic=False):
             if not semantic_enabled():
                 raise JobFailure("SEMANTIC_EMBEDDING_DISABLED")
             try:
-                vectors=await embed([c.content for c in context.chunks],query=False)
-                version=embedding_version()
+                batch=await embed_attested([c.content for c in context.chunks],query=False,
+                    scope=EmbeddingScope(job_id=job.id,workspace_id=job.workspace_id,actor_id=job.actor_id,
+                        document_id=context.document_id,source_revision=context.revision,
+                        worker_id=worker_id,fence=binding["p_fence"]))
+                vectors=batch.vectors
             except Exception:
                 raise JobFailure("SEMANTIC_EMBEDDING_UNAVAILABLE",retryable=True) from None
-            name="finish_semantic_knowledge_ingest"
-            extra={"p_version":version}
+            name="finish_attested_knowledge_ingest"
+            extra={"p_evidence":batch.evidence.model_dump(mode="json",by_alias=True)}
         else:
             vectors=[offline_embedding(c.content) for c in context.chunks]
             name="finish_knowledge_ingest"

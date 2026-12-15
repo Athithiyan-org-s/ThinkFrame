@@ -2482,3 +2482,18 @@ All historical SQL and staging identities remain unchanged. Frontend consolidati
 is confirmed at remote `a10aea99d043c19d099cee8f45c79c2a507f9923` with equivalent
 local checkpoint `856b6014f7723d422211451bcb6138e98b14ab41`.025 artifact attestation
 is a separate reserved forward migration, not part of024.
+
+## Attested semantic source and vector publication · 2026-12-15
+
+- `supabase/migrations/20261215002500_semantic_artifact_attestation.sql`
+- `apps/core-api/semantic_artifacts.py`, `semantic_embeddings.py`, `semantic_service.py`
+- Existing knowledge/semantic workers, knowledge API and semantic image/requirements
+- Nonactivating `semantic-artifact.example.json` and environment placeholders
+- Existing Compose, launcher and local Terraform semantic profile
+- `invitation_service.py` local TLS manual-preview correction
+- [SEMANTIC_ARTIFACT_ATTESTATION.md](SEMANTIC_ARTIFACT_ATTESTATION.md)
+
+024 is confirmed at remote `b012fa8c65c7cbc70b74426d2d417cc1fd879a8e` with equivalent
+local checkpoint `cdca0aa4f5ac1ac888475b8f2bb529413bc5e905`. No existing migration
+SQL or recorded identifier was rewritten. Actual artifact and runtime acceptance
+remain external gates; next source work includes hard compute cancellation.

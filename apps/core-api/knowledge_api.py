@@ -212,6 +212,11 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                     name,shape="queue_knowledge_reindex",IngestStatus
                     params.update(p_id=str(body.id),p_document=str(body.document_id))
                 elif isinstance(body,KnowledgeSearch):
+                    if body.method == "vector":
+                        from knowledge_context import authorize_workspace
+                        from workspace_entitlements import require_execution_entitlement
+                        await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                        await require_execution_entitlement(upstream, headers, body.workspace_id, actor, "knowledge")
                     name,search=await search_parameters(body.query,body.method,body.collection,allow_offline=True)
                     params.update(search)
                     shape=list[Citation]

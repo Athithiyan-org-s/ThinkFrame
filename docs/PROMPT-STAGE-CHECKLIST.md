@@ -360,3 +360,24 @@ semantic artifact attestation and backup/recovery source continue independently.
 Broad phase/AAI/technology source remains under reconciliation. Runtime
 acceptance, external dependencies/activation and deployment remain pending.
 No prohibited validation, CI, hosted migration or production operation occurred.
+
+
+## Artifact-bound semantic retrieval · 2026-12-15
+
+Prepared025 binds the existing semantic service and knowledge worker to a reviewed
+complete artifact manifest, exact runtime/model identity and request/source/lease
+evidence. Python and PostgreSQL independently verify source hashes and float32
+vector publication. New queries select the exact manifest-derived version;
+migration does not relabel historical vectors, and explicit reindex/rollback
+retains original source identity. Current workspace policy is checked before
+embedding. Local infrastructure supplies read-only artifact files, explicit
+digest bindings and bounded CPU/memory configuration.
+
+Details: [SEMANTIC_ARTIFACT_ATTESTATION.md](migration/SEMANTIC_ARTIFACT_ATTESTATION.md). The same source increment
+corrects local TLS invitation-preview origin handling without sending mail or
+permitting hosted database preview. This bounded source unit is implemented;
+hard embedding-process cancellation, native audit activity and backup/recovery
+remain independent continuation units. Broad source scope is still under
+reconciliation. Runtime acceptance, actual approved artifacts, external
+activation and deployment remain pending. No prohibited validation or CI
+operation was performed.
