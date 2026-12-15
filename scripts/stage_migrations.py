@@ -1,8 +1,18 @@
-"""Prepare an offline Supabase workdir for a first replay of the preserved media and budget history."""
+"""Prepare offline migration sources without changing a database or source history.
+
+Duplicate identities require an explicit empty-database declaration or a current,
+complete, operator-supplied history snapshot. This utility never applies SQL.
+"""
+from __future__ import annotations
+
 import argparse
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 import hashlib
+import json
 from pathlib import Path
-import shutil
+import re
 
 SOURCE = Path(__file__).resolve().parents[1] / "supabase"
 HISTORICAL_REPAIRS = {
@@ -15,33 +25,207 @@ REPAIRED_BLOBS = {
     "20261214028000_private_media_formats.sql": "4e6eba59f228a2f2559e58abe1c45b14c8069d81",
     "20261214029000_objective_aggregate_caps.sql": "960ca096b679873e89d1b92084b71b19e7904fb5",
 }
+# Original SQL stays at its historical repository path. Only an offline copy is
+# remapped, after the target's applied identity has been explicitly established.
+COLLISION_VERSION = "20261214066000"
+COLLISION_SOURCES = {
+    "20261214066000_graph_media_nodes.sql": "a6077c874408bfb8053f8fb7f4a29bd499733b0a",
+    "20261214066000_gemini_credential_verification.sql": "cc5eac2b6037067887adce0dbd8c8312468af42f",
+}
+COLLISION_FORWARD_VERSION = "20261215000100"
+FILENAME = re.compile(r"(?P<version>[0-9]{14})_(?P<name>[a-zA-Z0-9_]+)[.]sql")
+HISTORY_SCHEMA = "thinkframe.migration-history.v1"
 
 
-def main():
+def git_blob(data: bytes) -> str:
+    normalized = data.replace(b"\r\n", b"\n")
+    framed = b"blob %d\0" % len(normalized) + normalized
+    return hashlib.sha1(framed, usedforsecurity=False).hexdigest()
+
+
+def unique_pairs(items: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in items:
+        if key in result:
+            raise ValueError("Repeated history field")
+        result[key] = value
+    return result
+
+
+def read_regular(path: Path, maximum: int = 4 * 1024 * 1024) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected a regular source file: {path.name}")
+    with path.open("rb") as stream:
+        data = stream.read(maximum + 1)
+    if len(data) > maximum:
+        raise ValueError(f"Source file exceeds preparation bound: {path.name}")
+    return data
+
+
+@dataclass(frozen=True)
+class History:
+    rows: dict[str, dict[str, object]]
+    digest: str
+    observed_at: str
+
+
+def read_history(path: Path) -> History:
+    raw = read_regular(path, 2 * 1024 * 1024)
+    value = json.loads(raw, object_pairs_hook=unique_pairs)
+    if (not isinstance(value, dict)
+            or set(value) != {"schema", "target", "observed_at", "complete", "migrations"}
+            or value["schema"] != HISTORY_SCHEMA or value["complete"] is not True
+            or not isinstance(value["target"], str) or not 1 <= len(value["target"]) <= 200
+            or not isinstance(value["observed_at"], str)
+            or not isinstance(value["migrations"], list) or len(value["migrations"]) > 5000):
+        raise ValueError("A complete, target-specific migration-history snapshot is required")
+    observed = datetime.fromisoformat(value["observed_at"].replace("Z", "+00:00"))
+    now = datetime.now(UTC)
+    if (observed.tzinfo is None or not now - timedelta(hours=24) <= observed <= now + timedelta(minutes=5)):
+        raise ValueError("Migration-history evidence is stale or has no timezone")
+    rows: dict[str, dict[str, object]] = {}
+    for row in value["migrations"]:
+        if (not isinstance(row, dict) or not {"version", "name"} <= row.keys()
+                or row.keys() - {"version", "name", "source_git_blob_sha"}
+                or not isinstance(row["version"], str) or not re.fullmatch(r"[0-9]{14}", row["version"])
+                or not isinstance(row["name"], str) or not 1 <= len(row["name"]) <= 256
+                or row["version"] in rows):
+            raise ValueError("Invalid or repeated migration-history identity")
+        blob = row.get("source_git_blob_sha")
+        if blob is not None and (not isinstance(blob, str) or not re.fullmatch(r"[a-f0-9]{40}", blob)):
+            raise ValueError("Invalid migration-history source digest")
+        rows[row["version"]] = row
+    return History(rows, hashlib.sha256(raw).hexdigest(), value["observed_at"])
+
+
+def collision_names(sources: dict[str, bytes], history: History | None, empty: bool) -> dict[str, str]:
+    versions: dict[str, list[str]] = defaultdict(list)
+    for name in sources:
+        match = FILENAME.fullmatch(name)
+        if match is None:
+            raise ValueError(f"Unrecognized migration filename: {name}")
+        versions[match["version"]].append(name)
+    duplicates = {version: names for version, names in versions.items() if len(names) > 1}
+    if not duplicates:
+        return {}
+    if (set(duplicates) != {COLLISION_VERSION}
+            or set(duplicates[COLLISION_VERSION]) != set(COLLISION_SOURCES)):
+        raise ValueError("Unrecognized duplicate migration identity; preserve it and reconcile explicitly")
+    if any(git_blob(sources[name]) != digest for name, digest in COLLISION_SOURCES.items()):
+        raise ValueError("Collision SQL changed; reconcile source digests before staging")
+    if COLLISION_FORWARD_VERSION in versions:
+        raise ValueError("Reserved collision output version is occupied by another source")
+    if not empty and history is None:
+        raise ValueError("66000 is ambiguous: supply --empty-database or --history; no source was renamed")
+
+    applied = history.rows.get(COLLISION_VERSION) if history else None
+    if applied is None:
+        keep = "20261214066000_graph_media_nodes.sql"
+        if history and COLLISION_FORWARD_VERSION in history.rows:
+            raise ValueError("Forward collision identity exists without its original migration")
+    else:
+        candidates = [name for name, digest in COLLISION_SOURCES.items()
+                      if applied.get("source_git_blob_sha") == digest]
+        if len(candidates) != 1:
+            raise ValueError("Applied 66000 needs its independently established original SQL blob; name alone is insufficient")
+        keep = candidates[0]
+        short_name = keep.split("_", 1)[1][:-4]
+        if applied["name"] not in (short_name, keep[:-4]):
+            raise ValueError("Applied collision name and SQL identity disagree")
+    move = next(name for name in COLLISION_SOURCES if name != keep)
+    target = COLLISION_FORWARD_VERSION + "_" + move.split("_", 1)[1]
+    if history:
+        forward = history.rows.get(COLLISION_FORWARD_VERSION)
+        if forward is not None:
+            if (forward.get("source_git_blob_sha") != COLLISION_SOURCES[move]
+                    or forward["name"] not in (target.split("_", 1)[1][:-4], target[:-4], move[:-4])):
+                raise ValueError("Applied forward collision identity conflicts with the retained SQL")
+        elif history.rows and max(history.rows) >= COLLISION_FORWARD_VERSION:
+            raise ValueError("Pending collision source needs a separately reviewed later version; do not backfill silently")
+    return {move: target}
+
+
+@dataclass(frozen=True)
+class StagedSource:
+    original: str
+    output: str
+    source_blob: str
+    replacement: str | None
+    data: bytes = field(repr=False)
+
+
+def prepare_sources(migrations: Path, history: History | None, empty: bool) -> list[StagedSource]:
+    if migrations.is_symlink() or not migrations.is_dir():
+        raise ValueError("Migration source directory is unavailable")
+    sources = {path.name: read_regular(path) for path in sorted(migrations.glob("*.sql"))}
+    if not sources:
+        raise ValueError("No migration sources found")
+    renamed = collision_names(sources, history, empty)
+    replacements: dict[str, str] = {}
+    for name, (historical, repair) in HISTORICAL_REPAIRS.items():
+        if name not in sources or repair not in sources:
+            raise ValueError(f"Missing historical repair dependency: {name}")
+        digest = git_blob(sources[name])
+        if digest == historical:
+            # Never replace SQL belonging to an already recorded identity.
+            if history is None or name.split("_", 1)[0] not in history.rows:
+                replacements[name] = repair
+        elif digest != REPAIRED_BLOBS[name]:
+            raise ValueError(f"Unrecognized {name}; preserve the source and reconcile it")
+    entries = [StagedSource(name, renamed.get(name, name), git_blob(data), replacements.get(name),
+                            sources[replacements[name]] if name in replacements else data)
+               for name, data in sources.items()]
+    seen: set[str] = set()
+    for entry in entries:
+        version = entry.output.split("_", 1)[0]
+        if version in seen:
+            raise ValueError("Staged migration versions must be unique")
+        seen.add(version)
+    return sorted(entries, key=lambda entry: entry.output)
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="New directory outside the checkout")
-    target = parser.parse_args().destination.resolve()
-    if target.is_relative_to(SOURCE.parent):
-        parser.error("Use a new workdir outside the checkout.")
-    migrations = SOURCE / "migrations"
-    replacements = {}
-    for name, (historical, repair) in HISTORICAL_REPAIRS.items():
-        data = (migrations / name).read_bytes().replace(b"\r\n", b"\n")
-        blob = b"blob %d\0" % len(data) + data
-        digest = hashlib.sha1(blob, usedforsecurity=False).hexdigest()
-        if digest == historical:
-            replacements[name] = repair
-        elif digest != REPAIRED_BLOBS[name]:
-            parser.error(f"Unrecognized {name}. Reconcile its contents before replay.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--empty-database", action="store_true", help="Declare an empty first-replay target; prepares sources only")
+    mode.add_argument("--history", type=Path, help="Current complete target history with original SQL identity for applied collisions")
+    args = parser.parse_args()
+    target = args.destination.resolve()
+    if target.is_relative_to(SOURCE.parent) or target.exists():
+        parser.error("Use a new workdir outside the checkout; existing destinations are never overwritten")
+    try:
+        history = read_history(args.history) if args.history else None
+        entries = prepare_sources(SOURCE / "migrations", history, args.empty_database)
+        ancillary = {name: read_regular(SOURCE / name) for name in ("config.toml", "seed.sql")}
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
+        parser.error(str(exc))
+    manifest = {
+        "schema": "thinkframe.staged-migrations.v2",
+        "mode": "empty-database" if args.empty_database else "history" if history else "legacy-first-replay",
+        "history_sha256": history.digest if history else None,
+        "history_observed_at": history.observed_at if history else None,
+        "database_modified": False,
+        "sources": [{"original": entry.original, "staged": entry.output,
+                     "source_git_blob_sha": entry.source_blob, "replacement_source": entry.replacement,
+                     "staged_git_blob_sha": git_blob(entry.data),
+                     "staged_sha256": hashlib.sha256(entry.data).hexdigest()} for entry in entries],
+    }
+    # All ambiguity and dependency checks finish before any output is written.
     target.mkdir(mode=0o700, exist_ok=False)
+    incomplete = target / "PREPARATION_INCOMPLETE"
+    incomplete.write_text("Do not use this directory until preparation completes.\n", encoding="utf-8")
     dest = target / "supabase"
     (dest / "migrations").mkdir(parents=True)
-    for name in ("config.toml", "seed.sql"):
-        shutil.copyfile(SOURCE / name, dest / name)
-    for source in sorted(migrations.glob("*.sql")):
-        replacement = migrations / replacements.get(source.name, source.name)
-        shutil.copyfile(replacement, dest / "migrations" / source.name)
+    for name, data in ancillary.items():
+        (dest / name).write_bytes(data)
+    for entry in entries:
+        (dest / "migrations" / entry.output).write_bytes(entry.data)
+    (target / "MIGRATION_SOURCE_MANIFEST.json").write_text(
+        json.dumps(manifest, ensure_ascii=True, indent=2) + "\n", encoding="utf-8")
+    incomplete.unlink()
     print("Prepared offline migration sources in", dest)
+    print("No database was contacted or changed. Original source identities remain intact.")
 
 
 if __name__ == "__main__":
