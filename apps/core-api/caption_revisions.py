@@ -70,8 +70,8 @@ class CaptionCommand(Record):
 
 
 class CaptionCue(CaptionEdit):
-    start_ms: int = Field(strict=True, ge=0, lt=20000)
-    end_ms: int = Field(strict=True, gt=0, le=20000)
+    start_ms: int = Field(strict=True, ge=0, lt=120000)
+    end_ms: int = Field(strict=True, gt=0, le=120000)
 
     @model_validator(mode="after")
     def interval(self):

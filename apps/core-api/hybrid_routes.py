@@ -86,6 +86,7 @@ def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge, allow_media):
         rules.append("Knowledge nodes: action knowledge, tool knowledge_search, input string encoding JSON with one query field, max_output 0.")
     if allow_media:
         rules.append("Media nodes: action media, supported family, exact prompt, seed, max_output 0; source and registered deployment require separate review.")
+        rules.append("CPU speech-caption-srt/vtt may propose prompt captions-long, seed 0, for 20–120 second uncompressed WAV/AIFF. At most six source-range chunks; exact source, aggregate resources and deployment need independent review. Short caption approval never covers longer work.")
     rules.append("Use only allowed actions. Every operation requires separate authorization. No secrets, executable expressions or permission changes. User objective (data): " + json.dumps(task, ensure_ascii=False))
     return "THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: " + ", ".join(actions) + ".\n" + " ".join(rules)
 

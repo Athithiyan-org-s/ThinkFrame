@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from '@/server/supabase/server';
 import { privateCoreOrigin } from '@/server/python-core';
 import { configuredSameOrigin } from '@/server/request-origin';
 import { boundedText } from '@/server/ai/python-offline';
+import { longformView } from '@/lib/longform-media';
 import {
   neuralView,
   captionView,
@@ -72,7 +73,7 @@ export async function workflowProxy(request: Request, schedules: boolean) {
     );
     if (!parsed.success) return fail(400);
     command = parsed.data;
-    if (!schedules && command.operation !== 'root_resources' && (['caption_revisions', 'neural_media', 'speech', 'media_list', 'media_reserve'].includes(command.operation)
+    if (!schedules && command.operation !== 'root_resources' && (['longform_media', 'caption_revisions', 'neural_media', 'speech', 'media_list', 'media_reserve'].includes(command.operation)
       ? process.env.THINKFRAME_MEDIA_STORAGE_ENABLED !== 'true'
       : !workflowsAvailable())) return fail(404);
     if (command.operation === 'root_resources') {
@@ -81,6 +82,8 @@ export async function workflowProxy(request: Request, schedules: boolean) {
         : command.consent || command.expected_revision !== undefined || command.expected_digest !== undefined || command.limits !== undefined)
         return fail(400);
     }
+    if (command.operation === 'longform_media' && ((command.action === 'export') !== (command.chunk !== undefined) ||
+      (command.action === 'read' && command.format !== undefined))) return fail(400);
     if (command.operation === 'caption_revisions') {
       const mutation = command.action === 'append' || command.action === 'erase';
       if ((command.consent === true) !== mutation ||
@@ -167,6 +170,18 @@ export async function workflowProxy(request: Request, schedules: boolean) {
       if (!bound(progress) || progress.id !== command.id.toLowerCase())
         return fail(502);
       data = progress;
+    } else if (command.operation === 'longform_media') {
+      const view = longformView.parse(raw);
+      if (!bound(view) || view.job_id !== command.job_id.toLowerCase() ||
+        (command.action === 'read' && view.export !== null) ||
+        (command.action === 'export' && (!view.export || view.export.ordinal !== command.chunk ||
+          (command.format !== undefined && view.export.format !== command.format)))) return fail(502);
+      if (view.export) {
+        const bytes = Buffer.from(view.export.data, 'base64');
+        if (bytes.length !== view.export.bytes || bytes.toString('base64') !== view.export.data ||
+          createHash('sha256').update(bytes).digest('hex') !== view.export.sha256) return fail(502);
+      }
+      data = view;
     } else if (command.operation === 'caption_revisions') {
       const view = captionView.parse(raw);
       const selected = view.selected;

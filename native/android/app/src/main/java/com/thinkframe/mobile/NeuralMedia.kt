@@ -150,6 +150,9 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
             val id=j.getString("id")
             Text(j.getJSONObject("route").getString("model")+" · "+j.getString("state")+" · Seed "+j.getInt("seed"))
             Text("Attempt "+j.getInt("attempt")+" · Expires "+j.getString("expires_at"))
+            if(j.opt("longform")==true){
+                key(workspace,j.getString("actor_id"),id){LongformMedia(api,workspace,j.getString("actor_id"),id,ready,export)}
+            }
             if(!j.isNull("error"))Text(j.getString("error"))
             if(!j.isNull("receipt")){
                 val receipt=j.getJSONObject("receipt")

@@ -20,7 +20,9 @@ SOCKET="/run/thinkframe/neural/generator.sock"
 
 
 class NeuralRPC(WorkerRPC):
-    _names=WorkerRPC._names | {"claim_neural_job","neural_context","publish_neural"}
+    _names=WorkerRPC._names | {"claim_neural_job","neural_context","publish_neural",
+        "read_neural_longform_checkpoint","begin_neural_longform_chunk",
+        "publish_neural_longform_chunk","interrupt_neural_longform_chunk"}
 
 
 async def healthy_routes():
@@ -186,8 +188,12 @@ def handler(rpc,worker,client):
             if (cmd,media,captions,authorization)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
             seconds=min(seconds,(execution_deadline-datetime.now(timezone.utc)).total_seconds())
-            raw=await generate(json.dumps(payload,ensure_ascii=False,allow_nan=False).encode(),
-                               seconds=seconds,maximum_bytes=maximum_bytes)
+            if authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-longform-execution.v1":
+                from longform_worker import generate_longform
+                raw=await generate_longform(job,worker,rpc,generate,current,(cmd,media,captions,authorization),payload)
+            else:
+                raw=await generate(json.dumps(payload,ensure_ascii=False,allow_nan=False).encode(),
+                                   seconds=seconds,maximum_bytes=maximum_bytes)
             if (cmd,media,captions,authorization)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
         except (OSError,httpx.HTTPError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable):

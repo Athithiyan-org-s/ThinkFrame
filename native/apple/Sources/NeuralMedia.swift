@@ -22,6 +22,7 @@ private struct NeuralSnapshot:Decodable {
         let route:Route
         let data,error:String?
         let receipt:Receipt?
+        let longform:Bool?
     }
     let workspace_id,actor_id:UUID
     let deployments:[Route]
@@ -97,6 +98,10 @@ struct NeuralMedia:View {
                 ForEach(current.jobs){ job in
                     DisclosureGroup(job.route.model+" · "+job.state){
                         Text("Seed \(job.seed) · Attempt \(job.attempt) · Expires \(job.expires_at)")
+                        if job.longform==true {
+                            LongformMedia(api:api,workspace:workspace,actor:job.actor_id,job:job.id,export:export)
+                                .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString)
+                        }
                         if let error=job.error { Text(error) }
                         if let r=job.receipt {
                             if let operation=r.operation {Text(operation)}

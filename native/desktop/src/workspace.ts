@@ -1,5 +1,6 @@
 import {Channel,invoke} from "@tauri-apps/api/core";
 import {workspaceEntitlements} from "./workspace-entitlements";
+import {longformMedia} from "./longform-media";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -748,7 +749,7 @@ function media(){
             item.origin===selected.origin&&item.mime===selected.mime&&item.language===selected.language)||
             !Array.isArray(cues)||cues.length<1||cues.length>128||!cues.every((cue:Row,index:number)=>
               cue.ordinal===index+1&&Number.isSafeInteger(cue.start_ms)&&Number.isSafeInteger(cue.end_ms)&&
-              cue.start_ms>=0&&cue.end_ms>cue.start_ms&&(index===0||cue.start_ms>=cues[index-1].end_ms)&&
+              cue.start_ms>=0&&cue.end_ms>cue.start_ms&&cue.end_ms<=120000&&(index===0||cue.start_ms>=cues[index-1].end_ms)&&
               typeof cue.text==="string"&&new TextEncoder().encode(cue.text).length<=384)||
             (expected&&(selected.revision!==expected.revision||selected.sha256!==expected.sha256)))throw Error();
         if(!["srt","vtt"].includes(artifact.format)||artifact.mime!==(artifact.format==="srt"?"application/x-subrip":"text/vtt")||
@@ -890,6 +891,14 @@ function media(){
     for(const job of view.jobs){
       const node=card(job.route.model+" · "+job.state);
       text(node,job.id+" · expires "+job.expires_at);details(node,"Receipt",job.receipt);
+      if(job.longform===true){
+        let progress:HTMLElement|undefined;
+        button(node,"Long-form chunk progress and private partial exports",async()=>{
+          progress?.remove();progress=document.createElement("section");node.append(progress);
+          const region=progress;
+          await longformMedia(region,reviewedWorkspace,reviewedActor,job.id,mediaRequest,()=>current()&&region.isConnected);
+        });
+      }
       if(job.receipt)button(node,"Open verified private result",async()=>{
         const row=(await mediaRequest({...base,action:"read",id:job.id})).jobs[0];
         if(row.id!==job.id || row.receipt.sha256!==job.receipt.sha256 || row.data.length>699052)throw Error();

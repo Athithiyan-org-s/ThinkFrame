@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from agent_plan import Plan
 from graph_media_authorization import reviewed_media_selection
 from neural_media import (
-    Deployment, NeuralCommand, PRESETS, SOURCES, SUBTITLES, VisionSource,
+    CAPTION_FAMILIES, Deployment, NeuralCommand, PRESETS, SOURCES, SUBTITLES, VisionSource,
     capacity_view, ready_deployments,
 )
 from offline_api import rpc
@@ -249,9 +249,10 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
             report["reason"] = "Private media storage is disabled"
         else:
             family = node.get("family")
+            longform = family in CAPTION_FAMILIES and node.get("prompt") == "captions-long"
             routes = [item for item in ready_deployments(body.workspace_id, status, require_capacity=False)
                       if item.family == family]
-            if family in PRESETS and (node.get("prompt") not in PRESETS[family] or node.get("seed") != 0):
+            if family in PRESETS and ((node.get("prompt") not in PRESETS[family] and not longform) or node.get("seed") != 0):
                 report["reason"] = "The proposed media settings are not supported by the registered processor"
                 routes = []
             report["media_routes"] = [item.model_dump(mode="json", exclude_none=True) for item in routes]
@@ -262,6 +263,7 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
                 if len(sources) > 20 or len({item.token for item in sources}) != len(sources):
                     raise HTTPException(502, "Invalid private source inventory")
             allowed = [item for item in sources if item.mime in SOURCES.get(family, [])
+                       and (not longform or item.mime in {"audio/wav", "audio/aiff"})
                        and (family != "audio-filter" or (node.get("prompt") == "extract-soundtrack") == item.mime.startswith("video/"))]
             captions = [item for item in sources if family == "video-understanding" and item.mime in SUBTITLES]
             report["media_sources"] = [item.model_dump(mode="json") for item in allowed]
@@ -293,6 +295,10 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
                     resource_wait_reason=None if available else "MEDIA_DEVICE_CAPACITY",
                     reason="Authorize this exact registered media operation, source bytes, parameters and released evidence. "
                            "The existing controller admits it when resources are available; the grant expires with this objective.")
+                if longform:
+                    report["reason"] = ("Authorize the measured PCM source, every ordered sample range and the aggregate "
+                        "processing/storage ceilings. Partial captions retain real CTC offsets; the existing neural worker "
+                        "may use at most two attempts per chunk within the original objective deadline.")
     else:
         raise HTTPException(400, "This node requires a model-route review")
     report["signal"] = report["reason"]

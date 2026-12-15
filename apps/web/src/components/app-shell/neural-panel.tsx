@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { neuralView, type NeuralView } from '@/lib/workflows';
 import CaptionPanel from './caption-panel';
+import LongformMediaPanel from './longform-media-panel';
 
 export default function NeuralPanel({ workspace }: { workspace: string }) {
   const [view, setView] = useState<NeuralView>();
@@ -243,6 +244,8 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
           <p>
             {job.id} · Seed {job.seed} · Expires {job.expires_at} {job.error}
           </p>
+          {job.longform && job.workspace_id === workspace && <LongformMediaPanel key={workspace + ':' + job.actor_id + ':' + job.id}
+            workspace={workspace} actor={job.actor_id} job={job.id} />}
           {job.receipt && (
             <>
               <p>

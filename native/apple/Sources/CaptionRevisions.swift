@@ -201,7 +201,7 @@ struct CaptionRevisions:View {
             guard let cues=selected.cues,(1...128).contains(cues.count),value.export != nil,
                   value.history.contains(where:{$0.revision==selected.revision && $0.sha256==selected.sha256 &&
                       $0.mime==selected.mime && $0.origin==selected.origin && $0.language==selected.language && $0.language_origin==selected.language_origin}),
-                  cues.enumerated().allSatisfy({index,cue in cue.ordinal==index+1 && cue.start_ms>=0 && cue.end_ms>cue.start_ms &&
+                  cues.enumerated().allSatisfy({index,cue in cue.ordinal==index+1 && cue.start_ms>=0 && cue.end_ms>cue.start_ms && cue.end_ms<=120000 &&
                       (index==0 || cue.start_ms>=cues[index-1].end_ms) && !cue.text.isEmpty && cue.text.utf8.count<=384}) else { throw APIError.invalidResponse }
         } else if value.export != nil { throw APIError.invalidResponse }
     }

@@ -116,8 +116,20 @@ def media_dispatch_authorization(value, command, actor, source, caption_source):
     expiry = datetime.fromisoformat(value["expires_at"])
     if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
         raise ValueError("Media authorization expired")
-    received = json.dumps(value["execution_contract"], sort_keys=True, separators=(",", ":"), allow_nan=False)
-    expected = json.dumps(media_execution_contract(command.route, command.prompt),
+    contract = value["execution_contract"]
+    if command.prompt == "captions-long" and command.route.family in CAPTION_FAMILIES:
+        from longform_pcm import longform_execution_contract
+        if (not isinstance(contract, dict) or source is None or caption_source is not None
+                or not isinstance(contract.get("manifest"), dict)
+                or contract["manifest"].get("source_sha256") != value["source_sha256"]
+                or contract["manifest"].get("source_bytes") != source["size"]):
+            raise ValueError("Incomplete long-form dispatch binding")
+        expected_contract = longform_execution_contract(command.route, contract["manifest"],
+                                                        contract.get("request_seconds"), contract.get("delay_seconds"))
+    else:
+        expected_contract = media_execution_contract(command.route, command.prompt)
+    received = json.dumps(contract, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    expected = json.dumps(expected_contract,
                           sort_keys=True, separators=(",", ":"), allow_nan=False)
     if received != expected:
         raise ValueError("Media execution contract changed")
@@ -200,7 +212,8 @@ class NeuralCommand(BaseModel):
         if ((self.action=="list")!=(self.id is None) or self.consent!=(self.action in ("submit","erase"))
             or any((x is not None)!=(self.action=="submit") for x in (self.route,self.prompt,self.seed))):
             raise ValueError("Invalid media action")
-        if self.route and self.route.family in PRESETS and (self.prompt not in PRESETS[self.route.family] or self.seed!=0):
+        longform = self.route and self.route.family in CAPTION_FAMILIES and self.prompt == "captions-long"
+        if self.route and self.route.family in PRESETS and ((self.prompt not in PRESETS[self.route.family] and not longform) or self.seed!=0):
             raise ValueError("Choose a fixed codec operation")
         if bool(self.route and self.route.family in SOURCES)!=(self.source is not None):
             raise ValueError("Select the exact private media version")
@@ -240,6 +253,7 @@ class NeuralJob(BaseModel):
     state: Literal["queued","running","failed","cancelled","succeeded","reconciliation_required"]
     attempt: int
     expires_at: datetime
+    longform: bool = Field(default=False, strict=True)
     error: str | None
     receipt: Receipt | None
     data: str | None = Field(max_length=699052,repr=False)
@@ -302,6 +316,8 @@ def ready_deployments(workspace,status,*,require_capacity=True):
 
 
 async def execute_neural(body,upstream,headers,actor):
+    if body.action == "submit" and body.prompt == "captions-long":
+        raise HTTPException(409,"Long-form captions require a separately reviewed graph operation and aggregate resource consent")
     routes=[]
     sources=[]
     if body.action in ("list","submit") and not body.query:

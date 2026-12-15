@@ -49,12 +49,13 @@ def source_snapshot(value, workspace, actor, token, *, caption=False):
     return dict(value)
 
 
-async def _source_sha256(upstream, headers, source):
+async def _source_measurement(upstream, headers, source, *, retain=False):
     if source is None:
-        return None
+        return None, None
     expected = source["size"]
     measured = 0
     digest = sha256()
+    content = bytearray() if retain else None
     # The URL path comes solely from the scoped database result above. No
     # signed/public URLs, redirects, shared service keys or user endpoints.
     try:
@@ -79,11 +80,18 @@ async def _source_sha256(upstream, headers, source):
                 if measured > expected:
                     raise HTTPException(409, "Private source length changed")
                 digest.update(chunk)
+                if content is not None:
+                    content.extend(chunk)
     except (TimeoutError, httpx.HTTPError):
         raise HTTPException(503, "Exact private source review is temporarily unavailable") from None
     if measured != expected:
         raise HTTPException(409, "Private source length changed")
-    return digest.hexdigest()
+    return digest.hexdigest(), bytes(content) if content is not None else None
+
+
+async def _source_sha256(upstream, headers, source):
+    digest, _ = await _source_measurement(upstream, headers, source)
+    return digest
 
 
 async def reviewed_media_selection(body, actor, node, upstream, headers):
@@ -130,12 +138,25 @@ async def reviewed_media_selection(body, actor, node, upstream, headers):
         return source, captions
 
     before = await resolve()
-    hashes = await asyncio.gather(*(_source_sha256(upstream, headers, item) for item in before))
+    if command.prompt == "captions-long":
+        from longform_pcm import longform_execution_contract, pcm_manifest
+        if before[0] is None or before[0]["mime"] not in {"audio/wav", "audio/aiff"} or before[1] is not None:
+            raise HTTPException(409, "Long-form captions require a private PCM WAV or AIFF source")
+        digest, raw = await _source_measurement(upstream, headers, before[0], retain=True)
+        try:
+            manifest = pcm_manifest(raw, before[0]["mime"])
+            execution = longform_execution_contract(route, manifest, body.seconds, body.delay)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        hashes = [digest, None]
+    else:
+        hashes = await asyncio.gather(*(_source_sha256(upstream, headers, item) for item in before))
+        execution = media_execution_contract(route, command.prompt)
     if before != await resolve():
         raise HTTPException(409, "Private source version changed during review; review again")
     return {
         "route": route.model_dump(mode="json", exclude_none=True),
         "source": before[0], "caption": before[1], "prompt": command.prompt, "seed": command.seed,
         "source_sha256": hashes[0], "caption_sha256": hashes[1],
-        "execution_contract": media_execution_contract(route, command.prompt),
+        "execution_contract": execution,
     }

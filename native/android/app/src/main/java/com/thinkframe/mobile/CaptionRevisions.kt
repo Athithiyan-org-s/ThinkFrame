@@ -41,7 +41,7 @@ private fun requireCaptionHistory(value:JSONObject,workspace:String,actor:String
         it.getInt("revision")==selected.getInt("revision") && it.getString("sha256")==selected.getString("sha256") &&
             it.getString("mime")==selected.getString("mime") && it.getString("origin")==selected.getString("origin") &&
             captionLanguage(it)==captionLanguage(selected) && it.getString("language_origin")==selected.getString("language_origin")} && cues.withIndex().all{(index,cue)->
-        cue.getInt("ordinal")==index+1 && cue.getLong("start_ms")>=0 && cue.getLong("end_ms")>cue.getLong("start_ms") &&
+        cue.getInt("ordinal")==index+1 && cue.getLong("start_ms")>=0 && cue.getLong("end_ms")>cue.getLong("start_ms") && cue.getLong("end_ms")<=120000 &&
             (index==0 || cue.getLong("start_ms")>=cues[index-1].getLong("end_ms")) &&
             cue.getString("text").toByteArray(Charsets.UTF_8).size in 1..384})
 }

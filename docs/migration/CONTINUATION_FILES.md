@@ -2320,3 +2320,17 @@ Transport source in this unit also includes `apps/core-api/python_web.py`, `apps
 - `native/android/app/src/main/java/com/thinkframe/mobile/WorkspaceEntitlements.kt`, `BillingPanel.kt`, `NativeApi.kt`
 
 Contracts, resource units, default-off write gates and remaining source scope are in [WORKSPACE_ENTITLEMENTS.md](WORKSPACE_ENTITLEMENTS.md). No test/CI safeguards were changed or disabled, and no runtime acceptance operation was performed.
+
+
+## Bounded audio checkpoint continuation · 2026-12-15
+
+- `supabase/migrations/20261215001400_longform_media_chunks.sql`
+- `apps/core-api/longform_pcm.py`, `longform_media.py`, `longform_worker.py`
+- `apps/core-api/graph_media_authorization.py`, `graph_routing.py`, `hybrid_routes.py`, `neural_media.py`, `neural_worker.py`, `workflow_api.py`, `offline_api.py`, `caption_revisions.py`, `web_media.py`, both core/compatibility Dockerfiles
+- `apps/web/src/lib/longform-media.ts`, `workflows.ts`, `apps/web/src/server/ai/python-workflows.ts`
+- `apps/web/src/components/app-shell/longform-media-panel.tsx`, `neural-panel.tsx`
+- `native/desktop/src/longform-media.ts`, `workspace.ts`
+- `native/apple/Sources/LongformMedia.swift`, `NeuralMedia.swift`, `CaptionRevisions.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/LongformMedia.kt`, `NeuralMedia.kt`, `CaptionRevisions.kt`
+
+Exact source and acceptance boundaries: [LONGFORM_MEDIA_CONTINUATION.md](LONGFORM_MEDIA_CONTINUATION.md). No tests or CI safeguards were changed.

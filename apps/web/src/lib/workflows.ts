@@ -282,6 +282,7 @@ export const neuralView = z
             ...target,
             actor_id: id,
             route: neuralRoute,
+            longform: z.boolean().default(false),
             seed: z.number().int(),
             state: z.enum([
               'queued',
@@ -352,8 +353,8 @@ const captionRevision = z.object({
 }).strict();
 export const captionCue = z.object({
   ordinal: z.number().int().min(1).max(128),
-  start_ms: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  end_ms: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  start_ms: z.number().int().nonnegative().max(120000),
+  end_ms: z.number().int().positive().max(120000),
   text: z.string().min(1).max(384),
 }).strict().refine((cue) => cue.end_ms > cue.start_ms);
 export const captionView = z.object({
@@ -448,6 +449,13 @@ export const workflowCommand = z.discriminatedUnion('operation', [
     action: z.enum(['read', 'configure']).default('read'),
     expected_revision: z.number().int().min(0).max(63).optional(), expected_digest: captionDigest.optional(),
     limits: rootLimits.optional(), consent: z.boolean().default(false),
+  }).strict(),
+  z.object({
+    ...scope,
+    operation: z.literal('longform_media'),
+    action: z.enum(['read', 'export']), job_id: id,
+    chunk: z.number().int().min(1).max(6).optional(), format: z.enum(['srt', 'vtt']).optional(),
+    consent: z.literal(false).default(false),
   }).strict(),
   z.object({
     ...scope,

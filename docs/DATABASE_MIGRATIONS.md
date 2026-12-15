@@ -130,3 +130,8 @@ The source directory remains authoritative. The following inventory continues th
 Migrations15000600–15001200 and exact historical61000/62000 offline-copy repairs are described in [GRAPH_AUTHORIZATION_AND_RESOURCES.md](migration/GRAPH_AUTHORIZATION_AND_RESOURCES.md). The existing [66000 reconciliation procedure](migration/MIGRATION_66000_RECONCILIATION.md) remains mandatory. Runtime/migration acceptance, activation and deployment remain pending; older operational instructions in this document do not override the current implementation-only policy.
 
 - `20261215001300_workspace_entitlements.sql` — prepared only. Immutable typed entitlement definitions and subscription lifecycle reuse existing billing records; authoritative admission/claim/dispatch and seat/member restrictions retain read/cancel/settlement access. Conservative resource counters extend the existing execution-day ledger. Depends on012 and earlier billing, graph, local token, Gemini quota and compute contracts. No migration was applied. See [workspace entitlements](migration/WORKSPACE_ENTITLEMENTS.md).
+
+
+### 20261215001400 — bounded PCM caption chunks
+
+`20261215001400_longform_media_chunks.sql` depends on006–013. It adds exact aggregate authorization, immutable PCM ranges, fenced private chunk attempts/checkpoints, all-range canonical publication, private progress/export and retained conservative accounting to the existing neural job. Original migrations, both66000 implementations and reserved staging15000100 remain unchanged. Source prepared; no replay or hosted application. See [the contract](migration/LONGFORM_MEDIA_CONTINUATION.md).

@@ -14,6 +14,7 @@ from fastapi import HTTPException, Request, Response
 from web_account import CallerAPI
 from media_render_contracts import DESIGN, RenderRow
 from caption_revisions import CaptionView
+from longform_media import LongformView
 from pydantic import ValidationError
 from web_ai import (bad_core, choice, confirm, e, enabled, exact, invalid, link,
                     rows, text, uid, STATES, TERMINAL)
@@ -162,6 +163,8 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         for job in result["jobs"]:
             ref=hidden("id",uid(job["id"],upstream=True))
             content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"
+            if job.get("longform") is True:
+                content+=link(path+"/"+job["id"]+"/longform","Long-form chunk progress and private partial exports")
             if job["state"] in ("queued","running"):
                 content+=action(request,path+"/cancel",ref+confirm(),"Cancel generation")
             else:
@@ -210,6 +213,77 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 "Cache-Control":"private, no-store","Content-Security-Policy":"default-src 'none'; media-src 'self'; img-src 'self'; sandbox",
                 "Content-Disposition":display+'; filename="'+params["id"]+"."+("txt" if mime=="text/plain" else TYPES[mime])+'"'})
         return redirect(f"/app/workspaces/{workspace}/media/neural")
+
+    async def longform_call(session,workspace,job,operation,**params):
+        result=await invoke(session,"POST","/v1/workflows",{"workspace_id":workspace,"job_id":job,
+            "operation":"longform_media","action":operation,"consent":False,**params})
+        try:
+            view=LongformView.model_validate(result).model_dump(mode="json")
+        except (ValueError,TypeError,ValidationError):
+            bad_core()
+        if view["workspace_id"]!=workspace or view["actor_id"]!=str(session.user_id) or view["job_id"]!=job:
+            bad_core()
+        return view
+
+    @app.get("/app/workspaces/{workspace_id}/media/neural/{job_id}/longform")
+    async def longform_page(request:Request,workspace_id:UUID,job_id:UUID):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private long-form media unavailable")
+        workspace,job=str(workspace_id),str(job_id)
+        path=f"/app/workspaces/{workspace}/media/neural/{job}/longform"
+        view=await longform_call(session,workspace,job,"read")
+        if view["export"] is not None:
+            bad_core()
+        content=link(path,"Read durable chunk progress")+link(f"/app/workspaces/{workspace}/media/neural","Parent job controls")
+        content+='<p>This independently reviewed operation processes private WAV/AIFF audio over 20 seconds and up to 120 seconds, within 4 MiB, in at most six bounded chunks. Partial publication does not establish parent success.</p>'
+        content+='<p>Parent state: '+e(view["state"])+'. Published chunks '+e(view["completed_count"])+"/"+e(view["chunk_count"])+'. Expires '+e(view["expires_at"])+'.</p>'
+        content+='<p>'+e(view["frame_count"])+' samples at '+e(view["sample_rate"])+' Hz; duration '+e(view["duration_ms"])+' ms. Generated CTC times use decoded source sample offsets. Subtitle alignment is not independently verified.</p>'
+        if not view["source_current"]:
+            content+='<p>Source access is no longer current. Retained checkpoint metadata remains visible; private exports are unavailable.</p>'
+        content+='<details><summary>Exact source and graph identity</summary><pre>'+e(json.dumps({key:view[key] for key in
+            ("job_id","root_id","graph_node","graph_digest","source_token","source_sha256")},indent=2))+'</pre></details>'
+        for chunk in view["chunks"]:
+            content+='<h2>Chunk '+e(chunk["ordinal"])+" · "+e(chunk["state"])+'</h2>'
+            content+='<p>Immutable sample range ['+e(chunk["start_sample"])+', '+e(chunk["end_sample"])+'). Source interval '+e(chunk["start_sample"]*1000//view["sample_rate"])+"–"+e(chunk["end_sample"]*1000//view["sample_rate"])+" ms.</p>"
+            content+='<p>Input SHA-256 '+e(chunk["input_sha256"])+'</p>'
+            for attempt in chunk["attempts"]:
+                if attempt["process_release"]=="unconfirmed":
+                    content+='<p>Process release is unconfirmed. Processing resource holds remain unresolved.</p>'
+                content+='<details><summary>Attempt '+e(attempt["attempt"])+" · "+e(attempt["state"])+" · fence "+e(attempt["fence"])+'</summary><p>Elapsed time is observed wall time, not measured CPU utilization.</p><pre>'+e(json.dumps(attempt,indent=2))+'</pre></details>'
+            published=next((attempt for attempt in chunk["attempts"] if attempt["state"]=="published"),None)
+            if view["source_current"] and chunk["state"]=="completed" and published:
+                fields=''.join(hidden(key,view[key]) for key in ("root_id","graph_node","graph_digest","source_token","source_sha256"))
+                fields+=hidden("chunk",str(chunk["ordinal"]))+hidden("input_sha256",chunk["input_sha256"])+hidden("checkpoint_sha256",published["sha256"])
+                for format in ("srt","vtt"):
+                    content+=action(request,path+"/export",fields+hidden("format",format),"Export private chunk "+str(chunk["ordinal"])+" "+format.upper())
+        content+='<p>Use the parent job controls to cancel remaining work or erase retained outputs. The final artifact is available only when the parent reports success. Published partials remain subject to current source access and retention.</p>'
+        return ui(request,"Long-form caption progress",content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/media/neural/{job_id}/longform/export")
+    async def longform_export(request:Request,workspace_id:UUID,job_id:UUID):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private long-form media unavailable")
+        values=await read_form(request)
+        exact(values,"root_id","graph_node","graph_digest","source_token","source_sha256","chunk","input_sha256","checkpoint_sha256","format")
+        if not re.fullmatch(r"[1-6]",values["chunk"]):
+            invalid()
+        ordinal=int(values["chunk"])
+        format=choice(values["format"],("srt","vtt"))
+        view=await longform_call(session,str(workspace_id),str(job_id),"export",chunk=ordinal,format=format)
+        if any(view[key]!=values[key] for key in ("root_id","graph_node","graph_digest","source_token","source_sha256")):
+            bad_core()
+        artifact=view["export"]
+        if (not artifact or artifact["ordinal"]!=ordinal or artifact["format"]!=format
+                or artifact["checkpoint_sha256"]!=values["checkpoint_sha256"]
+                or view["chunks"][ordinal-1]["input_sha256"]!=values["input_sha256"]):
+            bad_core()
+        data=base64.b64decode(artifact["data"],validate=True)
+        if len(data)!=artifact["bytes"] or hashlib.sha256(data).hexdigest()!=artifact["sha256"]:
+            bad_core()
+        return Response(data,media_type=artifact["mime"],headers={"X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store",
+            "Content-Security-Policy":"default-src 'none'; sandbox","Content-Disposition":'attachment; filename="'+artifact["filename"]+'"'})
 
     async def caption_call(session,workspace,job,op,**params):
         result=await invoke(session,"POST","/v1/workflows",{
