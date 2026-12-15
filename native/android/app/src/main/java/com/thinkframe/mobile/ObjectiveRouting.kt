@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
 
+data class PendingGraphCancellation(val operation:String,val root:String,val node:String,val digest:String)
+
 @Composable
 fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     val scope=rememberCoroutineScope()
@@ -34,6 +36,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     var selectedMediaRoute by remember(workspace){mutableStateOf("")}
     var selectedMediaSource by remember(workspace){mutableStateOf("")}
     var selectedCaptionSource by remember(workspace){mutableStateOf("")}
+    var pendingGraphCancellation by remember(workspace){mutableStateOf<PendingGraphCancellation?>(null)}
     fun send(action:String,digest:String?=null,root:String?=null,graphRoot:String?=null,node:String?=null,planDigest:String?=null,
         requestId:String?=null,mediaRoute:JSONObject?=null,mediaSource:String?=null,mediaCaptionSource:String?=null){
         stopping=null
@@ -140,13 +143,13 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(!n.isNull("job_id")){
                         Text(n.getString("job_id"))
                         if(n.optString("state")=="queued"||n.optString("state")=="running"){
-                            Button({send("cancel_node",graphRoot=view.getString("id"),node=n.getString("id"),
-                                planDigest=view.getString("graph_digest"),requestId=view.getString("id"))}){
+                            Button({pendingGraphCancellation=PendingGraphCancellation("cancel_node",view.getString("id"),
+                                n.getString("id"),view.getString("graph_digest"))}){
                                 Text("Cancel node")
                             }
                         }
-                        Button({send("cancel_branch",graphRoot=view.getString("id"),node=n.getString("id"),
-                            planDigest=view.getString("graph_digest"),requestId=view.getString("id"))}){
+                        Button({pendingGraphCancellation=PendingGraphCancellation("cancel_branch",view.getString("id"),
+                            n.getString("id"),view.getString("graph_digest"))}){
                             Text("Cancel specialist branch")
                         }
                     }
@@ -296,4 +299,19 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
             }
         }
     }
-}
+    pendingGraphCancellation?.let { pending ->
+        AlertDialog(
+            onDismissRequest={pendingGraphCancellation=null},
+            title={Text(if(pending.operation=="cancel_branch")"Cancel specialist branch?" else "Cancel graph node?")},
+            text={Text("In-flight work may still settle or require reconciliation. Cancelling a specialist branch preserves final synthesis where released partial evidence remains eligible.")},
+            confirmButton={
+                TextButton(onClick={
+                    pendingGraphCancellation=null
+                    send(pending.operation,graphRoot=pending.root,node=pending.node,
+                        planDigest=pending.digest,requestId=pending.root)
+                }){Text("Confirm cancellation")}
+            },
+            dismissButton={TextButton(onClick={pendingGraphCancellation=null}){Text("Keep running")}}
+        )
+    }
+}}
