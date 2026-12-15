@@ -76,7 +76,7 @@ async def cleanup_media(rpc,stop):
             pass
 
 async def main():
-    if not enabled() or not tools_enabled():
+    if not enabled():
         raise RuntimeError("Workflow worker is disabled")
     origin,key=connection()
     stop=asyncio.Event()
