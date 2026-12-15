@@ -377,6 +377,10 @@ def install_hybrid(app, credentials, authenticated_user, client):
                                 if item.get("id") not in targets and any(dep in targets for dep in item.get("after", [])):
                                     targets.add(item["id"])
                                     changed = True
+                        # Preserve final synthesis after cancelling a specialist branch.
+                        # The graph projection can then expose released partial evidence.
+                        if body.graph_node != "finish":
+                            targets.discard("finish")
                     outcomes = []
                     for item in reversed(nodes):
                         if item.get("id") not in targets or not item.get("job_id"):
@@ -394,7 +398,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         "graph_digest": body.graph_digest, "operation": body.operation,
                         "state": "cancel_requested" if any(x["state"] in ("CANCEL_REQUESTED", "CANCELLED") for x in outcomes)
                             else "no_active_work", "cancellations": outcomes,
-                        "signal": "Cancellation is durable; in-flight work may still settle or require reconciliation."}
+                        "signal": ("Cancellation is durable; in-flight work may still settle or require reconciliation. "
+                            "Final synthesis was preserved when cancelling a specialist branch.")}
                 graph_node = None
                 sources = []
                 if graph_fields:
