@@ -31,6 +31,8 @@ The graph operation review and approval interface is now integrated across all f
 
 All clients also display the current graph's conditions, dependency states, skipped/blocked/uncertain information where returned, and exact tool/knowledge review. Clients remain presentation-only; the backend and SQL contracts are authoritative.
 
+Node and specialist-branch cancellation now use the existing actor/workspace-scoped `cancel_durable_job` RPC. Branch cancellation walks the reviewed graph's descendants in reverse topological order, cancels active jobs idempotently, and preserves the final `finish` synthesis node when cancelling a specialist branch so it can still use released partial evidence. Cancelling the final node itself remains explicit. Running work receives a durable cancellation request; in-flight effects may still settle or enter reconciliation and are never replayed automatically. Root cancellation continues to use the existing `stop_route_tree` contract. All five clients now expose node/branch cancellation with explicit confirmation.
+
 The graph operation capability gates were separated so neural media and knowledge execution do not accidentally depend on the Rust tool feature flag. The durable workflow worker starts under the workflow feature flag; pure Rust tool nodes check their own availability immediately before execution.
 
 ## Remaining source work
@@ -40,7 +42,7 @@ This increment does not complete the entire autonomous scheduler or adaptive pla
 1. Immutable graph plan revisions and a revision history that preserve completed released evidence are still incomplete. The current bound plan is immutable; a model cannot silently revise it.
 2. Ready nodes still require their exact per-node review and authorization. Independent authorized jobs can be queued and the existing durable workers execute them, but there is not yet a general autonomous graph-advance controller that automatically processes every already-authorized node after each result.
 3. Failure classification, alternative plan proposals, specialist reassignment, budget-aware replanning and resource-aware replanning need broader integration.
-4. Node/branch cancellation and cross-engine uncertain-effect reconciliation need full graph-level lifecycle integration beyond root stop and existing durable job cancellation.
+4. Node, specialist-branch and root cancellation are now integrated through existing durable-job and route-tree controls. Cross-engine uncertain-effect reconciliation, replacement-worker recovery and complete graph-level settlement still need broader integration.
 5. Shared root accounting still needs complete non-token resource attribution for tool, knowledge, media, CPU/GPU occupancy and specialist overhead. Existing local tokenizer reservations and Gemini count/quota evidence remain authoritative.
 6. Media still needs long-form bounded chunking, caption editing/revision history, source-timeline provenance, long-form aggregation and complete private artifact lifecycle.
 7. Runtime parity and the remaining Phase 04–21, AAI-01–09 and technology-stack requirements remain open in the broader implementation record.
