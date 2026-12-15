@@ -5,6 +5,7 @@ import {videoIntervalMedia} from "./video-interval-media";
 import {captionMedia} from "./caption-media";
 import {workspaceMarketplace} from "./workspace-marketplace";
 import {workspaceConnectors} from "./workspace-connectors";
+import {workspaceResearch} from "./workspace-research";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -947,6 +948,10 @@ function render(){
     case "Studios":{
       const studio=select("Studio",["research","coding","documents","data","creative"]);
       const project=field("Project"),title=field("Title"),body=field("Objective or draft","",true);
+      const reviewedActor=actor,reviewedWorkspace=space.value;
+      workspaceResearch(page,reviewedWorkspace,reviewedActor,call,
+        ()=>body.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace&&tab.value==="Studios",
+        draft=>{studio.value="research";body.value=draft;status.textContent="Research answer copied into the draft. Save a version explicitly to retain it.";});
       button(page,"Run adaptive local objective",async()=>runs([await call("local",{operation:"submit",
         id:uuid(),mode:"team",prompt:studio.value+" objective\n"+body.value})],"local"));
       const id=field("Existing asset ID (blank for new)"),rev=field("Current revision","0");

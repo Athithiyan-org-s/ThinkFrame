@@ -2422,3 +2422,12 @@ This forward source extends the existing service-only observation and dashboard.
 - [CAPTION_REGENERATION.md](CAPTION_REGENERATION.md)
 
 No inference queue or blanket regeneration consent is added. Adoption uses a separately completed job receipt, exact current-head review and immutable command identity.020 remote delivery is confirmed at `93c2af5c3867bcb95fbd8b5fafab2ad6d390c102` with equivalent local checkpoint `a87a96ff1e5fef6ea44adc03ac84147970475384`.
+
+
+## Tauri reviewed DOI research intake · 2026-12-15
+
+- `native/desktop/src/workspace-research.ts`, `workspace-connectors.ts`, `workspace.ts`
+- `native/desktop/src-tauri/src/session.rs`
+- [DESKTOP_RESEARCH_INTAKE.md](DESKTOP_RESEARCH_INTAKE.md)
+
+The existing Python local research/citation lifecycle is unchanged. The native bridge constructs only the supported exact request and keeps its Rust-owned session out of the webview. Preceding021 delivery is confirmed at remote `82df0daa0d183f1598906b26ef17f2d8b84018ff`, equivalent to local `a041577ac817ac5f155188d3aa529e38078149f8`.

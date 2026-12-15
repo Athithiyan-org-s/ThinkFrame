@@ -1068,3 +1068,12 @@ Source implemented for this bounded monitoring unit; source incomplete for the r
 021 adds explicitly reviewed adoption of an independently completed same-source caption receipt as an immutable generated revision. It preserves real CTC timing, source/model/device/publication identity, exact current-head/request/digest consent, idempotent historical adoption receipts, deletion-aware history and private exports. Subsequent text edits bind the selected generated timing revision. Retained caption copies now reserve/release exact bytes under the existing root storage ceiling; resource reports reuse their existing caption category. All five retained client surfaces use the authenticated workflow contract. Details: [CAPTION_REGENERATION.md](CAPTION_REGENERATION.md).
 
 This bounded caption source unit is implemented.022 durable training/compute admission,023 internal billing lifecycle and the Tauri DOI research flow continue independently. The remaining broad phase/AAI/technology scope is still incomplete; external dependencies, runtime acceptance, activation and production deployment remain separate statuses. No prohibited validation, CI, hosted database, paid operation or deployment occurred.
+
+
+## Confirmed caption delivery and desktop research intake · 2026-12-15
+
+021 is confirmed at remote `82df0daa0d183f1598906b26ef17f2d8b84018ff`, tree `d6898b98c8f35be5da8df8596a97dbba6e73688d`, identical to preserved local checkpoint `a041577ac817ac5f155188d3aa529e38078149f8`. A fresh Git fetch established delivery to the existing PR90 branch, without CI inspection.
+
+The next source unit closes the Tauri DOI intake gap recorded in019: native Studio request/review, exact DOI and local question consent, a narrow Rust-owned fixed API bridge, current actor/workspace fencing, server-confirmed citation/result presentation, partial-output distinction, local draft/export and retained connector activity. Existing Python context-chat, public citation, tokenizer, entitlement and invocation boundaries are reused. No new migration, authorization service or queue is added. Details: [DESKTOP_RESEARCH_INTAKE.md](DESKTOP_RESEARCH_INTAKE.md).
+
+022 managed training/client integration and023 internal invoice adjustments/audit continue independently. Broad phase/AAI/technology scope remains under source reconciliation. Runtime acceptance, external dependencies/activation and deployment remain pending. No tests/builds/lint/format/type/browser/database validation, migration replay, manual CI or external execution occurred.

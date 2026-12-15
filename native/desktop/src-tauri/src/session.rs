@@ -160,6 +160,49 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         return Ok(result);
     }
     let w=workspace.filter(|id|uuid(id)).ok_or(INVALID)?;
+    if resource=="researchContext"{
+        let fields=payload.as_object().ok_or(INVALID)?;
+        let allowed=["request_id","prompt","agent","tool","doi","max_output_tokens","consent"];
+        if fields.len()!=allowed.len() || fields.keys().any(|key|!allowed.contains(&key.as_str()))
+            || payload["consent"]!=true{return Err(INVALID.into());}
+        let request_id=payload["request_id"].as_str().filter(|value|uuid(value)).ok_or(INVALID)?;
+        let prompt=payload["prompt"].as_str().filter(|value|!value.trim().is_empty() && value.len()<=4000).ok_or(INVALID)?;
+        let agent=payload["agent"].as_str().filter(|value|matches!(*value,"answer"|"analyze")).ok_or(INVALID)?;
+        let tool=payload["tool"].as_str().filter(|value|matches!(*value,"crossref_work"|"datacite_record")).ok_or(INVALID)?;
+        let doi=payload["doi"].as_str().ok_or(INVALID)?;
+        let (prefix,suffix)=doi.split_once('/').ok_or(INVALID)?;
+        let registrant=prefix.strip_prefix("10.").ok_or(INVALID)?;
+        if !(4..=9).contains(&registrant.len()) || !registrant.bytes().all(|byte|byte.is_ascii_digit())
+            || !(1..=160).contains(&suffix.len()) || !suffix.as_bytes()[0].is_ascii_alphanumeric()
+            || !suffix.bytes().all(|byte|byte.is_ascii_alphanumeric() || b"._():;-".contains(&byte)){
+            return Err(INVALID.into());
+        }
+        let max_output=payload["max_output_tokens"].as_u64().filter(|value|(1..=512).contains(value)).ok_or(INVALID)?;
+        // Construct the one supported request here. Remote web content cannot
+        // invoke this command, select a URL or attach private context/headers.
+        let command=json!({"workspace_id":w,"mode":"chat","task":"research",
+            "messages":[{"role":"user","content":prompt}],"max_output_tokens":max_output,
+            "use_documents":false,"use_memories":false,
+            "grant":{"agent":agent,"tool":tool,"doi":doi,"consent":true}});
+        let result=read(service.http.post(format!("{}/v1/local/context-chat",service.api))
+            .bearer_auth(token).header("X-Request-ID",request_id.replace('-',""))
+            .timeout(Duration::from_secs(125)).json(&command),262144).await?;
+        if result["documents"].as_array().is_none_or(|items|!items.is_empty())
+            || result["memory_ids"].as_array().is_none_or(|items|!items.is_empty())
+            || !result["data_profile"].is_null() || result["result"]["model"]!="thinkframe-local"
+            || result["result"]["cost_status"]!="local_no_provider_charge"{
+            return Err(UNAVAILABLE.into());
+        }
+        if !result["tool_activity"].is_null(){
+            let activity=&result["tool_activity"];
+            if activity["agent"]!=agent || activity["tool"]!=tool || activity["data"]["doi"]!=doi
+                || activity["invocation_id"].as_str().is_none_or(|value|!uuid(value)){
+                return Err(UNAVAILABLE.into());
+            }
+        }
+        // request_id is transport correlation, not an execution/usage receipt.
+        return Ok(json!({"workspace_id":w,"actor_id":actor,"request_id":request_id,"response":result}));
+    }
     if resource=="geminiConnection"{
         let operation=payload["operation"].as_str().ok_or(INVALID)?;
         let fields=payload.as_object().ok_or(INVALID)?;

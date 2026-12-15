@@ -14,7 +14,7 @@ function optionalRevision(value:unknown){if(value!==null)integer(value);}
 function rows(value:unknown,max:number):Row[]{if(!Array.isArray(value)||value.length>max||value.some(item=>!item||typeof item!=='object'||Array.isArray(item)))throw Error();return value;}
 function allows(entry:Row,operation:string){return entry.definition.management_actions.some((action:Row)=>action.operation===operation&&action.operator_enabled);}
 
-function registry(value:Row,workspace:string,actor:string,selection:string){
+export function registry(value:Row,workspace:string,actor:string,selection:string){
   if(value?.schema!=='thinkframe.connectors.v1'||value.workspace_id!==workspace||value.actor_id!==actor||
       value.remote_probe_performed!==false||value.execution_authorized!==false||
       value.history_retention!=='server_audit_and_bounded_caller_journal')throw Error();
@@ -270,7 +270,10 @@ export function workspaceConnectors(parent:HTMLElement,workspace:string,actor:st
         }
         button(node,'Open hosted conversations',()=>{discard();navigate('Hosted chat');});
       }
-      if(['crossref','datacite'].includes(entry.id))text(node,'Anonymous exact DOI lookup is requested through an explicitly reviewed local context-chat operation for an answer or analyze agent. No account connection is created.');
+      if(['crossref','datacite'].includes(entry.id)){
+        text(node,'Anonymous exact DOI lookup is requested through an explicitly reviewed local context-chat operation for an answer or analyze agent. No account connection is created.');
+        button(node,'Open local Research Studio',()=>{discard();navigate('Studios');});
+      }
     }
     text(listing,'Retained connector activity','h3');text(listing,'Server audit and a bounded caller journal. An empty page does not establish that no earlier activity occurred.');
     if(!view.history.length)text(listing,'No retained activity on this page.');
