@@ -12,6 +12,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from agent_plan import Plan
+from graph_media_authorization import reviewed_media_selection
 from neural_media import (
     Deployment, NeuralCommand, PRESETS, SOURCES, SUBTITLES, VisionSource,
     capacity_view, ready_deployments,
@@ -95,12 +96,16 @@ def execution_projection(node, *, bound):
     authorization = "not_authorized" if grant == "none" else grant
     state, execution = node.get("state"), node.get("execution_state")
     reason = node.get("blocked_reason")
-    if execution == "reconciliation_required" or node.get("uncertain_dependencies") or reason == "UNCERTAIN_EXECUTION_REQUIRES_RECONCILIATION":
+    if (execution == "reconciliation_required" or node.get("uncertain_dependencies")
+            or reason in {"UNCERTAIN_EXECUTION_REQUIRES_RECONCILIATION", "MEDIA_ROOT_RECONCILIATION_REQUIRED"}):
         status = "reconciliation_required"
     elif execution in ("queued", "running", "failed", "cancelled"):
         status = execution
     elif state in ("released", "failed", "cancelled", "skipped", "unavailable"):
         status = state
+    elif node.get("authorization_required"):
+        status = "awaiting_additional_approval"
+        reason = reason or "Review the changed exact operation before authorizing it"
     elif node.get("pending_dependencies") or state == "waiting" or reason == "DEPENDENCIES_PENDING":
         status = "waiting_for_dependencies"
     elif node.get("resource_wait_reason"):
@@ -165,11 +170,11 @@ def model_prompt(body, node):
     return text
 
 
-def review_digest(body, actor, node, selection=None):
+def review_contract(body, actor, node, selection=None):
     immutable = {key: node[key] for key in (
         "id", "action", "objective", "after", "max_output", "when", "tool", "input", "family", "prompt", "seed"
     ) if key in node}
-    value = {
+    return {
         "schema": "thinkframe.graph-operation-review.v1",
         "actor": str(actor), "workspace": str(body.workspace_id), "request": str(body.id),
         "root": str(body.graph_root), "graph_digest": body.graph_digest,
@@ -177,7 +182,10 @@ def review_digest(body, actor, node, selection=None):
         "status": graph_status(node), "selection": selection,
         "seconds": body.seconds, "delay": body.delay,
     }
-    return sha256(canonical(value).encode()).hexdigest()
+
+
+def review_digest(body, actor, node, selection=None):
+    return sha256(canonical(review_contract(body, actor, node, selection)).encode()).hexdigest()
 
 
 async def operation_preview(body, actor, node, upstream, headers, *, local):
@@ -238,7 +246,8 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
             report["reason"] = "Private media storage is disabled"
         else:
             family = node.get("family")
-            routes = [item for item in ready_deployments(body.workspace_id, status) if item.family == family]
+            routes = [item for item in ready_deployments(body.workspace_id, status, require_capacity=False)
+                      if item.family == family]
             if family in PRESETS and (node.get("prompt") not in PRESETS[family] or node.get("seed") != 0):
                 report["reason"] = "The proposed media settings are not supported by the registered processor"
                 routes = []
@@ -255,7 +264,7 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
             report["media_sources"] = [item.model_dump(mode="json") for item in allowed]
             report["caption_sources"] = [item.model_dump(mode="json") for item in captions]
             if not routes:
-                report["reason"] = "No currently available registered deployment supports this media node"
+                report["reason"] = "No current registered worker supports this media node"
             elif body.media_route is None:
                 report.update(state="selection_required", reason="Select a registered deployment and, when required, a private source; then preview again")
             else:
@@ -272,13 +281,15 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
                 caption = next((item for item in captions if item.token == command.caption_source), None)
                 if command.source and source is None or command.caption_source and caption is None:
                     raise HTTPException(409, "Selected private source version is no longer available")
-                selection = {"route": route.model_dump(mode="json", exclude_none=True),
-                    "source": source.model_dump(mode="json") if source else None,
-                    "caption": caption.model_dump(mode="json") if caption else None,
-                    "prompt": command.prompt, "seed": command.seed}
+                selection = await reviewed_media_selection(body, actor, node, upstream, headers)
+                available = any(listener["route"] == selection["route"] and listener["available"] is True
+                                for listener in status["listeners"])
                 report.update(state="eligible", selection=selection,
                     decision=review_digest(body, actor, node, selection),
-                    reason="Approve this exact registered media operation, source versions, parameters and dependencies")
+                    authorization_scope="exact_graph_operation",
+                    resource_wait_reason=None if available else "MEDIA_DEVICE_CAPACITY",
+                    reason="Authorize this exact registered media operation, source bytes, parameters and released evidence. "
+                           "The existing controller admits it when resources are available; the grant expires with this objective.")
     else:
         raise HTTPException(400, "This node requires a model-route review")
     report["signal"] = report["reason"]
@@ -295,6 +306,16 @@ async def submit_operation(body, actor, node, preview, upstream, headers):
             or not hmac.compare_digest(proof, body.decision)):
         raise HTTPException(409, "Review and approve the current exact graph operation")
     selection = preview.get("selection") or {}
+    if node["action"] == "media":
+        result = await rpc(upstream, headers, "authorize_graph_media_operation", {
+            "p_workspace": str(body.workspace_id), "p_root": str(body.graph_root),
+            "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
+            "p_request_id": str(body.id), "p_review_digest": proof,
+            "p_contract": review_contract(body, actor, node, selection), "p_consent": True,
+        }, dict)
+        result = await media_authorization_view(body, actor, result, upstream, headers)
+        await signal_job()
+        return result
     result = await rpc(upstream, headers, "submit_reviewed_graph_operation", {
         "p_workspace": str(body.workspace_id), "p_id": str(body.id),
         "p_root": str(body.graph_root), "p_node": body.graph_node,
@@ -322,6 +343,17 @@ async def read_operation(body, actor, upstream, headers):
             route = Deployment.model_validate(body.media_route).model_dump(mode="json", exclude_none=True)
         except ValueError:
             raise HTTPException(400, "Invalid registered media selection") from None
+        authorized = await rpc(upstream, headers, "read_graph_media_authorization", {
+            "p_workspace": str(body.workspace_id), "p_root": str(body.graph_root),
+            "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
+            "p_request_id": str(body.id), "p_review_digest": body.decision,
+            "p_route": route, "p_source": body.media_source_token,
+            "p_caption_source": body.media_caption_source_token,
+            "p_seconds": body.seconds, "p_delay": body.delay,
+        }, dict | None)
+        if authorized is not None:
+            view = await media_authorization_view(body, actor, authorized, upstream, headers)
+            return {**view, "reused": True}
     result = await rpc(upstream, headers, "read_graph_operation_admission", {
         "p_workspace": str(body.workspace_id), "p_id": str(body.id),
         "p_root": str(body.graph_root), "p_node": body.graph_node,
@@ -336,3 +368,36 @@ async def read_operation(body, actor, upstream, headers):
     if tuple(result.get(key) for key in ("workspace_id", "actor_id", "id", "graph_root", "graph_node", "decision")) != expected:
         raise HTTPException(502, "Graph admission scope mismatch")
     return {**result, "routes": [], "history": [], "capabilities": [], "reused": True}
+
+
+async def media_authorization_view(body, actor, result, upstream, headers):
+    expected = (str(body.workspace_id), str(actor), str(body.id), str(body.graph_root),
+                body.graph_node, body.graph_digest, body.decision)
+    if (tuple(result.get(key) for key in ("workspace_id", "actor_id", "id", "graph_root",
+            "graph_node", "graph_digest", "decision")) != expected
+            or result.get("operation_kind") != "media" or result.get("provider") != "local_media"
+            or result.get("kind") != "neural_media"
+            or result.get("authorization_state") not in {"authorized", "revoked", "expired"}
+            or result.get("state") not in {"authorized", "revoked", "expired", "queued", "running",
+                                          "succeeded", "failed", "cancelled", "reconciliation_required"}
+            or not isinstance(result.get("grant_digest"), str)
+            or not DIGEST.fullmatch(result["grant_digest"])):
+        raise HTTPException(502, "Exact media authorization acknowledgement is unavailable; refresh before resubmitting")
+    graph = await rpc(upstream, headers, "review_route_graph", {
+        "p_workspace": str(body.workspace_id), "p_root": str(body.graph_root),
+        "p_bind": False, "p_digest": None,
+    }, dict)
+    graph = validate_snapshot(graph, body.workspace_id, actor, body.graph_root)
+    signal = {
+        "authorized": "Exact media authorization recorded. Waiting for controller admission; no job is implied yet.",
+        "revoked": "Media authorization is revoked. Consult graph activity for cancellation and settlement.",
+        "expired": "Media authorization expired. A fresh exact review is required before execution.",
+        "queued": "The authorized media operation has been admitted to the existing durable queue.",
+        "running": "The authorized media operation is running under its worker lease.",
+        "succeeded": "The media worker completed. Consult graph activity for independently released evidence.",
+        "failed": "The media attempt failed. Remaining resource reservations stay conservative until reconciled.",
+        "cancelled": "The media attempt is cancelled. Consult graph activity for retained resource accounting.",
+        "reconciliation_required": "The media attempt requires reconciliation before any replacement.",
+    }[result["state"]]
+    return {**result, "strategy": "graph", "routes": [], "capabilities": [], "history": [],
+            "graph": graph, "reason": signal, "signal": signal}

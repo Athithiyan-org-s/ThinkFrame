@@ -20,10 +20,27 @@ HISTORICAL_REPAIRS = {
         "e36f4e3913f827457b0db03fb1dff86ba4fbfe74", "20261214042000_private_formats_repair.sql"),
     "20261214029000_objective_aggregate_caps.sql": (
         "1784b1ef15882a4d1f6d0e3e44cf9c8f31dc9ba8", "20261214040000_hosted_budget_repair.sql"),
+    "20261214062000_gemini_token_count_evidence.sql": (
+        "324155125b6fc4743f361f34cb4b9e63eb7e2fdf", "20261215000700_gemini_count_contract_repair.sql"),
 }
 REPAIRED_BLOBS = {
     "20261214028000_private_media_formats.sql": "4e6eba59f228a2f2559e58abe1c45b14c8069d81",
     "20261214029000_objective_aggregate_caps.sql": "960ca096b679873e89d1b92084b71b19e7904fb5",
+}
+# Delimiter repairs have no replacement migration body: retain all historical
+# statements and change only the identified function delimiters in an unapplied
+# offline copy. The complete original blob must match before touching bytes.
+HISTORICAL_SOURCE_PATCHES = {
+    "20261214061000_specialist_prompt_dispatch.sql": (
+        "2ebc3a5caedd4c1a1afd8d7502b96808a28475a0",
+        "local-prompt-budget-delimiters-v1",
+        (
+            (b"set search_path='' as $\ndeclare r private.local_ai_runs%rowtype; root uuid;",
+             b"set search_path='' as $$\ndeclare r private.local_ai_runs%rowtype; root uuid;"),
+            (b"end\n$;\nrevoke all on function public.read_local_prompt_budget(uuid,uuid,bigint)",
+             b"end\n$$;\nrevoke all on function public.read_local_prompt_budget(uuid,uuid,bigint)"),
+        ),
+    ),
 }
 # Original SQL stays at its historical repository path. Only an offline copy is
 # remapped, after the target's applied identity has been explicitly established.
@@ -152,6 +169,7 @@ class StagedSource:
     source_blob: str
     replacement: str | None
     data: bytes = field(repr=False)
+    source_repair: str | None = None
 
 
 def prepare_sources(migrations: Path, history: History | None, empty: bool) -> list[StagedSource]:
@@ -170,10 +188,25 @@ def prepare_sources(migrations: Path, history: History | None, empty: bool) -> l
             # Never replace SQL belonging to an already recorded identity.
             if history is None or name.split("_", 1)[0] not in history.rows:
                 replacements[name] = repair
-        elif digest != REPAIRED_BLOBS[name]:
+        elif digest != REPAIRED_BLOBS.get(name):
             raise ValueError(f"Unrecognized {name}; preserve the source and reconcile it")
+    patched: dict[str, bytes] = {}
+    source_repairs: dict[str, str] = {}
+    for name, (historical, repair, changes) in HISTORICAL_SOURCE_PATCHES.items():
+        if name not in sources or git_blob(sources[name]) != historical:
+            raise ValueError(f"Unrecognized {name}; preserve the source and reconcile it")
+        if history is not None and name.split("_", 1)[0] in history.rows:
+            continue
+        data = sources[name].replace(b"\r\n", b"\n")
+        for original, replacement in changes:
+            if data.count(original) != 1:
+                raise ValueError(f"Historical repair boundary changed: {name}")
+            data = data.replace(original, replacement, 1)
+        patched[name] = data
+        source_repairs[name] = repair
     entries = [StagedSource(name, renamed.get(name, name), git_blob(data), replacements.get(name),
-                            sources[replacements[name]] if name in replacements else data)
+                            sources[replacements[name]] if name in replacements else patched.get(name, data),
+                            source_repairs.get(name))
                for name, data in sources.items()]
     seen: set[str] = set()
     for entry in entries:
@@ -208,6 +241,7 @@ def main() -> None:
         "database_modified": False,
         "sources": [{"original": entry.original, "staged": entry.output,
                      "source_git_blob_sha": entry.source_blob, "replacement_source": entry.replacement,
+                     "source_repair": entry.source_repair,
                      "staged_git_blob_sha": git_blob(entry.data),
                      "staged_sha256": hashlib.sha256(entry.data).hexdigest()} for entry in entries],
     }

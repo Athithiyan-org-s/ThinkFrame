@@ -1,6 +1,7 @@
 """Database leases and artifact publication. Only a bounded request crosses the offline socket."""
 import asyncio
 import base64
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import signal
@@ -12,7 +13,8 @@ import httpx
 from durable_worker import (DurableWorker, WorkerStore, WorkerRPC, WorkerUnavailable,
                             JobCommitted, JobFailure, JobOutcomeUnknown)
 from local_run_worker import connection
-from neural_media import CAPTION_FAMILIES, NeuralCommand, registry
+from graph_media_authorization import source_snapshot
+from neural_media import CAPTION_FAMILIES, NeuralCommand, media_dispatch_authorization, registry
 
 SOCKET="/run/thinkframe/neural/generator.sock"
 
@@ -73,8 +75,10 @@ class Store(WorkerStore):
         return job
 
 
-async def generate(payload):
-    async with asyncio.timeout(240):
+async def generate(payload, *, seconds=240, maximum_bytes=524288):
+    if not 0 < seconds <= 240 or not 44 <= maximum_bytes <= 524288:
+        raise JobFailure("MEDIA_RESOURCE_CEILING_CHANGED")
+    async with asyncio.timeout(seconds):
         reader,writer=await asyncio.open_unix_connection(SOCKET)
         try:
             writer.write(len(payload).to_bytes(4,"big")+payload)
@@ -82,7 +86,7 @@ async def generate(payload):
             size=int.from_bytes(await reader.readexactly(4),"big")
             if size==1:
                 raise JobFailure("DEVICE_BUSY",retryable=True)
-            if not 44<=size<=524288:
+            if not 44<=size<=maximum_bytes:
                 raise JobFailure("GENERATION_UNAVAILABLE")
             return await reader.readexactly(size)
         finally:
@@ -135,36 +139,67 @@ def handler(rpc,worker,client):
     async def run(job):
         binding=Store.binding(job,worker)
         async def current():
-            source=json.loads(await rpc("neural_context",binding))
-            if not source or source.pop("actor_id")!=str(job.actor_id):
-                raise JobFailure("MEDIA_SCOPE_CHANGED")
-            media=source.pop("source",None)
-            captions=source.pop("caption_source",None)
-            source["source"]=media["token"] if media else None
-            source["caption_source"]=captions["token"] if captions else None
-            cmd=NeuralCommand(operation="neural_media",action="submit",consent=True,**source)
-            if cmd.id!=job.id or cmd.workspace_id!=job.workspace_id or cmd.route not in registry():
-                raise JobFailure("MODEL_SCOPE_CHANGED")
-            return cmd,media,captions
+            try:
+                source=json.loads(await rpc("neural_context",binding))
+                if not isinstance(source,dict) or source.pop("actor_id",None)!=str(job.actor_id):
+                    raise ValueError("Changed media actor")
+                authorization=source.pop("graph_media_authorization",None)
+                media=source.pop("source",None)
+                captions=source.pop("caption_source",None)
+                if media is not None:
+                    if not isinstance(media,dict):
+                        raise ValueError("Invalid source")
+                    media=source_snapshot(media,job.workspace_id,job.actor_id,media.get("token"))
+                if captions is not None:
+                    if not isinstance(captions,dict):
+                        raise ValueError("Invalid captions")
+                    captions=source_snapshot(captions,job.workspace_id,job.actor_id,captions.get("token"),caption=True)
+                source["source"]=media["token"] if media else None
+                source["caption_source"]=captions["token"] if captions else None
+                cmd=NeuralCommand(operation="neural_media",action="submit",consent=True,**source)
+                if cmd.id!=job.id or cmd.workspace_id!=job.workspace_id or cmd.route not in registry():
+                    raise JobFailure("MODEL_SCOPE_CHANGED")
+                authorization=media_dispatch_authorization(authorization,cmd,job.actor_id,media,captions)
+                return cmd,media,captions,authorization
+            except (ValueError,TypeError,KeyError,RecursionError):
+                raise JobFailure("MEDIA_AUTHORIZATION_CHANGED") from None
         try:
-            cmd,media,captions=await current()
+            cmd,media,captions,authorization=await current()
             payload=cmd.model_dump(include={"prompt","seed","route"},exclude_none=True)
             if media:
                 payload["vision"]=await vision_input(client,job,media)
             if captions:
                 payload["captions"]=await caption_input(client,job,captions)
-            if (cmd,media,captions)!=await current():
+            execution_deadline=job.deadline
+            seconds=240
+            maximum_bytes=524288
+            if authorization is not None:
+                if ((payload.get("vision") or {}).get("sha256")!=authorization["source_sha256"]
+                        or (payload.get("captions") or {}).get("sha256")!=authorization["caption_sha256"]):
+                    raise JobFailure("MEDIA_SOURCE_DIGEST_CHANGED")
+                contract=authorization["execution_contract"]
+                payload["execution_contract"]=contract
+                expires=datetime.fromisoformat(authorization["expires_at"])
+                execution_deadline=min(execution_deadline,expires)
+                seconds=min(seconds,contract["wall_seconds"])
+                maximum_bytes=contract["output_bytes"]
+            if (cmd,media,captions,authorization)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
-            raw=await generate(json.dumps(payload,ensure_ascii=False).encode())
-            if (cmd,media,captions)!=await current():
+            seconds=min(seconds,(execution_deadline-datetime.now(timezone.utc)).total_seconds())
+            raw=await generate(json.dumps(payload,ensure_ascii=False,allow_nan=False).encode(),
+                               seconds=seconds,maximum_bytes=maximum_bytes)
+            if (cmd,media,captions,authorization)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
         except (OSError,httpx.HTTPError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable):
             raise JobFailure("GENERATOR_INTERRUPTED",retryable=True) from None
         try:
-            status=json.loads(await rpc("publish_neural",{**binding,"p_route":cmd.route.model_dump(exclude_none=True),
+            publication={**binding,"p_route":cmd.route.model_dump(exclude_none=True),
                 "p_input":payload["vision"]["sha256"] if media else None,
                 "p_caption_input":payload["captions"]["sha256"] if captions else None,
-                "p_bytes":base64.b64encode(raw).decode(),"p_sha":sha256(raw).hexdigest()}))
+                "p_bytes":base64.b64encode(raw).decode(),"p_sha":sha256(raw).hexdigest()}
+            if authorization is not None:
+                publication["p_execution_contract"]=authorization["execution_contract"]
+            status=json.loads(await rpc("publish_neural",publication))
         except (WorkerUnavailable,ValueError):
             raise JobOutcomeUnknown() from None
         if status not in ("SUCCEEDED","CANCELLED","FAILED"):

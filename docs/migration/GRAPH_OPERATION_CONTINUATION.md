@@ -37,15 +37,14 @@ The graph operation capability gates were separated so neural media and knowledg
 
 ## Remaining source work
 
-This increment does not complete the entire autonomous scheduler or adaptive platform.
+The newest [exact operation, revision and resource checkpoint](GRAPH_AUTHORIZATION_AND_RESOURCES.md) supersedes older remaining-work lists. Fixed-input, media and model operations now use their separate exact authorization and admission contracts. Immutable caption text revisions, bounded adaptive proposals/acceptance and resource attribution have source implementations. This does not complete the full autonomous platform.
 
-1. Immutable graph plan revisions and a revision history that preserve completed released evidence are still incomplete. The current bound plan is immutable; a model cannot silently revise it.
-2. Ready nodes require their own authorization. The existing controller automatically advances separately authorized fixed-input pure-tool and knowledge nodes. Exact media and model requests still require operation-specific authorization and controller integration.
-3. Failure classification, alternative plan proposals, specialist reassignment, budget-aware replanning and resource-aware replanning need broader integration.
-4. Node, specialist-branch and root cancellation are now integrated through existing durable-job and route-tree controls. Cross-engine uncertain-effect reconciliation, replacement-worker recovery and complete graph-level settlement still need broader integration.
-5. Shared root accounting still needs complete non-token resource attribution for tool, knowledge, media, CPU/GPU occupancy and specialist overhead. Existing local tokenizer reservations and Gemini count/quota evidence remain authoritative.
-6. Media still needs long-form bounded chunking, caption editing/revision history, source-timeline provenance, long-form aggregation and complete private artifact lifecycle.
-7. Runtime parity and the remaining Phase 04–21, AAI-01–09 and technology-stack requirements remain open in the broader implementation record.
+1. Complete bounded long-form media chunks, timeline provenance, aggregation, verified caption realignment and regeneration.
+2. Broaden adaptive recovery beyond the current safe quiescent revision boundary while preserving every attempt, receipt, reservation and changed-payload approval requirement.
+3. Finish remaining model/GPU lifecycle, concrete connector/marketplace gaps and enterprise entitlement/admin parity.
+4. Continue all outstanding assigned native capability integrations and operational source definitions.
+5. Preserve unknown or uncertain resource outcomes; missing hardware/provider/worker evidence cannot become claimed usage or a refunded reservation.
+6. Reconcile all remaining Phase04–21, AAI01–09 and eight-sprint requirements against current source. Runtime acceptance remains pending under the owner implementation-only policy.
 
 ## Source and acceptance status
 
@@ -78,3 +77,13 @@ No migration is added by this client unit. Runtime acceptance, platform builds a
 Source checkpoint: retained-client controls confirmed at `158cd67c422783c53103439e66d70afa788f45fc` (same tree as local `92557caaf77dfd0c3390e2decdfadd7b9fcfc22b`). Prepared `20261215000500_graph_control_lifecycle.sql` adds atomic cancellation of admitted and unadmitted nodes, append-only cancellation identity, cancellation-aware grants/dispatch, fair bounded controller polling, actual workflow resource blockers and private budget projection. All retained clients expose unadmitted cancellation; revocation is operation-neutral. The existing queue, workers and authorization RPCs remain authoritative.
 
 See [the current implementation checkpoint](INTEGRATION_IMPLEMENTATION.md) for exact files, boundaries and delivery details. Source implementation of this unit is complete; runtime acceptance remains pending. No tests, builds, lint, type/format checks, browser/database validation, migration replay or manual CI operations were run. Broader phases, AAI requirements and technology sprints remain incomplete. Continue with typed media/model grants and existing-worker automatic advancement; no historical SQL or staging identity was rewritten.
+
+## Exact grants, adaptive revisions and resources · 2026-12-15
+
+The current source continuation adds independently bound media/local/Gemini grants, existing-worker automatic advancement, immutable caption edits, bounded adaptive revision proposals/acceptance, and root resource reporting/configuration. It preserves the existing controller, queues, receipts, strict-free Gemini policy, independent context-transfer consent and owner-approved Next.js frontend. A grant receipt is distinct from job admission. Changed payloads require renewed exact approval; uncertain hosted effects are not replayed.
+
+The preceding cancellation/fairness unit is confirmed remotely at `05b12748dfd3fc5df46a7ad8e9a1f0af6cea78da`, equivalent to preserved local checkpoint `1f1047a6658bf8789cfc0b8c91ecd4b017503b88`. Prepared migrations15000600–15001200 extend existing contracts without changing original SQL. This checkpoint supersedes earlier statements that operation-specific grants, caption edit history and bounded graph revisions have no implementation.
+
+No entire phase, AAI follow-up or technology sprint is marked complete. Runtime acceptance, external activation, platform builds and production deployment remain pending. No tests, verification builds, lint/format/type checks, browser/database validation, migration replay or manual CI operations were performed.
+
+Full contracts and prepared migration dependencies: [GRAPH_AUTHORIZATION_AND_RESOURCES.md](GRAPH_AUTHORIZATION_AND_RESOURCES.md).

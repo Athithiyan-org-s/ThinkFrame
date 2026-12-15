@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import RootResourcePanel from './root-resource-panel';
+import GraphAdaptationPanel from './graph-adaptation-panel';
 
 type Item = {
   provider: string;
@@ -17,6 +19,8 @@ type Item = {
   allocation?: string;
   prompt?: string;
   decision?: string;
+  model_review?: Record<string, unknown>;
+  prompt_measurement?: Record<string, unknown>;
   max_output: number;
   input_bound?: number;
   expires?: string;
@@ -51,6 +55,7 @@ type GraphNode = {
   status_label?: string;
   status_reason?: string | null;
   auto_authorized?: boolean;
+  grant_revocable?: boolean;
   auto_authorization_state?: string;
   cancellation_requested?: boolean;
   id: string;
@@ -89,11 +94,16 @@ type Report = {
   node?: GraphNode;
   signal?: string;
   operation_kind?: string;
+  provider?: string;
+  grant_digest?: string;
+  authorization_state?: string;
+  expires_at?: string;
+  graph?: Report;
   media_routes?: MediaRoute[];
   media_sources?: MediaSource[];
   caption_sources?: MediaSource[];
   requires_source?: boolean;
-  selection?: { route: MediaRoute; source?: MediaSource | null; caption?: MediaSource | null; prompt: string; seed: number };
+  selection?: { route: MediaRoute; source?: MediaSource | null; caption?: MediaSource | null; prompt: string; seed: number; source_sha256?: string | null; caption_sha256?: string | null; execution_contract?: unknown };
   cancellations?: { node: string; job_id: string; state: string }[];
   objective_state?: string;
   nodes?: GraphNode[];
@@ -136,6 +146,7 @@ type Input = {
   media_source_token?: string;
   media_caption_source_token?: string;
 };
+export type RouteGraphReport = Report;
 
 export default function RouteChooser({ workspace }: { workspace: string }) {
   const [input, setInput] = useState<Input>();
@@ -145,6 +156,9 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
   const [mediaRoute, setMediaRoute] = useState('');
   const [mediaSource, setMediaSource] = useState('');
   const [mediaCaptionSource, setMediaCaptionSource] = useState('');
+  const [inferenceConsents, setInferenceConsents] = useState<string[]>([]);
+  const [transferConsents, setTransferConsents] = useState<string[]>([]);
+  const [grantReceipt, setGrantReceipt] = useState<Report>();
   const activeWorkspace = useRef(workspace);
   const requestSequence = useRef(0);
   const pending = useRef(false);
@@ -159,16 +173,44 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
     setMediaRoute('');
     setMediaSource('');
     setMediaCaptionSource('');
+    setInferenceConsents([]);
+    setTransferConsents([]);
+    setGrantReceipt(undefined);
     return () => { requestSequence.current += 1; };
   }, [workspace]);
   async function send(payload: Input, operation: string, decision?: string) {
     if (pending.current || payload.workspace_id !== activeWorkspace.current) return;
+    const candidate = decision ? report?.routes?.find((item) => item.decision === decision) : undefined;
+    const graphModel = !!(decision && payload.graph_root && candidate && ['local', 'gemini'].includes(candidate.provider));
+    const review = candidate?.model_review;
+    const reviewedSelection = review?.selection as { action?: unknown; prompt?: unknown } | undefined;
+    const grantKind = decision && payload.graph_root
+      ? report?.operation_kind === 'media' ? 'media' : graphModel ? 'model' : undefined
+      : undefined;
+    const provider = grantKind === 'media' ? 'local_media' : candidate?.provider;
+    if (decision && (operation !== 'submit' || !input || JSON.stringify(input) !== JSON.stringify(payload) ||
+        !report || report.id !== payload.id || !report.actor_id ||
+        (report.decision !== decision && !candidate) ||
+        (payload.graph_root && (report.graph_root !== payload.graph_root || report.graph_node !== payload.graph_node ||
+          report.graph_digest !== payload.graph_digest)) ||
+        (graphModel && (!review || review.workspace_id !== payload.workspace_id || review.actor_id !== report.actor_id ||
+          review.root_id !== payload.graph_root || review.request_id !== payload.id || review.node !== payload.graph_node ||
+          review.graph_digest !== payload.graph_digest || reviewedSelection?.action !== candidate?.provider ||
+          reviewedSelection?.prompt !== candidate?.prompt)) ||
+        (candidate && ['local', 'gemini'].includes(candidate.provider) &&
+          (!inferenceConsents.includes(decision) || candidate.provider === 'gemini' && !transferConsents.includes(decision))))) {
+      setStatus('Review this exact request and confirm its required permissions before submitting.');
+      return;
+    }
     const sequence = ++requestSequence.current;
     const expectedActor = report?.workspace_id === payload.workspace_id ? report.actor_id : undefined;
     pending.current = true;
     setBusy(true);
     setStatus('Contacting workspace…');
     setReport(undefined);
+    setGrantReceipt(undefined);
+    setInferenceConsents([]);
+    setTransferConsents([]);
     try {
       const response = await fetch('/api/ai/routes', {
         method: 'POST',
@@ -178,6 +220,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           ...payload,
           operation,
           decision,
+          ...(grantKind === 'model' && provider === 'gemini' ? { context_transfer_consent: true } : {}),
           consent:
             !!decision || operation === 'stop' || operation === 'bind_graph' ||
             operation === 'cancel_node' || operation === 'cancel_branch' ||
@@ -238,14 +281,31 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
             value.id +
             '. Already sent requests still require settlement.',
         );
+      } else if (decision && grantKind) {
+        const graph = value.graph;
+        if (value.operation_kind !== grantKind || value.provider !== provider ||
+            value.graph_root !== payload.graph_root || value.graph_node !== payload.graph_node ||
+            value.graph_digest !== payload.graph_digest || !/^[a-f0-9]{64}$/.test(value.grant_digest ?? '') ||
+            !['authorized', 'revoked', 'expired'].includes(value.authorization_state) ||
+            typeof value.expires_at !== 'string' || !graph || graph.id !== payload.graph_root ||
+            graph.actor_id !== value.actor_id || graph.workspace_id !== payload.workspace_id || graph.state !== 'bound' ||
+            !/^[a-f0-9]{64}$/.test(graph.graph_digest ?? '') || !Array.isArray(graph.nodes) ||
+            graph.nodes.length < 2 || graph.nodes.length > 15 ||
+            new Set(graph.nodes.map((node: GraphNode) => node.id)).size !== graph.nodes.length ||
+            (graph.graph_digest === payload.graph_digest && !graph.nodes.some((node: GraphNode) => node.id === payload.graph_node))) throw Error();
+        setGrantReceipt(value);
+        setReport(graph);
+        setInput({ ...payload, id: payload.graph_root!, graph_root: undefined, graph_node: undefined,
+          graph_digest: undefined, media_route: undefined, media_source_token: undefined, media_caption_source_token: undefined });
+        setStatus('Exact ' + grantKind + ' authorization confirmed: ' + value.authorization_state + '. Current graph activity is refreshed.');
       } else if (decision) {
+        if (value.authorization_state !== undefined) throw Error();
         setStatus(
           'Request ' +
             value.id +
             ' · ' +
             value.state +
-            ' · eligible from ' +
-            value.available_at +
+            (typeof value.available_at === 'string' ? ' · eligible from ' + value.available_at : '') +
             '. Open the corresponding run history for activity, cancellation and results.',
         );
       } else {
@@ -394,6 +454,16 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
         </fieldset>
       </form>
       <p role="status">{status}</p>
+      {grantReceipt && (
+        <section aria-label="Confirmed operation authorization">
+          <h3>Confirmed {grantReceipt.operation_kind} authorization</h3>
+          <p>Authorization: {grantReceipt.authorization_state} · Provider: {grantReceipt.provider} · Expires: {grantReceipt.expires_at}</p>
+          <p>Request: {grantReceipt.id} · Objective: {grantReceipt.graph_root} · Node: {grantReceipt.graph_node}</p>
+          <p style={{ overflowWrap: 'anywhere' }}>Reviewed graph: {grantReceipt.graph_digest} · Review: {grantReceipt.decision} · Grant: {grantReceipt.grant_digest}</p>
+          <p>The confirmed authorization permits only this reviewed operation. Current admission, job identity and execution state appear in the refreshed graph below.</p>
+          {report?.graph_digest !== grantReceipt.graph_digest && <p>The graph revision changed after this review. This receipt belongs to the reviewed revision; the current graph shows its own authorization state.</p>}
+        </section>
+      )}
       {report?.routes?.filter((item) => item.provider !== 'local_tool').map((item, i) => (
         <article key={i}>
           <h3 style={{ overflowWrap: 'anywhere' }}>
@@ -441,6 +511,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                 remaining: item.remaining,
                 inputBound: item.input_bound,
                 evidenceExpires: item.expires,
+                promptMeasurement: item.prompt_measurement,
               },
               null,
               2,
@@ -451,16 +522,28 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                 {item.prompt}
               </pre>
+              {item.model_review && <details><summary>Exact operation, payload, evidence and resource contract</summary>
+                <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(item.model_review, null, 2)}</pre>
+              </details>}
+              {item.provider === 'gemini' && <label>
+                <input type="checkbox" checked={transferConsents.includes(item.decision)} disabled={busy}
+                  onChange={(event) => setTransferConsents((values) => event.target.checked
+                    ? [...values, item.decision!] : values.filter((value) => value !== item.decision))} />
+                I authorize transfer of this complete displayed payload and released evidence to this Gemini destination, including token counting.
+              </label>}
+              <label>
+                <input type="checkbox" checked={inferenceConsents.includes(item.decision)} disabled={busy}
+                  onChange={(event) => setInferenceConsents((values) => event.target.checked
+                    ? [...values, item.decision!] : values.filter((value) => value !== item.decision))} />
+                I authorize inference for this exact prompt, model, generation configuration and resource ceiling.
+              </label>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !inferenceConsents.includes(item.decision) ||
+                  item.provider === 'gemini' && !transferConsents.includes(item.decision)}
                 onClick={() => void send(input, 'submit', item.decision)}
               >
-                {item.provider === 'gemini'
-                  ? 'Authorize this exact transfer to Gemini'
-                  : item.provider === 'local_tool'
-                    ? 'Approve this exact tool or knowledge operation'
-                    : 'Run this objective locally'}
+                {input.graph_root ? 'Authorize this exact model operation' : 'Submit this exact inference request'}
               </button>
             </>
           )}
@@ -469,6 +552,13 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
       {report?.nodes && (
         <section>
           <h3>Reviewed objective graph</h3>
+          {report.id && report.actor_id && <RootResourcePanel key={workspace + ':' + report.actor_id + ':' + report.id + ':' + report.graph_digest}
+            workspace={workspace} actor={report.actor_id} root={report.id} graphDigest={report.graph_digest} />}
+          {report.id && report.actor_id && report.state === 'bound' && <GraphAdaptationPanel key={'adapt:' + workspace + ':' + report.actor_id + ':' + report.id + ':' + report.graph_digest}
+            workspace={workspace} actor={report.actor_id} root={report.id} onAccepted={(graph, message) => {
+              if (activeWorkspace.current !== workspace || graph.workspace_id !== workspace || graph.actor_id !== report.actor_id || graph.id !== report.id) return;
+              setReport(graph); setGrantReceipt(undefined); setStatus(message);
+            }} />}
           <p>
             State: {report.state} · Objective: {report.objective_state ?? 'not reported'}.
             Planning never authorizes a provider transfer. Fixed-input pure-tool and knowledge nodes can be separately pre-authorized for automatic advancement. Other nodes require exact route approval.
@@ -508,7 +598,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                         }
                       }}>Authorize automatic advancement</button>
                     )}
-                  {node.auto_authorized && (
+                  {(node.grant_revocable ?? node.auto_authorized) && (
                     <button type="button" disabled={busy} onClick={() => {
                       if (window.confirm('Revoke this node authorization? Admitted work may need cancellation or reconciliation.')) {
                         void send({
@@ -720,16 +810,18 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               <p>Exact reviewed selection: {report.selection?.route.model} · {report.selection?.route.revision}</p>
               <p>Source: {report.selection?.source?.title ?? 'No source (generation)'}</p>
               <p>Caption sidecar: {report.selection?.caption?.title ?? 'None'}</p>
+              <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(report.selection, null, 2)}</pre>
+              <p>Objective: {report.graph_root} · Node: {report.graph_node} · Graph: {report.graph_digest}</p>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => {
-                  if (window.confirm('Approve this exact registered media model, source versions, parameters and graph dependencies?')) {
+                  if (window.confirm('Authorize only this exact registered media model, artifact, device, private source versions, parameters, output constraints and resource ceiling until the displayed expiry? The controller may admit it when its dependencies and resources are ready.')) {
                     void send(input, 'submit', report.decision);
                   }
                 }}
               >
-                Approve and queue this exact media operation
+                Authorize this exact media operation
               </button>
             </>
           )}

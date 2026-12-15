@@ -14,8 +14,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from account_data import AccountData, Caller
 from knowledge_context import authorize_workspace
 from offline_api import Bearer, rpc
-from tool_registry import enabled as tools_enabled
-from workflow_runtime import enabled as workflows_enabled
 
 from media_storage import TYPES, read_file, put_file, remove_file, get_file
 
@@ -67,7 +65,7 @@ def install_private_media(app, credentials, authenticated_user, client, transpor
     @app.api_route("/internal/workspaces/{workspace_id}/media-file", methods=["POST", "GET", "DELETE"],
                    include_in_schema=False)
     async def transfer(workspace_id: UUID, request: Request, authorization: Bearer):
-        if not workflows_enabled() or not tools_enabled() or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") != "true":
+        if os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") != "true":
             raise HTTPException(404, "Media storage disabled")
         if transfers.locked():
             raise HTTPException(429, "Transfer capacity reached")

@@ -44,6 +44,7 @@ struct NeuralMedia:View {
     @State private var notice=""
     @State private var erase:UUID?
     @State private var preview:(PrivateMedia,Data)?
+    @State private var requestEpoch=UUID()
 
     var body:some View {
         Section("Private generation and processing"){
@@ -105,6 +106,13 @@ struct NeuralMedia:View {
                             if let digest=r.caption_sha256 {Text("Caption sidecar SHA-256 "+digest).font(.caption)}
                             if let token=r.caption_source_token {Text("Caption sidecar version "+token).font(.caption)}
                             Button("Load private result"){send("read",id:job.id)}
+                            if job.state=="succeeded",["speech-caption-srt","speech-caption-vtt"].contains(job.route.family),
+                               ["application/x-subrip","text/vtt"].contains(r.mime),
+                               let token=r.source_token,let digest=r.source_sha256 {
+                                CaptionRevisions(api:api,workspace:workspace,actor:job.actor_id,job:job.id,
+                                    generatedDigest:r.sha256,sourceToken:token,sourceDigest:digest,export:export)
+                                    .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString)
+                            }
                         }
                         if ["queued","running"].contains(job.state){
                             Button("Cancel generation"){send("cancel",id:job.id)}
@@ -123,17 +131,24 @@ struct NeuralMedia:View {
                 }
                 Button("Close result"){preview=nil}
             }
-        }.disabled(busy).onDisappear{preview=nil}
+        }.disabled(busy).onDisappear{invalidate()}.onChange(of:workspace){_ in invalidate()}
+    }
+
+    private func invalidate(){
+        requestEpoch=UUID();preview=nil;history=nil;busy=false;pending=nil;erase=nil;notice=""
+        query="";prompt="";source="";captionSource="";seed="0"
     }
 
     private func send(_ action:String,id:UUID?=nil,route:NeuralSnapshot.Route?=nil,preset:String?=nil,query:String?=nil){
         guard !busy else{return}
+        let epoch=requestEpoch
         busy=true;preview=nil;erase=nil
         let value=preset ?? prompt,number=preset == nil ? Int(seed) : 0
         Task { @MainActor in
-            defer{busy=false}
+            defer{if requestEpoch==epoch{busy=false}}
             do{
                 let actor=try await api.approvalIdentity()
+                guard requestEpoch==epoch,!Task.isCancelled else{return}
                 guard history==nil || history?.actor_id==actor else{throw APIError.denied}
                 var command:[String:Any]=["operation":"neural_media","action":action,"consent":["submit","erase"].contains(action)]
                 if let query {command["query"]=query}
@@ -149,6 +164,9 @@ struct NeuralMedia:View {
                 if let key{command["id"]=key.uuidString.lowercased()}
                 let data=try await api.templateCommand(workspace,actor,"workflow",command)
                 let result=try JSONDecoder().decode(NeuralSnapshot.self,from:data)
+                guard requestEpoch==epoch,!Task.isCancelled else{return}
+                guard try await api.approvalIdentity()==actor else{throw APIError.denied}
+                guard requestEpoch==epoch,!Task.isCancelled else{return}
                 guard result.workspace_id==workspace,result.actor_id==actor,result.jobs.count<=20,
                       result.deployments.allSatisfy({UUID(uuidString:$0.workspace)==workspace}),
                       result.jobs.allSatisfy({$0.workspace_id==workspace && $0.actor_id==actor}) else{throw APIError.denied}
@@ -169,7 +187,7 @@ struct NeuralMedia:View {
                     history=result;pending=nil
                     notice=action=="submit" ? "Queued. Refresh for progress." : "History refreshed."
                 }
-            }catch{ notice="Action unconfirmed. Refresh before retrying." }
+            }catch{ if requestEpoch==epoch{notice="Action unconfirmed. Refresh before retrying."} }
         }
     }
 }

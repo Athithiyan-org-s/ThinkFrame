@@ -1,5 +1,41 @@
 import SwiftUI
 
+indirect enum RouteJSONValue: Codable {
+    case object([String:RouteJSONValue]), array([RouteJSONValue]), string(String), number(Decimal), bool(Bool), null
+
+    init(from decoder: Decoder) throws {
+        let value=try decoder.singleValueContainer()
+        if value.decodeNil() { self = .null }
+        else if let item=try? value.decode(Bool.self) { self = .bool(item) }
+        else if let item=try? value.decode(String.self) { self = .string(item) }
+        else if let item=try? value.decode(Decimal.self) { self = .number(item) }
+        else if let item=try? value.decode([RouteJSONValue].self) { self = .array(item) }
+        else { self = .object(try value.decode([String:RouteJSONValue].self)) }
+    }
+    func encode(to encoder: Encoder) throws {
+        var value=encoder.singleValueContainer()
+        switch self {
+        case .object(let item): try value.encode(item)
+        case .array(let item): try value.encode(item)
+        case .string(let item): try value.encode(item)
+        case .number(let item): try value.encode(item)
+        case .bool(let item): try value.encode(item)
+        case .null: try value.encodeNil()
+        }
+    }
+    subscript(_ key:String) -> RouteJSONValue? {
+        if case .object(let values)=self { return values[key] };return nil
+    }
+    var stringValue:String? { if case .string(let value)=self { return value };return nil }
+    var boolValue:Bool? { if case .bool(let value)=self { return value };return nil }
+    var arrayValue:[RouteJSONValue]? { if case .array(let value)=self { return value };return nil }
+    var displayed:String {
+        let encoder=JSONEncoder();encoder.outputFormatting=[.prettyPrinted,.sortedKeys]
+        guard let data=try? encoder.encode(self),let text=String(data:data,encoding:.utf8) else { return "Unavailable" }
+        return text
+    }
+}
+
 private struct RouteReport: Decodable {
     struct Candidate: Decodable {
         let model, provider, state, reason: String
@@ -8,6 +44,7 @@ private struct RouteReport: Decodable {
         let context_state: String?
         let context_input_bound, context_output_reserved, context_remaining, registered_output_ceiling: Int?
         let context_profile: ContextProfile?
+        let model_review, prompt_measurement: RouteJSONValue?
         struct ContextProfile: Decodable {
             let engine: String
             let advertised, configured, loaded, effective, slots: Int
@@ -45,6 +82,8 @@ private struct RouteReport: Decodable {
         let caption: MediaSource?
         let prompt: String
         let seed: Int
+        let source_sha256, caption_sha256: String?
+        let execution_contract: RouteJSONValue?
     }
     struct Cancellation: Decodable { let node,job_id,state:String }
     struct GraphNode: Decodable, Identifiable {
@@ -60,7 +99,7 @@ private struct RouteReport: Decodable {
         let skipped_dependencies, unavailable_dependencies: [String]?
         let pending_dependencies, uncertain_dependencies: [String]?
         let blocked_reason, execution_state: String?
-        let auto_authorized, cancellation_requested: Bool?
+        let auto_authorized, cancellation_requested, grant_revocable: Bool?
         let auto_authorization_state, authorization_status, execution_status: String?
         let status_label, status_reason: String?
 
@@ -91,6 +130,12 @@ private struct RouteReport: Decodable {
     let routes: [Candidate]?
     let capabilities: [Capability]?
     let history: [Entry]?
+}
+
+private struct GraphGrantReceipt: Decodable {
+    let workspace_id,actor_id,id,graph_root: UUID
+    let graph_node,graph_digest,decision,operation_kind,provider,grant_digest,authorization_state,expires_at: String
+    let graph: RouteReport
 }
 
 private struct PendingGraphAction: Identifiable {
@@ -172,14 +217,41 @@ struct ObjectiveRouting: View {
     @State private var selectedCaptionSource = ""
     @State private var pendingGraphAction: PendingGraphAction?
     @State private var graphCancellationReceipt: RouteReport?
+    @State private var graphGrantReceipt: GraphGrantReceipt?
+    @State private var inferenceConsents: Set<String> = []
+    @State private var transferConsents: Set<String> = []
+    @State private var mediaConsent = false
     @State private var requestEpoch = UUID()
 
     var body: some View {
         Form {
             if let snapshot = report {
-                Button("Change objective or route") { report = nil; notice = "" }
+                Button("Change objective or route") { invalidateReview() }
                 if let strategy = snapshot.strategy { Text(strategy + " · " + (snapshot.reason ?? "")) }
+                if let receipt=graphGrantReceipt,receipt.graph_root==snapshot.id {
+                    Section("Confirmed "+receipt.operation_kind+" authorization") {
+                        Text("Authorization: "+routeStateLabel(receipt.authorization_state)+" · Provider: "+receipt.provider)
+                        Text("Request: "+receipt.id.uuidString+" · Node: "+receipt.graph_node).textSelection(.enabled)
+                        Text("Expires: "+receipt.expires_at)
+                        Text("Reviewed graph: "+receipt.graph_digest+" · Review: "+receipt.decision+" · Grant: "+receipt.grant_digest).textSelection(.enabled)
+                        Text("This authorization permits only the reviewed operation. Current admission, job identity and execution state appear in the refreshed graph.")
+                        if receipt.graph_digest != snapshot.graph_digest {
+                            Text("The graph revision changed after this review. This receipt belongs to the reviewed revision; the current graph shows its own authorization state.")
+                        }
+                    }
+                }
                 if let nodes=snapshot.nodes {
+                    RootResources(api:api,workspace:workspace,actor:snapshot.actor_id,root:snapshot.id,graphDigest:snapshot.graph_digest)
+                        .id(snapshot.id.uuidString+":"+(snapshot.graph_digest ?? ""))
+                    if snapshot.state=="bound" {
+                        GraphAdaptation(api:api,workspace:workspace,actor:snapshot.actor_id,root:snapshot.id,accepted:{data,message in
+                            guard let graph=try? JSONDecoder().decode(RouteReport.self,from:data),graph.id==snapshot.id,
+                                  graph.workspace_id==workspace,graph.actor_id==snapshot.actor_id,graph.state=="bound" else {
+                                notice="The accepted revision could not be displayed. Refresh the current graph before another action.";return
+                            }
+                            report=graph;graphGrantReceipt=nil;notice=message
+                        }).id("adapt:"+snapshot.id.uuidString+":"+(snapshot.graph_digest ?? ""))
+                    }
                     Section("Reviewed graph · "+(snapshot.state ?? "")+" · objective "+(snapshot.objective_state ?? "not reported")) {
                         Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
                         ForEach(nodes) { node in
@@ -206,11 +278,11 @@ struct ObjectiveRouting: View {
                             if let reason=node.status_reason { Text(reason) }
                             if node.cancellation_requested==true { Text("Cancellation requested") }
                             if snapshot.state=="bound", let proof=snapshot.graph_digest {
-                                if node.auto_authorized==true {
+                                if (node.grant_revocable ?? node.auto_authorized)==true {
                                     Button("Revoke node authorization",role:.destructive) {
                                         pendingGraphAction=PendingGraphAction(operation:"revoke_node_authorization",snapshot:snapshot,node:node,digest:proof)
                                     }
-                                } else if node.job_id==nil,node.cancellation_requested != true,node.state != "cancelled",
+                                } else if node.auto_authorized != true,node.job_id==nil,node.cancellation_requested != true,node.state != "cancelled",
                                           (node.action=="tool" || node.action=="knowledge"),node.tool != nil,node.input != nil {
                                     Button("Authorize this exact fixed input") {
                                         pendingGraphAction=PendingGraphAction(operation:"authorize_nodes",snapshot:snapshot,node:node,digest:proof)
@@ -282,9 +354,23 @@ struct ObjectiveRouting: View {
                             Text("Deployment: "+selection.route.model+" · "+selection.route.revision+" · "+selection.route.device)
                             Text("Source: "+(selection.source?.title ?? "No source (generation)"))
                             Text("Caption sidecar: "+(selection.caption?.title ?? "None"))
-                            Button("Approve and queue this exact media operation") {
-                                Task { await send("submit",decision) }
+                            Text("Artifact: "+selection.route.digest+" · Memory ceiling: "+String(selection.route.memory_mib)+" MiB").textSelection(.enabled)
+                            Text("Prompt: "+selection.prompt+" · Seed: "+String(selection.seed)).textSelection(.enabled)
+                            Text("Objective: "+root.uuidString+" · Node: "+graphNode+" · Graph: "+proof).textSelection(.enabled)
+                            if let source=selection.source {
+                                Text("Source identity/version: "+source.object.uuidString+" · "+source.token+" · SHA-256: "+(selection.source_sha256 ?? "unavailable")).textSelection(.enabled)
                             }
+                            if let caption=selection.caption {
+                                Text("Caption identity/version: "+caption.object.uuidString+" · "+caption.token+" · SHA-256: "+(selection.caption_sha256 ?? "unavailable")).textSelection(.enabled)
+                            }
+                            if let contract=selection.execution_contract {
+                                DisclosureGroup("Exact media execution contract") { Text(contract.displayed).textSelection(.enabled) }
+                            }
+                            Toggle("Authorize only this exact model, artifact, device, sources, parameters, output constraints and resource ceiling until the displayed expiry",isOn:$mediaConsent)
+                            Text("The controller may admit this operation when its dependencies and resources are ready.")
+                            Button("Authorize this exact media operation") {
+                                Task { await send("submit",decision) }
+                            }.disabled(!mediaConsent)
                             Button("Change media selection") {
                                 Task { await send("preview",graphRoot:root,node:graphNode,planDigest:proof,requestID:snapshot.id) }
                             }
@@ -343,12 +429,28 @@ struct ObjectiveRouting: View {
                         } else if let n = route.context { Text("Context \(n) · Output \(route.max_output ?? output)") }
                         if let n = route.slots { Text("Configured slots \(n)") }
                         if let n = route.remaining { Text("Remaining requests \(n)") }
+                        if let measurement=route.prompt_measurement {
+                            DisclosureGroup("Loaded tokenizer measurement") { Text(measurement.displayed).textSelection(.enabled) }
+                        }
                         if let digest = route.decision, let prompt = route.prompt {
                             Text(route.destination ?? "")
                             Text(prompt).textSelection(.enabled)
-                            Button(route.provider == "gemini" ? "Authorize this transfer to Gemini" : "Confirm local execution") {
-                                Task { await send("submit", digest) }
+                            if let review=route.model_review {
+                                DisclosureGroup("Exact operation, payload, evidence and resource contract") { Text(review.displayed).textSelection(.enabled) }
                             }
+                            if route.provider=="gemini" {
+                                Toggle("Authorize transfer of this complete displayed payload and evidence to this Gemini destination, including token counting",isOn:Binding(
+                                    get:{transferConsents.contains(digest)},set:{allowed in
+                                        if allowed {transferConsents.insert(digest)} else {transferConsents.remove(digest)}
+                                    }))
+                            }
+                            Toggle("Authorize inference for this exact prompt, model, generation configuration and resource ceiling",isOn:Binding(
+                                get:{inferenceConsents.contains(digest)},set:{allowed in
+                                    if allowed {inferenceConsents.insert(digest)} else {inferenceConsents.remove(digest)}
+                                }))
+                            Button(snapshot.graph_root == nil ? "Submit this exact inference request" : "Authorize this exact model operation") {
+                                Task { await send("submit", digest) }
+                            }.disabled(!inferenceConsents.contains(digest) || route.provider=="gemini" && !transferConsents.contains(digest))
                         }
                     }
                 }
@@ -455,6 +557,7 @@ struct ObjectiveRouting: View {
     @MainActor private func invalidateReview() {
         requestEpoch=UUID();busy=false;report=nil;reviewedBody=nil;notice="";stopping=nil
         pendingGraphAction=nil;graphCancellationReceipt=nil
+        graphGrantReceipt=nil;inferenceConsents=[];transferConsents=[];mediaConsent=false
         selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
     }
 
@@ -476,12 +579,13 @@ struct ObjectiveRouting: View {
             notice="This node is no longer eligible for fixed-input authorization. Refresh its state."
             return
         }
-        if pending.operation=="revoke_node_authorization" && node.auto_authorized != true {
+        if pending.operation=="revoke_node_authorization" && (node.grant_revocable ?? node.auto_authorized) != true {
             notice="The automatic authorization changed. Refresh its state before revoking."
             return
         }
         let epoch=requestEpoch
         busy=true;report=nil;reviewedBody=nil;stopping=nil;graphCancellationReceipt=nil
+        graphGrantReceipt=nil;inferenceConsents=[];transferConsents=[];mediaConsent=false
         notice=pending.isCancellation ? "Requesting graph cancellation…" : "Updating graph authorization…"
         defer { if requestEpoch==epoch { busy=false } }
         do {
@@ -561,8 +665,10 @@ struct ObjectiveRouting: View {
         let previous = report
         let savedReview=reviewedBody
         let savedChannel=reviewedChannel
+        let approvedInference=inferenceConsents,approvedTransfer=transferConsents,approvedMedia=mediaConsent
         reviewedBody=nil
         graphCancellationReceipt=nil
+        graphGrantReceipt=nil;inferenceConsents=[];transferConsents=[];mediaConsent=false
         report = nil
         do {
             let actor = try await api.approvalIdentity()
@@ -587,6 +693,7 @@ struct ObjectiveRouting: View {
                 body["aggregate_total_limit"] = parsed
             }
             var channel = preference == "hosted" && source.isEmpty ? "hostedRoutes" : (preference == "local" && source.isEmpty ? "localRoutes" : "routes")
+            var grantKind:String?,grantProvider:String?
             if operation=="history" { body=["operation":"history","id":id.uuidString.lowercased()] }
             if let root {
                 body=["operation":operation,"id":root.uuidString.lowercased(),"consent":operation=="stop" || operation=="bind_graph"]
@@ -606,6 +713,31 @@ struct ObjectiveRouting: View {
             if let digest {
                 guard var saved=savedReview,saved["id"] as? String==id.uuidString.lowercased(),
                       previous?.decision==digest || previous?.routes?.contains(where:{$0.decision==digest})==true else { throw APIError.denied }
+                guard operation=="submit",saved["operation"] as? String=="preview" else { throw APIError.denied }
+                if let root=saved["graph_root"] as? String {
+                    guard previous?.graph_root?.uuidString.lowercased()==root,
+                          previous?.graph_node==saved["graph_node"] as? String,
+                          previous?.graph_digest==saved["graph_digest"] as? String else { throw APIError.denied }
+                }
+                if let candidate=previous?.routes?.first(where:{$0.decision==digest}),["local","gemini"].contains(candidate.provider) {
+                    guard approvedInference.contains(digest),candidate.provider != "gemini" || approvedTransfer.contains(digest) else { throw APIError.denied }
+                    if saved["graph_root"] != nil {
+                        guard let review=candidate.model_review,
+                              review["workspace_id"]?.stringValue==requestWorkspace.uuidString.lowercased(),
+                              review["actor_id"]?.stringValue==actor.uuidString.lowercased(),
+                              review["request_id"]?.stringValue==id.uuidString.lowercased(),
+                              review["root_id"]?.stringValue==saved["graph_root"] as? String,
+                              review["node"]?.stringValue==saved["graph_node"] as? String,
+                              review["graph_digest"]?.stringValue==saved["graph_digest"] as? String,
+                              review["selection"]?["action"]?.stringValue==candidate.provider,
+                              review["selection"]?["prompt"]?.stringValue==candidate.prompt else { throw APIError.denied }
+                        grantKind="model";grantProvider=candidate.provider
+                        if candidate.provider=="gemini" { saved["context_transfer_consent"]=true }
+                    }
+                } else if previous?.operation_kind=="media" {
+                    guard approvedMedia,saved["graph_root"] != nil else { throw APIError.denied }
+                    grantKind="media";grantProvider="local_media"
+                }
                 saved["operation"]="submit";saved["decision"]=digest;saved["consent"]=true
                 body=saved;channel=savedChannel
             }
@@ -625,6 +757,22 @@ struct ObjectiveRouting: View {
             }
             if operation=="bind_graph",result.graph_digest != planDigest { throw APIError.invalidResponse }
             if operation=="stop" {notice="Stop requested. Sent requests still require settlement."}
+            else if let digest,let grantKind,let grantProvider {
+                let receipt=try JSONDecoder().decode(GraphGrantReceipt.self,from:data)
+                let graph=receipt.graph
+                guard receipt.id==id,receipt.workspace_id==requestWorkspace,receipt.actor_id==actor,
+                      receipt.graph_root.uuidString.lowercased()==body["graph_root"] as? String,
+                      receipt.graph_node==body["graph_node"] as? String,receipt.graph_digest==body["graph_digest"] as? String,
+                      receipt.decision==digest,receipt.operation_kind==grantKind,receipt.provider==grantProvider,
+                      ["authorized","revoked","expired"].contains(receipt.authorization_state),
+                      receipt.grant_digest.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil,
+                      graph.workspace_id==requestWorkspace,graph.actor_id==actor,graph.id==receipt.graph_root,graph.state=="bound",
+                      let currentDigest=graph.graph_digest,currentDigest.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil,
+                      let nodes=graph.nodes,(2...15).contains(nodes.count),Set(nodes.map(\.id)).count==nodes.count,
+                      currentDigest != receipt.graph_digest || nodes.contains(where:{$0.id==receipt.graph_node}) else { throw APIError.invalidResponse }
+                graphGrantReceipt=receipt;report=graph
+                notice="Exact "+grantKind+" authorization confirmed: "+routeStateLabel(receipt.authorization_state)+". Current graph activity is refreshed."
+            }
             else if digest == nil {
                 if operation=="preview" {reviewedBody=body;reviewedChannel=channel}
                 report = result; notice = ""

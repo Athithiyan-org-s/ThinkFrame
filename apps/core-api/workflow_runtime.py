@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator, StrictInt, S
 from durable_worker import JobFailure, JobOutcomeUnknown, WorkerUnavailable
 from tool_registry import ToolName, ToolRegistry, ToolRequest, ToolUnavailable, enabled as tools_enabled, valid_tool_result
 from media_render_contracts import DESIGN
+from operation_resources import observe_operation
 
 
 def enabled():
@@ -205,31 +206,44 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                 if not valid_tool_result("graph_advance",result):
                     raise JobFailure("INVALID_GRAPH_ADVANCE_RECEIPT")
                 await authorize(job.workspace_id)
+                # Planning is advisory and shares this exact controller lease.
+                # An observation transport failure cannot replay or roll back
+                # operations already admitted by the preceding transaction.
+                from graph_adaptation import observe_controller
+                try:
+                    await observe_controller(rpc,binding,root,job.workspace_id,job.actor_id)
+                except WorkerUnavailable:
+                    pass
+                await authorize(job.workspace_id)
                 return result
             if node.tool=="knowledge_search":
-                try:
-                    await authorize(job.workspace_id)
-                    payload=json.loads(raw)
-                    data=json.loads(await rpc("search_bound_knowledge",{
-                        **binding,"p_query":payload["query"]}))
-                    if not valid_tool_result(node.tool,data):
-                        raise ValueError("Invalid knowledge receipt")
-                    await authorize(job.workspace_id)
-                    return data
-                except (WorkerUnavailable,ValueError,TypeError,KeyError,TimeoutError):
-                    raise JobFailure("KNOWLEDGE_SEARCH_UNAVAILABLE",retryable=True) from None
+                async with observe_operation(rpc,binding,node,raw) as observation:
+                    try:
+                        await authorize(job.workspace_id)
+                        payload=json.loads(raw)
+                        data=json.loads(await rpc("search_bound_knowledge",{
+                            **binding,"p_query":payload["query"]}))
+                        if not valid_tool_result(node.tool,data):
+                            raise ValueError("Invalid knowledge receipt")
+                        observation.response_received=True
+                        await authorize(job.workspace_id)
+                        return data
+                    except (WorkerUnavailable,ValueError,TypeError,KeyError,TimeoutError):
+                        raise JobFailure("KNOWLEDGE_SEARCH_UNAVAILABLE",retryable=True) from None
             if not tools_enabled():
                 raise JobFailure("TOOL_DISABLED")
-            try:
-                result = await registry.execute(ToolRequest(
-                    invocation_id=uuid5(job.id,node.id),workspace_id=job.workspace_id,
-                    name=node.tool,input=raw),authorize=authorize)
-            except (ToolUnavailable,TimeoutError,WorkerUnavailable):
-                # Tools are deterministic, pure, and have no external effects.
-                raise JobFailure("WORKFLOW_TOOL_UNAVAILABLE",retryable=True) from None
-            if result.error is not None:
-                raise JobFailure(result.error)
-            return result.data
+            async with observe_operation(rpc,binding,node,raw) as observation:
+                try:
+                    result = await registry.execute(ToolRequest(
+                        invocation_id=uuid5(job.id,node.id),workspace_id=job.workspace_id,
+                        name=node.tool,input=raw),authorize=authorize)
+                except (ToolUnavailable,TimeoutError,WorkerUnavailable):
+                    # Tools are deterministic, pure, and have no external effects.
+                    raise JobFailure("WORKFLOW_TOOL_UNAVAILABLE",retryable=True) from None
+                observation.response_received=True
+                if result.error is not None:
+                    raise JobFailure(result.error)
+                return result.data
 
         async def commit_node(node):
             output = await execute(node)

@@ -2269,3 +2269,39 @@ Next exact implementation unit: root-bound cancellation that closes unadmitted g
 Source checkpoint: retained-client controls confirmed at `158cd67c422783c53103439e66d70afa788f45fc` (same tree as local `92557caaf77dfd0c3390e2decdfadd7b9fcfc22b`). Prepared `20261215000500_graph_control_lifecycle.sql` adds atomic cancellation of admitted and unadmitted nodes, append-only cancellation identity, cancellation-aware grants/dispatch, fair bounded controller polling, actual workflow resource blockers and private budget projection. All retained clients expose unadmitted cancellation; revocation is operation-neutral. The existing queue, workers and authorization RPCs remain authoritative.
 
 See [the current implementation checkpoint](INTEGRATION_IMPLEMENTATION.md) for exact files, boundaries and delivery details. Source implementation of this unit is complete; runtime acceptance remains pending. No tests, builds, lint, type/format checks, browser/database validation, migration replay or manual CI operations were run. Broader phases, AAI requirements and technology sprints remain incomplete. Continue with typed media/model grants and existing-worker automatic advancement; no historical SQL or staging identity was rewritten.
+
+## Exact operation grants, caption edits, revisions and resource evidence · 2026-12-15
+
+Preceding confirmed delivery: remote `05b12748dfd3fc5df46a7ad8e9a1f0af6cea78da`, same tree as local checkpoint `1f1047a6658bf8789cfc0b8c91ecd4b017503b88`. This source increment retains the same PR/branch and all historical migrations. See [the exact behavior/dependency record](GRAPH_AUTHORIZATION_AND_RESOURCES.md) for source limits and acceptance status.
+
+### Core and workers
+
+- `apps/core-api/graph_media_authorization.py`, `graph_model_contracts.py`, `graph_adaptation.py`, `graph_routing.py`, `hybrid_routes.py`, `offline_api.py`
+- `apps/core-api/neural_media.py`, `neural_worker.py`, `private_media.py`, `caption_revisions.py`, `web_media.py`
+- `apps/core-api/local_agent.py`, `local_run_worker.py`, `specialist_worker.py`
+- `apps/core-api/gemini_objective.py`, `gemini_runtime.py`, `provider_runtime.py`, `gemini_chat_worker.py`, `gemini_live_worker.py`
+- `apps/core-api/root_resources.py`, `operation_resources.py`, `durable_worker.py`, `workflow_api.py`, `workflow_runtime.py`, `workflow_worker.py`, `web_ai.py`, `Dockerfile`
+- `services/model-training/neural.py`
+
+### Retained applications
+
+- `apps/web/src/components/app-shell/route-chooser.tsx`, `neural-panel.tsx`, `caption-panel.tsx`, `root-resource-panel.tsx`, `graph-adaptation-panel.tsx`
+- `apps/web/src/lib/workflows.ts`, `apps/web/src/server/ai/python-workflows.ts`, `apps/web/src/app/api/ai/media-file/route.ts`
+- `native/desktop/src/workspace.ts`
+- `native/apple/Sources/ObjectiveRouting.swift`, `NeuralMedia.swift`, `CaptionRevisions.swift`, `RootResources.swift`, `GraphAdaptation.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`, `NeuralMedia.kt`, `CaptionRevisions.kt`, `RootResources.kt`, `GraphAdaptation.kt`
+
+### SQL and offline preparation
+
+- `supabase/migrations/20261215000600_graph_media_authorization.sql`
+- `supabase/migrations/20261215000700_gemini_count_contract_repair.sql`
+- `supabase/migrations/20261215000800_specialist_prompt_reauthorization.sql`
+- `supabase/migrations/20261215000900_graph_model_authorization.sql`
+- `supabase/migrations/20261215001000_caption_revisions.sql`
+- `supabase/migrations/20261215001100_adaptive_graph_revisions.sql`
+- `supabase/migrations/20261215001200_root_resource_attribution.sql`
+- `scripts/stage_migrations.py`
+
+The roadmap pair, prompt/follow-up and technology checklist, integration/graph continuation, migration inventory/reconciliation and applicable autonomous/compute architecture records are synchronized. No source in the existing test or CI safeguards was changed; runtime acceptance and deployment remain pending.
+
+Transport source in this unit also includes `apps/core-api/python_web.py`, `apps/web/src/app/api/ai/routes/route.ts` and `native/desktop/src-tauri/src/session.rs`; only exact graph review receives the larger bounded deadline. Native revision proposal/acceptance controls are implemented across all retained clients.

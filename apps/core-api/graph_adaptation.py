@@ -1,0 +1,290 @@
+"""Bounded alternative plans over authoritative graph observations.
+
+This module proposes structure only. It does not call inference, reserve a
+resource, authorize a capability, reconstruct erased inputs or dispatch work.
+The existing controller persists proposals and PostgreSQL accepts revisions.
+"""
+from copy import deepcopy
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import re
+from uuid import UUID
+
+from agent_plan import Plan
+from durable_worker import WorkerUnavailable
+
+
+IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,15}")
+DIGEST = re.compile(r"[a-f0-9]{64}")
+DEFINITION_KEYS = {"id", "action", "objective", "max_output", "after", "when", "tool", "input", "family", "prompt", "seed"}
+REASONS = {"specialist_failure", "capability_unavailable", "dependency_failure", "context_changed",
+           "resource_changed", "budget_changed", "partial_results", "owner_revision"}
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def validate_plan(value):
+    if (not isinstance(value, dict) or set(value) != {"version", "tasks"}
+            or value.get("version") != 1 or type(value["version"]) is not int
+            or not isinstance(value["tasks"], list) or not 2 <= len(value["tasks"]) <= 15
+            or len(canonical(value).encode()) > 16384):
+        raise ValueError("Invalid alternative graph")
+    known = set()
+    referenced = set()
+    for position, node in enumerate(value["tasks"]):
+        if (not isinstance(node, dict) or set(node) - DEFINITION_KEYS
+                or not {"id", "action", "objective", "max_output", "after"} <= set(node)
+                or not isinstance(node["id"], str) or not IDENTIFIER.fullmatch(node["id"])
+                or node["id"] in known or node["action"] not in {"local", "gemini", "tool", "knowledge", "media"}
+                or not isinstance(node["objective"], str) or not node["objective"].strip()
+                or len(node["objective"].encode()) > 240 or "\x00" in node["objective"]
+                or type(node["max_output"]) is not int or not isinstance(node["after"], list)
+                or any(not isinstance(dependency, str) for dependency in node["after"])
+                or set(node["after"]) - known or len(set(node["after"])) != len(node["after"])):
+            raise ValueError("Invalid alternative task")
+        final = position == len(value["tasks"]) - 1
+        if final:
+            sinks = [item["id"] for item in value["tasks"][:-1] if item["id"] not in referenced]
+            if (node["id"] != "finish" or node["action"] != "local" or node["after"] != sinks
+                    or not 1 <= node["max_output"] <= 256 or "when" in node):
+                raise ValueError("Invalid final synthesis")
+        elif node["id"] == "finish" or (node["action"] in {"local", "gemini"}
+                                      and not 1 <= node["max_output"] <= 160):
+            raise ValueError("Invalid specialist allocation")
+        elif node["action"] in {"tool", "knowledge", "media"} and node["max_output"] != 0:
+            raise ValueError("Non-model operations do not reserve model output tokens")
+        known.add(node["id"])
+        referenced.update(node["after"])
+    Plan.from_proposal({"version": 1, "tasks": [
+        {key: node[key] for key in ("id", "action", "after")} for node in value["tasks"]
+    ]}, step_limit=15)
+    return deepcopy(value)
+
+
+def validate_context(value, workspace, actor, root):
+    if (not isinstance(value, dict)
+            or (value.get("workspace_id"), value.get("actor_id"), value.get("id"))
+            != (str(workspace), str(actor), str(root))):
+        raise ValueError("Graph adaptation scope changed")
+    if value.get("state") != "bound":
+        return value
+    if (type(value.get("graph_revision")) is not int or not 1 <= value["graph_revision"] <= 8
+            or not isinstance(value.get("graph_digest"), str) or not DIGEST.fullmatch(value["graph_digest"])):
+        raise ValueError("Invalid graph revision identity")
+    validate_plan(value.get("plan"))
+    observation = value.get("observation")
+    if (not isinstance(observation, dict) or not isinstance(observation.get("digest"), str)
+            or not DIGEST.fullmatch(observation["digest"])
+            or observation.get("graph_revision") != value["graph_revision"]
+            or observation.get("graph_digest") != value["graph_digest"]
+            or not isinstance(observation.get("nodes"), list) or len(observation["nodes"]) != len(value["plan"]["tasks"])
+            or not isinstance(observation.get("capabilities"), dict)
+            or not isinstance(observation.get("released_evidence"), list)
+            or not isinstance(observation.get("activation_blockers"), list)):
+        raise ValueError("Invalid graph observation")
+    measured = sha256(canonical({key: item for key, item in observation.items() if key != "digest"}).encode()).hexdigest()
+    if measured != observation["digest"]:
+        raise ValueError("Observation digest changed")
+    if [node.get("id") for node in observation["nodes"]] != [node["id"] for node in value["plan"]["tasks"]]:
+        raise ValueError("Observation node identities changed")
+    for node in observation["nodes"]:
+        if any(type(node.get(key)) is not bool for key in ("retained", "released", "unresolved", "pre_dispatch_failure")):
+            raise ValueError("Invalid failure evidence")
+        if node.get("job_id") is not None and str(UUID(node["job_id"])) != node["job_id"]:
+            raise ValueError("Invalid attempt identity")
+    budget = observation.get("budget")
+    limits = {"remaining_attempts": 16, "local_input_remaining": 65536,
+              "local_output_remaining": 5120, "hosted_tokens_remaining": 4001280}
+    if not isinstance(budget, dict) or set(budget) != set(limits) or any(
+            type(budget[key]) is not int or not 0 <= budget[key] <= maximum for key, maximum in limits.items()):
+        raise ValueError("Invalid remaining resources")
+    return value
+
+
+@dataclass(frozen=True)
+class Alternative:
+    plan: dict
+    reason: str
+    replacements: dict
+    alternatives: list
+
+    def payload(self, context):
+        return {"p_graph_digest": context["graph_digest"], "p_revision": context["graph_revision"],
+                "p_observation_digest": context["observation"]["digest"], "p_plan": self.plan,
+                "p_reason": self.reason, "p_replacements": self.replacements, "p_alternatives": self.alternatives}
+
+
+def _fresh_id(context, previous):
+    used = {node["id"] for node in context["plan"]["tasks"]}
+    used.update(context.get("used_node_ids", []))
+    for history in context.get("history", []):
+        used.update(history.get("added_nodes", []))
+    for nonce in range(256):
+        suffix = sha256(f"{context['id']}:{context['graph_revision']}:{previous}:{nonce}".encode()).hexdigest()[:7]
+        identity = f"r{context['graph_revision'] + 1}_{previous[:5]}_{suffix}"[:16]
+        if identity not in used:
+            return identity
+    raise ValueError("No unused bounded node identity")
+
+
+def _local_options(context, *, previous=None, minimum_output=1):
+    candidates = []
+    for item in context["observation"]["capabilities"].get("local", []):
+        if not isinstance(item, dict) or not isinstance(item.get("route"), dict) or not isinstance(item.get("context_profile"), dict):
+            continue
+        route, profile = item["route"], item["context_profile"]
+        alias = route.get("alias")
+        if (route.get("mode") != "registered" or not isinstance(alias, str) or not alias
+                or type(profile.get("effective")) is not int or profile["effective"] <= minimum_output
+                or type(route.get("max_output")) is not int or route["max_output"] < minimum_output):
+            continue
+        candidates.append(item)
+    # Prefer a currently free independent registered route when replacing a
+    # failed specialist. This does not claim that its tokenizer will fit.
+    return sorted(candidates, key=lambda item: (
+        item.get("available") is not True,
+        item["route"].get("alias") == previous,
+        -item["context_profile"]["effective"], item["route"]["alias"], item.get("device", "")))
+
+
+def _within_remaining(context, plan):
+    observed = {node["id"]: node for node in context["observation"]["nodes"]}
+    pending = [node for node in plan["tasks"] if not observed.get(node["id"], {}).get("job_id")]
+    budget = context["observation"]["budget"]
+    return (len(pending) <= budget["remaining_attempts"]
+            and sum(node["max_output"] for node in pending if node["action"] == "local") <= budget["local_output_remaining"]
+            and (budget["local_input_remaining"] > 0 or not any(node["action"] == "local" for node in pending))
+            and (budget["hosted_tokens_remaining"] > 0 or not any(node["action"] == "gemini" for node in pending)))
+
+
+def _partial_plan(context, reason):
+    observed = {node["id"]: node for node in context["observation"]["nodes"]}
+    kept = [deepcopy(node) for node in context["plan"]["tasks"]
+            if node["id"] != "finish" and observed[node["id"]]["released"]]
+    if not kept or observed["finish"].get("job_id"):
+        return None
+    keep_ids = {node["id"] for node in kept}
+    # A retained definition cannot be rewritten to disguise a missing source.
+    if any(set(node["after"]) - keep_ids for node in kept):
+        return None
+    referenced = {dependency for node in kept for dependency in node["after"]}
+    finish = deepcopy(context["plan"]["tasks"][-1])
+    finish["after"] = [node["id"] for node in kept if node["id"] not in referenced]
+    finish["objective"] = "Synthesize the retained released evidence. Explicitly report omitted, failed, cancelled or unavailable work; do not imply the original objective was fully completed."
+    finish["max_output"] = min(finish["max_output"], context["observation"]["budget"]["local_output_remaining"])
+    if finish["max_output"] < 1:
+        return None
+    plan = {"version": 1, "tasks": [*kept, finish]}
+    if plan == context["plan"] or not _within_remaining(context, plan):
+        return None
+    return Alternative(validate_plan(plan), reason, {}, [])
+
+
+def propose_alternative(context, *, target=None):
+    """Choose a bounded change from actual failures/capacity, never fixed roles."""
+    if context.get("state") != "bound" or context["graph_revision"] >= 8:
+        return None
+    observed = {node["id"]: node for node in context["observation"]["nodes"]}
+    if target is not None and target not in observed:
+        raise ValueError("Unknown adaptation target")
+    if observed["finish"].get("job_id") or not context["observation"]["budget"]["remaining_attempts"]:
+        return None
+    definitions = context["plan"]["tasks"]
+    for original in definitions[:-1]:
+        identity = original["id"]
+        if target is not None and identity != target:
+            continue
+        status = observed[identity]
+        if status["released"] or status["unresolved"] or status.get("execution_state") in {"queued", "running"}:
+            continue
+        reason_code = status.get("resource_wait_reason") or status.get("blocked_reason") or status.get("error_code") or ""
+        failure = status.get("state") in {"failed", "cancelled"}
+        if not failure and not reason_code:
+            continue
+        if not status["retained"]:
+            continue
+        if failure:
+            reason = "specialist_failure"
+        elif "TOKEN_CAPACITY" in reason_code or "ATTEMPT" in reason_code or "BUDGET" in reason_code:
+            return _partial_plan(context, "budget_changed")
+        elif "CONTEXT" in reason_code or "MODEL_CONTRACT" in reason_code:
+            reason = "context_changed"
+        elif "DEPENDENC" in reason_code:
+            reason = "dependency_failure"
+        elif "UNAVAILABLE" in reason_code or "ELIGIBILITY" in reason_code:
+            reason = "capability_unavailable"
+        elif "CAPACITY" in reason_code:
+            reason = "resource_changed"
+        else:
+            continue
+        updated = deepcopy(original)
+        alternatives = []
+        if original["action"] in {"local", "gemini"}:
+            options = _local_options(context, previous=status.get("model_id"))
+            if not options:
+                continue
+            choice = options[0]
+            if reason == "resource_changed" and choice.get("available") is not True:
+                continue
+            updated["action"] = "local"
+            updated["max_output"] = min(updated["max_output"], choice["route"]["max_output"],
+                                        max(1, choice["context_profile"]["effective"] // 4), 160)
+            alternatives = [{"node": "", "action": "local", "model": choice["route"]["alias"],
+                             "device": choice["device"], "reason": reason}]
+        elif not failure or not status["pre_dispatch_failure"]:
+            # Deterministic failed pure operations or missing private media do
+            # not become arbitrary model approximations or blind replays.
+            continue
+        replacement = _fresh_id(context, identity)
+        updated["id"] = replacement
+        if alternatives:
+            alternatives[0]["node"] = replacement
+        tasks = []
+        unsafe = False
+        for definition in definitions:
+            node = deepcopy(updated if definition["id"] == identity else definition)
+            if identity in node["after"]:
+                if observed[definition["id"]].get("job_id"):
+                    unsafe = True
+                    break
+                node["after"] = [replacement if item == identity else item for item in node["after"]]
+                if node.get("when", {}).get("node") == identity:
+                    node["when"]["node"] = replacement
+            tasks.append(node)
+        if unsafe:
+            continue
+        plan = {"version": 1, "tasks": tasks}
+        if _within_remaining(context, plan):
+            return Alternative(validate_plan(plan), reason, {identity: replacement}, alternatives)
+    if any(node["released"] for node in observed.values()) and any(
+            node.get("state") in {"failed", "cancelled", "unavailable", "blocked"} and not node["unresolved"]
+            for node in observed.values()):
+        return _partial_plan(context, "partial_results")
+    return None
+
+
+async def observe_controller(rpc, binding, root, workspace, actor):
+    """One fenced pass inside the existing workflow controller, no new queue."""
+    raw = await rpc("read_graph_adaptation_context", {**binding, "p_root": str(root)})
+    if not isinstance(raw, (str, bytes)) or len(raw.encode() if isinstance(raw, str) else raw) > 131072:
+        raise WorkerUnavailable("Invalid graph observation size")
+    try:
+        context = validate_context(json.loads(raw), workspace, actor, root)
+        if context.get("state") != "bound" or context.get("observed") is True:
+            return
+        alternative = propose_alternative(context)
+        payload = alternative.payload(context) if alternative else {
+            "p_graph_digest": context["graph_digest"], "p_revision": context["graph_revision"],
+            "p_observation_digest": context["observation"]["digest"], "p_plan": None,
+            "p_reason": "partial_results", "p_replacements": {}, "p_alternatives": []}
+        receipt = json.loads(await rpc("record_graph_adaptation", {**binding, "p_root": str(root), **payload}))
+        if (not isinstance(receipt, dict) or receipt.get("root_id") != str(root)
+                or receipt.get("graph_digest") != context["graph_digest"]
+                or receipt.get("observation_digest") != context["observation"]["digest"]
+                or receipt.get("state") not in {"already_observed", "observed", "proposed"}):
+            raise ValueError("Graph observation receipt mismatch")
+    except (ValueError, TypeError, KeyError, RecursionError):
+        raise WorkerUnavailable("Graph adaptation contract unavailable") from None

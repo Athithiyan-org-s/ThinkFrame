@@ -70,3 +70,61 @@ Inspect health/history/schema; review SQL and privileges; commit migration; appl
 
 - `20261214032000_private_media_renders.sql` — prepared only. Dedicated one-node render admission, caller-scoped lifecycle, fenced workflow checkpoints, digest-validated small artifacts, erase and 24-hour cleanup. Depends on existing durable workflow and progress migrations. Ordinary workflow catalog and history exclude private renders.
 - `20261214033000_registered_local_claim.sql` — prepared only. Shares the existing durable lease transition with a registered-only scope/route filter and atomic first route binding. Requires the prior local run and registered route migrations. Legacy claim cannot select a registered-bound local run. Migration 30000's SQL function delimiter was corrected before application. No migrations applied.
+
+## Source inventory continuation · 2026-12-15
+
+The source directory remains authoritative. The following inventory continues the earlier prepared list; historical names and SQL are preserved. Both66000 entries intentionally remain at their original filenames. Target-specific offline staging reserves15000100 for the history-selected copy; it is not an unrelated source migration. No database history or migration replay was inspected or executed during this source continuation.
+
+| Source migration | Status |
+| --- | --- |
+| `20261214034000_route_decisions.sql` | Prepared source; not applied in this continuation |
+| `20261214035000_neural_media.sql` | Prepared source; not applied in this continuation |
+| `20261214036000_compute_capacity.sql` | Prepared source; not applied in this continuation |
+| `20261214037000_route_readiness.sql` | Prepared source; not applied in this continuation |
+| `20261214038000_workspace_billing.sql` | Prepared source; not applied in this continuation |
+| `20261214039000_template_installations.sql` | Prepared source; not applied in this continuation |
+| `20261214040000_hosted_budget_repair.sql` | Prepared source; not applied in this continuation |
+| `20261214041000_shared_route_roots.sql` | Prepared source; not applied in this continuation |
+| `20261214042000_private_formats_repair.sql` | Prepared source; not applied in this continuation |
+| `20261214043000_private_vision.sql` | Prepared source; not applied in this continuation |
+| `20261214044000_route_stop.sql` | Prepared source; not applied in this continuation |
+| `20261214045000_compute_occupancy.sql` | Prepared source; not applied in this continuation |
+| `20261214046000_scheduled_route_release.sql` | Prepared source; not applied in this continuation |
+| `20261214047000_reviewed_turns.sql` | Prepared source; not applied in this continuation |
+| `20261214048000_gemini_queue_scope.sql` | Prepared source; not applied in this continuation |
+| `20261214049000_loaded_model_context.sql` | Prepared source; not applied in this continuation |
+| `20261214050000_route_fan_in.sql` | Prepared source; not applied in this continuation |
+| `20261214051000_private_media_transforms.sql` | Prepared source; not applied in this continuation |
+| `20261214052000_media_provenance.sql` | Prepared source; not applied in this continuation |
+| `20261214053000_worker_pressure.sql` | Prepared source; not applied in this continuation |
+| `20261214054000_media_captions.sql` | Prepared source; not applied in this continuation |
+| `20261214054001_hosted_objective_budget_guard_compat.sql` | Prepared source; not applied in this continuation |
+| `20261214055000_context_profile_binding.sql` | Prepared source; not applied in this continuation |
+| `20261214056000_timed_caption_artifacts.sql` | Prepared source; not applied in this continuation |
+| `20261214057000_reviewed_route_graph.sql` | Prepared source; not applied in this continuation |
+| `20261214058000_provider_readiness_metrics.sql` | Prepared source; not applied in this continuation |
+| `20261214059000_sequential_route_graph.sql` | Prepared source; not applied in this continuation |
+| `20261214060000_local_prompt_token_reservations.sql` | Prepared source; not applied in this continuation |
+| `20261214061000_specialist_prompt_dispatch.sql` | Prepared source; not applied in this continuation |
+| `20261214062000_gemini_token_count_evidence.sql` | Prepared source; not applied in this continuation |
+| `20261214063000_adaptive_route_dependencies.sql` | Prepared source; not applied in this continuation |
+| `20261214064000_general_adaptive_route_graph.sql` | Prepared source; not applied in this continuation |
+| `20261214064100_route_admission_column_safe.sql` | Prepared source; not applied in this continuation |
+| `20261214064200_graph_peer_bound.sql` | Prepared source; not applied in this continuation |
+| `20261214065000_graph_tool_knowledge_nodes.sql` | Prepared source; not applied in this continuation |
+| `20261214065100_graph_partial_synthesis.sql` | Prepared source; not applied in this continuation |
+| `20261214066000_gemini_credential_verification.sql` | Prepared source; not applied in this continuation |
+| `20261214066000_graph_media_nodes.sql` | Prepared source; not applied in this continuation |
+| `20261215000200_graph_operation_admission.sql` | Prepared source; not applied in this continuation |
+| `20261215000300_graph_dispatch_projection.sql` | Prepared source; not applied in this continuation |
+| `20261215000400_graph_auto_advancement.sql` | Prepared source; not applied in this continuation |
+| `20261215000500_graph_control_lifecycle.sql` | Prepared source; not applied in this continuation |
+| `20261215000600_graph_media_authorization.sql` | Prepared source; not applied in this continuation |
+| `20261215000700_gemini_count_contract_repair.sql` | Prepared source; not applied in this continuation |
+| `20261215000800_specialist_prompt_reauthorization.sql` | Prepared source; not applied in this continuation |
+| `20261215000900_graph_model_authorization.sql` | Prepared source; not applied in this continuation |
+| `20261215001000_caption_revisions.sql` | Prepared source; not applied in this continuation |
+| `20261215001100_adaptive_graph_revisions.sql` | Prepared source; not applied in this continuation |
+| `20261215001200_root_resource_attribution.sql` | Prepared source; not applied in this continuation |
+
+Migrations15000600–15001200 and exact historical61000/62000 offline-copy repairs are described in [GRAPH_AUTHORIZATION_AND_RESOURCES.md](migration/GRAPH_AUTHORIZATION_AND_RESOURCES.md). The existing [66000 reconciliation procedure](migration/MIGRATION_66000_RECONCILIATION.md) remains mandatory. Runtime/migration acceptance, activation and deployment remain pending; older operational instructions in this document do not override the current implementation-only policy.

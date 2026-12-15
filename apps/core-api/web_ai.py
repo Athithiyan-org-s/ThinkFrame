@@ -22,6 +22,15 @@ MODELS = ("fixture/alpha", "fixture/beta", "fixture/slow")
 TERMINAL = {"succeeded", "failed", "cancelled", "reconciliation_required"}
 STATES = TERMINAL | {"queued", "running"}
 PROVIDERS = ("gemini", "openrouter", "groq", "deepseek")
+ROOT_RESOURCE_FIELDS = (
+    ('local_input_tokens','local_input','Local input','tokens',1,1,65536),
+    ('local_output_tokens','local_output','Local output','tokens',1,1,5120),
+    ('gemini_total_tokens','gemini_total','Gemini total','tokens',1,2,4001280),
+    ('media_requests','media_requests','Media requests','operations',1,1,14),
+    ('media_wall_seconds','media_generation_wall','Media processing wall time','seconds',1000,1,3220),
+    ('media_cpu_seconds','media_cpu_budget','Media CPU budget','seconds',1000,1,6160),
+    ('media_storage_bytes','media_storage','Media storage','bytes',1,44,7340032),
+)
 MODALITIES = ("text", "image", "audio", "video", "file", "embeddings", "rerank", "speech", "transcription", "decisions")
 FEATURES = {"media":"Private media", "creative": "Creative", "integrations": "Integrations", "research": "Research", "coding": "Coding", "documents": "Documents", "data": "Data analysis", "chat": "Chat", "compare": "Compare", "agents": "Agent Studio", "agent-teams": "Agent teams", "workflows": "Workflows", "approvals": "Approvals", "local-ai": "Local AI", "gemini-chat": "Gemini chat", "gemini-compare": "Gemini comparison", "gemini-agents": "Gemini Agent Studio", "gemini-context": "Gemini private context", "knowledge": "Knowledge and memory", "ai-settings": "Gemini connection", "activity": "Workspace activity", "usage": "Workspace usage", "team": "Workspace team", "settings": "Workspace settings"}
 
@@ -1696,8 +1705,237 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             bad_core()
         return redirect(workspace_path(workspace,'approvals'))
 
+    def resource_report(value,workspace,actor,root):
+        view=record(value)
+        if ((view.get('workspace_id'),view.get('actor_id'),view.get('root_id'))!=(workspace,actor,root)
+                or type(view.get('budget_revision')) is not int or not 0<=view['budget_revision']<=64
+                or not isinstance(view.get('budget_digest'),str) or not re.fullmatch(r'[a-f0-9]{64}',view['budget_digest'])
+                or view.get('graph_digest') is not None and (not isinstance(view['graph_digest'],str)
+                    or not re.fullmatch(r'[a-f0-9]{64}',view['graph_digest']))
+                or view.get('history_scope')!='retained_records' or view.get('hardware_utilization') is not None
+                or view.get('hardware_utilization_status')!='not_reported' or type(view.get('media_history_uncertain')) is not bool):
+            bad_core()
+        limits=rows(view.get('limits'),24);totals=rows(view.get('totals'),64);records=rows(view.get('records'),512)
+        units={'tokens','milliseconds','bytes','operations','slots','effects'}
+        bases={'durable_job','database_clock','tokenizer_reservation','provider_usage','provider_lifecycle','compute_lease',
+               'worker_monotonic_clock','workflow_receipt','private_artifact','execution_ceiling'}
+        if (type(view.get('records_total')) is not int or view['records_total']<0
+                or len(records)!=min(512,view['records_total'])
+                or type(view.get('records_truncated')) is not bool
+                or view['records_truncated']!=(view['records_total']>len(records))):
+            bad_core()
+        for item in limits+totals+records:
+            if (item.get('unit') not in units or not isinstance(item.get('resource'),str)
+                    or not re.fullmatch(r'[a-z_]{1,64}',item['resource'])):
+                bad_core()
+        for item in limits:
+            if (any(type(item.get(key)) is not int or item[key]<0 for key in ('ceiling','reserved','remaining','overcommitted'))
+                    or item['remaining']!=max(0,item['ceiling']-item['reserved'])
+                    or item['overcommitted']!=max(0,item['reserved']-item['ceiling'])):
+                bad_core()
+        for item in totals+records:
+            if (item.get('basis') not in bases or any(key not in item or item[key] is not None
+                    and (type(item[key]) is not int or item[key]<0) for key in ('reserved','observed'))):
+                bad_core()
+        for item in totals:
+            if (type(item.get('records')) is not int or item['records']<1 or type(item.get('unobserved_records')) is not int
+                    or not 0<=item['unobserved_records']<=item['records']
+                    or (item['observed'] is None)!=(item['records']==item['unobserved_records'])):
+                bad_core()
+        for item in records:
+            uid(item.get('job_id'),upstream=True)
+            if (not isinstance(item.get('key'),str) or not isinstance(item.get('node'),str)
+                    or any(item.get(key) is not None and (type(item[key]) is not int or item[key]<0) for key in ('attempt','fence'))
+                    or item.get('receipt_digest') is not None and (not isinstance(item['receipt_digest'],str)
+                        or not re.fullmatch(r'[a-f0-9]{64}',item['receipt_digest']))):
+                bad_core()
+        if (len({(item['resource'],item['unit']) for item in limits})!=len(limits)
+                or len({(item['resource'],item['unit'],item['basis']) for item in totals})!=len(totals)
+                or len({item['key'] for item in records})!=len(records)
+                or view['records_total']!=sum(item['records'] for item in totals)):
+            bad_core()
+        return view
+
+    def resource_amount(value,unit):
+        if value is None:
+            return 'Not reported'
+        seconds=(' ('+str(value//1000)+('.'+str(value%1000).rjust(3,'0').rstrip('0') if value%1000 else '')+' seconds)') if unit=='milliseconds' else ''
+        return str(value)+' '+unit+seconds
+
+    def resource_content(request,path,view,allow_edit,draft=None):
+        content='<p>Reserved capacity, process-slot occupancy, observed durations and independently reported provider usage use separate units. Missing observations remain unavailable. Hardware utilization is not reported by this ledger.</p>'
+        content+='<p>Objective: '+e(view['root_id'])+' · Observed: '+e(view['observed_at'])+' · Budget revision: '+e(view['budget_revision'])+'</p>'
+        if view['media_history_uncertain']:
+            content+='<p>Retained media history contains unresolved accounting. Some historical usage cannot yet be established; its resource holds remain in force.</p>'
+        content+='<details><summary>Graph and budget identity</summary><p>'+e(view.get('graph_digest') or 'Graph not bound')+'</p><p>'+e(view['budget_digest'])+'</p></details>'
+        content+=link(path,'Read current resources')
+        content+='<h2>Root ceilings and retained reservations</h2><table><thead><tr><th>Resource</th><th>Ceiling</th><th>Reserved</th><th>Remaining</th><th>Overcommitted</th></tr></thead><tbody>'
+        for item in view['limits']:
+            content+='<tr><th scope="row">'+e(item['resource'].replace('_',' '))+'</th>'+''.join('<td>'+e(resource_amount(item[key],item['unit']))+'</td>' for key in ('ceiling','reserved','remaining','overcommitted'))+'</tr>'
+        content+='</tbody></table>'
+        available={item['resource']:item for item in view['limits']}
+        if allow_edit and view['budget_revision']<64 and all(resource in available and available[resource]['unit']==('milliseconds' if scale==1000 else unit)
+                and available[resource]['ceiling']%scale==0 for _,resource,_,unit,scale,_,_ in ROOT_RESOURCE_FIELDS):
+            fields=(hidden('actor_id',view['actor_id'])+hidden('root_id',view['root_id'])
+                +hidden('expected_revision',view['budget_revision'])+hidden('expected_digest',view['budget_digest']))
+            content+='<h2>Review a resource budget revision</h2><p>These ceilings govern this objective. Execution and context transfer retain their own exact authorizations. The backend rejects stale revisions, changed reservations and ceilings below outstanding holds.</p>'
+            if draft is None:
+                fields+=hidden('action','review')
+                for key,resource,label,unit,scale,minimum,maximum in ROOT_RESOURCE_FIELDS:
+                    fields+=input_box(label+' ('+unit+')',key,available[resource]['ceiling']//scale,kind='number',min_value=minimum,max_value=maximum)
+                content+=action(request,path,fields,'Review exact proposed ceilings')
+            else:
+                content+='<table><thead><tr><th>Resource</th><th>Current</th><th>Proposed</th></tr></thead><tbody>'
+                fields+=hidden('action','configure')
+                for key,resource,label,unit,scale,_,_ in ROOT_RESOURCE_FIELDS:
+                    content+='<tr><th scope="row">'+e(label)+'</th><td>'+e(str(available[resource]['ceiling']//scale)+' '+unit)+'</td><td>'+e(str(draft[key])+' '+unit)+'</td></tr>'
+                    fields+=hidden(key,draft[key])
+                content+='</tbody></table>'
+                fields+=confirm('Apply these exact seven ceilings to this objective, using the displayed budget revision and reservation digest')
+                content+=action(request,path,fields,'Confirm resource budget revision')+link(path,'Change proposed ceilings')
+        elif view['budget_revision']>=64:
+            content+='<p>The retained budget revision limit has been reached. Reporting remains available.</p>'
+        content+='<h2>Usage by evidence source</h2><p>Totals cover retained records. Partial observations include only observed records and retain their missing-record count.</p><table><thead><tr><th>Resource</th><th>Evidence basis</th><th>Reserved</th><th>Observed</th><th>Unobserved records</th></tr></thead><tbody>'
+        for item in view['totals']:
+            content+='<tr><th scope="row">'+e(item['resource'].replace('_',' '))+'</th><td>'+e(item['basis'].replace('_',' '))+'</td><td>'+e(resource_amount(item['reserved'],item['unit']))+'</td><td>'+e(resource_amount(item['observed'],item['unit']))+'</td><td>'+e(str(item['unobserved_records'])+' of '+str(item['records']))+'</td></tr>'
+        content+='</tbody></table>'
+        if not view['totals']:
+            content+='<p>No retained resource records were reported.</p>'
+        content+='<details><summary>Attribution records ('+e(len(view['records']))+' of '+e(view['records_total'])+')</summary>'
+        if view['records_truncated']:
+            content+='<p>Details are bounded to 512 records. Totals include all retained records.</p>'
+        content+='<p>Evidence digests identify the measured prompt, registered compute route or independently verified provider cost receipt according to each record’s basis.</p>'
+        content+='<table><thead><tr><th>Node / job</th><th>Resource / basis</th><th>Reserved</th><th>Observed</th><th>State / attempt / fence</th><th>Device</th><th>Evidence digest</th></tr></thead><tbody>'
+        for item in view['records']:
+            content+='<tr><th scope="row">'+e(item['node'])+'<br>'+e(item['job_id'])+'</th><td>'+e(item['resource'].replace('_',' ')+' · '+item['basis'].replace('_',' '))+'</td>'
+            content+=''.join('<td>'+e(resource_amount(item[key],item['unit']))+'</td>' for key in ('reserved','observed'))
+            content+='<td>'+e(str(item.get('state','Not reported'))+' · '+str(item['attempt'] if item.get('attempt') is not None else 'Not reported')+' · '+str(item['fence'] if item.get('fence') is not None else 'Not reported'))+'</td><td>'+e(item.get('device') or 'Not reported')+'</td><td>'+e(item.get('receipt_digest') or 'Not reported')+'</td></tr>'
+        return content+'</tbody></table></details>'
+
+    @app.get('/app/workspaces/{workspace_id}/intelligence/{root_id}/resources')
+    async def root_resource_page(request:Request,workspace_id:UUID,root_id:UUID):
+        session,row=await access(request,workspace_id)
+        workspace,root,actor=str(workspace_id),str(root_id),str(session.user_id)
+        result=resource_report(await invoke(session,'POST','/v1/workflows',{
+            'operation':'root_resources','action':'read','workspace_id':workspace,'root_id':root}),workspace,actor,root)
+        path=workspace_path(workspace,'intelligence/'+root+'/resources')
+        return ui(request,'Objective resources',resource_content(request,path,result,row['role']!='viewer'),row=row)
+
+    @app.post('/app/workspaces/{workspace_id}/intelligence/{root_id}/resources')
+    async def root_resource_change(request:Request,workspace_id:UUID,root_id:UUID):
+        session,row=await access(request,workspace_id)
+        if row['role']=='viewer':
+            raise HTTPException(403,'Read-only workspace role')
+        workspace,root,actor=str(workspace_id),str(root_id),str(session.user_id)
+        values=await read_form(request,max_bytes=8192)
+        stage=choice(values.get('action'),('review','configure'))
+        exact(values,'action','actor_id','root_id','expected_revision','expected_digest',*(field[0] for field in ROOT_RESOURCE_FIELDS),*(('confirm',) if stage=='configure' else ()))
+        if uid(values['actor_id'])!=actor or uid(values['root_id'])!=root:
+            raise HTTPException(403,'Resource review belongs to a different objective or user')
+        if (not values['expected_revision'].isdigit() or not 0<=int(values['expected_revision'])<=63
+                or not re.fullmatch(r'[a-f0-9]{64}',values['expected_digest'])
+                or stage=='configure' and values['confirm']!='yes'):
+            invalid()
+        limits={}
+        for key,_,_,_,_,minimum,maximum in ROOT_RESOURCE_FIELDS:
+            if not values[key].isdigit() or not minimum<=int(values[key])<=maximum:
+                invalid()
+            limits[key]=int(values[key])
+        command={'operation':'root_resources','action':'read' if stage=='review' else 'configure','workspace_id':workspace,'root_id':root}
+        if stage=='configure':
+            command.update(expected_revision=int(values['expected_revision']),expected_digest=values['expected_digest'],limits=limits,consent=True)
+        path=workspace_path(workspace,'intelligence/'+root+'/resources')
+        try:
+            result=resource_report(await invoke(session,'POST','/v1/workflows',command),workspace,actor,root)
+            if stage=='configure' and (result['budget_revision']!=command['expected_revision']+1 or any(
+                    not any(item['resource']==resource and item['unit']==('milliseconds' if scale==1000 else unit)
+                        and item['ceiling']==limits[key]*scale for item in result['limits']) for key,resource,_,unit,scale,_,_ in ROOT_RESOURCE_FIELDS)):
+                bad_core()
+        except HTTPException:
+            return ui(request,'Objective resources','<p>Resource operation is unconfirmed or reservations changed. Read current resources before another change; no retry was sent.</p>'+link(path,'Read current resources'),row=row)
+        notice=('<p>Resource budget revision confirmed. Reservations and remaining capacity are refreshed. Existing operation reviews may need renewal.</p>' if stage=='configure'
+            else '<p>Review these exact proposed ceilings against the freshly read reservations before confirming.</p>')
+        if stage=='review' and (result['budget_revision']!=int(values['expected_revision']) or result['budget_digest']!=values['expected_digest']):
+            notice+='<p>Budget state changed since editing. The confirmation below binds the current displayed revision and reservations.</p>'
+        return ui(request,'Objective resources',notice+resource_content(request,path,result,True,limits if stage=='review' else None),row=row)
+
     def gemini_chat_enabled():
         return enabled('THINKFRAME_GEMINI_CHAT_ENABLED') and enabled('PYTHON_GEMINI_BYOK_ENABLED') and not enabled('PYTHON_OFFLINE_EXECUTION_ENABLED')
+
+    def adaptive_proposal(value,workspace,actor,root):
+        item=record(value)
+        uid(item.get('id'),upstream=True)
+        if ((item.get('workspace_id'),item.get('actor_id'),item.get('root_id'))!=(workspace,actor,root)
+                or type(item.get('previous_revision')) is not int or not 1<=item['previous_revision']<=7
+                or item.get('revision')!=item['previous_revision']+1
+                or any(not isinstance(item.get(key),str) or not re.fullmatch(r'[a-f0-9]{64}',item[key])
+                    for key in ('digest','previous_graph_digest','new_graph_digest','observation_digest'))
+                or item.get('status') not in ('review_required','accepted','erased','expired','superseded','observation_changed')
+                or not isinstance(item.get('authorization_state'),dict) or item['authorization_state'].get('plan_only') is not True
+                or item['status']=='review_required' and not isinstance(item.get('plan'),dict)):
+            bad_core()
+        return item
+
+    def adaptation_report(value,workspace,actor,root):
+        view=bound(value,workspace,root)
+        if (view.get('actor_id')!=actor or view.get('operation')!='graph_adaptation'
+                or type(view.get('graph_revision')) is not int or not 1<=view['graph_revision']<=8
+                or not isinstance(view.get('graph_digest'),str) or not re.fullmatch(r'[a-f0-9]{64}',view['graph_digest'])):
+            bad_core()
+        proposals=rows(view.get('proposals'),16);rows(view.get('history'),8)
+        for proposal in proposals:
+            adaptive_proposal(proposal,workspace,actor,root)
+        if len({item['id'] for item in proposals})!=len(proposals):
+            bad_core()
+        if view.get('state')=='bound':
+            observed=record(view.get('observation'));plan=record(view.get('plan'))
+            tasks=rows(plan.get('tasks'),15);nodes=rows(observed.get('nodes'),15)
+            if (not 2<=len(tasks)<=15 or len(tasks)!=len(nodes)
+                    or observed.get('graph_revision')!=view['graph_revision'] or observed.get('graph_digest')!=view['graph_digest']
+                    or not isinstance(observed.get('digest'),str) or not re.fullmatch(r'[a-f0-9]{64}',observed['digest'])
+                    or not isinstance(observed.get('activation_blockers'),list)
+                    or any(not isinstance(item,str) for item in observed['activation_blockers'])):
+                bad_core()
+        return view
+
+    def adaptation_content(request,path,view):
+        root=view['id']
+        content='<h2>Adaptive plans and immutable history</h2><p>Alternative proposals change plan structure. Acceptance grants no inference, private-context transfer, media processing or external-action permission. New operations retain their independent exact review.</p>'
+        content+='<p>State: '+e(view['state'])+' · Graph revision: '+e(view['graph_revision'])+' · Objective: '+e(root)+'</p><p>Current graph: '+e(view['graph_digest'])+'</p>'
+        content+=action(request,path,hidden('adaptation_read',root),'Read current adaptation state')+action(request,path,hidden('graph_read',root),'Return to current graph')
+        observation=view.get('observation') or {}
+        if observation:
+            content+='<h3>Current activation blockers</h3>'
+            content+=(listing([e(item.replace('_',' ')) for item in observation['activation_blockers']]) if observation['activation_blockers']
+                else '<p>No activation blocker was reported in this snapshot. Acceptance rechecks current state.</p>')
+            content+='<details><summary>Observed dependencies, attempts, capabilities, budgets and released evidence</summary><pre>'+e(json.dumps(observation,indent=2))+'</pre></details>'
+        if view['state']=='bound' and view['graph_revision']<8:
+            fields=(hidden('propose_revision','yes')+hidden('id',root)+hidden('actor_id',view['actor_id'])
+                +hidden('graph_digest',view['graph_digest'])+'<label>Alternative target<select name="target_node"><option value="">Evaluate complete current graph</option>')
+            fields+=''.join('<option value="'+e(node['id'])+'">'+e(node['id']+' · '+node['action'])+'</option>' for node in view['plan']['tasks'])+'</select></label>'
+            content+=action(request,path,fields,'Propose a safe alternative')
+        content+='<h3>Retained proposals</h3>'
+        if not view['proposals']:
+            content+='<p>No retained alternative proposals.</p>'
+        for proposal in view['proposals']:
+            content+='<article><h4>Revision '+e(proposal['revision'])+' · '+e(proposal['reason'].replace('_',' '))+' · '+e(proposal['status'].replace('_',' '))+'</h4>'
+            content+='<p>Proposal: '+e(proposal['id'])+' · Created: '+e(proposal['created_at'])+' · Expires: '+e(proposal['expires_at'])+'</p>'
+            content+='<p>Previous graph: '+e(proposal['previous_graph_digest'])+' · Proposed graph: '+e(proposal['new_graph_digest'])+' · Proposal digest: '+e(proposal['digest'])+'</p>'
+            content+='<pre>'+e(json.dumps({key:proposal.get(key) for key in ('proposing_agent','changed_nodes','added_nodes','removed_nodes','dependencies',
+                'capability_requirements','replacement_attempts','alternatives','released_evidence','authorization_state','partial_result')},indent=2))+'</pre>'
+            content+='<details><summary>Complete proposed plan</summary>'+('<pre>'+e(json.dumps(proposal['plan'],indent=2))+'</pre>' if proposal.get('plan')
+                else '<p>The private plan payload was erased. Its immutable identity remains in history.</p>')+'</details>'
+            if (proposal['status']=='review_required' and proposal['previous_revision']==view['graph_revision']
+                    and proposal['previous_graph_digest']==view['graph_digest'] and proposal['observation_digest']==observation.get('digest')
+                    and observation and not observation['activation_blockers']):
+                fields=(hidden('accept_revision','yes')+hidden('id',root)+hidden('actor_id',view['actor_id'])+hidden('graph_digest',view['graph_digest'])
+                    +hidden('proposal_id',proposal['id'])+hidden('proposal_digest',proposal['digest'])
+                    +hidden('previous_revision',proposal['previous_revision'])+hidden('new_graph_digest',proposal['new_graph_digest'])
+                    +confirm('Accept this exact plan revision, proposed graph digest and immutable attempt replacements. Execution permissions remain separate'))
+                content+=action(request,path,fields,'Confirm this exact plan revision')
+            content+='</article>'
+        content+='<details><summary>Immutable accepted revision history ('+e(len(view['history']))+')</summary>'
+        return content+''.join('<pre>'+e(json.dumps(item,indent=2))+'</pre>' for item in view['history'])+'</details>'
 
     def route_controls(request,workspace):
         path=workspace_path(workspace,'intelligence')
@@ -1725,6 +1963,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         values=await read_form(request,max_bytes=32768)
         workspace=str(workspace_id)
         path=workspace_path(workspace,'intelligence')
+        reviewed_kind=None
+        reviewed_provider=None
+        accepted_plan=None
         if 'stop_root' in values:
             exact(values,'stop_root','confirm')
             if values['confirm']!='yes':
@@ -1733,6 +1974,30 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         elif 'graph_read' in values:
             exact(values,'graph_read')
             body={'id':uid(values['graph_read']),'operation':'graph'}
+        elif 'adaptation_read' in values:
+            exact(values,'adaptation_read')
+            body={'id':uid(values['adaptation_read']),'operation':'graph_adaptation'}
+        elif 'propose_revision' in values:
+            exact(values,'propose_revision','id','actor_id','graph_digest','target_node')
+            if values['propose_revision']!='yes' or uid(values['actor_id'])!=str(session.user_id):
+                invalid()
+            if (not re.fullmatch(r'[a-f0-9]{64}',values['graph_digest']) or values['target_node']
+                    and not re.fullmatch(r'[a-z][a-z0-9_-]{0,15}',values['target_node'])):
+                invalid()
+            root=uid(values['id'])
+            body={'operation':'propose_revision','id':root,'graph_root':root,'graph_digest':values['graph_digest']}
+            if values['target_node']:
+                body['graph_node']=values['target_node']
+        elif 'accept_revision' in values:
+            exact(values,'accept_revision','id','actor_id','graph_digest','proposal_id','proposal_digest','previous_revision','new_graph_digest','confirm')
+            if (values['accept_revision']!='yes' or values['confirm']!='yes' or uid(values['actor_id'])!=str(session.user_id)
+                    or not values['previous_revision'].isdigit() or not 1<=int(values['previous_revision'])<=7
+                    or any(not re.fullmatch(r'[a-f0-9]{64}',values[key]) for key in ('graph_digest','proposal_digest','new_graph_digest'))):
+                invalid()
+            root=uid(values['id'])
+            body={'operation':'accept_revision','id':root,'graph_root':root,'graph_digest':values['graph_digest'],
+                  'proposal_id':uid(values['proposal_id']),'proposal_digest':values['proposal_digest'],'consent':True}
+            accepted_plan={'previous_revision':int(values['previous_revision']),'graph_digest':values['new_graph_digest']}
         elif 'graph_bind' in values:
             exact(values,'graph_bind','graph_digest','confirm')
             if values['confirm']!='yes':
@@ -1793,16 +2058,40 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             exact(values,'history')
             body={'id':str(uuid4()),'operation':'history'}
         elif 'decision' in values:
-            exact(values,'decision','payload','confirm')
+            reviewed_provider=choice(values.get('provider'),('local','gemini','local_media','local_tool'))
+            reviewed_kind=choice(values.get('review_kind'),('direct','model','media','tool'))
+            exact(values,'decision','payload','confirm','actor_id','review_kind','provider',
+                  *(('context_transfer',) if reviewed_provider=='gemini' else ()))
             if values['confirm']!='yes':
                 invalid()
+            if uid(values['actor_id'])!=str(session.user_id):
+                raise HTTPException(403,'Operation review belongs to a different signed-in user')
+            if reviewed_provider=='gemini' and values['context_transfer']!='yes':
+                raise HTTPException(403,'Explicit consent to transfer this exact payload is required')
             try:
                 body=json.loads(values['payload'])
             except (ValueError,RecursionError):
                 invalid()
-            if not isinstance(body,dict) or body.get('operation')!='preview':
+            if (not isinstance(body,dict) or body.get('operation')!='preview'
+                    or body.get('workspace_id')!=workspace
+                    or not re.fullmatch(r'[a-f0-9]{64}',values['decision'])):
+                invalid()
+            uid(body.get('id'))
+            if reviewed_kind in ('model','media','tool'):
+                uid(body.get('graph_root'))
+                if (not isinstance(body.get('graph_node'),str)
+                        or not re.fullmatch(r'[a-z][a-z0-9_-]{0,15}',body['graph_node'])
+                        or not isinstance(body.get('graph_digest'),str)
+                        or not re.fullmatch(r'[a-f0-9]{64}',body['graph_digest'])):
+                    invalid()
+            if (reviewed_kind=='direct' and body.get('graph_root')
+                    or reviewed_kind in ('direct','model') and reviewed_provider not in ('local','gemini')
+                    or reviewed_kind=='media' and reviewed_provider!='local_media'
+                    or reviewed_kind=='tool' and reviewed_provider!='local_tool'):
                 invalid()
             body.update(operation='submit',decision=values['decision'],consent=True)
+            if reviewed_kind=='model' and reviewed_provider=='gemini':
+                body['context_transfer_consent']=True
         else:
             join=choice(values.pop('join_released','no'),('yes','no'))
             graph_outline=choice(values.pop('graph_outline','no'),('yes','no'))
@@ -1818,6 +2107,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         result=bound(await invoke(session,'POST',endpoint,body),workspace,uid(body['id']))
         if result.get('actor_id')!=str(session.user_id):
             bad_core()
+        if body['operation']=='preview' and body.get('graph_root') and any(
+                result.get(key)!=body[key] for key in ('graph_root','graph_node','graph_digest')):
+            bad_core()
         if body['operation'] in ('authorize_nodes','revoke_node_authorization'):
             selected=body.get('graph_nodes',[body.get('graph_node')])
             if (result.get('operation')!=body['operation'] or result.get('graph_digest')!=body['graph_digest']
@@ -1826,23 +2118,97 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     or body['operation']=='revoke_node_authorization' and result.get('graph_node')!=body['graph_node']):
                 bad_core()
         content=route_controls(request,workspace)
+        if body['operation']=='graph_adaptation':
+            result=adaptation_report(result,workspace,str(session.user_id),body['id'])
+        if body['operation']=='propose_revision':
+            if (result.get('operation')!='propose_revision' or result.get('graph_digest')!=body['graph_digest']
+                    or result.get('state') not in ('review_required','no_safe_alternative')):
+                bad_core()
+            if result['state']=='review_required':
+                proposal=adaptive_proposal(result.get('proposal'),workspace,str(session.user_id),body['id'])
+                if proposal['previous_graph_digest']!=body['graph_digest'] or proposal['previous_revision']!=result.get('graph_revision'):
+                    bad_core()
+                content+='<p>Immutable alternative proposal recorded: '+e(proposal['id'])+'. Review its full changes before accepting the plan.</p>'
+            elif result.get('proposal') is not None:
+                bad_core()
+            else:
+                content+='<p>No safe alternative was found under current evidence, capabilities and resources.</p>'
+            try:
+                result=adaptation_report(await invoke(session,'POST',endpoint,{'operation':'graph_adaptation','workspace_id':workspace,'id':body['id']}),workspace,str(session.user_id),body['id'])
+            except HTTPException:
+                return ui(request,'Adaptive plans',content+'<p>Current history could not be refreshed. Read it before another change.</p>'
+                    +action(request,path,hidden('adaptation_read',body['id']),'Read current adaptation state'),row=row)
+            body={**body,'operation':'graph_adaptation'}
+        if body['operation']=='accept_revision':
+            if (result.get('operation')!='accept_revision' or result.get('state')!='accepted' or result.get('execution_authorized') is not False
+                    or result.get('proposal_id')!=body['proposal_id'] or result.get('proposal_digest')!=body['proposal_digest']
+                    or result.get('previous_graph_digest')!=body['graph_digest'] or not accepted_plan
+                    or result.get('previous_revision')!=accepted_plan['previous_revision']
+                    or result.get('graph_revision')!=accepted_plan['previous_revision']+1 or result.get('graph_digest')!=accepted_plan['graph_digest']):
+                bad_core()
+            graph=bound(result.get('graph'),workspace,body['id'])
+            if (graph.get('actor_id')!=str(session.user_id) or graph.get('state')!='bound'
+                    or not isinstance(graph.get('graph_digest'),str) or not re.fullmatch(r'[a-f0-9]{64}',graph['graph_digest'])
+                    or not 2<=len(rows(graph.get('nodes'),15))<=15):
+                bad_core()
+            content+='<p>Plan revision '+e(result['graph_revision'])+' confirmed from proposal '+e(body['proposal_id'])+'. Execution permissions remain separate; current graph state is refreshed.</p>'
+            body={**body,'operation':'graph'};result=graph
+        if body['operation']=='submit' and reviewed_kind in ('model','media'):
+            if (result.get('decision')!=body['decision'] or result.get('operation_kind')!=reviewed_kind
+                    or result.get('provider')!=reviewed_provider
+                    or any(result.get(key)!=body[key] for key in ('graph_root','graph_node','graph_digest'))
+                    or result.get('authorization_state') not in ('authorized','revoked','expired')
+                    or not isinstance(result.get('grant_digest'),str)
+                    or not re.fullmatch(r'[a-f0-9]{64}',result['grant_digest'])
+                    or not isinstance(result.get('expires_at'),str)):
+                bad_core()
+            graph=bound(result.get('graph'),workspace,body['graph_root'])
+            graph_nodes=rows(graph.get('nodes'),15)
+            if (graph.get('actor_id')!=str(session.user_id) or graph.get('state')!='bound'
+                    or not isinstance(graph.get('graph_digest'),str)
+                    or not re.fullmatch(r'[a-f0-9]{64}',graph['graph_digest']) or len(graph_nodes)<2
+                    or any(not isinstance(node.get('id'),str) for node in graph_nodes)
+                    or len({node['id'] for node in graph_nodes})!=len(graph_nodes)
+                    or graph['graph_digest']==body['graph_digest']
+                    and not any(node['id']==body['graph_node'] for node in graph_nodes)):
+                bad_core()
+            content+='<h2>Confirmed '+e(reviewed_kind)+' authorization</h2>'
+            content+='<p>Authorization: '+e(result['authorization_state'])+' · Provider: '+e(result['provider'])+' · Expires: '+e(result['expires_at'])+'</p>'
+            content+='<p>Request: '+e(body['id'])+' · Objective: '+e(body['graph_root'])+' · Node: '+e(body['graph_node'])+'</p>'
+            content+='<p>Reviewed graph: '+e(body['graph_digest'])+' · Review: '+e(body['decision'])+' · Grant: '+e(result['grant_digest'])+'</p>'
+            content+='<p>The confirmed authorization permits only this reviewed operation. Current admission, job identity and execution state appear in the refreshed graph.</p>'
+            if graph['graph_digest']!=body['graph_digest']:
+                content+='<p>The graph revision changed after this review. This receipt belongs to the reviewed revision; the current graph shows its own authorization state.</p>'
+            # Rendering uses the fresh graph; the original approved request was submitted unchanged.
+            body={**body,'id':body['graph_root'],'operation':'graph'}
+            result=graph
+
+        def approval_fields(decision,kind,provider):
+            return (hidden('payload',json.dumps(body))+hidden('decision',decision)
+                +hidden('actor_id',str(session.user_id))+hidden('review_kind',kind)+hidden('provider',provider))
+
         if body['operation']=='stop':
             content+='<p>Stop requested for '+e(body['id'])+'. Already sent requests still require settlement.</p>'
         elif body['operation']=='submit':
-            if result.get('decision')!=body['decision']:
+            if result.get('decision')!=body['decision'] or result.get('authorization_state') is not None:
                 bad_core()
-            destination=('local-runs/'+body['id'] if result['kind']=='local_chat'
-                          else 'gemini-chat' if result['kind']=='gemini_chat'
-                          else 'intelligence' if result['kind'] in ('workflow_run','neural_media')
+            destination=('local-runs/'+body['id'] if result.get('kind')=='local_chat'
+                          else 'gemini-chat' if result.get('kind')=='gemini_chat'
+                          else 'intelligence' if result.get('kind') in ('workflow_run','neural_media')
                           else 'intelligence')
-            content+='<p>'+e(result['state'])+' · '+e(body['id'])+' · Eligible from '+e(result['available_at'])+'</p>'+link(workspace_path(workspace,destination),'Activity and cancellation')
+            content+='<p>'+e(result['state'])+' · '+e(body['id'])+(' · Eligible from '+e(result['available_at']) if result.get('available_at') else '')+'</p>'+link(workspace_path(workspace,destination),'Activity and cancellation')
         elif body['operation'] in ('cancel_node','cancel_branch'):
             content+='<p>'+e(result.get('state','cancel_requested'))+' · '+e(body['operation'])+' for '+e(body['graph_node'])+'</p>'
             for item in rows(result.get('cancellations',[]),15):
                 content+='<p>'+e(item['node'])+' · '+e(item['state'])+' · '+e(item['job_id'])+'</p>'
             content+=action(request,path,hidden('graph_read',body['id']),'Refresh graph')
+        elif body['operation']=='graph_adaptation':
+            content+=adaptation_content(request,path,result)
         elif body['operation'] in ('graph','bind_graph','authorize_nodes','revoke_node_authorization'):
             content+='<h2>Reviewed graph · '+e(result['state'])+' · objective '+e(result.get('objective_state','not reported'))+'</h2><p>Binding the plan authorizes no inference. Fixed-input pure-tool and knowledge operations can be separately authorized to advance when their reviewed dependencies are released. Model and media operations need their own exact review.</p>'
+            content+=link(workspace_path(workspace,'intelligence/'+body['id']+'/resources'),'Objective resources and budget ceilings')
+            if result['state']=='bound':
+                content+=action(request,path,hidden('adaptation_read',body['id']),'Adaptive plans, alternatives and immutable history')
             for node in rows(result['nodes'],15):
                 content+='<h3>'+e(node['id']+' · '+node['action']+' · '+node.get('status_label',node['state']))+'</h3><p>'+e(node['objective'])+'</p>'
                 content+='<p>Authorization: '+e(node.get('authorization_status',node.get('auto_authorization_state','not_authorized')).replace('_',' '))+'</p>'
@@ -1864,7 +2230,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         content+=action(request,path,authorization_fields+hidden('graph_authorize','yes')
                             +confirm('Authorize this exact fixed input and reviewed dependency identities for automatic execution?'),
                             'Authorize exact node')
-                    if node.get('auto_authorized'):
+                    if node.get('grant_revocable',node.get('auto_authorized')):
                         content+=action(request,path,authorization_fields+hidden('graph_revoke','yes')
                             +confirm('Revoke this node authorization and request cancellation of admitted work? Running effects may require reconciliation'),
                             'Revoke node authorization')
@@ -1911,7 +2277,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<pre>'+e(node.get('input',''))+'</pre>'
                 content+='<p>Dependencies: '+e(', '.join(node.get('after',[])))+'</p>'
                 if result.get('decision'):
-                    content+=action(request,path,hidden('payload',json.dumps(body))+hidden('decision',result['decision'])
+                    content+=action(request,path,approval_fields(result['decision'],'tool','local_tool')
                         +confirm('Approve this exact tool or knowledge operation and its released dependencies'),
                         'Approve and queue exact operation')
             if result.get('strategy')=='graph' and result.get('operation_kind')=='media':
@@ -1943,9 +2309,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     content+='<p>Deployment: '+e(route.get('model',''))+' · '+e(route.get('revision',''))+' · '+e(route.get('device',''))+'</p>'
                     content+='<p>Source: '+e((selection.get('source') or {}).get('title','No source (generation)'))+'</p>'
                     content+='<p>Caption sidecar: '+e((selection.get('caption') or {}).get('title','None'))+'</p>'
-                    content+=action(request,path,hidden('payload',json.dumps(body))+hidden('decision',result['decision'])
-                        +confirm('Approve this exact registered model, source versions, parameters and dependencies'),
-                        'Approve and queue exact media operation')
+                    content+='<pre>'+e(json.dumps(selection,indent=2))+'</pre>'
+                    content+='<p>Objective: '+e(body['graph_root'])+' · Node: '+e(body['graph_node'])+' · Graph: '+e(body['graph_digest'])+'</p>'
+                    content+=action(request,path,approval_fields(result['decision'],'media','local_media')
+                        +confirm('Authorize only this exact registered model, artifact, device, source versions, parameters, output constraints and resource ceiling until the displayed expiry. The controller may admit it when dependencies and resources are ready'),
+                        'Authorize exact media operation')
                     content+=action(request,path,hidden('graph_root',body['graph_root'])+hidden('graph_node',body['graph_node'])
                         +hidden('graph_digest',body['graph_digest'])+hidden('id',body['id']),
                         'Change media selection')
@@ -1960,9 +2328,20 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         content+='<p>'+e(f"Advertised {p['advertised']} · configured {p['configured']} · loaded {p['loaded']} · usable {p['effective']} tokens · conservative input bound {option['context_input_bound']} · reserved output {option['context_output_reserved']} · remaining {option['context_remaining']} · registered output ceiling {option['registered_output_ceiling']}")+'</p>'
                 content+='<pre>'+e(json.dumps({k:v for k,v in option.items() if k not in ('prompt','decision','binding')},indent=2))+'</pre>'
                 if option.get('decision'):
-                    content+='<pre>'+e(option['prompt'])+'</pre>'+action(request,path,hidden('payload',json.dumps(body))
-                        +hidden('decision',option['decision'])+confirm('Authorize exactly this request and destination'),
-                        'Send to Gemini' if option['provider']=='gemini' else 'Run locally')
+                    if body.get('graph_root'):
+                        review=record(option.get('model_review'))
+                        selection=record(review.get('selection'))
+                        if (review.get('workspace_id')!=workspace or review.get('actor_id')!=str(session.user_id)
+                                or review.get('root_id')!=body['graph_root'] or review.get('request_id')!=body['id']
+                                or review.get('node')!=body['graph_node'] or review.get('graph_digest')!=body['graph_digest']
+                                or selection.get('action')!=option['provider'] or selection.get('prompt')!=option['prompt']):
+                            bad_core()
+                    fields=approval_fields(option['decision'],'model' if body.get('graph_root') else 'direct',option['provider'])
+                    if option['provider']=='gemini':
+                        fields+='<label><input type="checkbox" name="context_transfer" value="yes" required>Authorize transfer of this complete displayed payload and released evidence to this Gemini destination, including token counting</label>'
+                    fields+=confirm('Authorize inference for this exact prompt, model, generation configuration and resource ceiling')
+                    content+='<h4>Exact prompt and destination</h4><p>'+e(option.get('destination','Local registered deployment'))+'</p><pre>'+e(option['prompt'])+'</pre>'
+                    content+=action(request,path,fields,'Authorize exact model operation' if body.get('graph_root') else 'Submit exact inference request')
             content+='<h2>Specialized services</h2>'+listing([e(x['name']+' · '+x['state']+' · '+x['reason']) for x in rows(result['capabilities'])])
             content+='<h2>Recent decisions</h2>'+listing([e(x['model']+' · '+x['id']+' · '+x['state']+' · '+x['created_at']
                 +(' · root '+x['root_id']+' · revision '+str(x['revision']) if x.get('root_id') else '')

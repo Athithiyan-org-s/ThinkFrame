@@ -11,7 +11,7 @@ from agent_engine import drive_plan
 from agent_sdk import execute_bound_step
 from agent_plan import Plan
 from durable_worker import JobFailure
-from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable, PromptMeasurement
+from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable, PromptMeasurement, build_prompt_measurement
 from provider_contracts import Message
 from tool_registry import valid_tool_result
 
@@ -638,10 +638,32 @@ async def execute_local_plan(
     uncertain_prompt: Callable[[str, PromptMeasurement], Awaitable[None]] | None = None,
     explicit_plan: ExplicitGraph | None = None,
     execute_tool_node: Callable[[ToolAssignment], Awaitable[PureToolResult]] | None = None,
+    exact_prompt_measurement: PromptMeasurement | None = None,
 ) -> LocalPlanResult:
     if (mode not in ("chat", "team") or request.messages[-1].role != "user"
             or sum(len(msg.content.encode()) for msg in request.messages) > MAX_CONTEXT_BYTES):
         raise JobFailure("INVALID_LOCAL_CONTEXT")
+
+    if exact_prompt_measurement is not None:
+        # The outer adaptive graph has already selected this operation. Its
+        # grant covers one complete measured prompt, never an inner planner,
+        # specialist, reference expansion or future synthesis prompt.
+        if (answer_reference is not None or tool_for is not None or bound_tool_for is not None
+                or explicit_plan is not None or execute_tool_node is not None
+                or delegate is not None or stream_answer is not None
+                or reserve_prompt is None or dispatch_prompt is None
+                or settle_prompt is None or uncertain_prompt is None
+                or len(request.messages) != 1 or request.messages[0].role != "user"
+                or exact_prompt_measurement.route.mode != "registered"):
+            raise JobFailure("INVALID_EXACT_GRAPH_CONTEXT")
+        if (initial is not None and (initial.proposal.tasks or initial.structured
+                or initial.planning is not None or initial.previous_proposal is not None
+                or initial.reservations is not None or initial.missed or initial.unusable
+                or isinstance(initial.proposal, ExplicitGraph))):
+            raise JobFailure("INVALID_EXACT_GRAPH_CHECKPOINT")
+        if build_prompt_measurement(exact_prompt_measurement.route, exact_prompt_measurement.profile,
+                request, exact_prompt_measurement.input_tokens) != exact_prompt_measurement:
+            raise JobFailure("LOCAL_GRAPH_PROMPT_CHANGED")
 
     try:
         route,profile=await runtime.planning_context(request)
@@ -650,6 +672,9 @@ async def execute_local_plan(
     if isinstance(runtime,LocalInference):
         runtime=BoundLocalInference(runtime,route,reauthorize=reauthorize,profile=profile)
     context=profile.effective
+    if exact_prompt_measurement is not None and (
+            route != exact_prompt_measurement.route or profile != exact_prompt_measurement.profile):
+        raise JobFailure("LOCAL_GRAPH_PROFILE_CHANGED")
     ceiling=min(request.max_output_tokens,getattr(route,"max_output",512))
     if request.max_output_tokens>ceiling or request.max_output_tokens>=context:
         raise JobFailure("INVALID_LOCAL_CONTEXT")
@@ -662,7 +687,12 @@ async def execute_local_plan(
             prompt = LocalChatRequest(
                 workspace_id=request.workspace_id, messages=messages, max_output_tokens=limit,
             )
+            if exact_prompt_measurement is not None and (
+                    reservation_id != "answer" or node is not None or prompt != request):
+                raise JobFailure("LOCAL_GRAPH_PROMPT_CHANGED")
             measurement=await runtime.measure_prompt(prompt)
+            if exact_prompt_measurement is not None and measurement != exact_prompt_measurement:
+                raise JobFailure("LOCAL_GRAPH_PROMPT_CHANGED")
             if measurement.input_tokens+limit>context:
                 raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
             if reserve_prompt is not None:
@@ -716,7 +746,9 @@ async def execute_local_plan(
         await reauthorize()
         return result
 
-    policy = policy or AgentPolicy(roles=list(SPECIALTIES), support_tokens=768, parallelism=2)
+    policy = (AgentPolicy(roles=[], support_tokens=0, parallelism=1)
+              if exact_prompt_measurement is not None else
+              policy or AgentPolicy(roles=list(SPECIALTIES), support_tokens=768, parallelism=2))
     # Allocate before each wave. Even a lost reply consumes its entire slot.
     # Reserve the answer separately so delegation cannot exhaust synthesis.
     planner_limit = min(256, policy.support_tokens // 2, getattr(route,"max_output",512))
@@ -992,6 +1024,10 @@ async def execute_local_plan(
 
     await run_graph(plan)
     final = checkpoint.outputs["answer"]
+    if exact_prompt_measurement is not None and (
+            final.prompt_tokens != exact_prompt_measurement.input_tokens
+            or final.completion_tokens > exact_prompt_measurement.output_reserved):
+        raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
     steps = []
     pending = list(plan.tasks)
     observed = set(checkpoint.missed)

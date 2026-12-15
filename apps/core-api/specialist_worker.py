@@ -6,14 +6,14 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, model_validator
 
-from durable_worker import WorkerRPC, WorkerUnavailable
+from durable_worker import JobFailure, WorkerRPC, WorkerUnavailable
 from agent_sdk import execute_bound_step
 from local_agent import Strict, TaskId, SUPPORT_OUTPUT_BYTES
 from local_inference import ContextProfile, PromptMeasurement, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable
 from local_run_contracts import enabled
-from local_registry import LegacyRoute, ModelRoute, specialist_identity
+from local_registry import ModelRoute, specialist_identity
 
 
 class SpecialistRPC(WorkerRPC):
@@ -31,6 +31,17 @@ class Assignment(Reservation):
     request: LocalChatRequest
     model_route: ModelRoute | None = None
     context_profile: ContextProfile | None = None
+    prompt_measurement: PromptMeasurement
+
+    @model_validator(mode="after")
+    def measured_request(self):
+        if (self.model_route is None or self.model_route.mode != "registered"
+                or self.context_profile is None
+                or self.prompt_measurement.route != self.model_route
+                or self.prompt_measurement.profile != self.context_profile
+                or self.prompt_measurement.output_reserved != self.request.max_output_tokens):
+            raise ValueError("Specialist assignment and exact prompt envelope differ")
+        return self
 
 
 class Observation(Strict):
@@ -91,30 +102,33 @@ async def serve():
                 binding = {"p_worker":worker, "p_id":str(ticket.id), "p_node":ticket.node,
                            "p_claim":str(ticket.claim), "p_fence":ticket.fence}
                 job = Assignment.model_validate_json(await rpc("local_specialist", {**binding,"p_op":"start"}))
-                if ticket.model_dump()!=job.model_dump(exclude={"request","model_route","context_profile"}):
+                if ticket.model_dump()!=job.model_dump(exclude={"request","model_route","context_profile","prompt_measurement"}):
                     raise WorkerUnavailable("Unexpected specialist identity")
                 try:
                     if job.request.max_output_tokens > 256 or len(job.request.messages) != 2:
                         raise LocalUnavailable("INVALID_ASSIGNMENT")
-                    async def reauthorize():
-                        reply=json.loads(await rpc("local_specialist",{**binding,"p_op":"authorize"}))
-                        if reply!={"authorized":True}:
-                            raise LocalUnavailable("SPECIALIST_LEASE_LOST")
-                    if job.model_route is None or job.model_route.mode!="registered" or job.context_profile is None:
-                        raise LocalUnavailable("LOCAL_CONTEXT_UNAVAILABLE")
                     route,profile=await runtime.planning_context(job.request)
                     if route!=job.model_route or profile!=job.context_profile:
                         raise LocalUnavailable("SPECIALIST_ROUTE_CHANGED")
                     measurement=await runtime.measure_prompt(job.request,route,profile)
                     if measurement!=job.prompt_measurement:
                         raise LocalUnavailable("SPECIALIST_PROMPT_DIGEST_MISMATCH")
-                    async def authorize(stage):
+                    async def authorize(stage: Literal["preflight", "dispatch", "recheck"]):
                         reply=json.loads(await rpc("local_specialist",{**binding,"p_op":"authorize",
                             "p_data":{"stage":stage,"prompt_measurement":measurement.model_dump(mode="json")}}))
                         if reply!={"authorized":True,"stage":stage,"prompt_digest":measurement.prompt_digest}:
                             raise LocalUnavailable("SPECIALIST_RESERVATION_CHANGED")
+
+                    async def reauthorize():
+                        # Waiting for listener capacity and remeasuring the exact
+                        # payload may recheck the lease repeatedly. This stage
+                        # cannot create, consume, renew or settle a reservation.
+                        await authorize("recheck")
+
                     await authorize("preflight")
                     await reauthorize()
+                    # Consume dispatch once. A failed or uncertain callback
+                    # never repeats this transition or retries the inference.
                     await authorize("dispatch")
                     response = await execute_bound_step(lambda: runtime.execute(job.request,
                         expected_route=route,expected_profile=profile,
@@ -123,11 +137,15 @@ async def serve():
                             or response.completion_tokens > job.request.max_output_tokens
                             or response.prompt_tokens!=measurement.input_tokens):
                         raise LocalUnavailable("INVALID_SPECIALIST_RESPONSE")
-                except LocalUnavailable:
-                    await rpc("local_specialist", {**binding, "p_op":"fail"})
+                except (LocalUnavailable, JobFailure):
+                    failed=json.loads(await rpc("local_specialist", {**binding, "p_op":"fail"}))
+                    if failed not in ({"recorded":True}, {"recorded":True,"state":"pending"}):
+                        raise WorkerUnavailable("Specialist failure outcome unknown")
                     continue
-                await rpc("local_specialist", {**binding, "p_op":"complete",
-                                               "p_data":response.model_dump(mode="json")})
+                completed=json.loads(await rpc("local_specialist", {**binding, "p_op":"complete",
+                                               "p_data":response.model_dump(mode="json")}))
+                if completed!={"recorded":True}:
+                    raise WorkerUnavailable("Specialist completion outcome unknown")
             except (WorkerUnavailable, ValidationError, ValueError, OSError, KeyError):
                 # The worker must never replay an ambiguous claim or completion.
                 await asyncio.sleep(2)

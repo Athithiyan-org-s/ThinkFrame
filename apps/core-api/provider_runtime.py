@@ -16,7 +16,7 @@ import httpx
 from pydantic import SecretStr
 
 from execution_policy import QuotaCoordinator, ScopedQuotaCoordinator, TrustedQuotaRPC, evaluate_eligibility
-from provider_contracts import CredentialReference, ExecutionRequest, Finish, ProviderStreamError, StreamEvent, TextDelta, TokenUsage
+from provider_contracts import CredentialReference, ExecutionRequest, Finish, Message, ProviderStreamError, StreamEvent, TextDelta, TokenUsage
 from provider_health import AccountHealth, HealthScope, plan_with_account_health
 from provider_routing import RouteCandidate
 from provider_stream import StreamLimits, decode_text_stream
@@ -55,6 +55,46 @@ class PreparedText:
     url: str
     headers: dict[str, str] = field(repr=False)
     body: dict = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class GeminiTextPayload:
+    """The complete nonsecret wire request shared by review and dispatch."""
+    url: str
+    body: dict = field(repr=False)
+    payload_digest: str
+
+
+def prepare_gemini_payload(model: str, messages: tuple[Message, ...] | list[Message],
+                          maximum: int) -> GeminiTextPayload:
+    """Serialize supported text content without reading credentials or sending it."""
+    if (not isinstance(model, str) or len(model) > 200 or re.fullmatch(r"models/[a-zA-Z0-9._-]+", model) is None
+            or type(maximum) is not int or not 1 <= maximum <= 8192
+            or not isinstance(messages, (list, tuple)) or not 1 <= len(messages) <= 32
+            or any(not isinstance(item, Message) for item in messages)
+            or sum(len(item.content.encode("utf-8")) for item in messages) > 64 * 1024):
+        raise RuntimeErrorCode("INVALID_REQUEST")
+    contents = []
+    system = []
+    for item in messages:
+        if item.role == "system":
+            if contents:
+                raise RuntimeErrorCode("INVALID_REQUEST")
+            system.append({"text": item.content})
+        else:
+            contents.append({"role": "model" if item.role == "assistant" else "user",
+                             "parts": [{"text": item.content}]})
+    if not contents or contents[0]["role"] != "user":
+        raise RuntimeErrorCode("INVALID_REQUEST")
+    body = {"contents": contents,
+            "generationConfig": {"maxOutputTokens": maximum, "candidateCount": 1}}
+    if system:
+        body["systemInstruction"] = {"parts": system}
+    digest = sha256(json.dumps(body, sort_keys=True, separators=(",", ":"),
+                              ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()
+    return GeminiTextPayload(
+        "https://generativelanguage.googleapis.com/v1beta/" + model + ":streamGenerateContent?alt=sse",
+        body, digest)
 
 
 def prepare_text(request: ExecutionRequest, key: SecretStr) -> PreparedText:
@@ -98,24 +138,9 @@ def prepare_text(request: ExecutionRequest, key: SecretStr) -> PreparedText:
             "store": False,
         })
     if provider == "gemini":
-        if re.fullmatch(r"models/[a-zA-Z0-9._-]+", model) is None:
-            raise RuntimeErrorCode("INVALID_REQUEST")
+        payload = prepare_gemini_payload(model, request.messages, request.max_output_tokens)
         headers["x-goog-api-key"] = value
-        contents = []
-        system = []
-        for item in request.messages:
-            if item.role == "system":
-                if contents:
-                    raise RuntimeErrorCode("INVALID_REQUEST")
-                system.append({"text": item.content})
-            else:
-                contents.append({"role": "model" if item.role == "assistant" else "user", "parts": [{"text": item.content}]})
-        if not contents or contents[0]["role"] != "user":
-            raise RuntimeErrorCode("INVALID_REQUEST")
-        body = {"contents": contents, "generationConfig": {"maxOutputTokens": request.max_output_tokens, "candidateCount": 1}}
-        if system:
-            body["systemInstruction"] = {"parts": system}
-        return PreparedText("https://generativelanguage.googleapis.com/v1beta/" + model + ":streamGenerateContent?alt=sse", headers, body)
+        return PreparedText(payload.url, headers, payload.body)
     raise RuntimeErrorCode("LIVE_EXECUTION_DISABLED")
 
 

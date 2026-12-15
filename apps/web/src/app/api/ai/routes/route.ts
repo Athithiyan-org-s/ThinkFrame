@@ -18,8 +18,9 @@ export async function POST(request: Request) {
   )
     return fail(400);
   try {
-    const body = await boundedText(request, 16384);
+    const body = await boundedText(request, 65536);
     const cmd = JSON.parse(body);
+    if (cmd.operation !== 'propose_revision' && new TextEncoder().encode(body).length > 16384) return fail(413);
     const local = localMode()?.durable;
     const hosted = geminiChatAvailable();
     if (!local && !hosted) return fail(404);
@@ -49,7 +50,9 @@ export async function POST(request: Request) {
           Authorization: 'Bearer ' + session.access_token,
           'Content-Type': 'application/json',
         },
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(
+          cmd.graph_node && ['preview', 'submit'].includes(cmd.operation) ? 50000 : 15000,
+        )]),
       },
     );
     if (response.status !== 200) {
@@ -60,7 +63,8 @@ export async function POST(request: Request) {
           : 503,
       );
     }
-    const data = JSON.parse(await boundedText(response, 262144));
+    const adaptation = ['graph_adaptation', 'propose_revision', 'accept_revision'].includes(cmd.operation);
+    const data = JSON.parse(await boundedText(response, adaptation ? 2 * 1024 * 1024 : 262144));
     if (
       data.workspace_id !== cmd.workspace_id ||
       data.id !== cmd.id ||

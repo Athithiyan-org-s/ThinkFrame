@@ -21,6 +21,62 @@ SOCKET=Path("/run/thinkframe/neural/generator.sock")
 LIMIT=524288
 
 
+def execution_contract(route,prompt):
+    """Independent wire-contract check for the operations implemented here.
+
+    This describes fixed local generation parameters, not an execution grant.
+    The broker owns authorization; this disconnected process rejects any
+    reviewed contract that differs from its actual processor implementation.
+    """
+    family=route["family"]
+    captions={"speech-caption-srt","speech-caption-vtt"}
+    sources={"blip-vqa","video-understanding","stable-edit","image-filter","audio-filter",
+             "video-frame","video-clip",*captions}
+    presets={"image-filter","audio-filter","video-frame","video-clip",*captions}
+    mime={"image-filter":"image/png","audio-filter":"audio/wav","video-clip":"video/mp4",
+          "video-frame":"image/png","stable-edit":"image/png","blip-vqa":"text/plain",
+          "video-understanding":"text/plain","stable-diffusion":"image/png","vits":"audio/wav",
+          "musicgen":"audio/wav","text-to-video":"video/mp4",
+          "speech-caption-srt":"application/x-subrip","speech-caption-vtt":"text/vtt"}
+    parameters={
+        "stable-diffusion":{"width":320,"height":320,"steps":20,"safety_checker":True},
+        "stable-edit":{"width":320,"height":320,"steps":20,"strength":0.55,"safety_checker":True},
+        "text-to-video":{"width":192,"height":192,"steps":16,"frames":8,"fps":4},
+        "vits":{"input_tokens":160,"duration_ms":8000,"samples":260000,
+                "minimum_sample_rate":8000,"maximum_sample_rate":48000,"channels":1,"pcm_bits":16},
+        "musicgen":{"input_tokens":160,"duration_ms":8000,"samples":260000,
+                    "minimum_sample_rate":8000,"maximum_sample_rate":48000,"channels":1,
+                    "pcm_bits":16,"new_tokens":100,"sample":True},
+        "blip-vqa":{"input_tokens":128,"new_tokens":40,"sample":False,"source_pixels":4194304,
+                    "frames":6,"frame_width":384,"frame_height":384,"video_ms":6000},
+        "video-understanding":{"input_tokens":128,"new_tokens":40,"sample":False,
+                               "source_pixels":4194304,"frames":6,"frame_width":384,
+                               "frame_height":384,"video_ms":6000,"audio_ms":20000,
+                               "speech_words":512,"speech_cues":128},
+        "image-filter":{"width":384,"height":384,"source_pixels":4194304},
+        "audio-filter":{"sample_rate":16000,"channels":1,"pcm_bits":16,"duration_ms":10000},
+        "video-frame":{"width":192,"height":192,"fps":8,"duration_ms":1000},
+        "video-clip":{"width":192,"height":192,"fps":8,"duration_ms":6000},
+        **{item:{"audio_ms":20000,"words":512,"cues":128,"timing":"ctc-word-offsets"} for item in captions},
+    }[family]
+    if family in ("video-frame","video-clip"):
+        start,duration={"frame-0s":(0,1000),"frame-1s":(1000,1000),"frame-3s":(3000,1000),
+                        "clip-0-3s":(0,3000),"clip-3-6s":(3000,3000),"clip-0-6s":(0,6000)}[prompt]
+        parameters={**parameters,"start_ms":start,"duration_ms":duration,
+                    "output_frames":1 if family=="video-frame" else duration*8//1000}
+    elif family=="audio-filter" and prompt=="clip-0-3s":
+        parameters={**parameters,"duration_ms":3000}
+    return {
+        "schema":"thinkframe.neural-execution.v1","family":family,
+        "operation":prompt if family in presets else family,
+        "memory_mib":route["memory_mib"],"source_bytes":4194304 if family in sources else 0,
+        "caption_bytes":65536 if family=="video-understanding" else 0,
+        "output_bytes":16384 if family in captions else
+                       8192 if family in ("blip-vqa","video-understanding") else LIMIT,
+        "output_mime":mime[family],"wall_seconds":230,"cpu_seconds":440,"parameters":parameters,
+    }
+
+
 def approved_pipeline(root,manifest_path,expected,family):
     manifest=read_manifest(manifest_path,expected)
     if set(manifest)!={"model_id","revision","license","license_review","artifacts"} or not all(
@@ -371,7 +427,7 @@ def compute():
     resource.setrlimit(resource.RLIMIT_FSIZE,(LIMIT,LIMIT))
     resource.setrlimit(resource.RLIMIT_CPU,(420,440))
     payload=json.loads(sys.stdin.buffer.read(5700001),object_pairs_hook=object_pairs)
-    if not isinstance(payload,dict) or not {"route","seed","prompt"}<=set(payload) or set(payload)-{"route","seed","prompt","vision","captions"}:
+    if not isinstance(payload,dict) or not {"route","seed","prompt"}<=set(payload) or set(payload)-{"route","seed","prompt","vision","captions","execution_contract"}:
         raise ValueError()
     route,seed,prompt=payload["route"],payload["seed"],payload["prompt"]
     if "captions" in payload and route["family"]!="video-understanding":
@@ -382,6 +438,10 @@ def compute():
             or type(seed) is not int or not 0<=seed<=2147483647 or not bounded_text(prompt,512)
             or len(prompt.encode())>512):
         raise ValueError()
+    contract=execution_contract(route,prompt)
+    if "execution_contract" in payload and json.dumps(payload["execution_contract"],sort_keys=True,
+            separators=(",",":"),allow_nan=False)!=json.dumps(contract,sort_keys=True,separators=(",",":"),allow_nan=False):
+        raise ValueError("Reviewed media execution contract changed")
     identity=route["device"]
     if identity!=os.getenv("THINKFRAME_GPU_UUID","cpu"):
         raise ValueError()
@@ -405,7 +465,7 @@ def compute():
         if not media_codec.mounted(route) or seed!=0:
             raise ValueError()
         data=media_codec.transform(family,prompt,payload["vision"],write_video)
-        if not 44<=len(data)<=LIMIT:
+        if not 44<=len(data)<=contract["output_bytes"]:
             raise ValueError()
         sys.stdout.buffer.write(data)
         return
@@ -440,7 +500,7 @@ def compute():
             data=synthesize(torch,root,family,device,prompt)
         else:
             data=render(torch,root,family,device,prompt,seed,payload.get("vision"))
-    if not 44<=len(data)<=LIMIT:
+    if not 44<=len(data)<=contract["output_bytes"]:
         raise ValueError()
     sys.stdout.buffer.write(data)
 

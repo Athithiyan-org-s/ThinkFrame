@@ -194,7 +194,12 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
 
     if payload.to_string().len()>65536{return Err("Request too large".into());}
     payload.as_object_mut().ok_or(UNAVAILABLE)?.insert("workspace_id".into(),json!(w));
-    let result=read(service.http.post(format!("{}{}",service.api,path)).bearer_auth(token).json(&payload),2097152).await?;
+    let graph_review=matches!(resource.as_str(),"localRoutes"|"routes")
+        && payload["graph_node"].as_str().is_some()
+        && matches!(payload["operation"].as_str(),Some("preview"|"submit"));
+    let mut request=service.http.post(format!("{}{}",service.api,path)).bearer_auth(token).json(&payload);
+    if graph_review {request=request.timeout(Duration::from_secs(50));}
+    let result=read(request,2097152).await?;
     let scoped=|v:&Value|v.get("workspace_id").is_none_or(|id|id==&w)
         && v.get("actor_id").is_none_or(|id|id==&actor);
     if !scoped(&result) || result.as_array().is_some_and(|items|!items.iter().all(scoped)){

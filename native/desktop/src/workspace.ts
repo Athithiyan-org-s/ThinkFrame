@@ -137,6 +137,28 @@ function routes(){
     wrapper.append(control);parent.append(wrapper);return control;
   }
 
+  function graphGrant(request:Row,decision:string,kind:string,provider:string,result:Row){
+    const graph=result.graph;
+    if(!current()||result.id!==request.id||result.actor_id!==reviewedActor||result.workspace_id!==reviewedWorkspace||
+        result.decision!==decision||result.operation_kind!==kind||result.provider!==provider||
+        ["graph_root","graph_node","graph_digest"].some(key=>result[key]!==request[key])||
+        !["authorized","revoked","expired"].includes(result.authorization_state)||
+        !/^[a-f0-9]{64}$/.test(result.grant_digest??"")||typeof result.expires_at!=="string"||
+        !graph||graph.id!==request.graph_root||graph.workspace_id!==reviewedWorkspace||graph.actor_id!==reviewedActor||
+        graph.state!=="bound"||!/^[a-f0-9]{64}$/.test(graph.graph_digest??"")||!Array.isArray(graph.nodes)||
+        graph.nodes.length<2||graph.nodes.length>15||new Set(graph.nodes.map((node:Row)=>node.id)).size!==graph.nodes.length||
+        (graph.graph_digest===request.graph_digest&&!graph.nodes.some((node:Row)=>node.id===request.graph_node)))throw Error();
+    renderGraph(request.graph_root,graph);
+    const receipt=card("Confirmed "+kind+" authorization");output.prepend(receipt);
+    text(receipt,"Authorization: "+graphLabel(result.authorization_state)+" · Provider: "+provider+" · Expires: "+result.expires_at);
+    text(receipt,"Request: "+request.id+" · Objective: "+request.graph_root+" · Node: "+request.graph_node);
+    details(receipt,"Exact authorization receipt",{request:request.id,graph:request.graph_digest,review:decision,grant:result.grant_digest});
+    text(receipt,"This authorization permits only the reviewed operation. Current admission, job identity and execution state appear in the refreshed graph.");
+    if(graph.graph_digest!==request.graph_digest)
+      text(receipt,"The graph revision changed after this review. This receipt belongs to the reviewed revision; the current graph shows its own authorization state.");
+    status.textContent="Exact authorization confirmed: "+graphLabel(result.authorization_state)+". Current graph activity is refreshed.";
+  }
+
   async function preview(history:boolean,graph?:{root:string;node:string;digest:string},requestId?:string,
                         media?:{route:Row;source?:string;caption?:string}){
     const endpoint=graph?"routes":source.value.trim()&&choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
@@ -148,7 +170,7 @@ function routes(){
       ...(media?{media_route:media.route,media_source_token:media.source,media_caption_source_token:media.caption}:{})};
     const report=await routeRequest(endpoint,{...request,operation:history?"history":"preview"});
     if(report.id!==request.id)throw Error();
-    if(report.operation_kind&&(!graph||report.graph_root!==graph.root||report.graph_node!==graph.node||
+    if((graph||report.operation_kind)&&(!graph||report.graph_root!==graph.root||report.graph_node!==graph.node||
         report.graph_digest!==graph.digest||report.node?.id!==graph.node))throw Error();
     output.replaceChildren();
     if(report.strategy)text(output,report.strategy+" · "+(report.reason??report.signal??""));
@@ -199,12 +221,12 @@ function routes(){
           text(panel,"Exact selection · "+media.route.model+" · "+media.route.revision);
           text(panel,"Source · "+(sources.find(x=>x.token===media.source)?.title??"No source (generation)"));
           text(panel,"Caption sidecar · "+(captions.find(x=>x.token===media.caption)?.title??"None"));
-          button(panel,"Approve and queue this exact media operation",async()=>{
-            if(!window.confirm("Approve this exact registered media model, source versions, parameters and graph dependencies?"))return;
+          details(panel,"Exact model, artifact, device, source versions, parameters and resource contract",report.selection);
+          details(panel,"Reviewed graph identity",{root:request.graph_root,node:request.graph_node,digest:request.graph_digest,request:request.id});
+          button(panel,"Authorize this exact media operation",async()=>{
+            if(!window.confirm("Authorize only this exact registered model, artifact, device, private source versions, parameters, output constraints and resource ceiling until the displayed expiry? The controller may admit it when dependencies and resources are ready."))return;
             const result=await routeRequest("routes",{...request,operation:"submit",decision:report.decision,consent:true});
-            if(result.id!==request.id||result.graph_root!==request.graph_root||
-                result.graph_node!==request.graph_node||result.decision!==report.decision)throw Error();
-            show(result);
+            graphGrant(request,report.decision,"media","local_media",result);
           });
           button(panel,"Change media selection",async()=>preview(false,graph,request.id));
         }else{
@@ -235,12 +257,34 @@ function routes(){
       }
       details(node,"Deployment and limits",r);
       if(!r.decision)continue;
+      if(graph){
+        const review=r.model_review;
+        if(!review||review.workspace_id!==reviewedWorkspace||review.actor_id!==reviewedActor||
+            review.root_id!==graph.root||review.node!==graph.node||review.graph_digest!==graph.digest||review.request_id!==request.id||
+            review.selection?.action!==r.provider||review.selection?.prompt!==r.prompt)throw Error();
+      }
       text(node,r.destination);text(node,r.prompt,"pre");
-      button(node,r.provider==="gemini"?"Authorize this exact Gemini request":"Run locally",async()=>{
-        const result=await routeRequest(endpoint,{...request,operation:"submit",decision:r.decision,consent:true});
+      const inference=document.createElement("input");inference.type="checkbox";
+      const transfer=r.provider==="gemini"?document.createElement("input"):undefined;
+      if(transfer){
+        transfer.type="checkbox";
+        const label=text(node,"","label");label.append(transfer,document.createTextNode("Authorize transfer of this complete displayed payload and evidence to this Gemini destination, including token counting"));
+      }
+      const label=text(node,"","label");label.append(inference,document.createTextNode("Authorize inference for this exact prompt, model, generation configuration and resource ceiling"));
+      const approve=document.createElement("button");approve.type="button";approve.disabled=true;
+      approve.textContent=graph?"Authorize this exact model operation":"Submit this exact inference request";
+      const refreshConsent=()=>{approve.disabled=!inference.checked||!!transfer&&!transfer.checked};
+      inference.onchange=refreshConsent;if(transfer)transfer.onchange=refreshConsent;
+      approve.onclick=()=>void action(async()=>{
+        if(!current()||!node.isConnected||!inference.checked||transfer&&!transfer.checked)throw Error();
+        inference.checked=false;if(transfer)transfer.checked=false;refreshConsent();
+        const result=await routeRequest(endpoint,{...request,operation:"submit",decision:r.decision,consent:true,
+          ...(graph&&r.provider==="gemini"?{context_transfer_consent:true}:{})});
         if(result.id!==request.id||result.decision!==r.decision)throw Error();
-        show(result);
+        if(graph)graphGrant(request,r.decision,"model",r.provider,result);
+        else {if(result.authorization_state!==undefined)throw Error();show(result)}
       });
+      node.append(approve);
     }
     details(output,"Capabilities",report.capabilities);
     for(const h of report.history??[]){
@@ -265,6 +309,227 @@ function routes(){
     const report=await routeRequest("routes",{id:root,operation:digest?"bind_graph":"graph",graph_digest:digest,consent:!!digest});
     if(report.id!==root||(digest&&report.graph_digest!==digest))throw Error();
     renderGraph(root,report);
+  }
+
+  function validateProposal(value:Row,root:string){
+    if(!value||value.workspace_id!==reviewedWorkspace||value.actor_id!==reviewedActor||value.root_id!==root||
+        typeof value.id!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value.id)||
+        !Number.isInteger(value.previous_revision)||value.previous_revision<1||value.previous_revision>7||value.revision!==value.previous_revision+1||
+        ["digest","previous_graph_digest","new_graph_digest","observation_digest"].some(key=>typeof value[key]!=="string"||!/^[a-f0-9]{64}$/.test(value[key]))||
+        !["review_required","accepted","expired","erased","superseded","observation_changed"].includes(value.status)||
+        value.authorization_state?.plan_only!==true||(value.status==="review_required"&&(!value.plan||!Array.isArray(value.plan.tasks))))throw Error();
+  }
+  function validateAdaptation(value:Row,root:string){
+    if(value.id!==root||value.workspace_id!==reviewedWorkspace||value.actor_id!==reviewedActor||value.operation!=="graph_adaptation"||
+        !Number.isInteger(value.graph_revision)||value.graph_revision<1||value.graph_revision>8||!/^[a-f0-9]{64}$/.test(value.graph_digest??"")||
+        !Array.isArray(value.proposals)||value.proposals.length>16||!Array.isArray(value.history)||value.history.length>8||
+        new Set(value.proposals.map((item:Row)=>item.id)).size!==value.proposals.length)throw Error();
+    for(const proposal of value.proposals)validateProposal(proposal,root);
+    if(value.state==="bound"&&(!value.observation||!value.plan||!Array.isArray(value.plan.tasks)||value.plan.tasks.length<2||value.plan.tasks.length>15||
+        value.observation.graph_digest!==value.graph_digest||value.observation.graph_revision!==value.graph_revision||
+        !/^[a-f0-9]{64}$/.test(value.observation.digest??"")||!Array.isArray(value.observation.nodes)||value.observation.nodes.length!==value.plan.tasks.length||
+        !Array.isArray(value.observation.activation_blockers)||!value.observation.activation_blockers.every((item:unknown)=>typeof item==="string")))throw Error();
+  }
+  async function openAdaptation(root:string){
+    const view=await routeRequest("routes",{operation:"graph_adaptation",id:root});validateAdaptation(view,root);
+    output.replaceChildren();text(output,"Adaptive plans, alternatives and immutable history","h2");
+    text(output,"Alternative proposals change plan structure. Acceptance grants no inference, private-context transfer, media processing or external-action permission. New operations retain their independent exact review.");
+    text(output,"State: "+view.state+" · Graph revision: "+view.graph_revision+" · Objective: "+root);
+    details(output,"Current graph and observation identity",{graph:view.graph_digest,observation:view.observation?.digest??"Unavailable"});
+    button(output,"Read current adaptation state",()=>openAdaptation(root));
+    button(output,"Return to current graph",()=>openGraph(root));
+    if(view.observation){
+      text(output,"Current activation blockers","h3");
+      for(const blocker of view.observation.activation_blockers)text(output,blocker.replaceAll("_"," "));
+      if(!view.observation.activation_blockers.length)text(output,"No activation blocker was reported in this snapshot. Acceptance rechecks current state.");
+      details(output,"Observed dependencies, attempts, capabilities, budgets and released evidence",view.observation);
+    }
+    if(view.state==="bound"&&view.graph_revision<8){
+      const target=menu(output,"Alternative target",[{value:"",label:"Evaluate complete current graph"},
+        ...view.plan.tasks.map((node:Row)=>({value:node.id,label:node.id+" · "+node.action}))]);
+      button(output,"Propose a safe alternative",async()=>{
+        if(!current()||!target.isConnected)throw Error();
+        const result=await routeRequest("routes",{operation:"propose_revision",id:root,graph_root:root,graph_digest:view.graph_digest,
+          ...(target.value?{graph_node:target.value}:{})});
+        if(result.id!==root||result.operation!=="propose_revision"||result.graph_digest!==view.graph_digest||result.graph_revision!==view.graph_revision||
+            !["review_required","no_safe_alternative"].includes(result.state))throw Error();
+        if(result.state==="review_required"){
+          validateProposal(result.proposal,root);
+          if(result.proposal.previous_revision!==view.graph_revision||result.proposal.previous_graph_digest!==view.graph_digest)throw Error();
+        }else if(result.proposal!==null)throw Error();
+        try{await openAdaptation(root)}catch{
+          if(!current())throw Error();
+          output.replaceChildren();text(output,"Proposal response was confirmed, but current history could not be refreshed. Read it before another change.");
+          details(output,"Confirmed proposal response",result);button(output,"Read current adaptation state",()=>openAdaptation(root));
+        }
+        status.textContent=result.state==="no_safe_alternative"?"No safe alternative was found under current evidence, capabilities and resources.":"Immutable alternative proposal recorded. Review its full changes before accepting the plan.";
+      });
+    }
+    text(output,"Retained proposals","h3");if(!view.proposals.length)text(output,"No retained alternative proposals.");
+    for(const proposal of view.proposals){
+      const panel=card("Revision "+proposal.revision+" · "+proposal.reason.replaceAll("_"," ")+" · "+proposal.status.replaceAll("_"," "));
+      text(panel,"Proposal: "+proposal.id+" · Created: "+proposal.created_at+" · Expires: "+proposal.expires_at);
+      details(panel,"Exact revision identity",{previous_graph:proposal.previous_graph_digest,proposed_graph:proposal.new_graph_digest,proposal_digest:proposal.digest});
+      const changes=Object.fromEntries(["proposing_agent","changed_nodes","added_nodes","removed_nodes","dependencies","capability_requirements","replacement_attempts","alternatives","released_evidence","authorization_state","partial_result"].map(key=>[key,proposal[key]]));
+      text(panel,JSON.stringify(changes,null,2),"pre");
+      if(proposal.plan)details(panel,"Complete proposed plan",proposal.plan);
+      else text(panel,"The private plan payload was erased. Its immutable identity remains in history.");
+      const eligible=proposal.status==="review_required"&&proposal.previous_revision===view.graph_revision&&proposal.previous_graph_digest===view.graph_digest&&
+        proposal.observation_digest===view.observation?.digest&&view.observation?.activation_blockers.length===0;
+      if(!eligible)continue;
+      const consent=document.createElement("input");consent.type="checkbox";
+      const label=text(panel,"","label");label.append(consent,document.createTextNode("Accept this exact plan revision, proposed graph digest and immutable attempt replacements. Execution permissions remain separate"));
+      const confirm=document.createElement("button");confirm.type="button";confirm.disabled=true;confirm.textContent="Confirm this exact plan revision";panel.append(confirm);
+      consent.onchange=()=>{confirm.disabled=!consent.checked};
+      confirm.onclick=()=>void action(async()=>{
+        if(!current()||!panel.isConnected||!consent.checked)throw Error();
+        consent.checked=false;consent.disabled=true;confirm.disabled=true;
+        try{
+          const result=await routeRequest("routes",{operation:"accept_revision",id:root,graph_root:root,graph_digest:proposal.previous_graph_digest,
+            proposal_id:proposal.id,proposal_digest:proposal.digest,consent:true});
+          const graph=result.graph;
+          if(result.id!==root||result.operation!=="accept_revision"||result.state!=="accepted"||result.execution_authorized!==false||
+              result.proposal_id!==proposal.id||result.proposal_digest!==proposal.digest||result.previous_revision!==proposal.previous_revision||
+              result.previous_graph_digest!==proposal.previous_graph_digest||result.graph_revision!==proposal.revision||result.graph_digest!==proposal.new_graph_digest||
+              !graph||graph.id!==root||graph.actor_id!==reviewedActor||graph.workspace_id!==reviewedWorkspace||graph.state!=="bound"||
+              !/^[a-f0-9]{64}$/.test(graph.graph_digest??"")||!Array.isArray(graph.nodes)||graph.nodes.length<2||graph.nodes.length>15||
+              new Set(graph.nodes.map((node:Row)=>node.id)).size!==graph.nodes.length)throw Error();
+          renderGraph(root,graph);
+          const receipt=card("Confirmed immutable plan revision");output.prepend(receipt);
+          text(receipt,"Plan revision "+result.graph_revision+" confirmed from proposal "+proposal.id+". Execution permissions remain separate; current graph state is refreshed.");
+          details(receipt,"Accepted revision identity",{previous_graph:result.previous_graph_digest,accepted_graph:result.graph_digest,
+            proposal_id:result.proposal_id,proposal_digest:result.proposal_digest,execution_authorized:false});
+          status.textContent="Plan revision confirmed. Current graph state is refreshed.";
+        }catch{
+          if(!current())throw Error();
+          output.replaceChildren();text(output,"Plan acceptance is unconfirmed or the graph changed. Read current revision history before another change; no retry was sent.");
+          button(output,"Read current adaptation state",()=>openAdaptation(root));button(output,"Return to current graph",()=>openGraph(root));
+          status.textContent="Plan acceptance unconfirmed. Read current revision history.";
+        }
+      });
+    }
+    details(output,"Immutable accepted revision history",view.history);
+  }
+
+  const budgetFields=[
+    {key:"local_input_tokens",resource:"local_input",label:"Local input",unit:"tokens",scale:1,min:1,max:65536},
+    {key:"local_output_tokens",resource:"local_output",label:"Local output",unit:"tokens",scale:1,min:1,max:5120},
+    {key:"gemini_total_tokens",resource:"gemini_total",label:"Gemini total",unit:"tokens",scale:1,min:2,max:4001280},
+    {key:"media_requests",resource:"media_requests",label:"Media requests",unit:"operations",scale:1,min:1,max:14},
+    {key:"media_wall_seconds",resource:"media_generation_wall",label:"Media processing wall time",unit:"seconds",scale:1000,min:1,max:3220},
+    {key:"media_cpu_seconds",resource:"media_cpu_budget",label:"Media CPU budget",unit:"seconds",scale:1000,min:1,max:6160},
+    {key:"media_storage_bytes",resource:"media_storage",label:"Media storage",unit:"bytes",scale:1,min:44,max:7340032},
+  ];
+  const resourceAmount=(value:number|null,unit:string)=>value===null?"Not reported":String(value)+" "+unit+
+    (unit==="milliseconds"?" ("+String(value/1000)+" seconds)":"");
+  const resourceLabel=(value:string)=>value.replaceAll("_"," ");
+  function resourceTable(parent:HTMLElement,headers:string[],rows:string[][]){
+    const table=document.createElement("table"),head=table.createTHead().insertRow(),body=table.createTBody();
+    for(const title of headers){const cell=document.createElement("th");cell.scope="col";cell.textContent=title;head.append(cell)}
+    for(const values of rows){const row=body.insertRow();for(const value of values){const cell=row.insertCell();cell.textContent=value;cell.style.overflowWrap="anywhere"}}
+    parent.append(table);
+  }
+  function validateResources(value:Row,root:string){
+    const units=["tokens","milliseconds","bytes","operations","slots","effects"];
+    const bases=["durable_job","database_clock","tokenizer_reservation","provider_usage","provider_lifecycle","compute_lease","worker_monotonic_clock","workflow_receipt","private_artifact","execution_ceiling"];
+    const integer=(number:unknown)=>typeof number==="number"&&Number.isSafeInteger(number)&&number>=0;
+    const amount=(number:unknown)=>number===null||integer(number);
+    if(value.root_id!==root||value.actor_id!==reviewedActor||value.workspace_id!==reviewedWorkspace||
+        !integer(value.budget_revision)||value.budget_revision>64||!/^[a-f0-9]{64}$/.test(value.budget_digest??"")||
+        (value.graph_digest!==null&&!/^[a-f0-9]{64}$/.test(value.graph_digest??""))||
+        value.history_scope!=="retained_records"||value.hardware_utilization!==null||value.hardware_utilization_status!=="not_reported"||
+        typeof value.media_history_uncertain!=="boolean"||
+        !Array.isArray(value.limits)||value.limits.length>24||!Array.isArray(value.totals)||value.totals.length>64||
+        !Array.isArray(value.records)||!integer(value.records_total)||value.records.length!==Math.min(512,value.records_total)||
+        value.records_truncated!==(value.records_total>value.records.length))throw Error();
+    if(new Set(value.limits.map((row:Row)=>row.resource+":"+row.unit)).size!==value.limits.length||
+        new Set(value.totals.map((row:Row)=>row.resource+":"+row.unit+":"+row.basis)).size!==value.totals.length||
+        new Set(value.records.map((row:Row)=>row.key)).size!==value.records.length||
+        !value.limits.every((row:Row)=>units.includes(row.unit)&&integer(row.ceiling)&&integer(row.reserved)&&integer(row.remaining)&&integer(row.overcommitted)&&
+          row.remaining===Math.max(0,row.ceiling-row.reserved)&&row.overcommitted===Math.max(0,row.reserved-row.ceiling))||
+        !value.totals.every((row:Row)=>units.includes(row.unit)&&bases.includes(row.basis)&&amount(row.reserved)&&amount(row.observed)&&
+          integer(row.records)&&row.records>0&&integer(row.unobserved_records)&&row.unobserved_records<=row.records&&
+          (row.observed===null)===(row.unobserved_records===row.records))||
+        value.records_total!==value.totals.reduce((sum:number,row:Row)=>sum+row.records,0)||
+        !value.records.every((row:Row)=>typeof row.key==="string"&&typeof row.node==="string"&&typeof row.job_id==="string"&&
+          units.includes(row.unit)&&bases.includes(row.basis)&&amount(row.reserved)&&amount(row.observed)&&amount(row.fence)&&
+          (row.attempt===null||integer(row.attempt)&&row.attempt<=5)&&
+          (row.receipt_digest===null||/^[a-f0-9]{64}$/.test(row.receipt_digest))))throw Error();
+  }
+  async function openResources(root:string,graphDigest?:string){
+    const view=await routeRequest("workflow",{operation:"root_resources",root_id:root,action:"read"});
+    validateResources(view,root);renderResources(root,graphDigest,view);
+  }
+  function renderResources(root:string,graphDigest:string|undefined,view:Row){
+    output.replaceChildren();text(output,"Objective resources and budget ceilings","h2");
+    text(output,"Reserved capacity, process-slot occupancy, observed durations and independently reported provider usage use separate units. Missing observations remain unavailable. Hardware utilization is not reported by this ledger.");
+    text(output,"Objective: "+root+" · Observed: "+view.observed_at+" · Budget revision: "+view.budget_revision);
+    if(view.media_history_uncertain)text(output,"Retained media history contains unresolved accounting. Some historical usage cannot yet be established; its resource holds remain in force.");
+    details(output,"Graph and budget identity",{graph:view.graph_digest,budget:view.budget_digest});
+    if(graphDigest&&view.graph_digest!==graphDigest)text(output,"The resource snapshot belongs to a different graph revision. Refresh graph activity before reviewing another operation.");
+    button(output,"Read current resources",()=>openResources(root,graphDigest));
+    button(output,"Return to current graph",()=>openGraph(root));
+    resourceTable(output,["Resource","Ceiling","Reserved","Remaining","Overcommitted"],view.limits.map((row:Row)=>[
+      resourceLabel(row.resource),resourceAmount(row.ceiling,row.unit),resourceAmount(row.reserved,row.unit),resourceAmount(row.remaining,row.unit),resourceAmount(row.overcommitted,row.unit)]));
+    const matching=(field:typeof budgetFields[number])=>view.limits.find((row:Row)=>row.resource===field.resource&&row.unit===(field.scale===1000?"milliseconds":field.unit));
+    if(view.budget_revision<64&&budgetFields.every(field=>{const row=matching(field);return row&&Number.isInteger(row.ceiling/field.scale)})){
+      const panel=card("Review a resource budget revision");
+      text(panel,"These ceilings govern this objective. Execution and context transfer retain their own exact authorizations. The backend rejects stale revisions, changed reservations and ceilings below outstanding holds.");
+      const inputs=new Map<string,HTMLInputElement>();
+      const preview=document.createElement("div");
+      const consent=document.createElement("input");consent.type="checkbox";
+      const submit=document.createElement("button");submit.type="button";submit.textContent="Confirm resource budget revision";submit.disabled=true;
+      const requested=()=>Object.fromEntries(budgetFields.map(field=>[field.key,Number(inputs.get(field.key)?.value)]));
+      const valid=()=>budgetFields.every(field=>{const input=inputs.get(field.key);const value=Number(input?.value);
+        return !!input?.value.trim()&&Number.isSafeInteger(value)&&value>=field.min&&value<=field.max});
+      const update=()=>{
+        consent.checked=false;submit.disabled=true;preview.replaceChildren();
+        if(valid())resourceTable(preview,["Resource","Current","Proposed"],budgetFields.map(field=>[
+          field.label,String(matching(field).ceiling/field.scale)+" "+field.unit,String(requested()[field.key])+" "+field.unit]));
+      };
+      for(const field of budgetFields){
+        const input=document.createElement("input");input.type="number";input.step="1";input.required=true;
+        input.min=String(field.min);input.max=String(field.max);input.value=String(matching(field).ceiling/field.scale);
+        text(panel,field.label+" ("+field.unit+")","label").append(input);inputs.set(field.key,input);input.oninput=update;
+      }
+      panel.append(preview);
+      const label=text(panel,"","label");label.append(consent,document.createTextNode("Apply these exact seven ceilings to this objective, using the displayed budget revision and reservation digest"));
+      consent.onchange=()=>{submit.disabled=!consent.checked||!valid()};update();panel.append(submit);
+      submit.onclick=()=>void action(async()=>{
+        if(!current()||!panel.isConnected||!consent.checked||!valid())throw Error();
+        const limits=requested();consent.checked=false;submit.disabled=true;
+        for(const input of inputs.values())input.disabled=true;
+        consent.disabled=true;
+        try{
+          const result=await routeRequest("workflow",{operation:"root_resources",root_id:root,action:"configure",
+            expected_revision:view.budget_revision,expected_digest:view.budget_digest,limits,consent:true});
+          validateResources(result,root);
+          if(result.budget_revision!==view.budget_revision+1||budgetFields.some(field=>
+            result.limits.find((row:Row)=>row.resource===field.resource&&row.unit===(field.scale===1000?"milliseconds":field.unit))?.ceiling!==limits[field.key]*field.scale))throw Error();
+          renderResources(root,graphDigest,result);
+          status.textContent="Resource budget revision confirmed. Reservations are refreshed; existing operation reviews may need renewal.";
+        }catch{
+          if(!current())throw Error();
+          output.replaceChildren();
+          text(output,"Budget change is unconfirmed or reservations changed. Read current resources before another change; no retry was sent.");
+          button(output,"Read current resource state",()=>openResources(root,graphDigest));
+          button(output,"Return to current graph",()=>openGraph(root));
+          status.textContent="Budget change unconfirmed. Read current resources before another change.";
+        }
+      });
+    }else if(view.budget_revision>=64)text(output,"The budget revision limit has been reached. Reporting remains available.");
+    text(output,"Usage by evidence source","h3");
+    text(output,"Totals cover retained records. Partial observations include only observed records and retain their missing-record count.");
+    resourceTable(output,["Resource","Evidence basis","Reserved","Observed","Unobserved records"],view.totals.map((row:Row)=>[
+      resourceLabel(row.resource),resourceLabel(row.basis),resourceAmount(row.reserved,row.unit),resourceAmount(row.observed,row.unit),String(row.unobserved_records)+" of "+row.records]));
+    if(!view.totals.length)text(output,"No retained resource records were reported.");
+    const records=document.createElement("details");output.append(records);
+    text(records,"Attribution records ("+view.records.length+" of "+view.records_total+")","summary");
+    if(view.records_truncated)text(records,"Details are bounded to 512 records. Totals include all retained records.");
+    text(records,"Evidence digests identify the measured prompt, registered compute route or independently verified provider cost receipt according to each record's basis.");
+    resourceTable(records,["Node / job","Resource / basis","Reserved","Observed","State / attempt / fence","Device","Evidence digest"],view.records.map((row:Row)=>[
+      row.node+" · "+row.job_id,resourceLabel(row.resource)+" · "+resourceLabel(row.basis),resourceAmount(row.reserved,row.unit),resourceAmount(row.observed,row.unit),
+      resourceLabel(row.state)+" · "+(row.attempt??"Not reported")+" · "+(row.fence??"Not reported"),row.device??"Not reported",row.receipt_digest??"Not reported"]));
   }
 
   async function confirmGraphAction(root:string,report:Row,node:Row,operation:string):Promise<boolean>{
@@ -322,7 +587,7 @@ function routes(){
     if(operation==="authorize_nodes"&&(!["tool","knowledge"].includes(node.action)||typeof node.tool!=="string"||
         typeof node.input!=="string"||node.job_id||node.auto_authorized===true||
         node.cancellation_requested===true||node.state==="cancelled"))throw Error();
-    if(operation==="revoke_node_authorization"&&node.auto_authorized!==true)throw Error();
+    if(operation==="revoke_node_authorization"&&(node.grant_revocable??node.auto_authorized)!==true)throw Error();
     if(!await confirmGraphAction(root,report,node,operation))return;
     const request={id:root,operation,graph_root:root,graph_digest:report.graph_digest,consent:true,
       ...(operation==="authorize_nodes"?{graph_nodes:[node.id]}:{graph_node:node.id})};
@@ -360,6 +625,8 @@ function routes(){
     output.replaceChildren();text(output,"Reviewed graph · "+report.state+" · objective "+graphLabel(report.objective_state));
     text(output,"Binding a plan grants no execution permission. Fixed-input tool and knowledge nodes can be authorized separately for automatic advancement. Model and media requests require their own exact review.");
     if(report.graph_digest)details(output,"Exact graph identity",{root,digest:report.graph_digest});
+    button(output,"Objective resources and budget ceilings",()=>openResources(root,report.graph_digest));
+    if(report.state==="bound")button(output,"Adaptive plans, alternatives and immutable history",()=>openAdaptation(root));
     if(report.state==="review")button(output,"Bind reviewed plan",async()=>{
       if(window.confirm("Bind the displayed plan without authorizing any provider request?"))await openGraph(root,report.graph_digest);
     });
@@ -395,7 +662,7 @@ function routes(){
         if(!cancelled&&!n.job_id&&n.auto_authorized!==true&&["tool","knowledge"].includes(n.action)&&
             typeof n.tool==="string"&&typeof n.input==="string")
           button(panel,"Authorize this fixed-input node",()=>graphAction(root,report,n,"authorize_nodes"));
-        if(n.auto_authorized===true)
+        if((n.grant_revocable??n.auto_authorized)===true)
           button(panel,"Revoke automatic authorization",()=>graphAction(root,report,n,"revoke_node_authorization"));
         if(!cancelled&&(!n.job_id||n.state==="queued"||n.state==="running"))
           button(panel,"Cancel node",()=>graphAction(root,report,n,"cancel_node"));
@@ -448,12 +715,143 @@ function market(){
 
 function media(){
   const prompt=field("Question, prompt or speech text"),seed=field("Seed","0");
+  const reviewedActor=actor,reviewedWorkspace=space.value;
+  const current=()=>prompt.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace;
+  async function mediaRequest(payload:Row):Promise<Row>{
+    if(!current())throw Error();
+    const result=await call("workflow",payload);
+    if(!current()||result?.actor_id!==reviewedActor||result?.workspace_id!==reviewedWorkspace)throw Error();
+    return result;
+  }
+
+  async function openCaptions(region:HTMLElement,job:Row){
+    async function request(action:string,settings:Row={},expected?:Row):Promise<Row>{
+      if(!current()||!region.isConnected)throw Error();
+      const view=await mediaRequest({operation:"caption_revisions",job_id:job.id,action,
+        consent:action==="append"||action==="erase",...settings});
+      const history=view.history,selected=view.selected,artifact=view.export;
+      if(!region.isConnected||view.job_id!==job.id||view.generated_sha256!==job.receipt.sha256||
+          view.source_token!==job.receipt.source_token||view.source_sha256!==job.receipt.source_sha256||
+          !Number.isInteger(view.version)||view.version<0||view.version>64||!Number.isInteger(view.head_revision)||
+          view.head_revision<0||view.head_revision>view.version||!Array.isArray(history)||history.length<1||history.length>65||
+          new Set(history.map((item:Row)=>item.revision)).size!==history.length||
+          !history.some((item:Row)=>item.revision===0&&item.sha256===view.generated_sha256&&item.origin==="generated")||
+          !history.some((item:Row)=>item.revision===view.head_revision&&item.sha256===view.head_sha256)||
+          !history.every((item:Row)=>Number.isInteger(item.revision)&&item.revision>=0&&item.revision<=view.version&&
+            (item.revision===0)===(item.origin==="generated")&&["generated","user_edited"].includes(item.origin)&&
+            ["model_reported","user_supplied","unspecified"].includes(item.language_origin)&&
+            ["application/x-subrip","text/vtt"].includes(item.mime)))throw Error();
+      if(selected){
+        const cues=selected.cues;
+        if(!artifact||!history.some((item:Row)=>item.revision===selected.revision&&item.sha256===selected.sha256&&
+            item.origin===selected.origin&&item.mime===selected.mime&&item.language===selected.language)||
+            !Array.isArray(cues)||cues.length<1||cues.length>128||!cues.every((cue:Row,index:number)=>
+              cue.ordinal===index+1&&Number.isSafeInteger(cue.start_ms)&&Number.isSafeInteger(cue.end_ms)&&
+              cue.start_ms>=0&&cue.end_ms>cue.start_ms&&(index===0||cue.start_ms>=cues[index-1].end_ms)&&
+              typeof cue.text==="string"&&new TextEncoder().encode(cue.text).length<=384)||
+            (expected&&(selected.revision!==expected.revision||selected.sha256!==expected.sha256)))throw Error();
+        if(!["srt","vtt"].includes(artifact.format)||artifact.mime!==(artifact.format==="srt"?"application/x-subrip":"text/vtt")||
+            typeof artifact.data!=="string"||artifact.data.length>21848||
+            artifact.filename!=="thinkframe-captions-"+job.id+"-r"+selected.revision+"."+artifact.format)throw Error();
+        const bytes=Uint8Array.from(atob(artifact.data),value=>value.charCodeAt(0));
+        const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),value=>value.toString(16).padStart(2,"0")).join("");
+        if(bytes.length<44||bytes.length>16384||bytes.length!==artifact.bytes||digest!==artifact.sha256)throw Error();
+      }else if(artifact||!["erase","history"].includes(action))throw Error();
+      if(action==="history"&&(selected||artifact))throw Error();
+      if(action==="read"&&selected?.revision!==(settings.revision??view.head_revision))throw Error();
+      if(settings.format&&artifact?.format!==settings.format)throw Error();
+      if(!current()||!region.isConnected)throw Error();
+      return view;
+    }
+    function render(view:Row,notice=""){
+      region.replaceChildren();text(region,"Caption text revisions and private export","h4");
+      text(region,"Generated timestamps remain unchanged. Edited text is labelled user-edited and does not verify subtitle alignment. Regeneration requires a separately approved media job.");
+      if(notice)text(region,notice);
+      button(region,"Load current caption head",async()=>render(await request("read")));
+      button(region,"Load revision metadata only",async()=>render(await request("history")));
+      text(region,"History version "+view.version+" · current revision "+view.head_revision+" · expires "+view.expires_at);
+      details(region,"Source and original receipt",{source_token:view.source_token,source_sha256:view.source_sha256,
+        generated_sha256:view.generated_sha256,head_sha256:view.head_sha256});
+      for(const item of view.history){
+        text(region,"Revision "+item.revision+" · "+(item.origin==="generated"?"Generated original":"User-edited text")+
+          " · "+item.created_at+" · "+(item.language??"Language unspecified")+" · "+item.language_origin.replaceAll("_"," "));
+        button(region,"Read revision "+item.revision,async()=>render(await request("read",{revision:item.revision},item)));
+      }
+      const selected=view.selected;
+      if(selected){
+        const editable=selected.revision===view.head_revision&&selected.sha256===view.head_sha256&&view.version<63;
+        text(region,"Selected revision "+selected.revision+" · "+(selected.origin==="generated"?"Generated original":"User-edited text"));
+        if(!editable)text(region,"This revision is read-only. Load the current head to prepare an edit when the retained history permits it.");
+        const fields=selected.cues.map((cue:Row)=>{
+          const input=document.createElement("input");input.value=cue.text;input.maxLength=384;input.disabled=!editable;
+          text(region,"Cue "+cue.ordinal+" · "+cue.start_ms+"–"+cue.end_ms+" ms (fixed)","label").append(input);return input;
+        });
+        text(region,"Each cue permits one printable line, up to 384 UTF-8 bytes, without caption markup.");
+        const language=document.createElement("input");language.maxLength=35;language.disabled=!editable;
+        language.value=selected.origin==="user_edited"?selected.language??"":"";
+        text(region,"Language supplied by you (optional, e.g. en or ta-IN)","label").append(language);
+        const format=document.createElement("select");format.add(new Option("SRT","srt"));format.add(new Option("WebVTT","vtt"));
+        format.value=selected.mime==="text/vtt"?"vtt":"srt";format.disabled=!editable;
+        text(region,"Revision format","label").append(format);
+        if(editable){
+          const consent=document.createElement("input");consent.type="checkbox";
+          text(region,"Save this exact text and language as a new immutable revision with the displayed timestamps","label").prepend(consent);
+          for(const input of [...fields,language,format])input.addEventListener("input",()=>{consent.checked=false;});
+          button(region,"Save user-edited revision",async()=>{
+            const edits=fields.map((input:HTMLInputElement,index:number)=>({ordinal:index+1,text:input.value}));
+            const suppliedLanguage=language.value.trim()||null;
+            if(!consent.checked||edits.some((edit:{text:string})=>!edit.text.trim()||new TextEncoder().encode(edit.text).length>384||
+                /[\u0000-\u001f\u007f<>&]/u.test(edit.text)||edit.text.includes("-->"))||
+                (suppliedLanguage&&!/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}$/.test(suppliedLanguage))){
+              text(region,"Review the text, optional language and explicit save consent before saving.");return;
+            }
+            consent.checked=false;
+            const result=await request("append",{expected_version:view.version,expected_sha256:view.head_sha256,
+              edits,language:suppliedLanguage,format:format.value});
+            const saved=result.selected;
+            if(result.version!==view.version+1||result.head_revision!==result.version||!saved||saved.revision!==result.head_revision||
+                saved.sha256!==result.head_sha256||saved.origin!=="user_edited"||saved.language!==suppliedLanguage||
+                saved.cues.length!==selected.cues.length||!saved.cues.every((cue:Row,index:number)=>
+                  cue.ordinal===selected.cues[index].ordinal&&cue.start_ms===selected.cues[index].start_ms&&
+                  cue.end_ms===selected.cues[index].end_ms&&cue.text===edits[index]?.text))throw Error();
+            render(result,"Immutable user-edited revision saved. History refreshed from the server.");
+          });
+        }
+        for(const format of ["srt","vtt"]){
+          button(region,"Export private "+format.toUpperCase(),async()=>{
+            const result=await request("read",{revision:selected.revision,format},selected);
+            const artifact=result.export;
+            const bytes=Uint8Array.from(atob(artifact.data),value=>value.charCodeAt(0));
+            render(result,"Authenticated export digest verified.");
+            download(region,artifact.filename,new Blob([bytes],{type:artifact.mime}));
+          });
+        }
+      }
+      if(view.head_revision>0){
+        text(region,"Erase edited caption history","h5");
+        text(region,"This removes all user-edited revisions. The generated original and parent media job have separate deletion controls.");
+        const consent=document.createElement("input");consent.type="checkbox";
+        text(region,"Permanently erase this edited caption history","label").prepend(consent);
+        button(region,"Erase edited revisions",async()=>{
+          if(!consent.checked){text(region,"Explicit edited-history erasure consent is required.");return;}
+          consent.checked=false;
+          const result=await request("erase",{expected_version:view.version,expected_sha256:view.head_sha256});
+          if(result.version!==view.version+1||result.head_revision!==0||result.head_sha256!==result.generated_sha256||
+              result.history.length!==1||(result.selected&&result.selected.revision!==0))throw Error();
+          render(result,"Edited history erased. The generated original retains its source-access and retention controls.");
+        });
+      }
+      if(view.version>=63)text(region,"The edit limit has been reached. Any remaining edited history can still be erased.");
+      button(region,"Close caption editor",async()=>{region.remove();});
+    }
+    render(await request("history"));
+  }
   const terms=field("Find retained prompts, files and visual answers");
   button(page,"Search private results",()=>refresh(terms.value.trim()));
   button(page,"Refresh private media jobs",()=>refresh());
   async function refresh(query?:string){
     const base={operation:"neural_media"};
-    const view=await call("workflow",{...base,action:"list",query});
+    const view=await mediaRequest({...base,action:"list",query});
     output.replaceChildren();
     if(!view.deployments.length&&!query)text(output,"No available deployments.");
     if(query&&!view.jobs.length)text(output,"No matching private results.");
@@ -483,7 +881,7 @@ function media(){
       }
       button(node,vision?"Process selected upload":"Generate privately",async()=>{
         if((!operations&&!prompt.value)||(vision&&!menu.value))throw Error();
-        show(await call("workflow",{...base,action:"submit",id:uuid(),consent:true,route,
+        show(await mediaRequest({...base,action:"submit",id:uuid(),consent:true,route,
           source:vision?menu.value:undefined,caption_source:route.family==="video-understanding"&&captionMenu.value?captionMenu.value:undefined,
           prompt:operations?preset.value:prompt.value,seed:operations?0:Number(seed.value)}));
       });
@@ -492,7 +890,7 @@ function media(){
       const node=card(job.route.model+" · "+job.state);
       text(node,job.id+" · expires "+job.expires_at);details(node,"Receipt",job.receipt);
       if(job.receipt)button(node,"Open verified private result",async()=>{
-        const row=(await call("workflow",{...base,action:"read",id:job.id})).jobs[0];
+        const row=(await mediaRequest({...base,action:"read",id:job.id})).jobs[0];
         if(row.id!==job.id || row.receipt.sha256!==job.receipt.sha256 || row.data.length>699052)throw Error();
         const bytes=Uint8Array.from(atob(row.data),v=>v.charCodeAt(0));
         const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
@@ -540,9 +938,17 @@ function media(){
           panel.remove();
         });
       });
+      if(job.state==="succeeded"&&["speech-caption-srt","speech-caption-vtt"].includes(job.route.family)&&
+          ["application/x-subrip","text/vtt"].includes(job.receipt?.mime)&&job.receipt.source_token&&job.receipt.source_sha256){
+        let editor:HTMLElement|undefined;
+        button(node,"Caption text revisions and SRT/WebVTT export",async()=>{
+          editor?.remove();editor=document.createElement("section");node.append(editor);
+          await openCaptions(editor,job);
+        });
+      }
       const op=["queued","running"].includes(job.state)?"cancel":"erase";
       button(node,op,async()=>{
-        if(window.confirm(op+" this media job?"))show(await call("workflow",{...base,action:op,id:job.id,consent:op==="erase"}));
+        if(window.confirm(op+" this media job?"))show(await mediaRequest({...base,action:op,id:job.id,consent:op==="erase"}));
       });
     }
   }

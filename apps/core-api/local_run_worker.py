@@ -16,6 +16,7 @@ from local_agent import Checkpoint, Strict, PureToolResult, ToolAssignment, exec
 from durable_worker import DurableWorker, JobFailure, JobOutcomeUnknown, WorkerRPC, WorkerStore, WorkerUnavailable
 from local_inference import BoundLocalInference, ContextProfile, LocalChatRequest, LocalInference, LocalUnavailable
 from local_registry import ROUTE, active_route, configured, eligible_deployment_routes
+from graph_model_contracts import LocalGraphAuthorization, read_graph_model_contract
 from tool_registry import CAPABILITIES, ToolRegistry, ToolRequest, ToolUnavailable, enabled as tools_enabled
 from local_run_contracts import durable_grants_enabled, Context, enabled, local_database
 from pydantic import Field
@@ -23,7 +24,8 @@ from pydantic import Field
 
 class LocalRPC(WorkerRPC):
     _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity","local_context_binding",
-        "reserve_local_prompt_tokens","dispatch_local_prompt_tokens","settle_local_prompt_tokens","mark_local_prompt_uncertain","read_local_prompt_budget"}
+        "reserve_local_prompt_tokens","dispatch_local_prompt_tokens","settle_local_prompt_tokens","mark_local_prompt_uncertain","read_local_prompt_budget",
+        "read_graph_model_authorization","recover_graph_local_prompt_checkpoint"}
 
 
 class LocalWorkerStore(WorkerStore):
@@ -93,8 +95,26 @@ def make_handler(rpc,store,worker_id):
                 raise JobFailure("INVALID_LOCAL_CONTEXT")
             return value
 
+        async def read_graph_authorization():
+            try:
+                value=read_graph_model_contract(await rpc("read_graph_model_authorization",binding))
+                if value is not None:
+                    if not isinstance(value,LocalGraphAuthorization):
+                        raise ValueError("Graph operation type changed")
+                    value.require_scope(job.id,job.workspace_id,job.actor_id)
+                return value
+            except (ValueError,TypeError,KeyError,RecursionError):
+                raise JobFailure("LOCAL_GRAPH_AUTHORIZATION_UNAVAILABLE") from None
+
         try:
             context = await read()
+            graph_authorization=await read_graph_authorization()
+            request=LocalChatRequest(workspace_id=job.workspace_id,messages=context.messages,
+                max_output_tokens=context.max_output)
+            if graph_authorization is not None and (
+                    graph_authorization.request!=request or context.grant is not None
+                    or context.explicit_plan is not None):
+                raise JobFailure("LOCAL_GRAPH_PROMPT_CHANGED")
             try:
                 route = active_route(job.workspace_id,context.max_output)
             except (ValueError,OSError,KeyError,RecursionError):
@@ -106,6 +126,8 @@ def make_handler(rpc,store,worker_id):
             async def authorize():
                 if await read() != context:
                     raise JobFailure("LOCAL_CONTEXT_CHANGED")
+                if await read_graph_authorization()!=graph_authorization:
+                    raise JobFailure("LOCAL_GRAPH_AUTHORIZATION_CHANGED")
                 try:
                     if active_route(job.workspace_id,context.max_output)!=saved:
                         raise JobFailure("LOCAL_ROUTE_CHANGED")
@@ -124,6 +146,11 @@ def make_handler(rpc,store,worker_id):
                     raise JobFailure("LOCAL_CONTEXT_UNAVAILABLE") from None
                 if await runtime.listener_profile(saved.alias)!=profile:
                     raise JobFailure("LOCAL_CONTEXT_CHANGED")
+            if graph_authorization is not None and (
+                    saved!=graph_authorization.prompt_measurement.route
+                    or profile!=graph_authorization.prompt_measurement.profile
+                    or manifest.get("root")!=str(graph_authorization.root_id)):
+                raise JobFailure("LOCAL_GRAPH_PROFILE_CHANGED")
             bound_runtime=BoundLocalInference(runtime,saved,reauthorize=authorize,profile=profile)
             reserved_input_tokens=0
             reserved_output_tokens=0
@@ -152,8 +179,17 @@ def make_handler(rpc,store,worker_id):
                     reserved_input_tokens=run_input
                     reserved_output_tokens=run_output
 
+            def require_exact_prompt(node,prompt,measurement):
+                if graph_authorization is not None and (
+                        node!="answer" or prompt!=graph_authorization.request
+                        or measurement!=graph_authorization.prompt_measurement):
+                    raise JobFailure("LOCAL_GRAPH_PROMPT_CHANGED")
+
             async def reserve_prompt(node, prompt, measurement):
                 nonlocal reserved_input_tokens,reserved_output_tokens
+                require_exact_prompt(node,prompt,measurement)
+                if graph_authorization is not None:
+                    await authorize()
                 if saved.mode!="registered":
                     return
                 reply=json.loads(await rpc("reserve_local_prompt_tokens",{
@@ -180,6 +216,9 @@ def make_handler(rpc,store,worker_id):
                     reserved_output_tokens+=measurement.output_reserved
 
             async def dispatch_prompt(node,prompt,measurement):
+                require_exact_prompt(node,prompt,measurement)
+                if graph_authorization is not None:
+                    await authorize()
                 reply=json.loads(await rpc("dispatch_local_prompt_tokens",{
                     **binding,"p_node":node,"p_prompt_digest":measurement.prompt_digest,
                     "p_route":measurement.route.model_dump(mode="json"),
@@ -189,6 +228,7 @@ def make_handler(rpc,store,worker_id):
                     raise JobOutcomeUnknown
 
             async def settle_prompt(node,prompt,measurement,result):
+                require_exact_prompt(node,prompt,measurement)
                 reply=json.loads(await rpc("settle_local_prompt_tokens",{
                     **binding,"p_node":node,"p_prompt_digest":measurement.prompt_digest,
                     "p_input_tokens":measurement.input_tokens,
@@ -353,6 +393,21 @@ def make_handler(rpc,store,worker_id):
                 return result
 
             initial = stored.snapshot
+            if graph_authorization is not None and initial is not None and initial.started == ["answer"]:
+                # Only PostgreSQL can distinguish a saved start marker from
+                # an actual dispatch. A reserved, never-dispatched prompt may
+                # resume under this replacement fence without another charge.
+                recovered_checkpoint = StoredCheckpoint.model_validate_json(await rpc(
+                    "recover_graph_local_prompt_checkpoint", {**binding,
+                        "p_expected": version,
+                        "p_prompt_digest": graph_authorization.prompt_measurement.prompt_digest,
+                    }))
+                expected_checkpoint = initial.update(started=[])
+                if (recovered_checkpoint.version != version + 1
+                        or recovered_checkpoint.snapshot != expected_checkpoint):
+                    raise JobOutcomeUnknown
+                version = recovered_checkpoint.version
+                initial = recovered_checkpoint.snapshot
             recovered = {}
             if explicit and initial:
                 if initial.proposal != explicit:
@@ -397,16 +452,16 @@ def make_handler(rpc,store,worker_id):
                 )
                 await save(initial)
 
-            result = await execute_local_plan(bound_runtime, LocalChatRequest(
-                workspace_id=job.workspace_id, messages=context.messages,
-                max_output_tokens=context.max_output,
-            ), mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
-                bound_tool_for=tool_for if grant else None, delegate=delegate if distributed() else None,
+            result = await execute_local_plan(bound_runtime, request,
+                mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
+                bound_tool_for=tool_for if grant else None,
+                delegate=delegate if distributed() and graph_authorization is None else None,
                 reserve_prompt=reserve_prompt if saved.mode=="registered" else None,
                 dispatch_prompt=dispatch_prompt if saved.mode=="registered" else None,
                 settle_prompt=settle_prompt if saved.mode=="registered" else None,
                 uncertain_prompt=uncertain_prompt if saved.mode=="registered" else None,
-                explicit_plan=explicit, execute_tool_node=execute_node if explicit else None)
+                explicit_plan=explicit, execute_tool_node=execute_node if explicit else None,
+                exact_prompt_measurement=graph_authorization.prompt_measurement if graph_authorization else None)
             if saved.mode=="registered":
                 if (result.total_prompt_tokens>reserved_input_tokens
                         or result.total_completion_tokens>reserved_output_tokens):

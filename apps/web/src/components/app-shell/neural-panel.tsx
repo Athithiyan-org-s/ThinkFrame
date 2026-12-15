@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { neuralView, type NeuralView } from '@/lib/workflows';
+import CaptionPanel from './caption-panel';
 
 export default function NeuralPanel({ workspace }: { workspace: string }) {
   const [view, setView] = useState<NeuralView>();
@@ -271,6 +272,13 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
               </button>
             </>
           )}
+          {job.state === 'succeeded' && job.receipt?.source_token && job.receipt.source_sha256 &&
+            ['application/x-subrip', 'text/vtt'].includes(job.receipt.mime) &&
+            ['speech-caption-srt', 'speech-caption-vtt'].includes(job.route.family) && (
+              <CaptionPanel key={workspace + ':' + job.actor_id + ':' + job.id}
+                workspace={workspace} actor={job.actor_id} job={job.id}
+                generatedSha256={job.receipt.sha256} sourceToken={job.receipt.source_token} sourceSha256={job.receipt.source_sha256} />
+            )}
           {['queued', 'running'].includes(job.state) ? (
             <button
               type="button"

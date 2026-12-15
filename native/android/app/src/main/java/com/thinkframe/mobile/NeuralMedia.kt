@@ -160,6 +160,14 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                 if(!receipt.isNull("caption_sha256"))Text("Caption sidecar SHA-256 "+receipt.getString("caption_sha256"))
                 if(!receipt.isNull("caption_source_token"))Text("Caption sidecar version "+receipt.getString("caption_source_token"))
                 TextButton({send("read",id)},enabled=ready){Text("Load private result")}
+                if(j.getString("state")=="succeeded" && j.getJSONObject("route").getString("family") in setOf("speech-caption-srt","speech-caption-vtt") &&
+                    receipt.getString("mime") in setOf("application/x-subrip","text/vtt") &&
+                    !receipt.isNull("source_token") && !receipt.isNull("source_sha256")){
+                    key(workspace,j.getString("actor_id"),id){
+                        CaptionRevisions(api,workspace,j.getString("actor_id"),id,receipt.getString("sha256"),
+                            receipt.getString("source_token"),receipt.getString("source_sha256"),ready,export)
+                    }
+                }
             }
             if(j.getString("state") in listOf("queued","running")){
                 TextButton({send("cancel",id)},enabled=ready){Text("Cancel generation")}

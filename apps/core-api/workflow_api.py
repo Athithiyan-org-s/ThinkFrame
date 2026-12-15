@@ -18,6 +18,8 @@ from local_agent import SPECIALTIES
 from offline_api import Bearer, rpc
 from workflow_runtime import WorkflowPlan, enabled
 from neural_media import NeuralCommand, NeuralView, execute_neural
+from caption_revisions import CaptionCommand, CaptionView, execute_caption
+from root_resources import RootResourceCommand, RootResourceView, read_root_resources
 from private_media import MediaItem, MediaList, MediaReserve, media_library
 from media_render_contracts import RenderCommand, RenderRow
 from tool_registry import CAPABILITIES, ToolCapability, ToolName, enabled as tools_enabled
@@ -123,20 +125,30 @@ class CancelStatus(BaseModel):
     status: Literal["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"]
 
 
-Command = Annotated[ProgressRequest | NeuralCommand | RenderCommand | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
+Command = Annotated[RootResourceCommand | ProgressRequest | CaptionCommand | NeuralCommand | RenderCommand | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
 
 
 def install_workflow_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflows",response_model=NeuralView | Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob] | list[RenderRow],
+    @app.post("/v1/workflows",response_model=RootResourceView | CaptionView | NeuralView | Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob] | list[RenderRow],
               response_model_exclude_none=False)
     async def workflow(body: Command,authorization: Bearer):
-        if not enabled() or not tools_enabled():
+        if not isinstance(body, (RootResourceCommand, CaptionCommand, NeuralCommand, SpeechCommand, MediaList, MediaReserve)) and (not enabled() or not tools_enabled()):
             raise HTTPException(404,"NOT_FOUND")
         origin,headers=credentials(authorization)
         params={"p_workspace":str(body.workspace_id)}
         try:
             async with asyncio.timeout(10),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
+                if isinstance(body, RootResourceCommand):
+                    if not local_database(origin):
+                        raise HTTPException(404,"Local objective resources unavailable")
+                    await authorize_workspace(upstream,headers,body.workspace_id,actor)
+                    return await read_root_resources(body,upstream,headers,actor)
+                if isinstance(body, CaptionCommand):
+                    if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")!="true":
+                        raise HTTPException(404,"Private caption storage unavailable")
+                    await authorize_workspace(upstream,headers,body.workspace_id,actor)
+                    return await execute_caption(body,upstream,headers,actor)
                 if isinstance(body, ProgressRequest):
                     await authorize_workspace(upstream, headers, body.workspace_id, actor)
                     activity = await rpc(upstream,headers,"workflow_activity",

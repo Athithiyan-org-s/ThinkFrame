@@ -13,18 +13,18 @@ from typing import TypeVar
 from uuid import UUID
 
 import httpx
-from pydantic import SecretStr
-
 from execution_policy import ScopedQuotaCoordinator, TrustedQuotaRPC
 from provider_contracts import ExecutionRequest, Finish, ProviderStreamError, TextDelta, TokenUsage
 from provider_health import AccountHealth, HealthScope, plan_with_account_health
 from provider_routing import RouteCandidate
-from provider_runtime import RehearsalMetrics, RehearsalResult, RuntimeErrorCode, prepare_text, count_gemini_payload
+from provider_runtime import RehearsalMetrics, RehearsalResult, RuntimeErrorCode, prepare_text, prepare_gemini_payload, count_gemini_payload
 from provider_stream import StreamLimits, decode_text_stream
 from runtime_vault import ClaimQuery, RuntimeVaultBroker, RuntimeVaultError
 
 T = TypeVar("T")
 BeforeDispatch = Callable[[], Awaitable[None]]
+BeforeTokenCount = Callable[[str, str, int], Awaitable[None]]
+AdoptReservation = Callable[[int], Awaitable[bool]]
 RecordTokenCount = Callable[[dict[str, object]], Awaitable[None]]
 HoldAnswer = Callable[[str, str, TokenUsage, int, int], Awaitable[None]]
 
@@ -96,6 +96,8 @@ async def execute_claimed_gemini(
     request: ExecutionRequest, candidate: RouteCandidate,
     health: Mapping[HealthScope, AccountHealth], *, rpc: TrustedQuotaRPC,
     cancel: asyncio.Event | None = None, before_dispatch: BeforeDispatch | None = None,
+    before_token_count: BeforeTokenCount | None = None,
+    adopt_reservation: AdoptReservation | None = None,
     record_token_count: RecordTokenCount | None = None,
     hold_answer: HoldAnswer | None = None,
 ) -> RehearsalResult:
@@ -107,7 +109,9 @@ async def execute_claimed_gemini(
     """
     return await _execute_claimed_gemini(request, candidate, health, rpc=rpc,
         claim_query=None, transport=None, cancel=cancel, clock=lambda: datetime.now(UTC),
-        before_dispatch=before_dispatch, record_token_count=record_token_count,
+        before_dispatch=before_dispatch, before_token_count=before_token_count,
+        adopt_reservation=adopt_reservation,
+        record_token_count=record_token_count,
         hold_answer=hold_answer)
 
 
@@ -116,6 +120,8 @@ async def _execute_claimed_gemini(
     *, rpc: TrustedQuotaRPC, claim_query: ClaimQuery | None, transport: httpx.MockTransport | None,
     cancel: asyncio.Event | None, clock: Callable[[], datetime],
     before_dispatch: BeforeDispatch | None = None,
+    before_token_count: BeforeTokenCount | None = None,
+    adopt_reservation: AdoptReservation | None = None,
     record_token_count: RecordTokenCount | None = None,
     hold_answer: HoldAnswer | None = None,
 ) -> RehearsalResult:
@@ -181,14 +187,25 @@ async def _execute_claimed_gemini(
             return result("INVALID_TOKEN_BOUND")
         ceiling = bound + request.max_output_tokens
         # Validate the text-only wire shape before spending any reservation.
-        prepare_text(request, SecretStr("synthetic-validation-placeholder"))
+        reviewed_payload=prepare_gemini_payload(request.model.model_id,request.messages,request.max_output_tokens)
         quota = ScopedQuotaCoordinator(rpc, token_ceiling=ceiling)
         async with asyncio.timeout_at(deadline):
+            if before_token_count is not None:
+                phase="authorize_payload"
+                await before_token_count(reviewed_payload.url,reviewed_payload.payload_digest,ceiling)
+                check_cancel()
             phase = "reserve"
-            reservation = await quota.reserve(request, candidate.account, candidate.evidence)
-            if reservation.code != "RESERVED":
-                reconcile = reservation.code == "RESERVATION_OUTCOME_UNKNOWN"
-                return result(reservation.code)
+            if adopt_reservation is not None:
+                # Only a separately fenced controller-admission receipt may
+                # adopt an unclaimed reservation. ALREADY_RESERVED alone never
+                # reaches this path and cannot replay a claimed/uncertain call.
+                if await adopt_reservation(ceiling) is not True:
+                    return result("GRAPH_QUOTA_ADMISSION_UNAVAILABLE")
+            else:
+                reservation = await quota.reserve(request, candidate.account, candidate.evidence)
+                if reservation.code != "RESERVED":
+                    reconcile = reservation.code == "RESERVATION_OUTCOME_UNKNOWN"
+                    return result(reservation.code)
             reserved = True
             # Conservative until accounting or durable expiry is confirmed.
             reconcile = True
@@ -208,6 +225,7 @@ async def _execute_claimed_gemini(
 
             async def read_stream():
                 nonlocal dispatched, first_text, usage, answer_bytes, finish_reason, stream_start
+                nonlocal phase, provider_input_tokens, provider_input_digest, provider_input_exact
                 check_cancel()
                 if (grant.claimed_until - clock()).total_seconds() <= 0.5:
                     raise RuntimeErrorCode("CREDENTIAL_LEASE_EXPIRED")
@@ -218,6 +236,16 @@ async def _execute_claimed_gemini(
                 async with httpx.AsyncClient(transport=transport, trust_env=False,
                         follow_redirects=False, verify=True, timeout=httpx.Timeout(request.timeout_seconds)) as client:
                     if request.model.provider_id=="gemini":
+                        payload_digest=sha256(json.dumps(prepared.body,sort_keys=True,
+                            separators=(",",":"),ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
+                        if prepared.url!=reviewed_payload.url or payload_digest!=reviewed_payload.payload_digest:
+                            raise RuntimeErrorCode("PROVIDER_REQUEST_CHANGED")
+                        # countTokens itself transfers the full payload. This
+                        # recheck is separate from the inference effect marker.
+                        if before_token_count is not None:
+                            phase="authorize_payload"
+                            await before_token_count(prepared.url,payload_digest,ceiling)
+                            check_cancel()
                         phase="count_tokens"
                         measured=await count_gemini_payload(client,prepared,request.model.model_id,
                             timeout_seconds=min(8,request.timeout_seconds))

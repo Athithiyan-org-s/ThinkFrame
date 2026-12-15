@@ -105,7 +105,7 @@ def _health_event(result):
 
 
 async def dispatch(request, candidate, health=None, *, cancel=None, before_dispatch=None,
-                  record_token_count=None, hold_answer=None):
+                  before_token_count=None, adopt_reservation=None, record_token_count=None, hold_answer=None):
     """Private operator-bound dispatch with database-authoritative health.
 
     Candidate/evidence remain trusted server-side inputs. A caller-provided
@@ -132,7 +132,9 @@ async def dispatch(request, candidate, health=None, *, cancel=None, before_dispa
         observations = {scope: current} if current is not None else {}
         result = await execute_claimed_gemini(request, candidate, observations,
             rpc=GeminiQuotaRPC(client), cancel=cancel,
-            before_dispatch=before_dispatch, record_token_count=record_token_count,
+            before_dispatch=before_dispatch, before_token_count=before_token_count,
+            adopt_reservation=adopt_reservation,
+            record_token_count=record_token_count,
             hold_answer=hold_answer)
         kind = _health_event(result)
         if kind is not None:

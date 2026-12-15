@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { sessionToken } from '@/server/ai/python-offline';
-import { workflowsAvailable } from '@/server/ai/python-workflows';
 import { privateCoreOrigin } from '@/server/python-core';
 import { configuredSameOrigin } from '@/server/request-origin';
 
@@ -11,7 +10,7 @@ function error(status: number) {
 }
 
 async function transfer(request: Request) {
-  if (!workflowsAvailable() || process.env.THINKFRAME_MEDIA_STORAGE_ENABLED !== 'true') return error(404);
+  if (process.env.THINKFRAME_MEDIA_STORAGE_ENABLED !== 'true') return error(404);
   if (request.method !== 'GET' && !configuredSameOrigin(request, process.env.NEXT_PUBLIC_APP_URL))
     return error(403);
   const query = new URL(request.url).searchParams;

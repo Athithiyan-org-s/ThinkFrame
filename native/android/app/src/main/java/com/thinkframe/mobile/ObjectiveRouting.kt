@@ -83,6 +83,10 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     var selectedCaptionSource by remember(workspace,api){mutableStateOf("")}
     var pendingGraphAction by remember(workspace,api){mutableStateOf<PendingGraphAction?>(null)}
     var graphCancellationReceipt by remember(workspace,api){mutableStateOf<JSONObject?>(null)}
+    var graphGrantReceipt by remember(workspace,api){mutableStateOf<JSONObject?>(null)}
+    var inferenceConsents by remember(workspace,api){mutableStateOf<Set<String>>(emptySet())}
+    var transferConsents by remember(workspace,api){mutableStateOf<Set<String>>(emptySet())}
+    var mediaConsent by remember(workspace,api){mutableStateOf(false)}
     val requestOwner=remember(workspace,api){Any()}
     val currentRequestOwner by rememberUpdatedState(requestOwner)
     var activeRequest by remember(workspace,api){mutableStateOf<Job?>(null)}
@@ -111,11 +115,12 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
             notice="This node is no longer eligible for fixed-input authorization. Refresh its state."
             return
         }
-        if(pending.operation=="revoke_node_authorization" && !node.optBoolean("auto_authorized")){
+        if(pending.operation=="revoke_node_authorization" && !node.optBoolean("grant_revocable",node.optBoolean("auto_authorized"))){
             notice="The automatic authorization changed. Refresh its state before revoking."
             return
         }
         busy=true;report=null;reviewedBody=null;stopping=null;graphCancellationReceipt=null
+        graphGrantReceipt=null;inferenceConsents=emptySet();transferConsents=emptySet();mediaConsent=false
         notice=if(pending.isCancellation)"Requesting graph cancellation…" else "Updating graph authorization…"
         activeRequest=scope.launch{
             try{
@@ -199,8 +204,12 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         val previous=report
         val savedReview=reviewedBody
         val savedEndpoint=reviewedEndpoint
+        val approvedInference=inferenceConsents
+        val approvedTransfer=transferConsents
+        val approvedMedia=mediaConsent
         reviewedBody=null
         graphCancellationReceipt=null
+        graphGrantReceipt=null;inferenceConsents=emptySet();transferConsents=emptySet();mediaConsent=false
         report=null
         notice="Contacting workspace…"
         activeRequest=scope.launch {
@@ -244,13 +253,37 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     preference=="hosted" && source.isBlank()->"hostedRoutes"
                     else->"routes"
                 }
+                var grantKind:String?=null
+                var grantProvider:String?=null
                 if(digest!=null){
                     val snapshot=checkNotNull(previous)
                     val candidates=snapshot.optJSONArray("routes")?:JSONArray()
+                    val candidate=(0 until candidates.length()).map{candidates.getJSONObject(it)}.firstOrNull{it.optString("decision")==digest}
                     require(snapshot.optString("decision")==digest ||
-                        (0 until candidates.length()).any{candidates.getJSONObject(it).optString("decision")==digest})
+                        candidate!=null)
                     body=JSONObject(checkNotNull(savedReview))
                     require(body.getString("id")==id && (!body.has("workspace_id") || body.getString("workspace_id")==workspace))
+                    require(action=="submit" && body.getString("operation")=="preview")
+                    if(!body.isNull("graph_root")){
+                        require(listOf("graph_root","graph_node","graph_digest").all{snapshot.getString(it)==body.getString(it)})
+                    }
+                    if(candidate!=null && candidate.optString("provider") in setOf("local","gemini")){
+                        val provider=candidate.getString("provider")
+                        require(digest in approvedInference && (provider!="gemini" || digest in approvedTransfer))
+                        if(!body.isNull("graph_root")){
+                            val review=candidate.getJSONObject("model_review")
+                            val selection=review.getJSONObject("selection")
+                            require(review.getString("workspace_id")==workspace && review.getString("actor_id")==actor &&
+                                review.getString("request_id")==id && review.getString("root_id")==body.getString("graph_root") &&
+                                review.getString("node")==body.getString("graph_node") && review.getString("graph_digest")==body.getString("graph_digest") &&
+                                selection.getString("action")==provider && selection.getString("prompt")==candidate.getString("prompt"))
+                            grantKind="model";grantProvider=provider
+                            if(provider=="gemini")body.put("context_transfer_consent",true)
+                        }
+                    }else if(snapshot.optString("operation_kind")=="media"){
+                        require(approvedMedia && !body.isNull("graph_root"))
+                        grantKind="media";grantProvider="local_media"
+                    }
                     body.put("operation","submit").put("decision",digest).put("consent",true)
                     endpoint=savedEndpoint
                 }
@@ -268,6 +301,22 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 }
                 if(action=="bind_graph")require(result.getString("graph_digest")==planDigest)
                 if(action=="stop")notice="Stop requested. Sent requests still require settlement."
+                else if(digest!=null && grantKind!=null){
+                    require(result.getString("decision")==digest && result.getString("operation_kind")==grantKind &&
+                        result.getString("provider")==grantProvider &&
+                        listOf("graph_root","graph_node","graph_digest").all{result.getString(it)==body.getString(it)} &&
+                        result.getString("authorization_state") in setOf("authorized","revoked","expired") &&
+                        Regex("^[a-f0-9]{64}$").matches(result.getString("grant_digest")) && result.getString("expires_at").isNotBlank())
+                    val graph=result.getJSONObject("graph")
+                    val nodes=graph.getJSONArray("nodes")
+                    val ids=(0 until nodes.length()).map{nodes.getJSONObject(it).getString("id")}
+                    require(graph.getString("workspace_id")==workspace && graph.getString("actor_id")==actor &&
+                        graph.getString("id")==body.getString("graph_root") && graph.getString("state")=="bound" &&
+                        Regex("^[a-f0-9]{64}$").matches(graph.getString("graph_digest")) && nodes.length() in 2..15 &&
+                        ids.toSet().size==ids.size && (graph.getString("graph_digest")!=body.getString("graph_digest") || body.getString("graph_node") in ids))
+                    graphGrantReceipt=result;report=graph
+                    notice="Exact "+grantKind+" authorization confirmed: "+graphStateLabel(result.getString("authorization_state"))+". Current graph activity is refreshed."
+                }
                 else if(digest==null){
                     if(action=="preview"){reviewedBody=body.toString();reviewedEndpoint=endpoint}
                     report=result
@@ -307,8 +356,27 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         }
         OutlinedButton({send("history")},enabled=!busy){Text("Refresh history and capabilities")}
         if(view!=null){
-            OutlinedButton({report=null;notice=""}){Text("Change objective or route")}
+            OutlinedButton({report=null;reviewedBody=null;notice="";graphGrantReceipt=null;inferenceConsents=emptySet();transferConsents=emptySet();mediaConsent=false},enabled=!busy){Text("Change objective or route")}
+            graphGrantReceipt?.takeIf{it.optString("graph_root")==view.optString("id")}?.let{receipt->
+                Text("Confirmed "+receipt.getString("operation_kind")+" authorization",style=MaterialTheme.typography.titleMedium)
+                Text("Authorization: "+graphStateLabel(receipt.getString("authorization_state"))+" · Provider: "+receipt.getString("provider"))
+                Text("Expires: "+receipt.getString("expires_at"))
+                SelectionContainer { Text("Request: "+receipt.getString("id")+" · Node: "+receipt.getString("graph_node")) }
+                SelectionContainer { Text("Reviewed graph: "+receipt.getString("graph_digest")+" · Review: "+receipt.getString("decision")+" · Grant: "+receipt.getString("grant_digest")) }
+                Text("This authorization permits only the reviewed operation. Current admission, job identity and execution state appear in the refreshed graph.")
+                if(receipt.getString("graph_digest")!=view.getString("graph_digest")){
+                    Text("The graph revision changed after this review. This receipt belongs to the reviewed revision; the current graph shows its own authorization state.")
+                }
+            }
             view.optJSONArray("nodes")?.let { nodes->
+                RootResources(api,workspace,view.getString("actor_id"),view.getString("id"),graphText(view,"graph_digest"))
+                if(view.optString("state")=="bound")key("adapt:"+view.getString("id")+":"+view.getString("graph_digest")){
+                    GraphAdaptation(api,workspace,view.getString("actor_id"),view.getString("id")){graph,message->
+                        if(graph.optString("workspace_id")==workspace && graph.optString("actor_id")==view.getString("actor_id") && graph.optString("id")==view.getString("id")){
+                            report=graph;graphGrantReceipt=null;notice=message
+                        }
+                    }
+                }
                 Text("Reviewed graph · "+view.getString("state")+" · objective "+view.optString("objective_state","not reported"))
                 Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
                 repeat(nodes.length()){i->
@@ -337,11 +405,12 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(n.optBoolean("cancellation_requested"))Text("Cancellation requested")
                     if(view.optString("state")=="bound" && !view.isNull("graph_digest")){
                         val authorized=n.optBoolean("auto_authorized")
-                        if(authorized || (n.isNull("job_id") && !cancelled && n.optString("action") in setOf("tool","knowledge") &&
+                        val revocable=n.optBoolean("grant_revocable",authorized)
+                        if(revocable || (!authorized && n.isNull("job_id") && !cancelled && n.optString("action") in setOf("tool","knowledge") &&
                             !n.isNull("tool") && !n.isNull("input"))){
                             Button({
-                                pendingGraphAction=PendingGraphAction(if(authorized)"revoke_node_authorization" else "authorize_nodes",view,n)
-                            },enabled=!busy){Text(if(authorized)"Revoke node authorization" else "Authorize this exact fixed input")}
+                                pendingGraphAction=PendingGraphAction(if(revocable)"revoke_node_authorization" else "authorize_nodes",view,n)
+                            },enabled=!busy){Text(if(revocable)"Revoke node authorization" else "Authorize this exact fixed input")}
                         }
                         if(!cancelled && (n.isNull("job_id") || n.optString("state") in setOf("queued","running"))){
                             Button({pendingGraphAction=PendingGraphAction("cancel_node",view,n)},enabled=!busy){
@@ -399,7 +468,14 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     Text("Deployment · "+(selectedRoute?.optString("model")?: ""))
                     Text("Source · "+(selection?.optJSONObject("source")?.optString("title")?: "No source (generation)"))
                     Text("Caption sidecar · "+(selection?.optJSONObject("caption")?.optString("title")?: "None"))
-                    Button({send("submit",view.getString("decision"))}){Text("Approve and queue this exact media operation")}
+                    SelectionContainer { Text(selection?.toString(2)?:"Exact selection unavailable") }
+                    SelectionContainer { Text("Objective: "+view.getString("graph_root")+" · Node: "+view.getString("graph_node")+" · Graph: "+view.getString("graph_digest")) }
+                    Row {
+                        Checkbox(mediaConsent,{mediaConsent=it},enabled=!busy)
+                        Text("Authorize only this exact model, artifact, device, sources, parameters, output constraints and resource ceiling until the displayed expiry")
+                    }
+                    Text("The controller may admit this operation when its dependencies and resources are ready.")
+                    Button({send("submit",view.getString("decision"))},enabled=!busy && mediaConsent && selection!=null){Text("Authorize this exact media operation")}
                     Button({send("preview",graphRoot=view.getString("graph_root"),node=view.getString("graph_node"),
                         planDigest=view.getString("graph_digest"),requestId=view.getString("id"))}){Text("Change media selection")}
                 }else{
@@ -465,10 +541,28 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     listOf("allocation","destination","health","deployment","context","max_output","slots","remaining","input_bound").forEach { key->
                         if(!r.isNull(key))Text(key+" · "+r.get(key).toString())
                     }
+                    r.optJSONObject("prompt_measurement")?.let { measurement->
+                        Text("Loaded tokenizer measurement")
+                        SelectionContainer { Text(measurement.toString(2)) }
+                    }
                     if(!r.isNull("decision")){
+                        val decision=r.getString("decision")
                         SelectionContainer { Text(r.getString("prompt")) }
-                        Button({send("submit",r.getString("decision"))},enabled=!busy){
-                            Text(if(r.getString("provider")=="gemini")"Authorize this transfer to Gemini" else "Confirm local execution")
+                        r.optJSONObject("model_review")?.let { review->
+                            Text("Exact operation, payload, evidence and resource contract")
+                            SelectionContainer { Text(review.toString(2)) }
+                        }
+                        if(r.getString("provider")=="gemini")Row {
+                            Checkbox(decision in transferConsents,{allowed->transferConsents=if(allowed)transferConsents+decision else transferConsents-decision},enabled=!busy)
+                            Text("Authorize transfer of this complete displayed payload and evidence to this Gemini destination, including token counting")
+                        }
+                        Row {
+                            Checkbox(decision in inferenceConsents,{allowed->inferenceConsents=if(allowed)inferenceConsents+decision else inferenceConsents-decision},enabled=!busy)
+                            Text("Authorize inference for this exact prompt, model, generation configuration and resource ceiling")
+                        }
+                        Button({send("submit",decision)},enabled=!busy && decision in inferenceConsents &&
+                            (r.getString("provider")!="gemini" || decision in transferConsents)){
+                            Text(if(view.isNull("graph_root"))"Submit this exact inference request" else "Authorize this exact model operation")
                         }
                     }
                     }

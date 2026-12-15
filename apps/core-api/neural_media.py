@@ -1,9 +1,10 @@
 """Scoped offline deployment discovery and private generated media contracts."""
 import base64
-from datetime import datetime
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -33,6 +34,94 @@ MIME={"image-filter":"image/png","audio-filter":"audio/wav","video-clip":"video/
       "video-understanding":"text/plain","stable-diffusion":"image/png","vits":"audio/wav",
       "musicgen":"audio/wav","text-to-video":"video/mp4",
       "speech-caption-srt":"application/x-subrip","speech-caption-vtt":"text/vtt"}
+
+MEDIA_EXECUTION_SCHEMA = "thinkframe.neural-execution.v1"
+MEDIA_DISPATCH_SCHEMA = "thinkframe.graph-media-dispatch.v1"
+
+
+def media_execution_contract(route, prompt):
+    """Describe the fixed disconnected processor without authorizing a run.
+
+    The generator independently checks this wire contract before loading a
+    model. Keep the parameters in step with its implemented bounded operations;
+    a different contract requires a new graph-operation review.
+    """
+    family = route.family
+    parameters = {
+        "stable-diffusion": {"width": 320, "height": 320, "steps": 20, "safety_checker": True},
+        "stable-edit": {"width": 320, "height": 320, "steps": 20, "strength": 0.55, "safety_checker": True},
+        "text-to-video": {"width": 192, "height": 192, "steps": 16, "frames": 8, "fps": 4},
+        "vits": {"input_tokens": 160, "duration_ms": 8000, "samples": 260000,
+                 "minimum_sample_rate": 8000, "maximum_sample_rate": 48000, "channels": 1, "pcm_bits": 16},
+        "musicgen": {"input_tokens": 160, "duration_ms": 8000, "samples": 260000,
+                     "minimum_sample_rate": 8000, "maximum_sample_rate": 48000, "channels": 1,
+                     "pcm_bits": 16, "new_tokens": 100, "sample": True},
+        "blip-vqa": {"input_tokens": 128, "new_tokens": 40, "sample": False, "source_pixels": 4194304,
+                     "frames": 6, "frame_width": 384, "frame_height": 384, "video_ms": 6000},
+        "video-understanding": {"input_tokens": 128, "new_tokens": 40, "sample": False,
+                                "source_pixels": 4194304, "frames": 6, "frame_width": 384,
+                                "frame_height": 384, "video_ms": 6000, "audio_ms": 20000,
+                                "speech_words": 512, "speech_cues": 128},
+        "image-filter": {"width": 384, "height": 384, "source_pixels": 4194304},
+        "audio-filter": {"sample_rate": 16000, "channels": 1, "pcm_bits": 16, "duration_ms": 10000},
+        "video-frame": {"width": 192, "height": 192, "fps": 8, "duration_ms": 1000},
+        "video-clip": {"width": 192, "height": 192, "fps": 8, "duration_ms": 6000},
+        **{item: {"audio_ms": 20000, "words": 512, "cues": 128, "timing": "ctc-word-offsets"}
+           for item in CAPTION_FAMILIES},
+    }[family]
+    if family in ("video-frame", "video-clip"):
+        start, duration = {"frame-0s": (0, 1000), "frame-1s": (1000, 1000), "frame-3s": (3000, 1000),
+                           "clip-0-3s": (0, 3000), "clip-3-6s": (3000, 3000), "clip-0-6s": (0, 6000)}[prompt]
+        parameters = {**parameters, "start_ms": start, "duration_ms": duration,
+                      "output_frames": 1 if family == "video-frame" else duration * 8 // 1000}
+    elif family == "audio-filter" and prompt == "clip-0-3s":
+        parameters = {**parameters, "duration_ms": 3000}
+    return {
+        "schema": MEDIA_EXECUTION_SCHEMA, "family": family,
+        "operation": prompt if family in PRESETS else family,
+        "memory_mib": route.memory_mib, "source_bytes": 4194304 if family in SOURCES else 0,
+        "caption_bytes": 65536 if family == "video-understanding" else 0,
+        "output_bytes": 16384 if family in CAPTION_FAMILIES else
+                        8192 if family in ("blip-vqa", "video-understanding") else 524288,
+        "output_mime": MIME[family], "wall_seconds": 230, "cpu_seconds": 440,
+        "parameters": parameters,
+    }
+
+
+def media_dispatch_authorization(value, command, actor, source, caption_source):
+    """Validate a SQL-fenced grant, never a caller-supplied execution claim."""
+    if value is None:
+        return None
+    required = {"schema", "workspace_id", "actor_id", "root_id", "node", "graph_digest",
+                "grant_digest", "request_id", "decision", "expires_at", "source_sha256",
+                "caption_sha256", "execution_contract"}
+    if not isinstance(value, dict) or set(value) != required or value["schema"] != MEDIA_DISPATCH_SCHEMA:
+        raise ValueError("Invalid media dispatch authorization")
+    if (value["workspace_id"], value["actor_id"], value["request_id"]) != (
+            str(command.workspace_id), str(actor), str(command.id)):
+        raise ValueError("Changed media dispatch identity")
+    if (not isinstance(value["root_id"], str) or str(UUID(value["root_id"])) != value["root_id"]
+            or not isinstance(value["node"], str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,15}", value["node"])):
+        raise ValueError("Invalid media graph identity")
+    for key in ("graph_digest", "grant_digest", "decision"):
+        if not isinstance(value[key], str) or not re.fullmatch(r"[a-f0-9]{64}", value[key]):
+            raise ValueError("Invalid media dispatch digest")
+    for key, item in (("source_sha256", source), ("caption_sha256", caption_source)):
+        digest = value[key]
+        if ((item is None) != (digest is None)
+                or digest is not None and (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest))):
+            raise ValueError("Incomplete media source authorization")
+    if not isinstance(value["expires_at"], str):
+        raise ValueError("Invalid media authorization expiry")
+    expiry = datetime.fromisoformat(value["expires_at"])
+    if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
+        raise ValueError("Media authorization expired")
+    received = json.dumps(value["execution_contract"], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    expected = json.dumps(media_execution_contract(command.route, command.prompt),
+                          sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if received != expected:
+        raise ValueError("Media execution contract changed")
+    return value
 
 
 class Deployment(BaseModel):
@@ -205,11 +294,11 @@ async def capacity_view(upstream,headers,workspace,actor):
     return status
 
 
-def ready_deployments(workspace,status):
+def ready_deployments(workspace,status,*,require_capacity=True):
     if "neural_media" in status["denied"]:
         return []
     return [r for r in deployments(workspace) if any(listener["route"]==r.model_dump(exclude_none=True)
-            and listener["available"] is True for listener in status["listeners"])]
+            and (not require_capacity or listener["available"] is True) for listener in status["listeners"])]
 
 
 async def execute_neural(body,upstream,headers,actor):

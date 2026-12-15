@@ -7,6 +7,9 @@ import { configuredSameOrigin } from '@/server/request-origin';
 import { boundedText } from '@/server/ai/python-offline';
 import {
   neuralView,
+  captionView,
+  rootResourceView,
+  rootResourceFields,
   scheduleHistory,
   workflowProgress,
   speechHistory,
@@ -49,7 +52,7 @@ function fail(status: number) {
   );
 }
 export async function workflowProxy(request: Request, schedules: boolean) {
-  if (schedules ? !schedulesAvailable() : !workflowsAvailable())
+  if (schedules && !schedulesAvailable())
     return fail(404);
   if (!configuredSameOrigin(request, process.env.NEXT_PUBLIC_APP_URL))
     return fail(403);
@@ -69,6 +72,26 @@ export async function workflowProxy(request: Request, schedules: boolean) {
     );
     if (!parsed.success) return fail(400);
     command = parsed.data;
+    if (!schedules && command.operation !== 'root_resources' && (['caption_revisions', 'neural_media', 'speech', 'media_list', 'media_reserve'].includes(command.operation)
+      ? process.env.THINKFRAME_MEDIA_STORAGE_ENABLED !== 'true'
+      : !workflowsAvailable())) return fail(404);
+    if (command.operation === 'root_resources') {
+      if (command.action === 'configure'
+        ? !command.consent || command.expected_revision === undefined || command.expected_digest === undefined || command.limits === undefined
+        : command.consent || command.expected_revision !== undefined || command.expected_digest !== undefined || command.limits !== undefined)
+        return fail(400);
+    }
+    if (command.operation === 'caption_revisions') {
+      const mutation = command.action === 'append' || command.action === 'erase';
+      if ((command.consent === true) !== mutation ||
+          mutation !== (command.expected_version !== undefined && command.expected_sha256 !== undefined) ||
+          (command.action !== 'read' && command.revision !== undefined) ||
+          (command.action === 'append' && (command.format === undefined || command.edits === undefined)) ||
+          (command.action !== 'append' && (command.edits !== undefined || command.language !== undefined)) ||
+          (['history', 'erase'].includes(command.action) && command.format !== undefined) ||
+          (!mutation && (command.expected_version !== undefined || command.expected_sha256 !== undefined)))
+        return fail(400);
+    }
     if (
       command.operation === 'media_render' &&
       ((command.action === 'list') !== (command.id === undefined) ||
@@ -122,7 +145,15 @@ export async function workflowProxy(request: Request, schedules: boolean) {
     const bound = (row: { workspace_id: string; actor_id: string }) =>
       row.workspace_id === command.workspace_id.toLowerCase() &&
       row.actor_id === user.id;
-    if (command.operation === 'history') {
+    if (command.operation === 'root_resources') {
+      const view = rootResourceView.parse(raw);
+      if (!bound(view) || view.root_id !== command.root_id.toLowerCase() ||
+          (command.action === 'configure' && (view.budget_revision !== (command.expected_revision ?? -1) + 1 ||
+            rootResourceFields.some((field) => view.limits.find((row) => row.resource === field.resource &&
+              row.unit === (field.scale === 1000 ? 'milliseconds' : field.unit))?.ceiling !== (command.limits?.[field.key] ?? -1) * field.scale))))
+        return fail(502);
+      data = view;
+    } else if (command.operation === 'history') {
       const history = scheduleHistory.parse(raw);
       if (
         !bound(history) ||
@@ -136,6 +167,32 @@ export async function workflowProxy(request: Request, schedules: boolean) {
       if (!bound(progress) || progress.id !== command.id.toLowerCase())
         return fail(502);
       data = progress;
+    } else if (command.operation === 'caption_revisions') {
+      const view = captionView.parse(raw);
+      const selected = view.selected;
+      if (!bound(view) || view.job_id !== command.job_id.toLowerCase() ||
+          (command.action === 'history' && (selected !== null || view.export !== null)) ||
+          (command.action === 'read' && (!selected || selected.revision !== (command.revision ?? view.head_revision))) ||
+          (command.action === 'append' && (!selected || selected.origin !== 'user_edited' ||
+            view.version !== (command.expected_version ?? -1) + 1 || view.head_revision !== view.version ||
+            selected.revision !== view.head_revision || selected.sha256 !== view.head_sha256 ||
+            selected.language !== (command.language ?? null) ||
+            selected.cues.length !== command.edits?.length ||
+            selected.cues.some((cue, index) => cue.ordinal !== command.edits?.[index]?.ordinal ||
+              cue.text !== command.edits?.[index]?.text))) ||
+          (command.action === 'erase' && ((view.version !== (command.expected_version ?? -1) + 1 &&
+            !(view.version === command.expected_version && command.expected_sha256 === view.generated_sha256)) ||
+            view.head_revision !== 0 || view.head_sha256 !== view.generated_sha256 ||
+            view.history.length !== 1 || (selected !== null && selected.revision !== 0))))
+        return fail(502);
+      if (view.export) {
+        const bytes = Buffer.from(view.export.data, 'base64');
+        if (bytes.length !== view.export.bytes || bytes.toString('base64') !== view.export.data ||
+            createHash('sha256').update(bytes).digest('hex') !== view.export.sha256 ||
+            (command.format !== undefined && view.export.format !== command.format))
+          return fail(502);
+      }
+      data = view;
     } else if (command.operation === 'neural_media') {
       const view = neuralView.parse(raw);
       if (

@@ -15,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from gemini_agent import bounded_prompt, share_prompt
 from gemini_chat_contracts import caller_allowed, profile_for
-from gemini_objective import root_request
+from gemini_objective import GRAPH_CALL, root_request
+from graph_adaptation import Alternative, propose_alternative, validate_context as validate_adaptation, validate_plan as validate_revision_plan
 from graph_routing import dependency_sources, graph_status, model_prompt, operation_preview, read_operation, submit_operation, validate_snapshot
 from knowledge_context import authorize_workspace
 from local_agent import intake
@@ -23,6 +24,7 @@ import local_registry
 from local_run_contracts import enabled, local_database
 from offline_api import Bearer, rpc
 from provider_contracts import Message
+from provider_runtime import prepare_gemini_payload
 from redis_coordination import signal_job
 from semantic_embeddings import semantic_enabled
 from tool_registry import enabled as tools_enabled
@@ -31,7 +33,7 @@ from workflow_runtime import enabled as workflows_enabled
 
 class RouteCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph", "authorize_nodes", "revoke_node_authorization", "cancel_node", "cancel_branch"]
+    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph", "authorize_nodes", "revoke_node_authorization", "cancel_node", "cancel_branch", "graph_adaptation", "propose_revision", "accept_revision"]
     workspace_id: UUID
     id: UUID
     objective: str = Field(default="", max_length=2400, repr=False)
@@ -44,6 +46,7 @@ class RouteCommand(BaseModel):
     join_released: StrictBool = False
     decision: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     consent: StrictBool = False
+    context_transfer_consent: StrictBool = False
     graph_outline: StrictBool = False
     graph_root: UUID | None = None
     graph_node: str | None = Field(default=None, pattern="^[a-z][a-z0-9_-]{0,15}$")
@@ -54,6 +57,12 @@ class RouteCommand(BaseModel):
     media_route: dict[str, object] | None = None
     media_source_token: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     media_caption_source_token: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    proposal_id: UUID | None = None
+    proposal_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    revision_plan: dict[str, object] | None = None
+    revision_reason: Literal["specialist_failure", "capability_unavailable", "dependency_failure", "context_changed", "resource_changed", "budget_changed", "partial_results", "owner_revision"] = "owner_revision"
+    revision_replacements: dict[str, str] = Field(default_factory=dict, max_length=14)
+    revision_alternatives: list[dict[str, str]] = Field(default_factory=list, max_length=15)
 
 
 def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge, allow_media):
@@ -159,18 +168,20 @@ def route_budget(body, inventory):
 
 def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
     budget = facts.get("budget")
+    local_allocation = maximum + (0 if body.graph_node else 768)
     if budget:
         expires = budget.get("expires_at")
         if budget["revision"] >= 16:
             reason = "Route revision limit reached"
-        elif expires and datetime.fromisoformat(expires) <= datetime.now(timezone.utc) + timedelta(seconds=body.seconds):
+        elif expires and datetime.fromisoformat(expires) <= datetime.now(timezone.utc) + timedelta(
+                seconds=(35 if provider == "gemini" else 30) if body.graph_node else body.seconds):
             reason = "Deadline exceeds the original transfer window"
-        elif provider == "local" and budget["local_output_reserved"] + 768 + maximum > 5120:
+        elif provider == "local" and budget["local_output_reserved"] + local_allocation > 5120:
             reason = "Local output allocation exhausted"
         facts["allocation"] = (f"Root {budget['root_id']} - revision {budget['revision']} - "
             f"hosted tokens reserved {budget['hosted_reserved']} of {budget['hosted_limit']} - "
             f"local output reserved {budget['local_output_reserved']} of 5120 - "
-            f"new allocation {maximum+768 if provider == 'local' else facts.get('hosted_tokens', 0)}")
+            f"new allocation {local_allocation if provider == 'local' else facts.get('hosted_tokens', 0)}")
     if body.delay:
         if body.seconds - body.delay < (35 if provider == "gemini" else 30):
             reason = "Not enough execution time after scheduled release"
@@ -216,11 +227,13 @@ async def local_candidates(body, actor, task, inventory, local):
                 matches.append((listener, route))
         for listener, route in matches or [(None, None)]:
             reason = None
+            dispatch_wait = None
             from local_inference import ContextProfile
             context = listener.get("context") if listener else None
             context_state = listener.get("context_state", "unavailable") if listener else "unavailable"
             context_profile = None
             input_bound = None
+            measurement = None
             if listener and listener.get("context_profile") is not None:
                 try:
                     observed = ContextProfile.model_validate(listener["context_profile"])
@@ -235,10 +248,12 @@ async def local_candidates(body, actor, task, inventory, local):
             if context_state == "eligible" and route is not None:
                 from local_inference import LocalChatRequest, LocalInference, LocalUnavailable
                 try:
-                    input_bound = await LocalInference().measure_input(
+                    measured = await LocalInference().measure_prompt(
                         LocalChatRequest(workspace_id=body.workspace_id,
                             messages=[Message(role="user", content=task)],
                             max_output_tokens=body.max_output), route, ContextProfile.model_validate(context_profile))
+                    input_bound = measured.input_tokens
+                    measurement = measured.model_dump(mode="json")
                 except (LocalUnavailable, ValueError, TypeError, KeyError, OSError):
                     context_state = "unavailable"
             if not enabled() or "local_chat" in inventory["denied"]:
@@ -256,14 +271,18 @@ async def local_candidates(body, actor, task, inventory, local):
                 context_state = "incompatible"
                 reason = "Local objective or output exceeds deployment limit"
             elif not listener["available"] or inventory["local_active"] >= 2:
-                reason = "Local capacity busy"
+                if body.graph_node:
+                    dispatch_wait = "Local capacity busy; exact authorization may wait for capacity"
+                else:
+                    reason = "Local capacity busy"
             rows.append(candidate(body, actor, "local", route.alias if route else profile.name,
                 task, body.max_output, reason, budget=route_budget(body, inventory), profile=profile.model_dump(),
                 deployment=route.model_dump() if route else None, destination="Registered local worker",
                 health=("ready" if listener["available"] else "busy") if listener else "unavailable",
                 slots=listener["slots"] if listener else 0, observed=listener["observed"] if listener else None,
                 context=context, context_profile=context_profile, context_state=context_state,
-                context_input_scope="objective_only", context_input_bound=input_bound,
+                context_input_scope="exact_graph_call" if body.graph_node else "objective_only", context_input_bound=input_bound,
+                **({"prompt_measurement": measurement, "dispatch_wait": dispatch_wait} if body.graph_node else {}),
                 context_output_reserved=body.max_output,
                 context_remaining=max(0, context-input_bound-body.max_output)
                     if context_profile is not None and type(input_bound) is int and type(context) is int else None,
@@ -282,14 +301,15 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
         details = {"budget": budget}
         try:
             profile = profile_for(model)
-            initial, _ = root_request(body.id, task, body.max_output, adaptive="auto")
+            policy = GRAPH_CALL if body.graph_node else "auto"
+            initial, _ = root_request(body.id, task, body.max_output, adaptive=policy)
             manifest = json.loads(initial)
             support = manifest.get("support_budget", 0)
             upper = profile.input_tokens_upper_bound * (4 if support else 1) + support + body.max_output
             allocation = min(upper, budget["hosted_limit"]-budget["hosted_reserved"],
                              body.aggregate_total_limit or 4001280)
             details["hosted_tokens"] = allocation
-            prompt, limit = root_request(body.id, task, body.max_output, adaptive="auto",
+            prompt, limit = root_request(body.id, task, body.max_output, adaptive=policy,
                                         aggregate_total_limit=max(2, allocation))
             profile.check_bounds(model, prompt, limit, entry["input_limit"], entry["output_limit"])
             details.update(context=profile.context_window, input_bound=profile.input_tokens_upper_bound,
@@ -300,7 +320,7 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
                 reason = "Separate comparison or reroute consent required"
             elif inventory["source"] and inventory["source"]["kind"] not in ("local_chat", "workflow_run"):
                 reason = "Select a completed local result for Gemini transfer"
-            elif inventory["hosted_active"]:
+            elif inventory["hosted_active"] and not body.graph_node:
                 reason = "Active or unresolved hosted request"
             elif profile.input_tokens_upper_bound + limit > allocation:
                 reason = "First reservation exceeds the hosted aggregate ceiling"
@@ -315,9 +335,17 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
                 elif state.get("live") is not True:
                     reason = "No live worker for this credential revision and token profile"
                 elif state.get("quota") is not True:
-                    reason = "Insufficient current request or token quota"
+                    if body.graph_node:
+                        details["dispatch_wait"] = "Waiting for current request or token quota"
+                    else:
+                        reason = "Insufficient current request or token quota"
                 elif state.get("effect_capacity") is not True:
-                    reason = "Dispatch restricted by capacity or unsettled effects"
+                    if body.graph_node:
+                        details["dispatch_wait"] = "Waiting for capacity or independent effect reconciliation"
+                    else:
+                        reason = "Dispatch restricted by capacity or unsettled effects"
+                elif body.graph_node and inventory["hosted_active"]:
+                    details["dispatch_wait"] = "Waiting for the current hosted request to settle"
         except (ValueError, TypeError, OSError, KeyError, RecursionError, HTTPException):
             reason = "Missing current token evidence or objective exceeds model limits"
         rows.append(candidate(body, actor, "gemini", model, prompt, limit, reason,
@@ -327,6 +355,72 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
     return rows or [candidate(body, actor, "gemini", "Gemini text", None, body.max_output,
         "Local-only privacy" if body.preference == "local" else
         "No caller authorization" if not allowed else "Fresh account, model, free quota and provider health evidence required")]
+
+
+def model_authorization_receipt(body, actor, result):
+    expected = {"workspace_id": str(body.workspace_id), "actor_id": str(actor), "id": str(body.id),
+        "graph_root": str(body.graph_root), "graph_node": body.graph_node,
+        "graph_digest": body.graph_digest, "decision": body.decision, "operation_kind": "model"}
+    if (not isinstance(result, dict) or any(result.get(key) != value for key, value in expected.items())
+            or result.get("provider") not in ("local", "gemini")
+            or result.get("authorization_state") not in ("authorized", "revoked", "expired")
+            or not isinstance(result.get("grant_digest"), str)
+            or re.fullmatch(r"[a-f0-9]{64}", result["grant_digest"]) is None):
+        raise HTTPException(502, "Graph model authorization receipt mismatch")
+    if not body.consent or body.context_transfer_consent != (result["provider"] == "gemini"):
+        raise HTTPException(400, "Confirm inference and the exact Gemini context transfer independently")
+    return {**result, "routes": [], "history": [], "capabilities": []}
+
+
+async def read_model_authorization(body, actor, upstream, headers):
+    if not body.consent or not body.decision:
+        return None
+    result = await rpc(upstream, headers, "read_graph_model_operation_authorization", {
+        "p_workspace": str(body.workspace_id), "p_root": str(body.graph_root),
+        "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
+        "p_request_id": str(body.id), "p_review_digest": body.decision,
+    }, dict | None)
+    return None if result is None else {**model_authorization_receipt(body, actor, result), "reused": True}
+
+
+async def review_model_candidate(body, actor, route, upstream, headers):
+    if not route.get("decision") or route.get("state") != "eligible":
+        return route
+    selection = {"action": route["provider"], "prompt": route["prompt"],
+                 "max_output": route["max_output"], "model_id": route["model"]}
+    if route["provider"] == "local":
+        selection.update(route=route["deployment"], context_profile=route["context_profile"],
+                         prompt_measurement=route["prompt_measurement"])
+    else:
+        payload = prepare_gemini_payload(route["model"],
+            [Message(role="user", content=route["prompt"])], route["max_output"])
+        selection.update(credential_binding=route["binding"], token_profile_digest=route["evidence"],
+            token_ceiling=route["hosted_tokens"], provider_url=payload.url,
+            provider_body=payload.body, payload_digest=payload.payload_digest)
+    try:
+        result = await rpc(upstream, headers, "review_graph_model_operation", {
+            "p_workspace": str(body.workspace_id), "p_root": str(body.graph_root),
+            "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
+            "p_request_id": str(body.id), "p_selection": selection,
+            "p_seconds": body.seconds, "p_delay": body.delay,
+        }, dict)
+    except HTTPException as error:
+        if error.status_code not in (400, 403, 409):
+            raise
+        return {**route, "state": "blocked", "decision": None,
+                "reason": "Exact graph payload, released evidence or model authorization changed; review again"}
+    expected = {"workspace_id": str(body.workspace_id), "actor_id": str(actor), "id": str(body.id),
+                "graph_root": str(body.graph_root), "graph_node": body.graph_node, "graph_digest": body.graph_digest}
+    reviewed = result.get("review")
+    if (any(result.get(key) != value for key, value in expected.items())
+            or not isinstance(reviewed, dict) or reviewed.get("selection") != selection
+            or result.get("review_digest") != sha256(json.dumps(reviewed, sort_keys=True,
+                separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()):
+        raise HTTPException(502, "Exact graph model review mismatch")
+    return {**route, "decision": result["review_digest"], "model_review": reviewed,
+            "authorization_scope": "exact_graph_operation",
+            "reason": "Authorize this complete Gemini request and its context transfer" if route["provider"] == "gemini"
+                      else "Authorize this complete measured local prompt"}
 
 
 def install_hybrid(app, credentials, authenticated_user, client):
@@ -341,10 +435,12 @@ def install_hybrid(app, credentials, authenticated_user, client):
             raw = bytearray()
             async with asyncio.timeout(5):
                 async for chunk in request.stream():
-                    if len(raw) + len(chunk) > 16384:
+                    if len(raw) + len(chunk) > 65536:
                         raise HTTPException(413, "Request too large")
                     raw.extend(chunk)
             body = RouteCommand.model_validate_json(bytes(raw))
+            if body.operation != "propose_revision" and len(raw) > 16384:
+                raise ValueError()
             if body.operation in ("preview", "submit") and not body.graph_node and (
                     not body.objective.strip() or len(body.objective.encode()) > 2400 or "\x00" in body.objective):
                 raise ValueError()
@@ -355,12 +451,84 @@ def install_hybrid(app, credentials, authenticated_user, client):
         combined = request.url.path == "/v1/intelligence/routes"
         workspace = str(body.workspace_id)
         try:
-            async with asyncio.timeout(12), client(origin) as upstream:
+            # Private graph review may independently hash both source and
+            # caption streams before persisting a grant. Keep that work bounded
+            # without sharing the shorter metadata-only route deadline.
+            deadline = 40 if body.graph_node and body.operation in ("preview", "submit") else 12
+            async with asyncio.timeout(deadline), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
                 scope = {"actor_id": str(actor), "workspace_id": workspace}
                 hosted = request.url.path != "/v1/local/routes" and caller_allowed(actor, body.workspace_id)
                 graph_fields = body.graph_root is not None or body.graph_node is not None or body.graph_digest is not None
+                if body.operation in ("graph_adaptation", "propose_revision", "accept_revision"):
+                    if (not local or body.graph_outline or body.source_id or body.decision or body.graph_nodes
+                            or body.graph_root not in (None, body.id)):
+                        raise HTTPException(400, "Select an exact private graph objective")
+                    if body.operation == "accept_revision":
+                        if (body.graph_root != body.id or not body.graph_digest or not body.proposal_id
+                                or not body.proposal_digest or not body.consent or body.graph_node
+                                or body.revision_plan is not None):
+                            raise HTTPException(400, "Review and confirm the exact immutable plan proposal")
+                        receipt = await rpc(upstream, headers, "accept_graph_revision", {
+                            "p_workspace": workspace, "p_root": str(body.id), "p_graph_digest": body.graph_digest,
+                            "p_proposal": str(body.proposal_id), "p_proposal_digest": body.proposal_digest, "p_consent": True,
+                        }, dict)
+                        expected = {**scope, "id": str(body.id), "operation": "accept_revision",
+                                    "proposal_id": str(body.proposal_id), "proposal_digest": body.proposal_digest,
+                                    "previous_graph_digest": body.graph_digest, "state": "accepted", "execution_authorized": False}
+                        if (any(receipt.get(key) != value for key, value in expected.items())
+                                or type(receipt.get("graph_revision")) is not int
+                                or type(receipt.get("previous_revision")) is not int
+                                or receipt["graph_revision"] != receipt["previous_revision"] + 1
+                                or not isinstance(receipt.get("graph_digest"), str)
+                                or not re.fullmatch("[a-f0-9]{64}", receipt["graph_digest"])):
+                            raise HTTPException(502, "Invalid immutable revision acceptance receipt")
+                        await signal_job()
+                        return {**receipt, "graph": await graph_snapshot(upstream, headers, workspace, actor, body.id)}
+                    context = await rpc(upstream, headers, "read_graph_adaptation", {
+                        "p_workspace": workspace, "p_root": str(body.id),
+                    }, dict)
+                    try:
+                        context = validate_adaptation(context, workspace, actor, body.id)
+                    except (ValueError, TypeError, KeyError):
+                        raise HTTPException(502, "Invalid graph adaptation contract") from None
+                    if body.operation == "graph_adaptation":
+                        if "graph" in context:
+                            context["graph"] = validate_snapshot(context["graph"], workspace, actor, body.id)
+                        return {**context, "operation": "graph_adaptation"}
+                    if (body.graph_root != body.id or not body.graph_digest or context.get("state") != "bound"
+                            or context.get("graph_digest") != body.graph_digest or body.consent
+                            or body.proposal_id or body.proposal_digest):
+                        raise HTTPException(409, "Read the current graph before proposing an alternative")
+                    try:
+                        alternative = (Alternative(validate_revision_plan(body.revision_plan), body.revision_reason,
+                            body.revision_replacements, body.revision_alternatives) if body.revision_plan is not None
+                            else propose_alternative(context, target=body.graph_node))
+                    except (ValueError, TypeError, KeyError):
+                        raise HTTPException(400, "Invalid bounded graph alternative") from None
+                    if alternative is None:
+                        return {**scope, "id": str(body.id), "operation": "propose_revision",
+                                "graph_digest": context["graph_digest"], "graph_revision": context["graph_revision"],
+                                "state": "no_safe_alternative", "observation": context["observation"], "proposal": None}
+                    proposal = await rpc(upstream, headers, "propose_graph_revision", {
+                        "p_workspace": workspace, "p_root": str(body.id), **alternative.payload(context),
+                    }, dict)
+                    if (any(proposal.get(key) != value for key, value in {
+                            **scope, "root_id": str(body.id), "previous_graph_digest": body.graph_digest,
+                            "previous_revision": context["graph_revision"], "status": "review_required"}.items())
+                            or proposal.get("plan") != alternative.plan
+                            or not isinstance(proposal.get("digest"), str)
+                            or not re.fullmatch("[a-f0-9]{64}", proposal["digest"])
+                            or not isinstance(proposal.get("id"), str)):
+                        raise HTTPException(502, "Invalid graph revision proposal receipt")
+                    try:
+                        UUID(proposal["id"])
+                    except ValueError:
+                        raise HTTPException(502, "Invalid proposal identity") from None
+                    return {**scope, "id": str(body.id), "operation": "propose_revision",
+                            "graph_digest": context["graph_digest"], "graph_revision": context["graph_revision"],
+                            "state": "review_required", "proposal": proposal}
                 if body.operation == "authorize_nodes":
                     if (not local or not body.consent or body.graph_root != body.id or not body.graph_digest
                             or not body.graph_nodes or body.graph_node or body.source_id or body.decision
@@ -430,6 +598,11 @@ def install_hybrid(app, credentials, authenticated_user, client):
                             or not body.graph_root or not body.graph_node or not body.graph_digest):
                         raise HTTPException(400, "Graph root, node and reviewed digest required")
                     if body.operation == "submit":
+                        authorized = await read_model_authorization(body, actor, upstream, headers)
+                        if authorized is not None:
+                            await signal_job()
+                            return {**authorized, "graph": await graph_snapshot(
+                                upstream, headers, workspace, actor, body.graph_root)}
                         admitted = await read_operation(body, actor, upstream, headers)
                         if admitted is not None:
                             return admitted
@@ -446,6 +619,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         if body.operation == "preview":
                             return preview
                         return await submit_operation(body, actor, graph_node, preview, upstream, headers)
+                    if body.delay:
+                        raise HTTPException(400, "Graph model authorization uses dependency and resource readiness; a schedule requires separate consent")
                     body = body.model_copy(update={"objective": graph_node["objective"],
                         "preference": graph_node["action"], "max_output": graph_node["max_output"],
                         "source_id": UUID(sources[0]["id"]), "join_released": len(sources) > 1,
@@ -528,6 +703,9 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     choices.extend(await local_candidates(body, actor, task, snapshot, local))
                 if not body.graph_outline and (not graph_node or graph_node["action"] == "gemini"):
                     choices.extend(await hosted_candidates(body, actor, task, snapshot, discover, upstream, headers))
+                if graph_node:
+                    choices = [await review_model_candidate(body, actor, route, upstream, headers)
+                               for route in choices]
                 if scheduled_source:
                     for route in choices:
                         if route.get("decision"):
@@ -550,6 +728,20 @@ def install_hybrid(app, credentials, authenticated_user, client):
                                  and hmac.compare_digest(body.decision, r["decision"])), None)
                 if not body.consent or not selected:
                     raise HTTPException(409, "Review current route and confirm again")
+                if graph_node:
+                    if body.context_transfer_consent != (selected["provider"] == "gemini"):
+                        raise HTTPException(400, "Confirm inference and the exact Gemini context transfer independently")
+                    result = await rpc(upstream, headers, "authorize_graph_model_operation", {
+                        "p_workspace": workspace, "p_root": str(body.graph_root),
+                        "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
+                        "p_request_id": str(body.id), "p_review_digest": body.decision,
+                        "p_contract": selected["model_review"], "p_consent": True,
+                        "p_context_transfer_consent": body.context_transfer_consent,
+                    }, dict)
+                    accepted = model_authorization_receipt(body, actor, result)
+                    await signal_job()
+                    return {**accepted, "graph": await graph_snapshot(
+                        upstream, headers, workspace, actor, body.graph_root)}
                 result = await rpc(upstream, headers, "submit_intelligence_route", {
                     "p_workspace": workspace, "p_id": str(body.id), "p_prompt": selected["prompt"],
                     "p_maximum": selected["max_output"], "p_model": selected["model"],

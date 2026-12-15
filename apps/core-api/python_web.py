@@ -125,7 +125,11 @@ async def session_response(request: Request, auth: Auth, identifier: str, path: 
 
 async def core(transport, session, method: str, path: str, body=None, *, array=False) -> dict | list:
     origin = local_origin(os.getenv("PYTHON_WEB_CORE_URL", "http://127.0.0.1:8000"))
-    timeout = (130 if path == '/internal/local/command' else
+    graph_review = (path in ('/v1/intelligence/routes', '/v1/local/routes')
+                    and isinstance(body, dict) and bool(body.get('graph_node'))
+                    and body.get('operation') in ('preview', 'submit'))
+    timeout = (50 if graph_review else
+               130 if path == '/internal/local/command' else
                65 if path in ('/internal/invitations', '/internal/profile/avatar') else
                125 if path == '/v1/local/context-chat' else
                75 if path == '/v1/local/chat' else

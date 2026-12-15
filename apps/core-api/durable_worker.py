@@ -67,7 +67,8 @@ class DurableJob(BaseModel):
 class WorkerRPC:
     """Fixed service-only Data API calls. Client is configured by trusted deployment code."""
     _names = frozenset({"worker_pressure","enqueue_durable_job", "claim_durable_job", "heartbeat_durable_job",
-                        "mark_durable_job_effect", "finish_durable_job", "reap_durable_jobs", "read_durable_job"})
+                        "mark_durable_job_effect", "finish_durable_job", "reap_durable_jobs", "read_durable_job",
+                        "record_job_resource_usage"})
 
     def __init__(self, client: httpx.AsyncClient):
         self._client = client
@@ -155,6 +156,25 @@ class WorkerStore:
             raise WorkerUnavailable("Invalid job identity")
         return result
 
+    async def record_resource_usage(self, job: DurableJob, worker: UUID, elapsed_ms: int) -> bool:
+        """A duration receipt does not complete, authorize or retry a job."""
+        try:
+            value = json.loads(await self._rpc("record_job_resource_usage", {
+                **self.binding(job, worker), "p_elapsed_ms": elapsed_ms,
+            }))
+        except (ValueError, UnicodeError):
+            raise WorkerUnavailable("Invalid resource receipt") from None
+        if (not isinstance(value, dict) or value.get("job_id") != str(job.id)
+                or value.get("fence") != job.fence
+                or value.get("state") not in {"recorded", "already_recorded", "stale"}):
+            raise WorkerUnavailable("Invalid resource receipt identity")
+        if value["state"] == "stale":
+            return False
+        if (not isinstance(value.get("receipt_digest"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", value["receipt_digest"])):
+            raise WorkerUnavailable("Invalid resource receipt digest")
+        return True
+
 
 Handler = Callable[[DurableJob], Awaitable[dict[str, object]]]
 
@@ -237,16 +257,29 @@ class DurableWorker:
             # No automatic retry of a finish whose outcome may already have committed.
             raise
         finally:
-            self.metrics.finish(job.kind, outcome_label, monotonic()-started)
-            self.metrics.active = 0
-            logging.getLogger("thinkframe.worker").info(json.dumps({"event": "job_attempt", "kind": job.kind,
-                "outcome": outcome_label, "elapsed_ms": round((monotonic()-started)*1000)}))
             for task in (handler, watcher):
                 if not task.done():
                     task.cancel()
             for task in (handler, watcher):
                 with suppress(asyncio.CancelledError, WorkerUnavailable):
                     await task
+            elapsed = monotonic() - started
+            self.metrics.finish(job.kind, outcome_label, elapsed)
+            self.metrics.active = 0
+            logging.getLogger("thinkframe.worker").info(json.dumps({"event": "job_attempt", "kind": job.kind,
+                "outcome": outcome_label, "elapsed_ms": round(elapsed * 1000)}))
+            # Older specialized stores can omit this optional reporting
+            # capability. Database attempt/lease intervals remain available.
+            # Receipt failure cannot replay a terminal or uncertain execution.
+            report = getattr(self.store, "record_resource_usage", None)
+            if report is not None:
+                try:
+                    async with asyncio.timeout(2):
+                        await report(job, self.id, round(elapsed * 1000))
+                except (WorkerUnavailable, TimeoutError):
+                    logging.getLogger("thinkframe.worker").info(json.dumps({
+                        "event": "resource_receipt_unavailable", "kind": job.kind,
+                    }))
 
     async def serve(self, stop: asyncio.Event, *, poll_seconds: float = 0.5):
         if not 0.1 <= poll_seconds <= 5:
