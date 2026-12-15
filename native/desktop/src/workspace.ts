@@ -104,31 +104,97 @@ function routes(){
   const join=select("Source scope",["Selected source","Local synthesis with up to three released sibling branches"]);
   const max=field("Maximum output tokens","256"),cap=field("Optional hosted total ceiling");
   const delay=field("Delay in seconds","0"),seconds=field("Deadline including delay","300");
-  text(page,"Preview uses workspace services. Review the exact destination, evidence and allocation before authorizing.");
-  async function preview(history:boolean, graph?:{root:string;node:string;digest:string}){
-    const endpoint=graph?"routes":source.value.trim() && choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
-    const request={id:uuid(),preference:["local","auto","gemini","gemini"][choice.selectedIndex],
-      ...(history?{}:graph?{graph_root:graph.root,graph_node:graph.node,graph_digest:graph.digest}:{objective:prompt.value,graph_outline:graphMode.selectedIndex===1,join_released:join.selectedIndex===1,source_id:source.value.trim()||undefined,max_output:Number(max.value),
-        seconds:Number(seconds.value),delay:Number(delay.value),aggregate_total_limit:cap.value?Number(cap.value):undefined})};
+  text(page,"Preview uses workspace services. Review exact graph dependencies, model destinations, private media versions and resource allocations before authorizing.");
+
+  function menu(parent:HTMLElement,label:string,items:{value:string;label:string}[]){
+    const wrapper=document.createElement("label");wrapper.textContent=label;
+    const control=document.createElement("select");
+    for(const item of items)control.add(new Option(item.label,item.value));
+    wrapper.append(control);parent.append(wrapper);return control;
+  }
+
+  async function preview(history:boolean,graph?:{root:string;node:string;digest:string},requestId?:string,
+                        media?:{route:Row;source?:string;caption?:string}){
+    const endpoint=graph?"routes":source.value.trim()&&choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
+    const request:Row={id:requestId??uuid(),preference:["local","auto","gemini","gemini"][choice.selectedIndex],
+      ...(history?{}:graph?{graph_root:graph.root,graph_node:graph.node,graph_digest:graph.digest}:{objective:prompt.value,
+        graph_outline:graphMode.selectedIndex===1,join_released:join.selectedIndex===1,source_id:source.value.trim()||undefined,
+        max_output:Number(max.value),seconds:Number(seconds.value),delay:Number(delay.value),
+        aggregate_total_limit:cap.value?Number(cap.value):undefined}),
+      ...(media?{media_route:media.route,media_source_token:media.source,media_caption_source_token:media.caption}:{})};
     const report=await call(endpoint,{...request,operation:history?"history":"preview"});
-    if(report.id!==request.id || report.actor_id!==actor || report.workspace_id!==space.value)throw Error();
+    if(report.id!==request.id||report.actor_id!==actor||report.workspace_id!==space.value)throw Error();
     output.replaceChildren();
-    if(report.strategy)text(output,report.strategy+" · "+report.reason);
-    if(report.strategy==="tool" && report.node){
+    if(report.strategy)text(output,report.strategy+" · "+(report.reason??report.signal??""));
+    if(report.strategy==="graph"&&report.operation_kind==="tool"&&report.node){
       const n=report.node;
       const panel=card("Review exact "+n.action+" node · "+(n.tool??""));
       text(panel,n.objective);
       if(n.input)text(panel,n.input,"pre");
       text(panel,"Dependencies · "+(n.after??[]).join(", "));
-      text(panel,"This node performs a read-only knowledge query or bounded pure tool operation. It does not grant external-action permissions.");
-      button(panel,"Approve and run this exact node",async()=>{
-        if(!window.confirm("Approve this exact tool or knowledge node and its reviewed dependencies?"))return;
-        const result=await call("routes",{...request,operation:"submit",consent:true});
-        if(result.id!==request.id || result.graph_node!==request.graph_node)throw Error();
+      text(panel,"No model tokens or external-action permissions are implied.");
+      if(report.decision)button(panel,"Approve and run this exact operation",async()=>{
+        if(!window.confirm("Approve this exact tool or knowledge operation and its released dependencies?"))return;
+        const result=await call("routes",{...request,operation:"submit",decision:report.decision,consent:true});
+        if(result.id!==request.id||result.graph_node!==request.graph_node)throw Error();
         show(result);
       });
     }
-    for(const r of report.routes??[]){
+    if(report.strategy==="graph"&&report.operation_kind==="media"&&report.node){
+      const n=report.node;
+      const panel=card("Review registered media operation · "+(n.family??""));
+      text(panel,n.objective);
+      text(panel,"Operation · "+(n.prompt??"")+" · seed "+String(n.seed??0));
+      text(panel,"Dependencies · "+(n.after??[]).join(", "));
+      const routes:Row[]=report.media_routes??[];
+      const sources:Row[]=report.media_sources??[];
+      const captions:Row[]=report.caption_sources??[];
+      if(routes.length){
+        const routeSelect=menu(panel,"Registered deployment",[
+          {value:"",label:"Choose a registered deployment"},
+          ...routes.map((route,index)=>({value:String(index),label:route.model+" · "+route.revision+" · "+route.device+" · "+route.memory_mib+" MiB"}))
+        ]);
+        let sourceSelect:HTMLSelectElement|undefined;
+        let captionSelect:HTMLSelectElement|undefined;
+        if(report.requires_source){
+          sourceSelect=menu(panel,"Private source version",[
+            {value:"",label:"Choose a private source"},
+            ...sources.map((item)=>({value:item.token,label:item.title+" · "+item.mime+" · "+item.size+" bytes"}))
+          ]);
+        }
+        if(captions.length){
+          captionSelect=menu(panel,"Optional private caption sidecar",[
+            {value:"",label:"No caption sidecar"},
+            ...captions.map((item)=>({value:item.token,label:item.title+" · "+item.mime+" · "+item.size+" bytes"}))
+          ]);
+        }
+        if(report.state==="eligible"&&report.decision&&media){
+          text(panel,"Exact selection · "+media.route.model+" · "+media.route.revision);
+          text(panel,"Source · "+(sources.find(x=>x.token===media.source)?.title??"No source (generation)"));
+          text(panel,"Caption sidecar · "+(captions.find(x=>x.token===media.caption)?.title??"None"));
+          button(panel,"Approve and queue this exact media operation",async()=>{
+            if(!window.confirm("Approve this exact registered media model, source versions, parameters and graph dependencies?"))return;
+            const result=await call("routes",{...request,operation:"submit",decision:report.decision,consent:true});
+            if(result.id!==request.id||result.graph_node!==request.graph_node)throw Error();
+            show(result);
+          });
+          button(panel,"Change media selection",async()=>preview(false,graph,request.id));
+        }else{
+          button(panel,"Preview exact media selection",async()=>{
+            const index=Number(routeSelect.value);
+            const route=routes[index];
+            if(!routeSelect.value||!route)throw Error();
+            const selectedSource=sourceSelect?.value||undefined;
+            if(report.requires_source&&!selectedSource)throw Error();
+            await preview(false,graph,request.id,{route,source:selectedSource,caption:captionSelect?.value||undefined});
+          });
+        }
+      }else{
+        text(panel,report.reason??"No compatible registered deployment is currently available.");
+      }
+      if(report.signal)text(panel,report.signal);
+    }
+    for(const r of (report.routes??[]).filter((item:Row)=>item.provider!=="local_tool")){
       const node=card(r.model+" · "+r.state);
       text(node,r.reason);if(r.allocation)text(node,r.allocation);
       if(r.provider==="local"){
@@ -144,12 +210,12 @@ function routes(){
       text(node,r.destination);text(node,r.prompt,"pre");
       button(node,r.provider==="gemini"?"Authorize this exact Gemini request":"Run locally",async()=>{
         const result=await call(endpoint,{...request,operation:"submit",decision:r.decision,consent:true});
-        if(result.id!==request.id || result.decision!==r.decision)throw Error();
+        if(result.id!==request.id||result.decision!==r.decision)throw Error();
         show(result);
       });
     }
     details(output,"Capabilities",report.capabilities);
-    for(const h of report.history){
+    for(const h of report.history??[]){
       const node=card(h.model+" · "+h.state);
       text(node,h.id);details(node,"Route history",h);
       button(node,"Open run",async()=>{
@@ -166,11 +232,12 @@ function routes(){
       });
     }
   }
+
   async function openGraph(root:string,digest?:string){
     const report=await call("routes",{id:root,operation:digest?"bind_graph":"graph",graph_digest:digest,consent:!!digest});
     if(report.id!==root||report.actor_id!==actor||report.workspace_id!==space.value)throw Error();
-    output.replaceChildren();text(output,"Reviewed graph · "+report.state);
-    text(output,"Binding a plan grants no inference permission. Every node needs exact review.");
+    output.replaceChildren();text(output,"Reviewed graph · "+report.state+" · objective "+(report.objective_state??"not reported"));
+    text(output,"Binding a plan grants no inference permission. Every model, tool, knowledge and media node requires its exact approval.");
     if(report.state==="review")button(output,"Bind reviewed plan",async()=>{
       if(window.confirm("Bind the displayed plan without authorizing any provider request?"))await openGraph(root,report.graph_digest);
     });
@@ -182,8 +249,12 @@ function routes(){
       if(n.input)text(panel,n.input,"pre");
       if(n.skipped_dependencies?.length)text(panel,"Skipped: "+n.skipped_dependencies.join(", "));
       if(n.unavailable_dependencies?.length)text(panel,"Unavailable: "+n.unavailable_dependencies.join(", "));
+      if(n.pending_dependencies?.length)text(panel,"Pending: "+n.pending_dependencies.join(", "));
+      if(n.uncertain_dependencies?.length)text(panel,"Uncertain: "+n.uncertain_dependencies.join(", "));
+      if(n.blocked_reason)text(panel,"Blocked: "+n.blocked_reason);
+      if(n.execution_state)text(panel,"Execution: "+n.execution_state);
       if(n.job_id)text(panel,n.job_id);
-      if(n.ready)button(panel,n.action==="tool"||n.action==="knowledge"?"Review exact tool node":"Preview exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
+      if(n.ready)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
     }
     button(output,"Refresh graph",()=>openGraph(root));
   }
