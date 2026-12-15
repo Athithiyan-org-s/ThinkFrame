@@ -1848,7 +1848,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         content+=action(request,path,cancel_fields,'Cancel node')
                     branch_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
                         +hidden('graph_digest',result['graph_digest'])+hidden('cancel_branch','yes')
-                        +confirm('Cancel this node and every dependent descendant? In-flight work may require reconciliation'))
+                        +confirm('Cancel this specialist branch and dependent work? Final synthesis may still use other released evidence; in-flight work may require reconciliation'))
                     content+=action(request,path,branch_fields,'Cancel branch')
                 if node['ready']:
                     content+=action(request,path,hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
