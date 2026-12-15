@@ -1014,3 +1014,12 @@ Graph monitoring015 is confirmed remotely at `5f3c25ec853ac4e3f8c9b6230b53f64f69
 The next source unit addresses the concrete CPU speech timeout gap: isolated probe and inference children, exact approved artifact receipts, bounded IPC/wall/CPU/memory, disconnect cancellation, parent-death protection, process-group kill/reaping and readiness suppression after unconfirmed release. Caption generator/recognizer/codec ceilings retain the existing440-second delegated CPU contract. Existing socket frames, durable queue, grants and conservative uncertain reservations remain. Compose/Terraform source supplies init/reaping configuration without provisioning or activation. Details: [SPEECH_PROCESS_LIFECYCLE.md](../operations/SPEECH_PROCESS_LIFECYCLE.md).
 
 No migration is added by this unit.016 marketplace governance remains in progress;017 is reserved for the next independently reviewed bounded video interval continuation only if needed. Runtime acceptance, external activation and deployment remain pending. No tests/builds/lint/format/type/browser/database validation, migration replay or manual CI operations were performed.
+
+
+## Confirmed speech containment and marketplace continuation · 2026-12-15
+
+CPU speech source is confirmed at remote `3a6466363f753b45195281e09fb9acdc62faa11f`, source tree `32c94405aa4d2d086deeddbd18f8788c676cea7b`, identical to preserved local checkpoint `2ade373fe293263c0f00c70220140864d04714f4`. A fresh Git fetch confirmed delivery on the existing PR90 branch. No runtime validation or CI inspection occurred.
+
+Prepared016 marketplace source closes exact-review, compatibility, author publication/private sharing, administrator restriction and command-receipt gaps using the existing private library/install/event ledgers. All retained applications expose reviewed, server-confirmed operations through the same endpoint. Next/Python inert library access no longer depends on worker availability; actual execution remains separately authorized. Details and paths: [MARKETPLACE_GOVERNANCE.md](MARKETPLACE_GOVERNANCE.md).
+
+017 bounded video intervals and018 entitlement-aware capability discovery continue as separate working source. Shared connector scope/lifecycle gaps are under implementation. No entire phase or stack is declared finished. Runtime acceptance, external activation and production deployment remain pending; no tests/builds/lint/format/type/browser/database validation, migration replay or manual CI operations were performed.

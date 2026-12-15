@@ -136,6 +136,14 @@ export const navigationGroups: NavigationGroup[] = [
     label: 'Operations',
     items: [
       {
+        label: 'Templates and marketplace',
+        phaseOwner: 'Phase 18',
+        href: '/app/marketplace',
+        icon: 'layers',
+        availability: 'available',
+        description: 'Private versions, reviewed installations, publication and scoped sharing',
+      },
+      {
         label: 'Approvals',
         phaseOwner: 'Phase 10',
         href: '/app/approvals',

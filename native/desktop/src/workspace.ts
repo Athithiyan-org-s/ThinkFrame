@@ -1,6 +1,7 @@
 import {Channel,invoke} from "@tauri-apps/api/core";
 import {workspaceEntitlements} from "./workspace-entitlements";
 import {longformMedia} from "./longform-media";
+import {workspaceMarketplace} from "./workspace-marketplace";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -698,20 +699,19 @@ function approvals(){
 }
 
 function market(){
-  const kind=select("Template",["agent","workflow"]),query=field("Search"),offset=field("Offset","0");
-  for(const list of ["catalog","installed"])button(page,"Load "+list,async()=>{
-    const request={kind:kind.value,operation:"installations",action:list,offset:Number(offset.value),query:query.value};
-    const report=await call("library",request);
-    output.replaceChildren();details(output,"Installation history",report.history);
-    if(!report.entries.length)text(output,"No matching templates.");
-    for(const entry of report.entries){
-      const node=card(entry.publication?.title??entry.compatibility);
-      text(node,JSON.stringify(entry,null,2),"pre");
-      for(const option of entry.actions)button(node,option.operation,async()=>{
-        if(!window.confirm("Confirm "+option.operation+" of the displayed version?"))return;
-        show(await call("library",{...request,change:{...option,id:uuid(),copy_id:option.copy_id??uuid(),consent:true}}));
-      });
-    }
+  const kind=select("Template",["agent","workflow"]);
+  button(page,"Open workspace templates",async()=>{
+    const workspace=space.value,user=actor,category=kind.value;
+    if(category!=="agent"&&category!=="workflow")throw Error();
+    output.replaceChildren();
+    const container=card("Template library and marketplace");
+    const current=()=>container.isConnected&&kind.isConnected&&category===kind.value&&workspace===space.value&&user===actor;
+    await workspaceMarketplace(container,workspace,user,category,async payload=>{
+      if(!current())throw Error();
+      const result=await call("library",payload);
+      if(!current())throw Error();
+      return result;
+    },current);
   });
 }
 

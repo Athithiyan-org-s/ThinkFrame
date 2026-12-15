@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import {
   deliveryCommand,
   inboxSchema,
@@ -6,38 +5,17 @@ import {
   boardView,
   libraryCommand,
   versions,
+  installationCommand as installations,
+  confirmedInstallationCatalog,
+  templateReviewCommand,
+  confirmedTemplateReview,
 } from '@/lib/library';
 import { createSupabaseServerClient } from '@/server/supabase/server';
 import { configuredSameOrigin } from '@/server/request-origin';
 import { boundedText } from '@/server/ai/python-offline';
 import { privateCoreOrigin } from '@/server/python-core';
-import { localMode } from '@/server/ai/python-local';
-import { workflowsAvailable } from '@/server/ai/python-workflows';
+import { marketplaceCommand, confirmedMarketplace } from '@/lib/marketplace';
 
-const installations = z
-  .object({
-    operation: z.literal('installations'),
-    workspace_id: z.string().uuid(),
-    kind: z.enum(['agent', 'workflow']),
-    action: z.enum(['catalog', 'installed']),
-    query: z.string().max(80),
-    offset: z.number().int().min(0).max(30000),
-    change: z
-      .object({
-        operation: z.enum(['install', 'upgrade', 'uninstall', 'detach']),
-        id: z.string().uuid(),
-        copy_id: z.string().uuid(),
-        publisher: z.string().uuid(),
-        source_id: z.string().uuid(),
-        source_revision: z.number().int(),
-        copy_revision: z.number().int(),
-        fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
-        consent: z.literal(true),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
 const headers = { 'Cache-Control': 'no-store' };
 const fail = (status: number) =>
   Response.json(
@@ -58,9 +36,9 @@ export async function POST(request: Request) {
       .or(boardAction)
       .or(deliveryCommand)
       .or(installations)
+      .or(templateReviewCommand)
+      .or(marketplaceCommand)
       .parse(JSON.parse(await boundedText(request, 65536)));
-    if (cmd.kind === 'workflow' ? !workflowsAvailable() : !localMode())
-      return fail(404);
     const client = await createSupabaseServerClient();
     const {
       data: { user },
@@ -98,25 +76,16 @@ export async function POST(request: Request) {
       );
     }
     if (cmd.operation === 'installations') {
-      const data = JSON.parse(await boundedText(response, 1048576));
-      if (
-        data.workspace_id !== cmd.workspace_id.toLowerCase() ||
-        data.actor_id !== user.id ||
-        data.kind !== cmd.kind ||
-        !Array.isArray(data.entries) ||
-        data.entries.length > 10
-      )
-        return fail(502);
-      for (const item of data.entries) {
-        if (
-          item.grants_inherited !== false ||
-          (item.publication &&
-            (item.publication.workspace_id !== data.workspace_id ||
-              item.publication.kind !== data.kind ||
-              item.publication.published !== true))
-        )
-          return fail(502);
-      }
+      const data = confirmedInstallationCatalog(JSON.parse(await boundedText(response, 1048576)),
+        cmd.workspace_id.toLowerCase(), user.id, cmd.kind, cmd.change);
+      return Response.json({ data }, { headers });
+    }
+    if (cmd.operation === 'template_review') {
+      const data = confirmedTemplateReview(JSON.parse(await boundedText(response, 65536)), cmd, user.id);
+      return Response.json({ data }, { headers });
+    }
+    if (cmd.operation === 'marketplace_governance') {
+      const data = confirmedMarketplace(JSON.parse(await boundedText(response, 2 * 1024 * 1024)), cmd, user.id);
       return Response.json({ data }, { headers });
     }
     if (cmd.operation === 'delivery') {

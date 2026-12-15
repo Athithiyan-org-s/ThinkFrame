@@ -1,9 +1,10 @@
 'use client';
 import Installations from './installations';
+import MarketplaceGovernance from './marketplace-governance';
 
 import ArtifactDelivery from './artifact-delivery';
 import ProjectBoard from './project-board';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   contentSchema,
   libraryCommand,
@@ -36,7 +37,17 @@ export default function ProjectLibrary({
   > | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const identity = workspaceId + ':' + kind;
+  const current = useRef(identity); current.current = identity;
+  const active = useRef(false);
+  const pendingRequest = useRef<AbortController | undefined>(undefined);
+  useEffect(() => {
+    active.current = true; setRows([]); setBase(null); setPage(null); setTitle(''); setProject('Personal'); setBusy(false); setMessage('');
+    return () => { active.current = false; pendingRequest.current?.abort(); pendingRequest.current = undefined; };
+  }, [identity]);
   async function request(build: () => LibraryCommand) {
+    if (!active.current || pendingRequest.current) return;
+    const controller = new AbortController(); pendingRequest.current = controller;
     setBusy(true);
     try {
       const cmd = libraryCommand.parse(build());
@@ -45,8 +56,9 @@ export default function ProjectLibrary({
         body: JSON.stringify(cmd),
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(18000),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]),
       });
+      if (!active.current || current.current !== identity || pendingRequest.current !== controller) return;
       if (!response.ok) {
         setMessage(
           response.status === 409
@@ -56,6 +68,12 @@ export default function ProjectLibrary({
         return;
       }
       const data = versions.parse((await response.json()).data);
+      if (!active.current || current.current !== identity || pendingRequest.current !== controller) return;
+      if (data.some((row) => row.workspace_id !== workspaceId || row.kind !== kind) ||
+        (cmd.operation === 'save' && (data.length !== 1 || data[0].id !== cmd.id || data[0].revision !== cmd.revision + 1)) ||
+        (cmd.operation === 'delete' && data.length !== 0) ||
+        ((cmd.operation === 'publish' || cmd.operation === 'withdraw') && (data.length !== 1 || data[0].id !== cmd.id ||
+          data[0].revision !== cmd.revision || data[0].published !== (cmd.operation === 'publish')))) throw Error();
       if (
         cmd.operation === 'history' ||
         cmd.operation === 'browse' ||
@@ -72,9 +90,12 @@ export default function ProjectLibrary({
         setMessage('Library updated. Browse to see the latest versions.');
       }
     } catch {
-      setMessage('Check the content and refresh the library before retrying.');
+      if (active.current && current.current === identity && pendingRequest.current === controller) {
+        setRows([]); setPage(null); setBase(null); setMessage('Operation unconfirmed. Read current private versions before another decision; no mutation retry was sent.');
+      }
     } finally {
-      setBusy(false);
+      if (pendingRequest.current === controller) pendingRequest.current = undefined;
+      if (active.current && current.current === identity) setBusy(false);
     }
   }
 
@@ -82,6 +103,7 @@ export default function ProjectLibrary({
     try {
       if (file.size > 65536) throw Error();
       const content = contentSchema.parse(JSON.parse(await file.text()));
+      if (!active.current || current.current !== identity) return;
       if (
         kind !==
         ('plan' in content
@@ -243,7 +265,7 @@ export default function ProjectLibrary({
                   }));
                 }}
               >
-                Install private copy
+                Save detached private copy
               </button>
             ) : (
               <>
@@ -273,41 +295,7 @@ export default function ProjectLibrary({
                     >
                       Version history
                     </button>
-                    {kind !== 'artifact' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (
-                              confirm(
-                                'Publish all displayed inputs, title and project to active workspace members? Installed copies can be retained.',
-                              )
-                            )
-                              void request(() => ({
-                                ...scope,
-                                operation: 'publish',
-                                id: row.id,
-                                revision: row.revision,
-                              }));
-                          }}
-                        >
-                          Publish this version
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void request(() => ({
-                              ...scope,
-                              operation: 'withdraw',
-                              id: row.id,
-                              revision: row.revision,
-                            }))
-                          }
-                        >
-                          Withdraw listing
-                        </button>
-                      </>
-                    )}
+                    {kind !== 'artifact' && <p>Use publication and private sharing controls below to review this version, its audience and the current listing revision.</p>}
                     <button
                       type="button"
                       onClick={() => {
@@ -361,6 +349,7 @@ export default function ProjectLibrary({
           </>
         )}
       </fieldset>
+      {kind !== 'artifact' && <MarketplaceGovernance key={workspaceId + kind} workspace={workspaceId} kind={kind} />}
     </details>
   );
 }

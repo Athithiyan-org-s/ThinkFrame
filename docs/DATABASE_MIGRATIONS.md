@@ -140,3 +140,8 @@ Migrations15000600–15001200 and exact historical61000/62000 offline-copy repai
 ### 20261215001500 — private graph observation
 
 `20261215001500_private_graph_observability.sql` adds only the service-scoped observation RPC over current graph/resource/revision/entitlement projections. It returns bounded enum/boolean/count data without tenant or execution identities. It retains existing receipt-derived reconciliation in the shared graph projection; it cannot create grants or admissions. Source prepared after014; no migration replay or hosted application.
+
+
+### 20261215001600 — marketplace governance
+
+`20261215001600_marketplace_governance.sql` reuses library versions, template installs and events for exact compatibility/review manifests, command receipts, publication/sharing/governance history and current audience checks. Depends on existing library/template/project ledgers, graph canonical digests and013 entitlement definitions. Source prepared; no replay or hosted application.017 is reserved for the next media continuation and018 for policy-aware capability projection; neither reserved identity is skipped or substituted. Original migration history remains unchanged.

@@ -166,6 +166,7 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
     }
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){
         item{Installations(api,workspace,kind)}
+        item{MarketplaceGovernance(api,workspace,kind)}
         item{
             Row{
                 TextButton({request("browse")},enabled=!busy){Text("My versions")}
@@ -196,7 +197,7 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
                     title=row.getString("title");project=row.getString("project");draft=row.getJSONObject("content").toString(2)
                     base=if(tab=="market")null else row
                 }
-            },enabled=!busy){Text(if(tab=="market")"Install into editor" else "Open in editor")}
+            },enabled=!busy){Text(if(tab=="market")"Copy into editor" else "Open in editor")}
             if(tab!="market"){
                 if(kind=="workflow")TextButton({scheduled=row},enabled=!busy){Text("Schedule this version")}
                 TextButton({request("history",row)},enabled=!busy){Text("Show history")}
@@ -204,13 +205,7 @@ private fun TemplateLibrary(api:NativeApi,workspace:String,kind:String){
                     job("submit",row)
                 }},enabled=!busy){Text("Run saved version")}
                 if(tab=="browse"){
-                    val shared=row.getBoolean("published")
-                    TextButton({
-                        confirmation=TemplateAction(if(shared)"Withdraw this template? Existing copies remain."
-                            else "Publish all inputs, instructions and labels to members? They can retain copies."){
-                            request(if(shared)"withdraw" else "publish",row)
-                        }
-                    },enabled=!busy){Text(if(shared)"Withdraw" else "Publish")}
+                    Text("Review publication, private sharing and withdrawal in the governance controls above.")
                     TextButton({confirmation=TemplateAction("Delete this template and its history?"){request("delete",row)}},
                         enabled=!busy){Text("Delete all versions")}
                 }

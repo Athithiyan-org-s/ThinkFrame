@@ -80,6 +80,7 @@ private struct TemplateLibrary: View {
                 Button("My saved versions"){ fetch("browse") }
                 Button("Marketplace"){ fetch("market") }
                 NavigationLink("Search and manage installs"){Installations(api:api,workspace:workspace,kind:kind)}
+                NavigationLink("Publication, private sharing and governance"){MarketplaceGovernance(api:api,workspace:workspace,kind:kind)}
                 if busy { ProgressView() }
                 if !message.isEmpty { Text(message).textSelection(.enabled) }
             }
@@ -100,7 +101,7 @@ private struct TemplateLibrary: View {
                     DisclosureGroup("\(row.project) / \(row.title) · v\(row.revision)") {
                         Text(row.actor.uuidString)
                         Text(verbatim:row.content).textSelection(.enabled)
-                        Button(tab=="market" ? "Install into editor":"Open in editor"){
+                        Button(tab=="market" ? "Copy into editor":"Open in editor"){
                             confirm("Replace the editor draft? Save a private copy separately."){
                                 title=row.title;project=row.project;source=row.content
                                 base=tab=="market" ? nil:row
@@ -119,12 +120,7 @@ private struct TemplateLibrary: View {
                                 }
                             }
                             if tab=="browse" {
-                                Button(row.published ? "Withdraw":"Publish"){
-                                    confirm(row.published ? "Withdraw this template? Existing copies remain." :
-                                        "Publish all inputs, instructions and labels to workspace members? Members can retain copies."){
-                                        fetch(row.published ? "withdraw":"publish",row)
-                                    }
-                                }
+                                NavigationLink("Review publication, private sharing and withdrawal"){MarketplaceGovernance(api:api,workspace:workspace,kind:kind)}
                                 Button("Delete all versions",role:.destructive){
                                     confirm("Delete this template and its history?"){ fetch("delete",row) }
                                 }

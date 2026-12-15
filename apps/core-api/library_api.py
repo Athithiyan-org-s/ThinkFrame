@@ -6,16 +6,19 @@ from uuid import UUID
 
 import httpx
 from fastapi import HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from artifact_dispatch import Delivery, Inbox, enabled as delivery_enabled
 from knowledge_context import authorize_workspace
 from local_agent import AgentPolicy
-from local_inference import enabled as inference_enabled
 from local_run_contracts import local_database
+from marketplace_governance import (
+    GovernanceCommand, GovernanceView, InstallationReceipt, TemplateManifest,
+    TemplateReview, TemplateReviewCommand, govern_templates, review_template,
+)
 from offline_api import Bearer, rpc
-from tool_registry import enabled as tools_enabled
-from workflow_runtime import WorkflowPlan, enabled as workflow_enabled
+from workflow_runtime import WorkflowPlan
 
 
 class Record(BaseModel):
@@ -145,6 +148,20 @@ class InstallationChange(Record):
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     operation: Literal["install","upgrade","uninstall","detach"]
     consent: bool = Field(strict=True)
+    review_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class Installation(Record):
+    copy_id: UUID
+    kind: Literal["workflow", "agent"]
+    publisher: UUID
+    source_id: UUID
+    source_revision: int = Field(strict=True, ge=1, le=100)
+    copy_revision: int = Field(strict=True, ge=1, le=100)
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    review_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    manifest: TemplateManifest | None = None
+    listing_revision: int | None = Field(default=None, ge=1, le=2147483647)
 
 
 class Marketplace(Record):
@@ -163,21 +180,38 @@ class Catalog(Record):
     kind: Literal["workflow","agent"]
     entries: list[dict] = Field(max_length=10)
     history: list[dict] = Field(max_length=50)
+    review_before_install: Literal[True]
+    execution_authorized: Literal[False]
+    command_id: UUID | None = None
+    receipt: InstallationReceipt | None = None
+    reused: bool | None = Field(default=None, strict=True)
 
 
 async def marketplace(upstream,headers,actor,body):
-    async def page(change=None):
+    async def page(change):
         view=await rpc(upstream,headers,"template_manager",{
             "p_workspace":str(body.workspace_id),"p_kind":body.kind,"p_action":body.action,
             "p_query":body.query,"p_offset":body.offset,"p_change":change},Catalog)
         if (view.workspace_id,view.actor_id,view.kind)!=(body.workspace_id,actor,body.kind):
             raise HTTPException(502,"Marketplace scope changed")
+        if body.change is None:
+            if view.command_id is not None or view.receipt is not None or view.reused is not None:
+                raise HTTPException(502, "Unexpected installation receipt")
+        else:
+            command, receipt = body.change, view.receipt
+            fields = ("id", "copy_id", "publisher", "source_id", "source_revision", "fingerprint", "review_digest")
+            if (view.command_id != command.id or receipt is None or view.reused is None
+                    or any(getattr(receipt, field) != getattr(command, field) for field in fields)
+                    or receipt.action != command.operation
+                    or receipt.copy_revision != command.copy_revision + (1 if command.operation in ("install", "upgrade") else 0)):
+                raise HTTPException(502, "Exact installation receipt changed")
         for row in view.entries:
             current=row.get("installation")
             actions=[]
-            row.update(actions=actions,compatibility="v1",permissions=[],grants_inherited=False)
+            row.update(actions=actions,compatibility="requires_review",permissions=[],grants_inherited=False)
             if current:
-                if current["kind"]!=body.kind:
+                installed = Installation.model_validate(current)
+                if installed.kind != body.kind or installed.manifest is not None and installed.manifest.kind != body.kind:
                     raise HTTPException(502,"Invalid installation")
                 actions.append({**{k:current[k] for k in ("copy_id","copy_revision","publisher","source_id",
                     "source_revision","fingerprint")},"operation":"detach" if row.get("changed") else "uninstall"})
@@ -188,13 +222,17 @@ async def marketplace(upstream,headers,actor,body):
                 v=Version.model_validate(row["publication"])
                 if v.workspace_id!=body.workspace_id or v.kind!=body.kind or not v.published:
                     raise HTTPException(502,"Invalid publication")
+                manifest = TemplateManifest.model_validate(row.get("compatibility_review"))
+                if manifest.kind != body.kind:
+                    raise HTTPException(502, "Template capability identity changed")
             except ValueError:
                 row.update(compatibility="unsupported",publication=None)
                 continue
-            if isinstance(v.content,WorkflowPlan):
-                row["permissions"]=sorted({n.tool for n in v.content.plan})
-            else:
-                row["permissions"]=["local inference"]
+            row["compatibility_review"] = manifest.model_dump(mode="json", by_alias=True)
+            row["permissions"] = manifest.permissions
+            if not manifest.supported:
+                row.update(compatibility="unsupported")
+                continue
             if not current or (not row.get("changed") and v.revision>current["source_revision"]
                                and current["copy_revision"]<100):
                 actions.append({"operation":"upgrade" if current else "install","publisher":str(v.actor_id),
@@ -203,36 +241,38 @@ async def marketplace(upstream,headers,actor,body):
                     **({"copy_id":current["copy_id"]} if current else {})})
         return view
 
-    before=await page()
-    if not body.change:
-        return before
-    cmd=body.change.model_dump(mode="json")
-    if any(event["id"]==cmd["id"] for event in before.history):
-        return await page(cmd)
-    expected={k:v for k,v in cmd.items() if k not in ("id","consent")}
-    if expected["operation"]=="install":
-        expected.pop("copy_id")
-    if not body.change.consent or not any(expected in row["actions"] for row in before.entries):
-        raise HTTPException(409,"Review current publication and installation")
-    return await page(cmd)
+    if body.change and not body.change.consent:
+        raise HTTPException(409, "Confirm the reviewed template operation")
+    # The authenticated ledger checks the complete immutable review and command
+    # identity. A paginated catalog or recent-history window is not mutation
+    # authority and cannot safely decide whether an older command is a replay.
+    return await page(body.change.model_dump(mode="json", exclude_none=True) if body.change else None)
 
 
-Command = Annotated[Marketplace | Delivery | Board | Page | History | Change | Save, Field(discriminator="operation")]
+Command = Annotated[Marketplace | TemplateReviewCommand | GovernanceCommand | Delivery | Board | Page | History | Change | Save, Field(discriminator="operation")]
 
 
 def install_library_routes(app, credentials, authenticated_user, client):
-    @app.post("/v1/library", response_model=list[Version] | BoardView | Inbox | Catalog, response_model_exclude_none=True)
+    @app.post("/v1/library", response_model=list[Version] | BoardView | Inbox | Catalog | TemplateReview | GovernanceView, response_model_exclude_none=True)
     async def library(body: Command, authorization: Bearer):
         origin, headers = credentials(authorization)
-        available = workflow_enabled() and tools_enabled() if body.kind == "workflow" else inference_enabled()
-        if not local_database(origin) or not available:
+        # Library reads and copying definitions do not start inference or tools.
+        # Runtime availability belongs to the later exact execution admission.
+        if not local_database(origin):
             raise HTTPException(404, "Local library unavailable")
         try:
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, TemplateReviewCommand):
+                    review = await review_template(upstream, headers, actor, body)
+                    return JSONResponse(review.model_dump(mode="json", by_alias=True), headers={"Cache-Control": "no-store"})
+                if isinstance(body, GovernanceCommand):
+                    view = await govern_templates(upstream, headers, actor, body)
+                    return JSONResponse(view.model_dump(mode="json", by_alias=True), headers={"Cache-Control": "no-store"})
                 if isinstance(body, Marketplace):
-                    return await marketplace(upstream,headers,actor,body)
+                    catalog = await marketplace(upstream,headers,actor,body)
+                    return JSONResponse(catalog.model_dump(mode="json", by_alias=True), headers={"Cache-Control": "no-store"})
                 if isinstance(body, Delivery):
                     if not delivery_enabled():
                         raise HTTPException(404, "Unavailable")

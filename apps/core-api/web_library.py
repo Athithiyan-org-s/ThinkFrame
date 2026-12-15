@@ -48,15 +48,35 @@ def root(workspace):
     return f"/app/workspaces/{workspace}/library"
 
 
+def template_dependencies(publication):
+    content=publication.get("content",{})
+    result='<h3>Declared template requirements</h3><p>Installation copies a definition. It does not establish worker readiness, source access or execution permission.</p>'
+    if "plan" in content:
+        result+='<table><thead><tr><th>Node</th><th>Tool</th><th>Input source</th><th>Condition</th></tr></thead><tbody>'
+        for node in rows(content["plan"],8):
+            source='Result of '+str(node["from_node"]) if node.get("from_node") else node.get("input","")
+            condition=node.get("when")
+            rule=(str(condition["node"])+'.'+str(condition["field"])+(' must be present' if condition.get("matches") is None else
+                  ' equals '+encode(condition["matches"]))) if condition else 'No condition'
+            result+='<tr><th>'+e(node["id"])+'</th><td>'+e(node["tool"])+'</td><td><pre>'+e(source)+'</pre></td><td>'+e(rule)+'</td></tr>'
+        result+='</tbody></table>'
+    elif "objective" in content:
+        result+='<p>Objective: '+e(content["objective"])+'</p><p>Requested output ceiling '+e(content["max_output"])+' tokens. Execution requires a separately authorized registered local model.</p>'
+        if content.get("policy"):
+            result+='<p>Declared agent policy</p><pre>'+e(encode(content["policy"]))+'</pre>'
+    return result
+
+
 def install_library(app, *, invoke, access, ui, action, hidden, read_form, redirect, workflows_enabled):
     async def scope(request,workspace_id,kind):
         choice(kind,KINDS)
-        if not (workflows_enabled() if kind=="workflow" else enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED")):
-            raise HTTPException(404,"This library is disabled")
         session,row = await access(request,workspace_id)
         if row["role"]=="viewer":
             raise HTTPException(403,"Write access required")
         return session,row
+
+    from web_marketplace import install_marketplace
+    install_marketplace(app,scope=scope,invoke=invoke,ui=ui,action=action,hidden=hidden,read_form=read_form)
 
     async def versions(session,workspace,kind,operation,**params):
         result = rows(await invoke(session,"POST","/v1/library",{
@@ -102,7 +122,7 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             "query":values.get("search",""),"action":choice(values.get("view"),("catalog","installed")),
             "offset":integer(values.get("offset","0"),0,30000)}
         if "change" in values:
-            if values.get("confirm")!="yes":
+            if values.get("confirm")!="yes" or values.get("actor_id")!=str(session.user_id):
                 invalid()
             cmd=decode(values["change"])
             cmd["consent"]=True
@@ -110,28 +130,105 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         result=record(await invoke(session,"POST","/v1/library",command))
         if (result.get("workspace_id"),result.get("actor_id"),result.get("kind"))!=(workspace,str(session.user_id),kind):
             bad_core()
+        if result.get("review_before_install") is not True or result.get("execution_authorized") is not False:
+            bad_core()
+        events=rows(result.get("history"),50)
+        changed=command.get("change")
+        if changed:
+            receipt=record(result.get("receipt"))
+            expected_copy_revision=changed.get("copy_revision",-1)+(1 if changed.get("operation") in ("install","upgrade") else 0)
+            if (result.get("command_id")!=changed.get("id") or type(result.get("reused")) is not bool or
+                    (receipt.get("id"),receipt.get("action"),receipt.get("copy_id"),receipt.get("copy_revision"),receipt.get("publisher"),
+                     receipt.get("source_id"),receipt.get("source_revision"),receipt.get("fingerprint"),receipt.get("review_digest"))!=
+                    (changed.get("id"),changed.get("operation"),changed.get("copy_id"),expected_copy_revision,changed.get("publisher"),
+                     changed.get("source_id"),changed.get("source_revision"),changed.get("fingerprint"),changed.get("review_digest"))):
+                bad_core()
         fields=hidden("search",command["query"])+hidden("view",command["action"])
         content=market_search(request,path)+"<p>Private copies inherit no credentials, permissions or execution grants. Detach keeps all copies. Uninstall removes unchanged copies.</p>"
+        if changed:
+            content+='<p>Exact command '+e(changed['id'])+' confirmed in durable installation history. The refreshed catalog is authoritative.</p>'
         for item in rows(result["entries"],10):
+            if item.get("grants_inherited") is not False or item.get("compatibility") not in ("requires_review","withdrawn","unsupported"):
+                bad_core()
             pub=item.get("publication") or {}
+            if pub and (pub.get("workspace_id")!=workspace or pub.get("kind")!=kind or pub.get("published") is not True):
+                bad_core()
             content+="<details><summary>"+e(pub.get("title","Installation"))+" · "+e(item["compatibility"])+"</summary>"
+            content+='<p>Installations require an exact schema, dependency and permission review. Current capability availability and execution authorization remain separate.</p>'
+            if pub:
+                content+=template_dependencies(pub)
             content+="<pre>"+e(json.dumps({k:v for k,v in item.items() if k!="actions"},indent=2))+"</pre>"
             for offer in rows(item["actions"],2):
-                offer.update(id=str(uuid4()))
-                offer.setdefault("copy_id",str(uuid4()))
-                content+=action(request,path,fields+hidden("offset",str(command["offset"]))+hidden("change",encode(offer))
-                    +confirm("Confirm exact version "+str(offer["source_revision"])),e(offer["operation"]))
+                offer={**offer,"id":str(uuid4()),"copy_id":offer.get("copy_id") or str(uuid4())}
+                content+='<p>Exact '+e(offer['operation'])+' decision for actor '+e(session.user_id)+' in workspace '+e(workspace)+'</p><pre>'+e(encode(offer))+'</pre>'
+                exact_fields=fields+hidden("offset",str(command["offset"]))+hidden("change",encode(offer))+hidden("actor_id",str(session.user_id))
+                if offer["operation"] in ("install","upgrade"):
+                    content+=action(request,path+"/review",exact_fields,"Review compatibility and exact "+e(offer["operation"]))
+                else:
+                    content+=action(request,path,exact_fields+confirm("Approve this exact source fingerprint, publisher, copy identity and revision"),e(offer["operation"]))
             content+="</details>"
         for delta,title in ((-10,"Previous"),(10,"Next")):
             start=command["offset"]+delta
             if 0<=start<=30000 and (delta<0 or len(result["entries"])==10):
                 content+=action(request,path,fields+hidden("offset",str(start)),title)
-        content+="<details><summary>Installation history</summary><pre>"+e(json.dumps(result["history"],indent=2))+"</pre></details>"
+        content+="<details><summary>Most recent 50 installation decisions</summary><pre>"+e(json.dumps(events,indent=2))+"</pre></details>"
         return ui(request,"Template manager",content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/library/{kind}/installations/review")
+    async def review_installation(request:Request,workspace_id:UUID,kind:str):
+        session,row=await scope(request,workspace_id,kind)
+        choice(kind,("agent","workflow"))
+        values=await read_form(request)
+        if values.get("actor_id")!=str(session.user_id):
+            invalid()
+        workspace=str(workspace_id)
+        change=decode(values.get("change",""))
+        operation=choice(change.get("operation"),("install","upgrade"))
+        uid(change.get("id"))
+        if set(change)!={"id","operation","copy_id","copy_revision","publisher","source_id","source_revision","fingerprint"}:
+            invalid()
+        request_body={"operation":"template_review","workspace_id":workspace,"kind":kind,"action":operation,
+            **{key:change[key] for key in ("copy_id","copy_revision","publisher","source_id","source_revision","fingerprint")}}
+        review=record(await invoke(session,"POST","/v1/library",request_body))
+        if (review.get("schema")!="thinkframe.template-review.v1" or review.get("actor_id")!=str(session.user_id)
+                or any(review.get(key)!=request_body[key] for key in request_body if key!="operation")
+                or review.get("grants_inherited") is not False or review.get("execution_authorized") is not False
+                or not isinstance(review.get("review_digest"),str) or not re.fullmatch(r"[a-f0-9]{64}",review["review_digest"])):
+            bad_core()
+        manifest=record(review.get("manifest"));policy=record(review.get("policy"))
+        if (manifest.get("kind")!=kind or manifest.get("schema")!="thinkframe.template-manifest.v1"
+                or manifest.get("execution_authorized") is not False or manifest.get("content_is_untrusted") is not True
+                or policy.get("installation_copies_data_only") is not True):
+            bad_core()
+        change["review_digest"]=review["review_digest"]
+        content='<p>Review the full template shown in the catalog together with this exact compatibility manifest. Installation copies a definition; worker readiness, measured prompts and invocation permissions are checked separately at execution.</p>'
+        content+='<p>Actor '+e(session.user_id)+' · Workspace '+e(workspace)+'</p><pre>'+e(json.dumps(review,indent=2))+'</pre>'
+        if manifest.get("declared_support_ceiling") is None:
+            content+='<p>No specialist support ceiling is declared in this definition. Runtime execution requires a separate reviewed resource ceiling.</p>'
+        content+='<h2>Exact command</h2><pre>'+e(encode(change))+'</pre>'
+        fields=hidden("actor_id",str(session.user_id))+hidden("change",encode(change))
+        fields+=hidden("view",choice(values.get("view"),("catalog","installed")))+hidden("search",text(values["search"],80) if values.get("search") else "")
+        fields+=hidden("offset",str(integer(values.get("offset","0"),0,30000)))
+        if manifest.get("supported") is True:
+            content+=action(request,root(workspace)+"/"+kind+"/installations",fields+confirm("Approve this exact reviewed source, copy, listing and policy digest. No credentials, private context or execution grants transfer."),"Confirm "+operation)
+        else:
+            content+='<p>This definition is unsupported. No installation command was sent.</p>'
+        return ui(request,"Review template installation",content,row=row)
 
     def market_search(request,path):
         fields=select("View","view",["catalog","installed"])+'<label>Title, project or copy ID<input name="search" maxlength="80"></label>'
         return action(request,path,fields,"Search templates and installations")
+
+    @app.get("/app/workspaces/{workspace_id}/marketplace")
+    async def marketplace_home(request:Request,workspace_id:UUID):
+        session,row=await scope(request,workspace_id,"agent")
+        workspace=str(workspace_id)
+        content='<p>Workspace template definitions and installations are inert. Reading or saving them does not require an active inference or tool worker. Execution and schedules retain their separate availability and authorization checks.</p>'
+        for kind,label in (("agent","Agent definitions"),("workflow","Workflow definitions")):
+            path=root(workspace)+"/"+kind
+            content+='<h2>'+label+'</h2>'+market_search(request,path+"/installations")
+            content+=link(path,"Private editor and immutable versions")+" · "+link(path+"/governance","Publication, private sharing and governance")
+        return ui(request,"Templates and marketplace",content,row=row)
 
     @app.get("/app/workspaces/{workspace_id}/library/{kind}")
     async def library(request:Request,workspace_id:UUID,kind:str,view:str="browse",item:UUID|None=None,offset:int=0):
@@ -144,16 +241,15 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         path = root(workspace)+"/"+kind
         params = {"id":str(item)} if item else {}
         page = await versions(session,workspace,kind,view,offset=offset,**params)
-        nav = [link(root(workspace)+"/"+key,label) for key,label in KINDS.items()
-               if workflows_enabled() and key=="workflow" or key!="workflow" and enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED")]
-        if enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED"):
-            nav.append(link(root(workspace)+"/artifact/boards","Project boards"))
+        nav = [link(root(workspace)+"/"+key,label) for key,label in KINDS.items()]
+        nav.append(link(root(workspace)+"/artifact/boards","Project boards"))
         if kind=="artifact" and delivery_enabled():
             nav.append(link(path+"/delivery","Artifact delivery approvals"))
         content = " · ".join(nav)+"<p>Saving and installing only copy data. Inspect the contents before running or sharing.</p>"
         if kind!="artifact":
             content += market_search(request,path+"/installations")
             content += link(query(path,view="market"),"Workspace marketplace")
+            content += " · "+link(path+"/governance","Publication, private sharing and governance")
         if view=="browse":
             content += "<details><summary>Create or import</summary>"+editor(request,workspace,kind)+"</details>"
         else:
@@ -168,7 +264,7 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             if view=="market":
                 content += "<p>Publisher "+e(asset["actor_id"])+"</p>"
             content += "<pre>"+e(asset["content"]["text"] if kind=="artifact" else encode(asset["content"]))+"</pre>"
-            content += "<details><summary>"+("Edit" if view=="browse" else "Install a private copy")+"</summary>"
+            content += "<details><summary>"+("Edit" if view=="browse" else "Save a detached private copy")+"</summary>"
             content += editor(request,workspace,kind,item=asset,copy=view!="browse")+"</details>"
             if view!="browse":
                 continue
@@ -177,10 +273,8 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             if kind!="artifact":
                 if asset.get("published"):
                     content += "<p>This revision is published.</p>"
-                if row["role"] in ("owner","admin"):
-                    content += action(request,path+"/publish",binding+confirm("Make this exact version visible to the workspace"),"Publish")
-                content += action(request,path+"/withdraw",binding+confirm("Remove any published version from the marketplace"),"Withdraw")
-                if kind=="workflow" or enabled("THINKFRAME_LOCAL_DURABLE_ENABLED"):
+                content += link(query(path+"/governance",publisher=asset["actor_id"],source=key),"Review publication, private sharing and withdrawal")
+                if (kind=="workflow" and workflows_enabled()) or (kind=="agent" and enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED") and enabled("THINKFRAME_LOCAL_DURABLE_ENABLED")):
                     content += action(request,path+"/run",binding+hidden("run",str(uuid4()))+
                         confirm("Queue this private version once. Local results are stored on the configured database."),"Queue run")
             else:
@@ -230,10 +324,10 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
                     headers={"Content-Disposition":'attachment; filename="thinkframe.'+("txt" if plain else "json")+'"'})
             run = uid(values["run"])
             body = {"workspace_id":workspace,"operation":"submit","id":run}
-            if kind=="workflow":
+            if kind=="workflow" and workflows_enabled():
                 endpoint,destination,expected = "/v1/workflows","workflows","workflow_run"
                 body["plan"] = content["plan"]
-            elif kind=="agent" and enabled("THINKFRAME_LOCAL_DURABLE_ENABLED"):
+            elif kind=="agent" and enabled("THINKFRAME_LOCAL_INFERENCE_ENABLED") and enabled("THINKFRAME_LOCAL_DURABLE_ENABLED"):
                 endpoint,destination,expected = "/v1/local/runs","local-runs","local_chat"
                 body.update(mode="team",prompt=content["objective"],max_output=content["max_output"])
                 if "policy" in content:

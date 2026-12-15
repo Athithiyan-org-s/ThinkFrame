@@ -27,6 +27,7 @@ import KnowledgeWorkspace from '@/components/app-shell/knowledge-workspace';
 import AgentWorkspace from '@/components/app-shell/agent-workspace';
 import OfflineWorkspace from '@/components/app-shell/offline-workspace';
 import { navigationItems } from '@/components/app-shell/routes';
+import MarketplaceWorkspace from '@/components/app-shell/marketplace-workspace';
 
 export default async function ModulePlaceholder({
   params,
@@ -34,6 +35,7 @@ export default async function ModulePlaceholder({
   params: Promise<{ module: string }>;
 }) {
   const { module } = await params;
+  const marketplace = module === 'marketplace';
   const mode = module === 'knowledge' ? knowledgeMode() : null;
   const gemini =
     (module === 'chat' || module === 'compare') && geminiChatAvailable();
@@ -66,6 +68,7 @@ export default async function ModulePlaceholder({
   };
   const integrations = connections && Object.values(connections).some(Boolean);
   if (
+    marketplace ||
     mode ||
     gemini ||
     geminiAgent ||
@@ -114,6 +117,8 @@ export default async function ModulePlaceholder({
         workspace={member.workspace_id}
       />
     );
+    if (marketplace)
+      return <MarketplaceWorkspace key={member.workspace_id} workspace={member.workspace_id} />;
     if (integrations)
       return (
         <IntegrationsWorkspace

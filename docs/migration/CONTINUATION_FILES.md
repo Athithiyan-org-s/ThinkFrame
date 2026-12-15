@@ -2352,3 +2352,16 @@ Only the service worker RPC includes the new observation. User allowlists, permi
 - `docs/operations/SPEECH_PROCESS_LIFECYCLE.md`
 
 Existing socket and registered model identities are preserved. No SQL migration, activation, test or CI change.
+
+
+## Marketplace review, publication and private governance · 2026-12-15
+
+- `supabase/migrations/20261215001600_marketplace_governance.sql`
+- `apps/core-api/marketplace_governance.py`, `library_api.py`, `offline_api.py`, `web_marketplace.py`, `web_library.py`, core and compatibility Dockerfiles
+- `apps/web/src/lib/library.ts`, `marketplace.ts`, `apps/web/src/app/api/ai/library/route.ts`
+- `apps/web/src/components/app-shell/installations.tsx`, `project-library.tsx`, `template-contents.tsx`, `marketplace-governance.tsx`, `marketplace-workspace.tsx`, plus marketplace navigation/module entry points
+- `native/desktop/src/workspace-marketplace.ts`, `workspace-template-governance.ts`, `workspace.ts`
+- `native/apple/Sources/MarketplaceGovernance.swift`, `Installations.swift`, `Templates.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/MarketplaceGovernance.kt`, `Installations.kt`, `Templates.kt`
+
+See [MARKETPLACE_GOVERNANCE.md](MARKETPLACE_GOVERNANCE.md) for exact review, receipts, supported definitions and pending acceptance.
