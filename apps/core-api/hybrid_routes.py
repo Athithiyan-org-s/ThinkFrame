@@ -399,7 +399,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         "state": "cancel_requested" if any(x["state"] in ("CANCEL_REQUESTED", "CANCELLED") for x in outcomes)
                             else "no_active_work", "cancellations": outcomes,
                         "signal": ("Cancellation is durable; in-flight work may still settle or require reconciliation. "
-                            "Final synthesis was preserved when cancelling a specialist branch.")}
+                            + ("Final synthesis remains available for released partial evidence."
+                               if body.operation == "cancel_branch" and body.graph_node != "finish" else ""))}
                 graph_node = None
                 sources = []
                 if graph_fields:
