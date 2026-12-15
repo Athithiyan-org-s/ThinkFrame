@@ -1738,6 +1738,17 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if values['confirm']!='yes':
                 invalid()
             body={'id':uid(values['graph_bind']),'operation':'bind_graph','graph_digest':values['graph_digest'],'consent':True}
+        elif 'cancel_node' in values or 'cancel_branch' in values:
+            if 'cancel_node' in values:
+                exact(values,'id','graph_root','graph_node','graph_digest','cancel_node','confirm')
+                operation='cancel_node'
+            else:
+                exact(values,'id','graph_root','graph_node','graph_digest','cancel_branch','confirm')
+                operation='cancel_branch'
+            if values['confirm']!='yes':
+                invalid()
+            body={'id':uid(values['id']),'operation':operation,'graph_root':uid(values['graph_root']),
+                  'graph_node':values['graph_node'],'graph_digest':values['graph_digest'],'consent':True}
         elif 'graph_node' in values:
             if 'media_route' in values:
                 exact(values,'id','graph_root','graph_node','graph_digest','media_route',
@@ -1800,6 +1811,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                           else 'intelligence' if result['kind'] in ('workflow_run','neural_media')
                           else 'intelligence')
             content+='<p>'+e(result['state'])+' · '+e(body['id'])+' · Eligible from '+e(result['available_at'])+'</p>'+link(workspace_path(workspace,destination),'Activity and cancellation')
+        elif body['operation'] in ('cancel_node','cancel_branch'):
+            content+='<p>'+e(result.get('state','cancel_requested'))+' · '+e(body['operation'])+' for '+e(body['graph_node'])+'</p>'
+            for item in rows(result.get('cancellations',[]),15):
+                content+='<p>'+e(item['node'])+' · '+e(item['state'])+' · '+e(item['job_id'])+'</p>'
+            content+=action(request,path,hidden('graph_read',body['id']),'Refresh graph')
         elif body['operation'] in ('graph','bind_graph'):
             content+='<h2>Reviewed graph · '+e(result['state'])+' · objective '+e(result.get('objective_state','not reported'))+'</h2><p>Binding the plan authorizes no inference. Review each exact node route separately.</p>'
             for node in rows(result['nodes'],15):
@@ -1825,6 +1841,15 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     content+='<p>Execution: '+e(node['execution_state'])+'</p>'
                 if node.get('job_id'):
                     content+='<p>'+e(node['job_id'])+'</p>'
+                    if node.get('state') in ('queued','running'):
+                        cancel_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
+                            +hidden('graph_digest',result['graph_digest'])+hidden('cancel_node','yes')
+                            +confirm('Request cancellation of this exact node? In-flight work may require reconciliation'))
+                        content+=action(request,path,cancel_fields,'Cancel node')
+                    branch_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
+                        +hidden('graph_digest',result['graph_digest'])+hidden('cancel_branch','yes')
+                        +confirm('Cancel this node and every dependent descendant? In-flight work may require reconciliation'))
+                    content+=action(request,path,branch_fields,'Cancel branch')
                 if node['ready']:
                     content+=action(request,path,hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
                         +hidden('graph_digest',result['graph_digest']),'Review exact node route')
