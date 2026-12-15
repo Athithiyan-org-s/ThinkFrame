@@ -2334,3 +2334,12 @@ Contracts, resource units, default-off write gates and remaining source scope ar
 - `native/android/app/src/main/java/com/thinkframe/mobile/LongformMedia.kt`, `NeuralMedia.kt`, `CaptionRevisions.kt`
 
 Exact source and acceptance boundaries: [LONGFORM_MEDIA_CONTINUATION.md](LONGFORM_MEDIA_CONTINUATION.md). No tests or CI safeguards were changed.
+
+
+## Private graph monitoring source · 2026-12-15
+
+- `supabase/migrations/20261215001500_private_graph_observability.sql`
+- `apps/core-api/graph_observability.py`, `worker_observability.py`, `workflow_worker.py`, `durable_worker.py`, `ops_dashboard.py`, `Dockerfile`
+- `docs/operations/GRAPH_OBSERVABILITY.md`, `POLYGLOT_RUNTIME_RUNBOOK.md`
+
+Only the service worker RPC includes the new observation. User allowlists, permissions, metrics secrets, network access and model activation remain unchanged. Source implementation is separate from runtime acceptance.

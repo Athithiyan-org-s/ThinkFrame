@@ -39,6 +39,8 @@ class WorkerMetrics:
         self.sampled=None
         self.readiness=None
         self.readiness_sampled=None
+        self.graph=None
+        self.graph_sampled=None
 
     async def observe(self,load):
         kind=self.kinds[0]
@@ -74,6 +76,22 @@ class WorkerMetrics:
                 self.readiness_sampled=monotonic()
             except Exception:
                 self.readiness=None
+            await asyncio.sleep(15)
+
+    async def observe_graph(self,load):
+        from graph_observability import GRAPH_KEYS
+        while True:
+            try:
+                async with asyncio.timeout(3):
+                    values=await load()
+                if (not isinstance(values,dict) or set(values)!=GRAPH_KEYS
+                        or any(type(v) is not int or not 0<=v<=2**53-1 for v in values.values())):
+                    raise ValueError("Invalid graph observation")
+                self.graph=values
+                self.graph_sampled=monotonic()
+            except Exception:
+                # Graph sampling cannot block dispatch or erase a queue sample.
+                self.graph=None
             await asyncio.sleep(15)
 
     def poll(self, status):
@@ -125,6 +143,14 @@ class WorkerMetrics:
                 for key,value in sorted(self.readiness.items()):
                     lines.extend([f"# TYPE thinkframe_worker_readiness_{key} gauge",
                                   f"thinkframe_worker_readiness_{key} {value}"])
+        if self.kinds==("workflow_run",):
+            current=self.graph is not None and self.graph_sampled is not None and now-self.graph_sampled<=45
+            lines.extend(["# TYPE thinkframe_worker_graph_available gauge",
+                          f"thinkframe_worker_graph_available {int(current)}"])
+            if current:
+                for key,value in sorted(self.graph.items()):
+                    lines.extend([f"# TYPE thinkframe_worker_graph_{key} gauge",
+                                  f"thinkframe_worker_graph_{key} {value}"])
         return ("\n".join(lines) + "\n").encode("ascii")
 
 
@@ -138,7 +164,7 @@ def token(path):
 
 
 @asynccontextmanager
-async def metrics_listener(metrics,load=None,readiness_load=None):
+async def metrics_listener(metrics,load=None,readiness_load=None,graph_load=None):
     if os.getenv("THINKFRAME_WORKER_METRICS_ENABLED") != "true":
         yield
         return
@@ -186,11 +212,12 @@ async def metrics_listener(metrics,load=None,readiness_load=None):
     server = await asyncio.start_server(request, "127.0.0.1", PORTS[metrics.kinds[0]], limit=8192, backlog=8)
     sample=asyncio.create_task(metrics.observe(load)) if load else None
     readiness=asyncio.create_task(metrics.observe_readiness(readiness_load)) if readiness_load else None
+    graph=asyncio.create_task(metrics.observe_graph(graph_load)) if graph_load else None
     try:
         async with server:
             yield
     finally:
-        pending = tuple(active)+((sample,) if sample else ())+((readiness,) if readiness else ())
+        pending = tuple(active)+((sample,) if sample else ())+((readiness,) if readiness else ())+((graph,) if graph else ())
         for task in pending:
             task.cancel()
         if pending:

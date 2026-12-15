@@ -80,3 +80,10 @@ counts. Scrapes are bounded and failures surface as unavailable. Alerts compare
 successive in-memory samples; restart clears baselines. These are local
 operator signals, not production telemetry, a durable alert queue, or proof
 of runtime acceptance. No external alert delivery is configured.
+
+The workflow exporter also has a bounded private graph observation source after
+migration15001500. It reuses the existing listener and dashboard, publishes no
+tenant or task identifiers, and labels incomplete coverage explicitly. See
+[Private graph observations](GRAPH_OBSERVABILITY.md) for the sampling window,
+reservation/receipt distinctions and alert recovery behavior. It does not
+activate any model, queue, permission or external notification service.

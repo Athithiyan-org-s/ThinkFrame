@@ -24,6 +24,12 @@ METRIC = re.compile(r"([a-z_][a-z0-9_]*)(?:\{([A-Za-z0-9_=\".,+/{\}:\-]+)\})? ([
 STATUS = re.compile(r'(?:^|,)status="([1-5]xx)"(?:,|$)')
 OUTCOME = re.compile(r'(?:^|,)outcome="([A-Za-z_]+)"(?:,|$)')
 MAX_BYTES = 512 * 1024
+GRAPH_DISPLAY_GROUPS = (
+    ("graph execution", ("node_queued", "node_running", "node_released", "node_failed", "node_cancelled", "node_reconciliation_required")),
+    ("graph waiting", ("node_waiting_for_dependencies", "node_waiting_for_resources", "node_awaiting_additional_approval", "node_awaiting_release", "node_blocked")),
+    ("graph reservations", ("local_unsettled", "gemini_unsettled", "media_unsettled", "media_history_uncertain")),
+    ("graph adaptation", ("proposals_pending", "grants_revoked", "root_partially_completed", "root_expired")),
+)
 
 
 def parse_metrics(raw, name):
@@ -78,7 +84,10 @@ def aggregate(name, values):
             for (metric,label),number in values.items() if not label and metric.startswith("thinkframe_worker_readiness_")
             and metric.removeprefix("thinkframe_worker_readiness_") in READINESS_FLAGS|READINESS_COUNTS|{"available"}
             and number.is_integer() and 0<=number<=2**53-1}
-    return {"ledger":gauges,"readiness":readiness,"attempts":total(values,"thinkframe_worker_attempts_total"),
+    graph={metric.removeprefix("thinkframe_worker_graph_"):int(number)
+           for (metric,label),number in values.items() if not label and metric.startswith("thinkframe_worker_graph_")
+           and number.is_integer() and 0<=number<=2**53-1}
+    return {"ledger":gauges,"readiness":readiness,"graph":graph,"attempts":total(values,"thinkframe_worker_attempts_total"),
             "attention":total(values,"thinkframe_worker_attempts_total",OUTCOME,
                 {"FAILED","RECONCILIATION_REQUIRED","OUTCOME_UNKNOWN","LOST","lease_lost","interrupted"}),
             "poll_errors":total(values,"thinkframe_worker_polls_total",OUTCOME,{"unavailable"}),
@@ -197,6 +206,36 @@ def provider_rows(current):
         "" if headroom==1 else "Review all four quota windows and account remaining requests")
 
 
+def graph_rows(current):
+    values=current.get("graph",{})
+    required={"window_hours","sampled","roots_total","unavailable","truncated"}
+    required.update(key for _,keys in GRAPH_DISPLAY_GROUPS for key in keys)
+    if (values.get("available")!=1 or not required.issubset(values)
+            or values.get("window_hours")!=24
+            or not 0<=values.get("unavailable",-1)<=values.get("sampled",-1)<=min(16,values.get("roots_total",-1))
+            or values.get("truncated")!=int(values.get("roots_total",0)>values.get("sampled",0))):
+        yield ("workflows graph","Unavailable","No fresh bounded graph observation",
+               "Check the workflow observer and migration 15001500; absence is not an empty graph")
+        return
+    coverage=(f"{values.get('sampled',0)} of {values.get('roots_total',0)} roots from the last "
+              f"{values.get('window_hours',24)} hours; {values.get('unavailable',0)} unavailable; "
+              +("bounded sample, not complete totals" if values.get("truncated") else "all retained roots in this window sampled"))
+    incomplete=bool(values.get("truncated") or values.get("unavailable"))
+    yield ("workflows graph coverage","Incomplete" if incomplete else "Current",coverage,"")
+    for title,keys in GRAPH_DISPLAY_GROUPS:
+        detail=", ".join(key.replace("_"," ")+" "+str(values.get(key,0)) for key in keys)
+        warnings=[]
+        if title=="graph execution" and values.get("node_reconciliation_required",0):
+            warnings.append("Review uncertain outcomes before any further dispatch")
+        if title=="graph waiting" and values.get("node_waiting_for_resources",0):
+            warnings.append("Graph operations are waiting for resource capacity")
+        if title=="graph reservations" and values.get("media_history_uncertain",0):
+            warnings.append("Retained media usage is uncertain; preserve outstanding reservations")
+        # Approval, revoked grants and pending proposals are normal governance
+        # states. Metrics never authorize them or manufacture an alert failure.
+        yield ("workflows "+title,"Attention" if warnings else "Current",detail,"; ".join(warnings))
+
+
 def alert_metadata(service,status,detail,issue):
     if status=="Unavailable":
         return ("critical","restore authenticated telemetry; inspect the exporter, worker and applicable pressure/readiness migration")
@@ -284,6 +323,8 @@ async def collect(app):
             view.extend(ledger_rows(name,current))
             if name=="gemini":
                 view.extend(provider_rows(current))
+            if name=="workflows":
+                view.extend(graph_rows(current))
     app.state.previous={n:r for n,r in zip(app.state.names,results) if r is not None}
     app.state.view=view
     app.state.sampled=monotonic()
@@ -294,7 +335,7 @@ async def collect(app):
         if severity:
             issues[(name,issue or "exporter unavailable")]={"severity":severity,"action":action}
     # Missing telemetry is never interpreted as recovery of outstanding alerts.
-    missing={name.split()[0] for name,status,_,_ in view if status=="Unavailable"}
+    missing={name.split()[0] for name,status,_,_ in view if status in {"Unavailable","Incomplete"}}
     for key,metadata in app.state.issues.items():
         if key[0].split()[0] in missing:
             issues.setdefault(key,metadata)

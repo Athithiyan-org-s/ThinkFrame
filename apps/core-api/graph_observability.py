@@ -1,0 +1,94 @@
+"""Convert a bounded identity-free graph observation into operator gauges."""
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from graph_routing import EXECUTION_LABELS, execution_projection
+
+
+ROOT_STATES = frozenset({"completed", "partially_completed", "blocked", "failed", "cancelled",
+                         "reconciliation_required", "expired", "running", "queued", "ready",
+                         "awaiting_authorization", "review_required"})
+GRAPH_KEYS = frozenset({"window_hours", "roots_total", "sampled", "unavailable", "truncated",
+                       "local_unsettled", "gemini_unsettled", "media_unsettled", "proposals_pending",
+                       "media_history_uncertain", "grants_revoked"}
+                      | {"root_" + state for state in ROOT_STATES}
+                      | {"node_" + state for state in EXECUTION_LABELS})
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class NodeObservation(Record):
+    state: Literal["ready", "waiting", "blocked", "released", "failed", "cancelled", "skipped", "unavailable", "queued", "running"]
+    execution_state: Literal["not_dispatched", "queued", "running", "succeeded", "failed", "cancelled", "reconciliation_required"] | None
+    auto_authorization_state: Literal["none", "authorized", "revoked"]
+    auto_authorized: bool
+    ready: bool
+    authorization_required: bool
+    pending_dependencies: bool
+    uncertain_dependencies: bool
+    resource_wait: bool
+    entitlement_blocked: bool
+    uncertain_execution: bool | None
+    dependencies_pending: bool | None
+
+
+class RootObservation(Record):
+    outcome: str
+    nodes: list[NodeObservation] = Field(max_length=15)
+    media_history_uncertain: bool
+    local_unsettled: int = Field(ge=0, le=1000)
+    gemini_unsettled: int = Field(ge=0, le=1000)
+    media_unsettled: int = Field(ge=0, le=1000)
+    proposals_pending: int = Field(ge=0, le=16)
+
+    @model_validator(mode="after")
+    def bounded_outcome(self):
+        if self.outcome not in ROOT_STATES:
+            raise ValueError("Unknown root outcome")
+        return self
+
+
+class Observation(Record):
+    schema_version: Literal["thinkframe.operator-graph-observation.v1"] = Field(alias="schema")
+    window_hours: Literal[24]
+    roots_total: int = Field(ge=0, le=2**53 - 1)
+    sampled: int = Field(ge=0, le=16)
+    unavailable: int = Field(ge=0, le=16)
+    truncated: bool
+    observations: list[RootObservation] = Field(max_length=16)
+
+    @model_validator(mode="after")
+    def coverage(self):
+        if (self.sampled != len(self.observations) + self.unavailable
+                or self.sampled > self.roots_total
+                or self.truncated != (self.roots_total > self.sampled)):
+            raise ValueError("Invalid graph observation coverage")
+        return self
+
+
+def graph_gauges(raw):
+    if not isinstance(raw, (str, bytes)) or len(raw) > 128 * 1024:
+        raise ValueError("Graph observation too large")
+    observed = Observation.model_validate_json(raw)
+    gauges = dict.fromkeys(GRAPH_KEYS, 0)
+    for key in ("window_hours", "roots_total", "sampled", "unavailable"):
+        gauges[key] = getattr(observed, key)
+    gauges["truncated"] = int(observed.truncated)
+    for root in observed.observations:
+        gauges["root_" + root.outcome] += 1
+        gauges["media_history_uncertain"] += int(root.media_history_uncertain)
+        for key in ("local_unsettled", "gemini_unsettled", "media_unsettled", "proposals_pending"):
+            gauges[key] += getattr(root, key)
+        for node in root.nodes:
+            facts = node.model_dump(exclude={"resource_wait", "entitlement_blocked", "uncertain_execution", "dependencies_pending"})
+            facts["resource_wait_reason"] = "RESOURCE_CAPACITY" if node.resource_wait else None
+            facts["entitlement_blocked_reason"] = "WORKSPACE_ENTITLEMENT" if node.entitlement_blocked else None
+            facts["blocked_reason"] = ("UNCERTAIN_EXECUTION_REQUIRES_RECONCILIATION" if node.uncertain_execution
+                                       else "DEPENDENCIES_PENDING" if node.dependencies_pending else None)
+            projection = execution_projection(facts, bound=True)
+            gauges["node_" + projection["execution_status"]] += 1
+            gauges["grants_revoked"] += int(node.auto_authorization_state == "revoked")
+    return gauges

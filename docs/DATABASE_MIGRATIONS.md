@@ -135,3 +135,8 @@ Migrations15000600–15001200 and exact historical61000/62000 offline-copy repai
 ### 20261215001400 — bounded PCM caption chunks
 
 `20261215001400_longform_media_chunks.sql` depends on006–013. It adds exact aggregate authorization, immutable PCM ranges, fenced private chunk attempts/checkpoints, all-range canonical publication, private progress/export and retained conservative accounting to the existing neural job. Original migrations, both66000 implementations and reserved staging15000100 remain unchanged. Source prepared; no replay or hosted application. See [the contract](migration/LONGFORM_MEDIA_CONTINUATION.md).
+
+
+### 20261215001500 — private graph observation
+
+`20261215001500_private_graph_observability.sql` adds only the service-scoped observation RPC over current graph/resource/revision/entitlement projections. It returns bounded enum/boolean/count data without tenant or execution identities. It retains existing receipt-derived reconciliation in the shared graph projection; it cannot create grants or admissions. Source prepared after014; no migration replay or hosted application.

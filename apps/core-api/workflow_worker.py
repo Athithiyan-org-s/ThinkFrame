@@ -17,7 +17,13 @@ from tool_registry import enabled as tools_enabled
 
 
 class WorkflowRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint","expire_media_renders","search_bound_knowledge","enqueue_pending_graph_advances","advance_reviewed_graph","read_graph_adaptation_context","record_graph_adaptation","record_workflow_operation_usage"}
+    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint","expire_media_renders","search_bound_knowledge","enqueue_pending_graph_advances","advance_reviewed_graph","read_graph_adaptation_context","record_graph_adaptation","record_workflow_operation_usage","worker_graph_observation"}
+
+
+class WorkflowStore(WorkerStore):
+    async def graph_pressure(self):
+        from graph_observability import graph_gauges
+        return graph_gauges(await self._rpc("worker_graph_observation",{}))
 
 
 def connection():
@@ -109,7 +115,7 @@ async def main():
     async with httpx.AsyncClient(base_url=origin,headers={"apikey":key,"Authorization":"Bearer "+key},
                                   trust_env=False,follow_redirects=False,timeout=10) as client:
         rpc=WorkflowRPC(client)
-        store=WorkerStore(rpc)
+        store=WorkflowStore(rpc)
         worker_id=uuid4()
         media=local_database(origin) and os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")=="true"
         worker=DurableWorker(store,{"workflow_run":make_workflow_handler(rpc,store,worker_id,allow_media_render=media)},
