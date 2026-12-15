@@ -136,7 +136,7 @@ struct ObjectiveRouting: View {
                                                 planDigest:proof,requestID:snapshot.id,graphOperation:"cancel_node") }
                                         }
                                     }
-                                    Button("Cancel branch",role:.destructive) {
+                                    Button("Cancel specialist branch",role:.destructive) {
                                         Task { await send("cancel_branch",graphRoot:snapshot.id,node:node.id,
                                             planDigest:proof,requestID:snapshot.id,graphOperation:"cancel_branch") }
                                     }
