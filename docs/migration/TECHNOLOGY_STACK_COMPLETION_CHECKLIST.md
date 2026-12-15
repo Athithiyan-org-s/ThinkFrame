@@ -634,3 +634,9 @@ Python core now separates workflow/knowledge execution availability from the iso
 Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose now implement the reviewed media route/source/caption selection and exact approval flow. Existing Rust/Tauri, SwiftUI and Compose architecture is retained; no web-only substitute was introduced.
 
 Sprint 5 (AI intelligence engine) and Sprint 7 (native applications) receive additional source implementation but remain incomplete. General autonomous advancement of already-authorized graph nodes, immutable adaptive revisions, replan/reassignment, long-form media, compute accounting, enterprise, marketplace/integrations and infrastructure remain open. No sprint is marked complete by this increment. No tests, builds, lint, formatting, type checks, database replay, CI inspection or runtime acceptance were performed.
+
+## Graph cancellation continuation — 2026-12-15
+
+The Python/FastAPI backend exposes graph node and dependent-branch cancellation through the existing PostgreSQL durable-job cancellation RPC. Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose provide explicit confirmation and receipt display. The existing worker effect barrier, fencing and reconciliation-required state remain authoritative. No new cancellation queue or schema was added.
+
+Sprint 5 and Sprint 7 receive additional source integration but remain incomplete. No runtime acceptance or verification was performed.
