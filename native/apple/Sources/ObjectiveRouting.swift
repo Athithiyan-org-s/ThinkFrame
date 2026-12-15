@@ -46,6 +46,7 @@ private struct RouteReport: Decodable {
         let prompt: String
         let seed: Int
     }
+    struct Cancellation: Decodable { let node,job_id,state:String }
     struct GraphNode: Decodable, Identifiable {
         struct Condition:Decodable { let node,field,op:String; let value:String? }
         let id, action, objective, state: String
@@ -71,6 +72,7 @@ private struct RouteReport: Decodable {
     let caption_sources: [MediaSource]?
     let requires_source: Bool?
     let selection: MediaSelection?
+    let cancellations: [Cancellation]?
     let objective_state: String?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
@@ -125,7 +127,21 @@ struct ObjectiveRouting: View {
                             if let uncertain=node.uncertain_dependencies,!uncertain.isEmpty { Text("Uncertain: "+uncertain.joined(separator:", ")) }
                             if let reason=node.blocked_reason { Text("Blocked: "+reason) }
                             if let state=node.execution_state { Text("Execution: "+state) }
-                            if let job=node.job_id { Text(job.uuidString).textSelection(.enabled) }
+                            if let job=node.job_id {
+                                Text(job.uuidString).textSelection(.enabled)
+                                if let proof=snapshot.graph_digest {
+                                    if node.state=="queued" || node.state=="running" {
+                                        Button("Cancel node",role:.destructive) {
+                                            Task { await send("cancel_node",graphRoot:snapshot.id,node:node.id,
+                                                planDigest:proof,requestID:snapshot.id,graphOperation:"cancel_node") }
+                                        }
+                                    }
+                                    Button("Cancel branch",role:.destructive) {
+                                        Task { await send("cancel_branch",graphRoot:snapshot.id,node:node.id,
+                                            planDigest:proof,requestID:snapshot.id,graphOperation:"cancel_branch") }
+                                    }
+                                }
+                            }
                             if node.ready, let proof=snapshot.graph_digest {
                                 Button(node.action=="tool" || node.action=="knowledge" ? "Review exact tool node" : "Preview exact node route") {
                                     selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
@@ -154,6 +170,16 @@ struct ObjectiveRouting: View {
                             Button("Approve and run this exact node") {
                                 Task { await send("submit",decision) }
                             }
+                        }
+                    }
+                }
+                if let cancellations=snapshot.cancellations {
+                    Section("Cancellation receipts") {
+                        ForEach(cancellations,id:\.job_id) { item in
+                            Text(item.node+" · "+item.state+" · "+item.job_id)
+                        }
+                        Button("Refresh graph after cancellation") {
+                            Task { await send("graph",root:snapshot.id) }
                         }
                     }
                 }
@@ -299,7 +325,8 @@ struct ObjectiveRouting: View {
     @MainActor private func send(_ operation: String, _ digest: String? = nil, root: UUID? = nil,
         graphRoot: UUID? = nil, node: String? = nil, planDigest: String? = nil,
         requestID: UUID? = nil, mediaRoute: RouteReport.MediaRoute? = nil,
-        mediaSource: String? = nil, mediaCaptionSource: String? = nil) async {
+        mediaSource: String? = nil, mediaCaptionSource: String? = nil,
+        graphOperation: String? = nil) async {
         guard !busy else { return }
         busy = true
         stopping = nil
@@ -328,7 +355,9 @@ struct ObjectiveRouting: View {
                 if let planDigest { body["graph_digest"]=planDigest }
                 channel="routes"
             } else if let graphRoot,let node,let planDigest {
-                body=["operation":"preview","id":id.uuidString.lowercased(),"graph_root":graphRoot.uuidString.lowercased(),"graph_node":node,"graph_digest":planDigest]
+                body=["operation":graphOperation ?? "preview","id":id.uuidString.lowercased(),
+                    "graph_root":graphRoot.uuidString.lowercased(),"graph_node":node,"graph_digest":planDigest]
+                if graphOperation=="cancel_node" || graphOperation=="cancel_branch" { body["consent"]=true }
                 if let mediaRoute {
                     let encoded=try JSONEncoder().encode(mediaRoute)
                     body["media_route"]=try JSONSerialization.jsonObject(with:encoded)
@@ -349,6 +378,9 @@ struct ObjectiveRouting: View {
                 throw APIError.invalidResponse
             }
             if operation=="stop" {notice="Stop requested. Sent requests still require settlement."}
+            else if operation=="cancel_node" || operation=="cancel_branch" {
+                notice="Graph cancellation · "+(result.state ?? "requested")+". Refresh the graph for current node states."
+            }
             else if digest == nil {
                 if operation=="preview" {reviewedBody=body;reviewedChannel=channel}
                 report = result; notice = ""
