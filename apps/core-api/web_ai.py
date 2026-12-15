@@ -1855,10 +1855,12 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     content+='<p>Tool: '+e(node['tool'])+'</p>'
                 if node.get('input') is not None:
                     content+='<pre>'+e(node['input'])+'</pre>'
-                if result['state']=='bound' and node['action'] in ('tool','knowledge'):
+                if result['state']=='bound':
                     authorization_fields=(hidden('id',body['id'])+hidden('actor_id',str(session.user_id))
                         +hidden('graph_root',body['id'])+hidden('graph_node',node['id'])+hidden('graph_digest',result['graph_digest']))
-                    if not node.get('job_id') and not node.get('auto_authorized'):
+                    if (node['action'] in ('tool','knowledge') and not node.get('job_id')
+                            and not node.get('auto_authorized') and not node.get('cancellation_requested')
+                            and node['state']!='cancelled'):
                         content+=action(request,path,authorization_fields+hidden('graph_authorize','yes')
                             +confirm('Authorize this exact fixed input and reviewed dependency identities for automatic execution?'),
                             'Authorize exact node')
@@ -1882,7 +1884,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     content+='<p>Execution: '+e(node['execution_state'])+'</p>'
                 if node.get('job_id'):
                     content+='<p>'+e(node['job_id'])+'</p>'
-                    if node.get('state') in ('queued','running'):
+                if result['state']=='bound':
+                    if not node.get('cancellation_requested') and (not node.get('job_id') or node.get('state') in ('queued','running')):
                         cancel_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
                             +hidden('graph_digest',result['graph_digest'])+hidden('cancel_node','yes')
                             +confirm('Request cancellation of this exact node? In-flight work may require reconciliation'))

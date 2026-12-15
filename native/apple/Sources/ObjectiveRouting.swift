@@ -60,7 +60,7 @@ private struct RouteReport: Decodable {
         let skipped_dependencies, unavailable_dependencies: [String]?
         let pending_dependencies, uncertain_dependencies: [String]?
         let blocked_reason, execution_state: String?
-        let auto_authorized: Bool?
+        let auto_authorized, cancellation_requested: Bool?
         let auto_authorization_state, authorization_status, execution_status: String?
         let status_label, status_reason: String?
 
@@ -83,6 +83,7 @@ private struct RouteReport: Decodable {
     let requires_source: Bool?
     let selection: MediaSelection?
     let cancellations: [Cancellation]?
+    let cancelled_nodes: [String]?
     let objective_state: String?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
@@ -92,19 +93,42 @@ private struct RouteReport: Decodable {
     let history: [Entry]?
 }
 
-private struct PendingGraphCancellation: Equatable {
-    let operation:String
-    let root:UUID
-    let node:String
-    let digest:String
-}
-
-private struct PendingGraphAuthorization: Identifiable {
+private struct PendingGraphAction: Identifiable {
     let id = UUID()
     let operation: String
     let workspace, actor, root: UUID
-    let node, digest, action, objective, tool, input: String
+    let node, digest, action, objective: String
+    let tool, input, family, prompt: String?
+    let seed: Int?
     let after: [String]
+
+    init(operation: String, snapshot: RouteReport, node: RouteReport.GraphNode, digest: String) {
+        self.operation=operation;workspace=snapshot.workspace_id;actor=snapshot.actor_id;root=snapshot.id
+        self.node=node.id;self.digest=digest;action=node.action;objective=node.objective
+        tool=node.tool;input=node.input;family=node.family;prompt=node.prompt;seed=node.seed;after=node.after
+    }
+
+    var isCancellation: Bool { operation=="cancel_node" || operation=="cancel_branch" }
+    var title: String {
+        switch operation {
+        case "authorize_nodes": return "Authorize exact node"
+        case "revoke_node_authorization": return "Revoke node authorization"
+        case "cancel_branch": return "Cancel graph branch"
+        default: return "Cancel graph node"
+        }
+    }
+    var explanation: String {
+        switch operation {
+        case "authorize_nodes":
+            return "Allow this fixed input to run when its approved dependencies and resources are ready. This grants no model, media or external-action permission."
+        case "revoke_node_authorization":
+            return "Revoke this node's automatic authorization for this exact graph. Work already admitted may require cancellation or reconciliation."
+        case "cancel_branch":
+            return "Cancel this node and its dependent branch, including work awaiting admission. Final synthesis remains available for other eligible released evidence unless it is the selected node. In-flight work may still settle or require reconciliation."
+        default:
+            return "Cancel this exact node, including work awaiting admission, and revoke its automatic authorization. In-flight work may still settle or require reconciliation."
+        }
+    }
 }
 
 private func routeStateLabel(_ state: String) -> String {
@@ -146,8 +170,8 @@ struct ObjectiveRouting: View {
     @State private var selectedMediaRoute = ""
     @State private var selectedMediaSource = ""
     @State private var selectedCaptionSource = ""
-    @State private var pendingGraphCancellation: PendingGraphCancellation?
-    @State private var pendingGraphAuthorization: PendingGraphAuthorization?
+    @State private var pendingGraphAction: PendingGraphAction?
+    @State private var graphCancellationReceipt: RouteReport?
     @State private var requestEpoch = UUID()
 
     var body: some View {
@@ -168,6 +192,11 @@ struct ObjectiveRouting: View {
                             }
                             if let tool=node.tool { Text("Tool: "+tool) }
                             if let input=node.input { Text(input).textSelection(.enabled) }
+                            if node.action=="media" {
+                                if let family=node.family { Text("Media family: "+family) }
+                                if let prompt=node.prompt { Text(prompt).textSelection(.enabled) }
+                                if let seed=node.seed { Text("Seed: "+String(seed)) }
+                            }
                             if let skipped=node.skipped_dependencies,!skipped.isEmpty { Text("Skipped: "+skipped.joined(separator:", ")) }
                             if let unavailable=node.unavailable_dependencies,!unavailable.isEmpty { Text("Unavailable: "+unavailable.joined(separator:", ")) }
                             if let pending=node.pending_dependencies,!pending.isEmpty { Text("Pending: "+pending.joined(separator:", ")) }
@@ -175,39 +204,30 @@ struct ObjectiveRouting: View {
                             if let reason=node.blocked_reason { Text("Blocked: "+reason) }
                             if let state=node.execution_state { Text("Execution: "+state) }
                             if let reason=node.status_reason { Text(reason) }
-                            if snapshot.state=="bound", let proof=snapshot.graph_digest,
-                               node.action=="tool" || node.action=="knowledge",
-                               let tool=node.tool, let input=node.input {
+                            if node.cancellation_requested==true { Text("Cancellation requested") }
+                            if snapshot.state=="bound", let proof=snapshot.graph_digest {
                                 if node.auto_authorized==true {
                                     Button("Revoke node authorization",role:.destructive) {
-                                        pendingGraphAuthorization=PendingGraphAuthorization(
-                                            operation:"revoke_node_authorization",workspace:snapshot.workspace_id,
-                                            actor:snapshot.actor_id,root:snapshot.id,node:node.id,digest:proof,
-                                            action:node.action,objective:node.objective,tool:tool,input:input,after:node.after)
+                                        pendingGraphAction=PendingGraphAction(operation:"revoke_node_authorization",snapshot:snapshot,node:node,digest:proof)
                                     }
-                                } else if node.job_id==nil {
+                                } else if node.job_id==nil,node.cancellation_requested != true,node.state != "cancelled",
+                                          (node.action=="tool" || node.action=="knowledge"),node.tool != nil,node.input != nil {
                                     Button("Authorize this exact fixed input") {
-                                        pendingGraphAuthorization=PendingGraphAuthorization(
-                                            operation:"authorize_nodes",workspace:snapshot.workspace_id,
-                                            actor:snapshot.actor_id,root:snapshot.id,node:node.id,digest:proof,
-                                            action:node.action,objective:node.objective,tool:tool,input:input,after:node.after)
+                                        pendingGraphAction=PendingGraphAction(operation:"authorize_nodes",snapshot:snapshot,node:node,digest:proof)
                                     }
                                 }
-                            }
-                            if let job=node.job_id {
-                                Text(job.uuidString).textSelection(.enabled)
-                                if let proof=snapshot.graph_digest {
-                                    if node.state=="queued" || node.state=="running" {
-                                        Button("Cancel node",role:.destructive) {
-                                            pendingGraphCancellation=PendingGraphCancellation(operation:"cancel_node",root:snapshot.id,node:node.id,digest:proof)
-                                        }
-                                    }
-                                    Button("Cancel specialist branch",role:.destructive) {
-                                        pendingGraphCancellation=PendingGraphCancellation(operation:"cancel_branch",root:snapshot.id,node:node.id,digest:proof)
+                                if node.cancellation_requested != true,node.state != "cancelled",
+                                   node.job_id==nil || node.state=="queued" || node.state=="running" {
+                                    Button("Cancel node",role:.destructive) {
+                                        pendingGraphAction=PendingGraphAction(operation:"cancel_node",snapshot:snapshot,node:node,digest:proof)
                                     }
                                 }
+                                Button("Cancel graph branch",role:.destructive) {
+                                    pendingGraphAction=PendingGraphAction(operation:"cancel_branch",snapshot:snapshot,node:node,digest:proof)
+                                }
                             }
-                            if node.ready, let proof=snapshot.graph_digest {
+                            if let job=node.job_id { Text(job.uuidString).textSelection(.enabled) }
+                            if node.ready,node.cancellation_requested != true,node.state != "cancelled",let proof=snapshot.graph_digest {
                                 Button(node.action=="tool" || node.action=="knowledge" ? "Review exact tool node" : "Preview exact node route") {
                                     selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
                                     Task { await send("preview", graphRoot:snapshot.id, node:node.id, planDigest:proof) }
@@ -238,9 +258,11 @@ struct ObjectiveRouting: View {
                         }
                     }
                 }
-                if let cancellations=snapshot.cancellations {
+                if let receipt=graphCancellationReceipt,receipt.id==snapshot.id {
                     Section("Cancellation receipts") {
-                        ForEach(cancellations,id:\.job_id) { item in
+                        Text("Selected nodes: "+(receipt.cancelled_nodes ?? []).joined(separator:", "))
+                        Text("Reviewed graph: "+(receipt.graph_digest ?? "")).textSelection(.enabled)
+                        ForEach(receipt.cancellations ?? [],id:\.job_id) { item in
                             Text(item.node+" · "+item.state+" · "+item.job_id)
                         }
                         Button("Refresh graph after cancellation") {
@@ -385,46 +407,41 @@ struct ObjectiveRouting: View {
             Button("Refresh history and capabilities") { Task { await send("history") } }
             Text(notice)
         }.disabled(busy).navigationTitle("Objective routing")
-        .confirmationDialog("Confirm graph cancellation",isPresented:Binding(
-            get:{pendingGraphCancellation != nil},
-            set:{if !$0 { pendingGraphCancellation=nil }}
-        ),titleVisibility:.visible){
-            Button(pendingGraphCancellation?.operation=="cancel_branch" ? "Cancel specialist branch" : "Cancel node",role:.destructive){
-                guard let pending=pendingGraphCancellation else{return}
-                pendingGraphCancellation=nil
-                Task {
-                    await send(pending.operation,graphRoot:pending.root,node:pending.node,
-                        planDigest:pending.digest,requestID:pending.root,graphOperation:pending.operation)
-                }
-            }
-            Button("Keep running",role:.cancel){pendingGraphCancellation=nil}
-        }message:{
-            Text("In-flight work may still settle or require reconciliation. Cancelling a specialist branch preserves final synthesis where released partial evidence remains eligible.")
-        }
-        .sheet(item:$pendingGraphAuthorization) { pending in
+        .sheet(item:$pendingGraphAction) { pending in
             NavigationStack {
                 Form {
-                    Section(pending.operation=="authorize_nodes" ? "Authorize exact node" : "Revoke node authorization") {
-                        Text(pending.node+" · "+pending.action+" · "+pending.tool)
+                    Section(pending.title) {
+                        Text(pending.node+" · "+pending.action)
                         Text(pending.objective).textSelection(.enabled)
                         Text("Dependencies: "+(pending.after.isEmpty ? "Planner release" : pending.after.joined(separator:", ")))
-                        Text(pending.operation=="authorize_nodes"
-                            ? "Allow this fixed input to run when its approved dependencies and resources are ready. This grants no model, media or external-action permission."
-                            : "Revoke this graph node's authorization. Work already in flight may still settle or require reconciliation.")
+                        Text(pending.explanation)
                     }
-                    Section("Exact fixed input") { Text(pending.input).textSelection(.enabled) }
+                    if pending.action=="tool" || pending.action=="knowledge" {
+                        Section("Exact fixed input") {
+                            if let tool=pending.tool { Text("Tool: "+tool) }
+                            if let input=pending.input { Text(input.isEmpty ? "Empty input" : input).textSelection(.enabled) }
+                        }
+                    }
+                    if pending.action=="media" {
+                        Section("Exact media operation") {
+                            if let family=pending.family { Text("Family: "+family) }
+                            if let prompt=pending.prompt { Text(prompt).textSelection(.enabled) }
+                            if let seed=pending.seed { Text("Seed: "+String(seed)) }
+                        }
+                    }
                     Section("Reviewed identity") {
+                        Text("Actor: "+pending.actor.uuidString).textSelection(.enabled)
                         Text("Workspace: "+pending.workspace.uuidString).textSelection(.enabled)
                         Text("Objective: "+pending.root.uuidString).textSelection(.enabled)
                         Text("Graph digest: "+pending.digest).textSelection(.enabled)
                     }
-                    Button(pending.operation=="authorize_nodes" ? "Confirm authorization" : "Confirm revocation",
+                    Button(pending.isCancellation ? "Confirm cancellation" : pending.operation=="authorize_nodes" ? "Confirm authorization" : "Confirm revocation",
                            role:pending.operation=="authorize_nodes" ? nil : .destructive) {
-                        pendingGraphAuthorization=nil
-                        Task { await changeAuthorization(pending) }
+                        pendingGraphAction=nil
+                        Task { await changeGraphNode(pending) }
                     }.disabled(busy)
-                    Button("Cancel",role:.cancel) { pendingGraphAuthorization=nil }
-                }.navigationTitle("Graph authorization")
+                    Button("Keep current state",role:.cancel) { pendingGraphAction=nil }
+                }.navigationTitle("Review graph operation")
             }
         }
         .onChange(of:workspace) { _ in
@@ -437,25 +454,35 @@ struct ObjectiveRouting: View {
 
     @MainActor private func invalidateReview() {
         requestEpoch=UUID();busy=false;report=nil;reviewedBody=nil;notice="";stopping=nil
-        pendingGraphAuthorization=nil;pendingGraphCancellation=nil
+        pendingGraphAction=nil;graphCancellationReceipt=nil
         selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
     }
 
-    @MainActor private func changeAuthorization(_ pending: PendingGraphAuthorization) async {
+    @MainActor private func changeGraphNode(_ pending: PendingGraphAction) async {
         guard !busy, pending.workspace==workspace, let snapshot=report,
               snapshot.workspace_id==pending.workspace, snapshot.actor_id==pending.actor,
               snapshot.id==pending.root, snapshot.graph_digest==pending.digest, snapshot.state=="bound",
               let node=snapshot.nodes?.first(where:{$0.id==pending.node}),
-              node.action==pending.action, node.action=="tool" || node.action=="knowledge",
+              node.action==pending.action,
               node.objective==pending.objective, node.tool==pending.tool, node.input==pending.input,
-              node.after==pending.after,
-              pending.operation=="authorize_nodes" || pending.operation=="revoke_node_authorization" else {
-            notice="The reviewed graph changed. Refresh it before authorizing this node."
+              node.family==pending.family,node.prompt==pending.prompt,node.seed==pending.seed,node.after==pending.after,
+              ["authorize_nodes","revoke_node_authorization","cancel_node","cancel_branch"].contains(pending.operation) else {
+            notice="The reviewed graph changed. Refresh it before changing this node."
+            return
+        }
+        if pending.operation=="authorize_nodes" &&
+           (!(node.action=="tool" || node.action=="knowledge") || node.tool==nil || node.input==nil ||
+            node.job_id != nil || node.auto_authorized==true || node.cancellation_requested==true || node.state=="cancelled") {
+            notice="This node is no longer eligible for fixed-input authorization. Refresh its state."
+            return
+        }
+        if pending.operation=="revoke_node_authorization" && node.auto_authorized != true {
+            notice="The automatic authorization changed. Refresh its state before revoking."
             return
         }
         let epoch=requestEpoch
-        busy=true;report=nil;reviewedBody=nil;stopping=nil
-        notice="Updating graph authorization…"
+        busy=true;report=nil;reviewedBody=nil;stopping=nil;graphCancellationReceipt=nil
+        notice=pending.isCancellation ? "Requesting graph cancellation…" : "Updating graph authorization…"
         defer { if requestEpoch==epoch { busy=false } }
         do {
             guard try await api.approvalIdentity()==pending.actor else { throw APIError.denied }
@@ -472,14 +499,51 @@ struct ObjectiveRouting: View {
                   result.id==pending.root,result.graph_digest==pending.digest,
                   result.operation==pending.operation,
                   pending.operation=="authorize_nodes" ? result.graph_nodes==[pending.node] : result.graph_node==pending.node,
-                  result.nodes?.contains(where:{$0.id==pending.node})==true,
                   try await api.approvalIdentity()==pending.actor else { throw APIError.invalidResponse }
             guard requestEpoch==epoch,!Task.isCancelled else { return }
-            report=result
-            notice="Graph authorization state refreshed from the server."
+            if pending.isCancellation {
+                let known=snapshot.nodes ?? []
+                guard let selected=result.cancelled_nodes,!selected.isEmpty,selected.count<=15,
+                      Set(selected).count==selected.count,selected.contains(pending.node),
+                      selected.allSatisfy({id in known.contains(where:{$0.id==id})}),
+                      pending.operation != "cancel_node" || selected==[pending.node],
+                      pending.node=="finish" || !selected.contains("finish"),
+                      let receipts=result.cancellations,Set(receipts.map(\.job_id)).count==receipts.count,
+                      receipts.allSatisfy({receipt in
+                          guard let job=UUID(uuidString:receipt.job_id) else { return false }
+                          return selected.contains(receipt.node) && known.contains(where:{
+                              $0.id==receipt.node && ($0.job_id==nil || $0.job_id==job)
+                          })
+                      }) else {
+                    throw APIError.invalidResponse
+                }
+                graphCancellationReceipt=result;report=result
+                let refreshedData=try await api.templateCommand(pending.workspace,pending.actor,"routes",[
+                    "operation":"graph","id":pending.root.uuidString.lowercased()])
+                let refreshed=try JSONDecoder().decode(RouteReport.self,from:refreshedData)
+                guard requestEpoch==epoch,!Task.isCancelled else { return }
+                guard refreshed.id==pending.root,refreshed.workspace_id==pending.workspace,refreshed.actor_id==pending.actor,
+                      refreshed.graph_digest==pending.digest,refreshed.state=="bound",refreshed.nodes != nil,
+                      try await api.approvalIdentity()==pending.actor else { throw APIError.invalidResponse }
+                guard requestEpoch==epoch,!Task.isCancelled else { return }
+                report=refreshed
+                notice="Cancellation recorded for the selected nodes. Graph state refreshed from the server."
+            } else {
+                guard result.state=="bound",result.nodes?.contains(where:{$0.id==pending.node})==true else { throw APIError.invalidResponse }
+                report=result
+                notice="Graph authorization state refreshed from the server."
+            }
         } catch {
+            let currentActor=try? await api.approvalIdentity()
             if requestEpoch==epoch {
-                notice="Authorization outcome is not confirmed. Refresh history and reopen the graph before another action."
+                guard currentActor==pending.actor else {
+                    report=nil;graphCancellationReceipt=nil
+                    notice="The session changed. Reopen the graph with the current account before another action."
+                    return
+                }
+                notice=graphCancellationReceipt == nil
+                    ? "Operation outcome is not confirmed. Refresh history and reopen the graph before another action."
+                    : "Cancellation was recorded, but the current graph could not be refreshed. Review the receipt and refresh the graph."
             }
         }
     }
@@ -487,8 +551,7 @@ struct ObjectiveRouting: View {
     @MainActor private func send(_ operation: String, _ digest: String? = nil, root: UUID? = nil,
         graphRoot: UUID? = nil, node: String? = nil, planDigest: String? = nil,
         requestID: UUID? = nil, mediaRoute: RouteReport.MediaRoute? = nil,
-        mediaSource: String? = nil, mediaCaptionSource: String? = nil,
-        graphOperation: String? = nil) async {
+        mediaSource: String? = nil, mediaCaptionSource: String? = nil) async {
         guard !busy else { return }
         let epoch=requestEpoch
         let requestWorkspace=workspace
@@ -499,6 +562,7 @@ struct ObjectiveRouting: View {
         let savedReview=reviewedBody
         let savedChannel=reviewedChannel
         reviewedBody=nil
+        graphCancellationReceipt=nil
         report = nil
         do {
             let actor = try await api.approvalIdentity()
@@ -529,9 +593,8 @@ struct ObjectiveRouting: View {
                 if let planDigest { body["graph_digest"]=planDigest }
                 channel="routes"
             } else if let graphRoot,let node,let planDigest {
-                body=["operation":graphOperation ?? "preview","id":id.uuidString.lowercased(),
+                body=["operation":"preview","id":id.uuidString.lowercased(),
                     "graph_root":graphRoot.uuidString.lowercased(),"graph_node":node,"graph_digest":planDigest]
-                if graphOperation=="cancel_node" || graphOperation=="cancel_branch" { body["consent"]=true }
                 if let mediaRoute {
                     let encoded=try JSONEncoder().encode(mediaRoute)
                     body["media_route"]=try JSONSerialization.jsonObject(with:encoded)
@@ -556,17 +619,12 @@ struct ObjectiveRouting: View {
             }
             guard requestEpoch==epoch,!Task.isCancelled else { return }
             if let graphRoot,let node,let planDigest {
-                guard result.graph_digest==planDigest,result.graph_node==node,
-                      operation=="cancel_node" || operation=="cancel_branch" || result.graph_root==graphRoot else {
+                guard result.graph_digest==planDigest,result.graph_node==node,result.graph_root==graphRoot else {
                     throw APIError.invalidResponse
                 }
             }
             if operation=="bind_graph",result.graph_digest != planDigest { throw APIError.invalidResponse }
             if operation=="stop" {notice="Stop requested. Sent requests still require settlement."}
-            else if operation=="cancel_node" || operation=="cancel_branch" {
-                report=result
-                notice="Graph cancellation · "+(result.state ?? "requested")+". Refresh the graph for current node states."
-            }
             else if digest == nil {
                 if operation=="preview" {reviewedBody=body;reviewedChannel=channel}
                 report = result; notice = ""

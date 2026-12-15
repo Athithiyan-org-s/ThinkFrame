@@ -2262,3 +2262,10 @@ Changed source:
 - `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
 
 Next exact implementation unit: root-bound cancellation that closes unadmitted grants and fair controller polling; then independently typed media grants with source-byte integrity, registered runtime constraints and existing-worker admission. Preserve all historical SQL including both 66000 files, reserved staging version15000100 and migrations15000200–15000400.
+
+
+## Atomic graph cancellation and fair continuation · 2026-12-15
+
+Source checkpoint: retained-client controls confirmed at `158cd67c422783c53103439e66d70afa788f45fc` (same tree as local `92557caaf77dfd0c3390e2decdfadd7b9fcfc22b`). Prepared `20261215000500_graph_control_lifecycle.sql` adds atomic cancellation of admitted and unadmitted nodes, append-only cancellation identity, cancellation-aware grants/dispatch, fair bounded controller polling, actual workflow resource blockers and private budget projection. All retained clients expose unadmitted cancellation; revocation is operation-neutral. The existing queue, workers and authorization RPCs remain authoritative.
+
+See [the current implementation checkpoint](INTEGRATION_IMPLEMENTATION.md) for exact files, boundaries and delivery details. Source implementation of this unit is complete; runtime acceptance remains pending. No tests, builds, lint, type/format checks, browser/database validation, migration replay or manual CI operations were run. Broader phases, AAI requirements and technology sprints remain incomplete. Continue with typed media/model grants and existing-worker automatic advancement; no historical SQL or staging identity was rewritten.

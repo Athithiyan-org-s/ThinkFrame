@@ -267,21 +267,90 @@ function routes(){
     renderGraph(root,report);
   }
 
-  async function graphAuthorization(root:string,report:Row,node:Row,revoke:boolean){
-    if(!current()||report.state!=="bound"||!["tool","knowledge"].includes(node.action))throw Error();
-    const confirmation=revoke?
-      "Revoke automatic authorization for node "+node.id+" in this exact graph? Admitted work may require cancellation or reconciliation.":
-      "Authorize node "+node.id+" to run "+node.tool+" with the displayed fixed input when its dependencies and resources are ready? Model, media and external actions are not included.";
-    if(!window.confirm(confirmation))return;
-    const operation=revoke?"revoke_node_authorization":"authorize_nodes";
+  async function confirmGraphAction(root:string,report:Row,node:Row,operation:string):Promise<boolean>{
+    const labels:Record<string,string>={authorize_nodes:"Authorize exact node",revoke_node_authorization:"Revoke node authorization",
+      cancel_node:"Cancel graph node",cancel_branch:"Cancel graph branch"};
+    const explanations:Record<string,string>={
+      authorize_nodes:"Allow this fixed input to run when its approved dependencies and resources are ready. This grants no model, media or external-action permission.",
+      revoke_node_authorization:"Revoke this node's automatic authorization for this exact graph. Work already admitted may require cancellation or reconciliation.",
+      cancel_node:"Cancel this exact node, including work awaiting admission, and revoke its automatic authorization. In-flight work may still settle or require reconciliation.",
+      cancel_branch:"Cancel this node and its dependent branch, including work awaiting admission. Final synthesis remains available for other eligible released evidence unless it is the selected node. In-flight work may still settle or require reconciliation.",
+    };
+    if(!current()||!labels[operation])throw Error();
+    return new Promise<boolean>((resolve,reject)=>{
+      const dialog=document.createElement("dialog");
+      const title=text(dialog,labels[operation],"h2");title.id="graph-action-"+uuid();
+      dialog.setAttribute("aria-labelledby",title.id);
+      const content=document.createElement("div");content.style.maxHeight="65vh";content.style.overflow="auto";
+      dialog.append(content);
+      text(content,node.id+" · "+node.action);text(content,node.objective);
+      text(content,"Dependencies: "+((node.after??[]).join(", ")||"Planner release"));
+      text(content,explanations[operation]);
+      if(["tool","knowledge"].includes(node.action)){
+        if(typeof node.tool==="string")text(content,"Tool: "+node.tool);
+        if(typeof node.input==="string"){
+          text(content,node.input.length?"Exact fixed input":"Exact fixed input is empty");
+          const input=text(content,node.input,"pre");input.style.whiteSpace="pre-wrap";
+        }
+      }
+      if(node.action==="media"){
+        if(typeof node.family==="string")text(content,"Media family: "+node.family);
+        if(typeof node.prompt==="string"){
+          const prompt=text(content,node.prompt,"pre");prompt.style.whiteSpace="pre-wrap";
+        }
+        if(Number.isInteger(node.seed))text(content,"Seed: "+String(node.seed));
+      }
+      text(content,"Actor: "+reviewedActor);text(content,"Workspace: "+reviewedWorkspace);
+      text(content,"Objective: "+root);text(content,"Graph digest: "+report.graph_digest);
+      const dismiss=document.createElement("button");dismiss.type="button";dismiss.textContent="Keep current state";
+      dismiss.onclick=()=>dialog.close();dialog.append(dismiss);
+      const confirm=document.createElement("button");confirm.type="button";confirm.textContent="Confirm · "+labels[operation];
+      confirm.onclick=()=>dialog.close("confirmed");dialog.append(confirm);
+      dialog.addEventListener("close",()=>{
+        const confirmed=dialog.returnValue==="confirmed"&&current();dialog.remove();resolve(confirmed);
+      },{once:true});
+      // This review belongs to the trusted workspace document. It adds no
+      // native commands or privileges to remote web content.
+      document.body.append(dialog);
+      try{dialog.showModal();dismiss.focus();}catch(error){dialog.remove();reject(error);}
+    });
+  }
+
+  async function graphAction(root:string,report:Row,node:Row,operation:string){
+    if(!current()||report.id!==root||report.state!=="bound"||typeof report.graph_digest!=="string"||
+        !Array.isArray(report.nodes)||report.nodes.filter((item:Row)=>item.id===node.id).length!==1)throw Error();
+    if(operation==="authorize_nodes"&&(!["tool","knowledge"].includes(node.action)||typeof node.tool!=="string"||
+        typeof node.input!=="string"||node.job_id||node.auto_authorized===true||
+        node.cancellation_requested===true||node.state==="cancelled"))throw Error();
+    if(operation==="revoke_node_authorization"&&node.auto_authorized!==true)throw Error();
+    if(!await confirmGraphAction(root,report,node,operation))return;
     const request={id:root,operation,graph_root:root,graph_digest:report.graph_digest,consent:true,
-      ...(revoke?{graph_node:node.id}:{graph_nodes:[node.id]})};
+      ...(operation==="authorize_nodes"?{graph_nodes:[node.id]}:{graph_node:node.id})};
     const refreshed=await routeRequest("routes",request);
-    if(refreshed.id!==root||refreshed.graph_digest!==report.graph_digest||refreshed.operation!==operation||
-        refreshed.state!=="bound"||!Array.isArray(refreshed.nodes)||
+    if(refreshed.id!==root||refreshed.graph_digest!==report.graph_digest||refreshed.operation!==operation)throw Error();
+    if(operation==="authorize_nodes"?
+        !Array.isArray(refreshed.graph_nodes)||refreshed.graph_nodes.length!==1||refreshed.graph_nodes[0]!==node.id:
+        refreshed.graph_node!==node.id)throw Error();
+    if(operation==="cancel_node"||operation==="cancel_branch"){
+      const selected=refreshed.cancelled_nodes,receipts=refreshed.cancellations;
+      if(!Array.isArray(selected)||selected.length<1||selected.length>15||new Set(selected).size!==selected.length||
+          !selected.includes(node.id)||!selected.every(id=>typeof id==="string"&&report.nodes.some((n:Row)=>n.id===id))||
+          (operation==="cancel_node"&&(selected.length!==1||selected[0]!==node.id))||
+          (node.id!=="finish"&&selected.includes("finish"))||!Array.isArray(receipts)||
+          new Set(receipts.map((item:Row)=>item.job_id)).size!==receipts.length||!receipts.every((item:Row)=>
+            typeof item.job_id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.job_id)&&
+            selected.includes(item.node)&&report.nodes.some((n:Row)=>n.id===item.node&&(!n.job_id||n.job_id===item.job_id))))throw Error();
+      try{await openGraph(root);}catch{
+        if(!current())throw Error();
+        output.replaceChildren();text(output,"Cancellation was recorded, but the current graph could not be refreshed.");
+        button(output,"Refresh graph",()=>openGraph(root));
+      }
+      text(output,"Nodes selected for cancellation: "+selected.join(", "));
+      details(output,"Confirmed cancellation receipt",refreshed);
+      return;
+    }
+    if(refreshed.state!=="bound"||!Array.isArray(refreshed.nodes)||
         refreshed.nodes.filter((item:Row)=>item.id===node.id).length!==1)throw Error();
-    if(revoke?refreshed.graph_node!==node.id:
-        !Array.isArray(refreshed.graph_nodes)||refreshed.graph_nodes.length!==1||refreshed.graph_nodes[0]!==node.id)throw Error();
     // The mutation response contains a newly read authoritative graph. Never
     // turn a local checkbox or an accepted request into an optimistic grant.
     renderGraph(root,refreshed);
@@ -306,6 +375,11 @@ function routes(){
         text(panel,n.input.length?"Fixed input":"Fixed input is empty");
         text(panel,n.input,"pre");
       }
+      if(n.action==="media"){
+        if(typeof n.family==="string")text(panel,"Media family: "+n.family);
+        if(typeof n.prompt==="string")text(panel,n.prompt,"pre");
+        if(Number.isInteger(n.seed))text(panel,"Seed: "+String(n.seed));
+      }
       if(n.skipped_dependencies?.length)text(panel,"Skipped: "+n.skipped_dependencies.join(", "));
       if(n.unavailable_dependencies?.length)text(panel,"Unavailable: "+n.unavailable_dependencies.join(", "));
       if(n.pending_dependencies?.length)text(panel,"Pending: "+n.pending_dependencies.join(", "));
@@ -313,34 +387,22 @@ function routes(){
       if(n.blocked_reason)text(panel,"Blocked: "+n.blocked_reason);
       if(n.status_reason&&n.status_reason!==n.blocked_reason)text(panel,n.status_reason);
       if(n.execution_state)text(panel,"Execution: "+n.execution_state);
+      const cancelled=n.cancellation_requested===true||n.state==="cancelled";
+      if(n.cancellation_requested===true)text(panel,"Cancellation requested");
       details(panel,"Recorded state",{state:n.state,execution_state:n.execution_state,
-        auto_authorization_state:n.auto_authorization_state,blocked_reason:n.blocked_reason});
-      if(report.state==="bound"&&["tool","knowledge"].includes(n.action)){
-        if(!n.job_id&&n.auto_authorized!==true)button(panel,"Authorize this fixed-input node",()=>graphAuthorization(root,report,n,false));
-        if(n.auto_authorized===true)button(panel,"Revoke automatic authorization",()=>graphAuthorization(root,report,n,true));
+        auto_authorization_state:n.auto_authorization_state,blocked_reason:n.blocked_reason,cancellation_requested:n.cancellation_requested});
+      if(report.state==="bound"&&typeof report.graph_digest==="string"){
+        if(!cancelled&&!n.job_id&&n.auto_authorized!==true&&["tool","knowledge"].includes(n.action)&&
+            typeof n.tool==="string"&&typeof n.input==="string")
+          button(panel,"Authorize this fixed-input node",()=>graphAction(root,report,n,"authorize_nodes"));
+        if(n.auto_authorized===true)
+          button(panel,"Revoke automatic authorization",()=>graphAction(root,report,n,"revoke_node_authorization"));
+        if(!cancelled&&(!n.job_id||n.state==="queued"||n.state==="running"))
+          button(panel,"Cancel node",()=>graphAction(root,report,n,"cancel_node"));
+        button(panel,"Cancel branch",()=>graphAction(root,report,n,"cancel_branch"));
       }
-      if(n.job_id){
-        text(panel,n.job_id);
-        if(n.state==="queued"||n.state==="running")button(panel,"Cancel node",async()=>{
-          if(!window.confirm("Cancel this exact graph node? In-flight work may require reconciliation."))return;
-          const result=await routeRequest("routes",{id:root,operation:"cancel_node",consent:true,
-            graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
-          if(result.id!==root||result.graph_node!==n.id||result.graph_digest!==report.graph_digest||
-              result.operation!=="cancel_node")throw Error();
-          await openGraph(root);
-          text(output,"Cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
-        });
-        button(panel,"Cancel branch",async()=>{
-          if(!window.confirm("Cancel this specialist branch and its dependent work? Final synthesis may still use other released evidence; in-flight work may require reconciliation."))return;
-          const result=await routeRequest("routes",{id:root,operation:"cancel_branch",consent:true,
-            graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
-          if(result.id!==root||result.graph_node!==n.id||result.graph_digest!==report.graph_digest||
-              result.operation!=="cancel_branch")throw Error();
-          await openGraph(root);
-          text(output,"Branch cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
-        });
-      }
-      if(n.ready)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
+      if(n.job_id)text(panel,n.job_id);
+      if(n.ready&&!cancelled)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
     }
     button(output,"Refresh graph",()=>openGraph(root));
   }

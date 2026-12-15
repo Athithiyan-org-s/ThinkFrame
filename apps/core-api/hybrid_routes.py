@@ -144,9 +144,17 @@ def objective(body, source, peers):
 
 def route_budget(body, inventory):
     budget = (inventory["source"] or {}).get("budget")
-    return budget or dict(root_id=str(body.id), revision=0,
-                          hosted_limit=body.aggregate_total_limit or 4001280,
-                          hosted_reserved=0, local_output_reserved=0)
+    if budget:
+        # Controller scan timestamps and private grant histories are not part
+        # of a reviewed model request. Only actual budget/revision changes may
+        # invalidate this legacy immediate-admission decision.
+        return {key: budget[key] for key in (
+            "root_id", "revision", "hosted_limit", "hosted_reserved", "local_output_reserved",
+            "expires_at", "stopped_at", "graph_requested", "graph_digest",
+        ) if key in budget}
+    return dict(root_id=str(body.id), revision=0,
+                hosted_limit=body.aggregate_total_limit or 4001280,
+                hosted_reserved=0, local_output_reserved=0)
 
 
 def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
@@ -400,46 +408,21 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if (not local or not body.consent or not body.graph_root or body.graph_root != body.id
                             or not body.graph_node or not body.graph_digest or body.graph_outline):
                         raise HTTPException(400, "Confirm an exact node or branch within a reviewed graph")
-                    graph = await graph_snapshot(upstream, headers, workspace, actor, body.graph_root)
-                    if graph.get("state") != "bound" or graph.get("graph_digest") != body.graph_digest:
-                        raise HTTPException(409, "Graph revision changed; refresh before cancelling")
-                    nodes = graph.get("nodes", [])
-                    selected = next((item for item in nodes if item.get("id") == body.graph_node), None)
-                    if selected is None:
-                        raise HTTPException(404, "Graph node unavailable")
-                    targets = {body.graph_node}
-                    if body.operation == "cancel_branch":
-                        changed = True
-                        while changed:
-                            changed = False
-                            for item in nodes:
-                                if item.get("id") not in targets and any(dep in targets for dep in item.get("after", [])):
-                                    targets.add(item["id"])
-                                    changed = True
-                        # Preserve final synthesis after cancelling a specialist branch.
-                        # The graph projection can then expose released partial evidence.
-                        if body.graph_node != "finish":
-                            targets.discard("finish")
-                    outcomes = []
-                    for item in reversed(nodes):
-                        if item.get("id") not in targets or not item.get("job_id"):
-                            continue
-                        if item.get("state") not in ("queued", "running"):
-                            continue
-                        state = await rpc(upstream, headers, "cancel_durable_job", {
-                            "p_id": item["job_id"], "p_workspace": workspace}, str)
-                        if state not in ("CANCEL_REQUESTED", "CANCELLED", "SUCCEEDED", "FAILED", "RECONCILIATION_REQUIRED"):
-                            raise HTTPException(502, "Invalid durable cancellation receipt")
-                        outcomes.append({"node": item["id"], "job_id": item["job_id"], "state": state})
-                    if outcomes:
-                        await signal_job()
-                    return {**scope, "id": str(body.graph_root), "graph_node": body.graph_node,
-                        "graph_digest": body.graph_digest, "operation": body.operation,
-                        "state": "cancel_requested" if any(x["state"] in ("CANCEL_REQUESTED", "CANCELLED") for x in outcomes)
-                            else "no_active_work", "cancellations": outcomes,
-                        "signal": ("Cancellation is durable; in-flight work may still settle or require reconciliation. "
-                            + ("Final synthesis remains available for released partial evidence."
-                               if body.operation == "cancel_branch" and body.graph_node != "finish" else ""))}
+                    result = await rpc(upstream, headers, "cancel_reviewed_graph_nodes", {
+                        "p_workspace": workspace, "p_root": str(body.graph_root),
+                        "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
+                        "p_branch": body.operation == "cancel_branch", "p_consent": True,
+                    }, dict)
+                    expected = {**scope, "id": str(body.graph_root), "graph_node": body.graph_node,
+                                "graph_digest": body.graph_digest, "operation": body.operation}
+                    targets = result.get("cancelled_nodes")
+                    if (any(result.get(key) != value for key, value in expected.items())
+                            or result.get("state") != "cancel_requested"
+                            or not isinstance(targets, list) or not 1 <= len(targets) <= 15
+                            or body.graph_node not in targets or len(set(targets)) != len(targets)):
+                        raise HTTPException(502, "Invalid graph cancellation receipt")
+                    await signal_job()
+                    return result
                 graph_node = None
                 sources = []
                 if graph_fields:

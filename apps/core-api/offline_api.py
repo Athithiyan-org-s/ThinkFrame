@@ -26,7 +26,7 @@ RPC_NAMES = {"search_private_outputs","route_siblings","submit_reviewed_turn","s
              "workflow_activity","submit_tool_workflow","read_tool_workflow","list_tool_workflows","queue_knowledge_reindex","list_knowledge_documents","list_knowledge_ingests","list_knowledge_memories","queue_knowledge_ingest",
              "search_knowledge_documents","match_knowledge_chunks","remember_preference","forget_knowledge_document","forget_preference",
              "review_route_graph","submit_reviewed_graph_operation","read_graph_operation_admission",
-             "authorize_graph_nodes","revoke_graph_node_authorization"}
+             "authorize_graph_nodes","revoke_graph_node_authorization","cancel_reviewed_graph_nodes"}
 
 
 async def rpc(upstream,headers,name,params,shape):

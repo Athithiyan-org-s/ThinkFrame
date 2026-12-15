@@ -52,6 +52,7 @@ type GraphNode = {
   status_reason?: string | null;
   auto_authorized?: boolean;
   auto_authorization_state?: string;
+  cancellation_requested?: boolean;
   id: string;
   action: string;
   objective: string;
@@ -196,6 +197,40 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
             !selected.every((id) => value.nodes.some((node: GraphNode) => node.id === id)) ||
             (operation === 'authorize_nodes' && JSON.stringify(value.graph_nodes) !== JSON.stringify(selected)) ||
             (operation === 'revoke_node_authorization' && value.graph_node !== payload.graph_node)) throw Error();
+      }
+      if (operation === 'cancel_node' || operation === 'cancel_branch') {
+        if (value.operation !== operation || value.graph_digest !== payload.graph_digest ||
+            value.graph_node !== payload.graph_node || value.state !== 'cancel_requested' ||
+            !Array.isArray(value.cancelled_nodes) || !value.cancelled_nodes.includes(payload.graph_node) ||
+            value.cancelled_nodes.length > 15 ||
+            !value.cancelled_nodes.every((node: unknown) => typeof node === 'string') ||
+            new Set(value.cancelled_nodes).size !== value.cancelled_nodes.length ||
+            !Array.isArray(value.cancellations) || value.cancellations.length > value.cancelled_nodes.length ||
+            !value.cancellations.every((receipt: { node?: string; job_id?: string; state?: string }) =>
+              value.cancelled_nodes.includes(receipt.node) && typeof receipt.job_id === 'string' &&
+              ['CANCEL_REQUESTED', 'CANCELLED', 'SUCCEEDED', 'FAILED', 'RECONCILIATION_REQUIRED'].includes(receipt.state ?? ''))) throw Error();
+        setReport(value);
+        setStatus('Cancellation recorded for ' + value.cancelled_nodes.length + ' nodes. Refreshing graph activity.');
+        try {
+          const refreshed = await fetch('/api/ai/routes', {
+            method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, operation: 'graph', consent: false,
+              graph_root: undefined, graph_node: undefined, graph_digest: undefined, graph_nodes: undefined }),
+          });
+          if (!refreshed.ok) throw Error();
+          const graph = await refreshed.json();
+          if (sequence !== requestSequence.current || activeWorkspace.current !== payload.workspace_id) return;
+          if (graph.id !== payload.id || graph.workspace_id !== payload.workspace_id ||
+              graph.actor_id !== value.actor_id || graph.graph_digest !== payload.graph_digest ||
+              graph.state !== 'bound' || !Array.isArray(graph.nodes)) throw Error();
+          setInput(payload);
+          setReport(graph);
+          setStatus('Cancellation recorded. Graph activity is refreshed; in-flight work may still require reconciliation.');
+        } catch {
+          if (sequence === requestSequence.current && activeWorkspace.current === payload.workspace_id)
+            setStatus('Cancellation was confirmed. Graph refresh is unavailable; read the graph again for current execution state.');
+        }
+        return;
       }
       if (operation === 'stop') {
         setStatus(
@@ -461,7 +496,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.status_reason && <p>{node.status_reason}</p>}
               {report.state === 'bound' && report.id && report.graph_digest && (
                 <>
-                  {!node.job_id && !node.auto_authorized &&
+                  {!node.job_id && !node.auto_authorized && !node.cancellation_requested && node.state !== 'cancelled' &&
                     ['tool', 'knowledge'].includes(node.action) && (
                       <button type="button" disabled={busy} onClick={() => {
                         if (window.confirm('Authorize this exact fixed-input operation to advance automatically when its reviewed dependencies are released?')) {
@@ -487,9 +522,9 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                 </>
               )}
               {node.job_id && <p>{node.job_id}</p>}
-              {node.job_id && report.id && report.graph_digest && (
+              {report.state === 'bound' && report.id && report.graph_digest && (
                 <>
-                  {['queued', 'running'].includes(node.state) && (
+                  {!node.cancellation_requested && (!node.job_id || ['queued', 'running'].includes(node.state)) && (
                     <button
                       type="button"
                       disabled={busy}
