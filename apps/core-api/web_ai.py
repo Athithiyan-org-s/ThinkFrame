@@ -1739,9 +1739,24 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 invalid()
             body={'id':uid(values['graph_bind']),'operation':'bind_graph','graph_digest':values['graph_digest'],'consent':True}
         elif 'graph_node' in values:
-            exact(values,'graph_root','graph_node','graph_digest')
-            body={'id':str(uuid4()),'operation':'preview','graph_root':uid(values['graph_root']),
-                  'graph_node':values['graph_node'],'graph_digest':values['graph_digest']}
+            if 'media_route' in values:
+                exact(values,'id','graph_root','graph_node','graph_digest','media_route',
+                      'media_source_token','media_caption_source_token')
+                try:
+                    media_route=json.loads(values['media_route'])
+                except (ValueError,RecursionError):
+                    invalid()
+                if not isinstance(media_route,dict):
+                    invalid()
+                body={'id':uid(values['id']),'operation':'preview','graph_root':uid(values['graph_root']),
+                      'graph_node':values['graph_node'],'graph_digest':values['graph_digest'],
+                      'media_route':media_route,
+                      'media_source_token':values['media_source_token'] or None,
+                      'media_caption_source_token':values['media_caption_source_token'] or None}
+            else:
+                exact(values,'graph_root','graph_node','graph_digest')
+                body={'id':str(uuid4()),'operation':'preview','graph_root':uid(values['graph_root']),
+                      'graph_node':values['graph_node'],'graph_digest':values['graph_digest']}
         elif 'history' in values:
             exact(values,'history')
             body={'id':str(uuid4()),'operation':'history'}
@@ -1775,26 +1790,94 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         elif body['operation']=='submit':
             if result.get('decision')!=body['decision']:
                 bad_core()
-            destination='local-runs/'+body['id'] if result['kind']=='local_chat' else 'gemini-chat'
+            destination=('local-runs/'+body['id'] if result['kind']=='local_chat'
+                          else 'gemini-chat' if result['kind']=='gemini_chat'
+                          else 'intelligence' if result['kind'] in ('workflow_run','neural_media')
+                          else 'intelligence')
             content+='<p>'+e(result['state'])+' · '+e(body['id'])+' · Eligible from '+e(result['available_at'])+'</p>'+link(workspace_path(workspace,destination),'Activity and cancellation')
         elif body['operation'] in ('graph','bind_graph'):
             content+='<h2>Reviewed graph · '+e(result['state'])+'</h2><p>Binding the plan authorizes no inference. Review each exact node route separately.</p>'
             for node in rows(result['nodes'],4):
                 content+='<h3>'+e(node['id']+' · '+node['action']+' · '+node['state'])+'</h3><p>'+e(node['objective'])+'</p>'
                 content+='<p>Dependencies: '+e(', '.join(node['after']) or 'Planner release')+' · Output cap '+e(node['max_output'])+'</p>'
+                if node.get('when'):
+                    content+='<p>Condition: '+e(json.dumps(node['when']))+'</p>'
+                if node.get('tool'):
+                    content+='<p>Tool: '+e(node['tool'])+'</p>'
+                if node.get('family'):
+                    content+='<p>Media family: '+e(node['family'])+' · '+e(node.get('prompt',''))+'</p>'
+                if node.get('skipped_dependencies'):
+                    content+='<p>Skipped: '+e(', '.join(node['skipped_dependencies']))+'</p>'
+                if node.get('unavailable_dependencies'):
+                    content+='<p>Unavailable: '+e(', '.join(node['unavailable_dependencies']))+'</p>'
+                if node.get('pending_dependencies'):
+                    content+='<p>Pending: '+e(', '.join(node['pending_dependencies']))+'</p>'
+                if node.get('uncertain_dependencies'):
+                    content+='<p>Uncertain: '+e(', '.join(node['uncertain_dependencies']))+'</p>'
+                if node.get('blocked_reason'):
+                    content+='<p>Blocked: '+e(node['blocked_reason'])+'</p>'
+                if node.get('execution_state'):
+                    content+='<p>Execution: '+e(node['execution_state'])+'</p>'
                 if node.get('job_id'):
                     content+='<p>'+e(node['job_id'])+'</p>'
                 if node['ready']:
                     content+=action(request,path,hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
-                        +hidden('graph_digest',result['graph_digest']),'Preview exact node route')
+                        +hidden('graph_digest',result['graph_digest']),'Review exact node route')
             if result['state']=='review':
                 content+=action(request,path,hidden('graph_bind',body['id'])+hidden('graph_digest',result['graph_digest'])
                     +confirm('Bind this exact plan without authorizing inference'),'Bind reviewed plan')
             content+=action(request,path,hidden('graph_read',body['id']),'Refresh graph')
         else:
             if result.get('strategy'):
-                content+='<h2>'+e(result['strategy'])+'</h2><p>'+e(result['reason'])+'</p>'
-            for option in rows(result.get('routes',[]),64):
+                content+='<h2>'+e(result['strategy'])+'</h2><p>'+e(result.get('signal') or result.get('reason',''))+'</p>'
+            if result.get('strategy')=='graph' and result.get('operation_kind')=='tool':
+                node=result.get('node') or {}
+                content+='<h3>Review exact '+e(node.get('action','tool'))+' operation · '+e(node.get('tool',''))+'</h3>'
+                content+='<p>'+e(node.get('objective',''))+'</p>'
+                content+='<pre>'+e(node.get('input',''))+'</pre>'
+                content+='<p>Dependencies: '+e(', '.join(node.get('after',[])))+'</p>'
+                if result.get('decision'):
+                    content+=action(request,path,hidden('payload',json.dumps(body))+hidden('decision',result['decision'])
+                        +confirm('Approve this exact tool or knowledge operation and its released dependencies'),
+                        'Approve and queue exact operation')
+            if result.get('strategy')=='graph' and result.get('operation_kind')=='media':
+                node=result.get('node') or {}
+                content+='<h3>Review registered media operation</h3><p>'+e(node.get('objective',''))+'</p>'
+                content+='<p>Family: '+e(node.get('family',''))+' · Operation: '+e(node.get('prompt',''))+' · Seed: '+e(node.get('seed',0))+'</p>'
+                content+='<p>Dependencies: '+e(', '.join(node.get('after',[])))+'</p>'
+                if result.get('state')=='selection_required' and result.get('media_routes'):
+                    route_options=[]
+                    for route in rows(result['media_routes'],20):
+                        label=' · '.join(str(route.get(key,'')) for key in ('model','revision','device','memory_mib'))
+                        route_options.append((json.dumps(route,separators=(',',':')),label))
+                    media_fields=hidden('id',body['id'])+hidden('graph_root',body['graph_root'])+hidden('graph_node',body['graph_node'])+hidden('graph_digest',body['graph_digest'])
+                    media_fields+='<label>Registered deployment<select name="media_route" required><option value="">Choose a registered deployment</option>'
+                    media_fields+=''.join('<option value="'+e(value)+'">'+e(label)+'</option>' for value,label in route_options)+'</select></label>'
+                    if result.get('requires_source'):
+                        media_fields+='<label>Private source version<select name="media_source_token" required><option value="">Choose a private source</option>'
+                        media_fields+=''.join('<option value="'+e(item['token'])+'">'+e(item['title']+' · '+item['mime']+' · '+str(item['size'])+' bytes')+'</option>'
+                            for item in rows(result.get('media_sources',[]),20))+'</select></label>'
+                    else:
+                        media_fields+=hidden('media_source_token','')
+                    media_fields+='<label>Optional caption sidecar<select name="media_caption_source_token"><option value="">None</option>'
+                    media_fields+=''.join('<option value="'+e(item['token'])+'">'+e(item['title']+' · '+item['mime']+' · '+str(item['size'])+' bytes')+'</option>'
+                        for item in rows(result.get('caption_sources',[]),20))+'</select></label>'
+                    content+=action(request,path,media_fields,'Preview exact media selection')
+                elif result.get('state')=='eligible' and result.get('decision'):
+                    selection=result.get('selection') or {}
+                    route=selection.get('route') or {}
+                    content+='<p>Deployment: '+e(route.get('model',''))+' · '+e(route.get('revision',''))+' · '+e(route.get('device',''))+'</p>'
+                    content+='<p>Source: '+e((selection.get('source') or {}).get('title','No source (generation)'))+'</p>'
+                    content+='<p>Caption sidecar: '+e((selection.get('caption') or {}).get('title','None'))+'</p>'
+                    content+=action(request,path,hidden('payload',json.dumps(body))+hidden('decision',result['decision'])
+                        +confirm('Approve this exact registered model, source versions, parameters and dependencies'),
+                        'Approve and queue exact media operation')
+                    content+=action(request,path,hidden('graph_root',body['graph_root'])+hidden('graph_node',body['graph_node'])
+                        +hidden('graph_digest',body['graph_digest'])+hidden('id',body['id']),
+                        'Change media selection')
+                elif result.get('signal'):
+                    content+='<p>'+e(result['signal'])+'</p>'
+            for option in rows([x for x in result.get('routes',[]) if x.get('provider')!='local_tool'],64):
                 content+='<h3>'+e(option['model'])+' · '+e(option['state'])+'</h3><p>'+e(option['reason'])+'</p>'
                 if option['provider']=='local':
                     content+='<p>Context: '+e(option.get('context_state','unavailable'))+'</p>'
