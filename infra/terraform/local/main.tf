@@ -97,7 +97,7 @@ locals {
     core = {
       network = "host"
       command = ["python", "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
-      env = merge(local.public_env, local.neural_flags, local.research_flags, local.delivery_flags, local.speech_flags, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
+      env = merge(local.public_env, local.training_flags, local.neural_flags, local.research_flags, local.delivery_flags, local.speech_flags, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
         PYTHON_INVITATION_EMAIL_MODE = "preview"
         PYTHON_INVITATION_APP_URL = "http://127.0.0.1:8010"
         PYTHON_OFFLINE_EXECUTION_ENABLED      = "false"
@@ -115,7 +115,7 @@ locals {
     web = {
       network = "host"
       command = ["python", "-m", "uvicorn", "python_web:app", "--host", "127.0.0.1", "--port", "8010", "--no-access-log", "--no-proxy-headers"]
-      env = merge(local.public_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.delivery_flags, local.speech_flags, {
+      env = merge(local.public_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.delivery_flags, local.speech_flags, local.training_flags, {
         PYTHON_WEB_ORIGIN                = "http://127.0.0.1:8010"
         PYTHON_WEB_CORE_URL              = "http://127.0.0.1:8000"
         PYTHON_OFFLINE_EXECUTION_ENABLED = "false"
@@ -131,7 +131,7 @@ locals {
         THINKFRAME_GATEWAY_LISTEN          = "127.0.0.1:8080"
         THINKFRAME_GATEWAY_UPSTREAM        = "http://127.0.0.1:8000"
         THINKFRAME_GATEWAY_TRANSPORT       = var.grpc_tls == null ? "http" : "grpc"
-        THINKFRAME_GATEWAY_WRITES_ENABLED  = tostring(var.enable_workspace_writes || var.enable_approvals || var.enable_workflows || local.local_model_enabled || local.semantic_enabled)
+        THINKFRAME_GATEWAY_WRITES_ENABLED  = tostring(var.enable_workspace_writes || var.enable_approvals || var.enable_workflows || local.local_model_enabled || local.semantic_enabled || var.training != null)
         THINKFRAME_GATEWAY_STREAMS_ENABLED = "true"
         THINKFRAME_GATEWAY_LOCAL_AI_ENABLED = tostring(local.local_model_enabled)
       })
@@ -264,7 +264,7 @@ locals {
           THINKFRAME_GRPC_CA = "/run/tls/ca.pem"
           THINKFRAME_GRPC_SERVER_CERT = "/run/tls/server.pem"
           THINKFRAME_GRPC_SERVER_KEY = "/run/tls/server.key"
-          THINKFRAME_GRPC_WRITES_ENABLED = tostring(var.enable_workspace_writes || var.enable_approvals || var.enable_workflows || local.local_model_enabled || local.semantic_enabled)
+          THINKFRAME_GRPC_WRITES_ENABLED = tostring(var.enable_workspace_writes || var.enable_approvals || var.enable_workflows || local.local_model_enabled || local.semantic_enabled || var.training != null)
           THINKFRAME_GRPC_STREAMS_ENABLED = "true"
           THINKFRAME_GRPC_LOCAL_AI_ENABLED = tostring(local.local_model_enabled)
           THINKFRAME_GRPC_ORCID_PROFILE_ENABLED = tostring(var.orcid!=null)
@@ -295,7 +295,7 @@ locals {
       memory = 64
     }
   } : {}
-  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.browser_service, local.browser_edge_service, local.speech_services, local.neural_services, local.operations_service)
+  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.browser_service, local.browser_edge_service, local.speech_services, local.neural_services, local.training_services, local.operations_service)
 }
 
 resource "docker_image" "service" {
@@ -333,12 +333,14 @@ resource "docker_container" "service" {
   env          = [for name, value in merge(each.value.env,try(local.gpu_environment[each.key],{})) : "${name}=${value}"]
   read_only    = true
   privileged   = false
-  init         = each.key == "speech-recognizer" || each.key == "neural-generator"
+  init         = contains(["speech-recognizer", "neural-generator", "training-supervisor"], each.key)
   security_opts = ["no-new-privileges:true"]
   memory        = each.value.memory
   pids_limit    = 128
-  entrypoint    = each.key == "speech-recognizer" ? ["python", "/app/speech.py"] : null
-  tmpfs         = each.key == "neural-generator" ? { "/tmp" = "rw,noexec,nosuid,nodev,size=64m" } : each.key == "browser" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/app/apps/web/.next/cache" = "rw,nosuid,nodev,uid=65532,gid=65532,mode=0700,size=128m" } : each.key == "redis" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/data" = "rw,noexec,nosuid,size=16m" } : { "/tmp" = "rw,noexec,nosuid,size=16m" }
+  cpu_period    = each.key == "training-supervisor" ? 100000 : null
+  cpu_quota     = each.key == "training-supervisor" ? 400000 : null
+  entrypoint    = each.key == "speech-recognizer" ? ["python", "/app/speech.py"] : each.key == "training-supervisor" ? ["python", "/app/training_server.py"] : null
+  tmpfs         = each.key == "training-supervisor" ? { "/tmp" = "rw,noexec,nosuid,nodev,size=256m" } : each.key == "neural-generator" ? { "/tmp" = "rw,noexec,nosuid,nodev,size=64m" } : each.key == "browser" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/app/apps/web/.next/cache" = "rw,nosuid,nodev,uid=65532,gid=65532,mode=0700,size=128m" } : each.key == "redis" ? { "/tmp" = "rw,noexec,nosuid,size=16m", "/data" = "rw,noexec,nosuid,size=16m" } : { "/tmp" = "rw,noexec,nosuid,size=16m" }
   restart       = "no"
   start         = var.start_services
   must_run      = var.start_services

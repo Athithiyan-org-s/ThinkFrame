@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import random
+import signal
 import time
 from pathlib import Path
 from provenance import approved_model, approved_dataset, artifacts
@@ -94,6 +95,8 @@ def main():
     p.add_argument("--save-resume-state",action="store_true",help="Save bounded safetensors AdamW and RNG state at epoch boundaries")
     p.add_argument("--resume",type=Path,help="Explicitly approved immutable epoch checkpoint directory")
     p.add_argument("--resume-manifest-sha256")
+    p.add_argument("--managed-contract", type=Path,
+                   help="Broker-bound immutable contract for the disconnected managed supervisor")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--mode", choices=("classification", "causal-lm"), default="classification")
     p.add_argument("--labels", type=int, choices=range(2, 33), default=2)
@@ -101,6 +104,10 @@ def main():
     p.add_argument("--batch-size", type=int, choices=range(1, 9), default=1)
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     args = p.parse_args()
+    managed = None
+    if args.managed_contract is not None:
+        from managed_training import bind_training
+        managed = bind_training(args)
     if args.output.exists() or args.output.is_symlink() or args.model_dir.is_symlink() or not args.model_dir.is_dir():
         raise ValueError("Use a trusted model directory and a new output path")
     if not 1<=args.max_steps<=15000 or not 30<=args.max_seconds<=7200:
@@ -112,9 +119,21 @@ def main():
     start=time.monotonic()
     deadline=start+args.max_seconds
     steps=0
+    cancelled = False
+    def request_stop(signum, frame):
+        nonlocal cancelled
+        cancelled = True
+    if managed is not None:
+        signal.signal(signal.SIGTERM, request_stop)
+        signal.signal(signal.SIGINT, request_stop)
     def budget():
+        if cancelled:
+            raise RuntimeError("Training cancelled")
         if time.monotonic()>=deadline:
             raise RuntimeError("Training time budget exceeded")
+        if managed is not None:
+            from managed_training import current_training
+            current_training(args, managed)
     model_source=approved_model(args.model_dir,args.model_manifest,args.model_manifest_sha256)
     approved_dataset(args.dataset_manifest,args.dataset_manifest_sha256,args.dataset_sha256)
     rows = read_dataset(args.dataset, args.dataset_sha256, args.mode, args.labels)
@@ -139,6 +158,9 @@ def main():
     runtime=runtime_identity(torch,transformers,args.device)
     if args.device=="cuda":
         runtime.update(device_uuid=os.environ["THINKFRAME_GPU_UUID"],gpu_memory_mib=args.gpu_memory_mib)
+    if managed is not None:
+        from managed_training import approved_runtime
+        approved_runtime(managed, model_source, runtime)
     expected={"mode":args.mode,"dataset_sha256":args.dataset_sha256,
               "dataset_manifest_sha256":args.dataset_manifest_sha256,
               "base_model_manifest_sha256":args.model_manifest_sha256,
@@ -177,6 +199,9 @@ def main():
         raise ValueError("Exact-state checkpoint profile exceeds one-hundred-million-parameter bound")
     if parameter_count > 1_000_000_000:
         raise ValueError("Training model exceeds one-billion-parameter bound")
+    if managed is not None:
+        from managed_training import storage_admission
+        storage_admission(args, managed, model)
     device = torch.device(args.device)
     model.to(device)
     trainable = [p for p in model.parameters() if p.requires_grad]

@@ -18,11 +18,12 @@ export default function ModelsPage() {
           <Link className="button-secondary" href="/app/ai-settings">
             Connect Gemini
           </Link>
+          <Link className="button-secondary" href="/app/training">Review registered local training</Link>
         </header>
       </section>
     );
   }
-  return process.env.PYTHON_MODEL_HUB_ENABLED === 'true' ? (
+  return <><Link className="button-secondary" href="/app/training">Managed local training and retained jobs</Link>{process.env.PYTHON_MODEL_HUB_ENABLED === 'true' ? (
     <ModelHubClient
       preferencesEnabled={
         process.env.PYTHON_MODEL_HUB_PREFERENCES_ENABLED === 'true'
@@ -30,5 +31,5 @@ export default function ModelsPage() {
     />
   ) : (
     <ModelsPreview />
-  );
+  )}</>;
 }

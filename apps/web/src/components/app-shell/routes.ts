@@ -136,6 +136,14 @@ export const navigationGroups: NavigationGroup[] = [
     label: 'Operations',
     items: [
       {
+        label: 'Managed training',
+        phaseOwner: 'Phase 17',
+        href: '/app/training',
+        icon: 'layers',
+        description: 'Registered profile reviews, durable training jobs and private checkpoint lifecycle',
+        availability: 'available',
+      },
+      {
         label: 'Templates and marketplace',
         phaseOwner: 'Phase 18',
         href: '/app/marketplace',

@@ -30,7 +30,8 @@ locals {
           local.semantic_enabled ? "knowledge" : "",
           var.enable_workflows ? "workflows" : "",
           var.speech != null ? "speech" : "",
-          var.neural != null ? "neural" : ""
+          var.neural != null ? "neural" : "",
+          var.training != null ? "training" : ""
         ]))
       }
       mounts = concat(local.metrics_mount,[{

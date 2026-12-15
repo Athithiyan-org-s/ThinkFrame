@@ -5,6 +5,7 @@ import {videoIntervalMedia} from "./video-interval-media";
 import {captionMedia} from "./caption-media";
 import {workspaceMarketplace} from "./workspace-marketplace";
 import {workspaceConnectors} from "./workspace-connectors";
+import {workspaceTraining} from "./workspace-training";
 import {workspaceResearch} from "./workspace-research";
 
 type Row = Record<string,any>;
@@ -916,6 +917,13 @@ function render(){
       break;
     }
     case "Approvals":approvals();break;
+    case "Training":{
+      const container=document.createElement("section");page.append(container);
+      const workspace=space.value,user=actor,role=space.selectedOptions[0]?.dataset.role??"viewer";
+      void workspaceTraining(container,workspace,user,role,payload=>call("training",payload),
+        ()=>container.isConnected&&space.value===workspace&&actor===user&&tab.value==="Training");
+      break;
+    }
     case "Knowledge":{
       for(const operation of ["documents","ingests","filing","memories"])
         command(operation,"knowledge",()=>({operation}));

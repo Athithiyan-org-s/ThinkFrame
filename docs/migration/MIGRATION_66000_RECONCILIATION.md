@@ -116,3 +116,6 @@ Prepared15002000 extends the existing15001500 service-only observer with retaine
 
 
 Prepared15002100 extends010 caption revisions, existing006/014/017 neural receipts and the013 media restriction with exact reviewed generation adoption, immutable request history, deletion-aware copied tracks and root storage-byte enforcement. The existing014 resource projection is extended without duplicating caption records. All historical SQL, both66000 implementations and reserved15000100 remain unchanged.022/023 are separately assigned subsequent source versions. No staging, replay, target-history query or migration application occurred.
+
+
+Prepared15002200 integrates independently registered training with the existing durable job kind, current workspace/role/entitlement policy, compute allocation intervals, exact dispatch preparation and fenced private receipts. It depends on the preserved012/013/018/020 contracts and existing durable queue/compute ledgers. Neither66000 original, reserved15000100 nor any earlier SQL is changed.023 is separately assigned to internal invoice adjustments;024 is reserved for knowledge continuation only if required after source reconciliation. No staging, replay, target history query or migration application occurred.

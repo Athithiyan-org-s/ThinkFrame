@@ -163,3 +163,7 @@
 !web_connectors.py
 !caption_regeneration.py
 !web_caption_regeneration.py
+!model_training.py
+!training_contracts.py
+!training_worker.py
+!web_training.py

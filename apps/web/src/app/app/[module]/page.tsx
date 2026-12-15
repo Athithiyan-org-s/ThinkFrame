@@ -29,6 +29,7 @@ import OfflineWorkspace from '@/components/app-shell/offline-workspace';
 import { navigationItems } from '@/components/app-shell/routes';
 import MarketplaceWorkspace from '@/components/app-shell/marketplace-workspace';
 import { connectorHandoff, type ConnectorHandoff } from '@/lib/connectors';
+import TrainingWorkspace from '@/components/app-shell/training-workspace';
 
 export default async function ModulePlaceholder({
   params,
@@ -60,6 +61,7 @@ export default async function ModulePlaceholder({
     }
   }
   const marketplace = module === 'marketplace';
+  const training = module === 'training';
   const mode = module === 'knowledge' ? knowledgeMode() : null;
   const gemini =
     (module === 'chat' || module === 'compare') && geminiChatAvailable();
@@ -93,6 +95,7 @@ export default async function ModulePlaceholder({
   const integrations = connections;
   if (
     marketplace ||
+    training ||
     mode ||
     gemini ||
     geminiAgent ||
@@ -146,6 +149,9 @@ export default async function ModulePlaceholder({
     );
     if (marketplace)
       return <MarketplaceWorkspace key={member.workspace_id} workspace={member.workspace_id} />;
+    if (training)
+      return <TrainingWorkspace key={member.workspace_id + user.id} workspace={member.workspace_id} actor={user.id}
+        canStart={['owner', 'admin'].includes(member.role) && process.env.THINKFRAME_TRAINING_ENABLED === 'true'} />;
     if (integrations)
       return (
         <IntegrationsWorkspace

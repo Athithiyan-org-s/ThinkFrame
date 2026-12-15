@@ -21,7 +21,7 @@ export const capacityReport = read
       .array(
         z
           .object({
-            workload: z.enum(['local_chat', 'neural_media']),
+            workload: z.enum(['local_chat', 'neural_media', 'model_training']),
             device_class: z.enum(['cpu', 'cuda']),
             attempts: count,
             active: count,
@@ -31,7 +31,7 @@ export const capacityReport = read
           })
           .strict(),
       )
-      .max(4)
+      .max(6)
       .optional(),
     daily_counts: z.array(count).min(1).max(31).optional(),
     daily_ceiling: limit.optional(),
@@ -76,6 +76,7 @@ export const jobKinds = [
   'workflow_run',
   'local_speech',
   'neural_media',
+  'model_training',
   'chat_response',
   'comparison',
   'agent_run',
@@ -86,7 +87,7 @@ const restrictions = z
   .array(
     z.object({ role: z.enum(governedRoles), kind: z.enum(jobKinds) }).strict(),
   )
-  .max(30);
+  .max(33);
 const roles = read.extend({ scope: z.literal('roles') });
 export const roleReport = read
   .extend({

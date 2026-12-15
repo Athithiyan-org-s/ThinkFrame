@@ -34,6 +34,7 @@ ROOT_RESOURCE_FIELDS = (
 MODALITIES = ("text", "image", "audio", "video", "file", "embeddings", "rerank", "speech", "transcription", "decisions")
 FEATURES = {"media":"Private media", "creative": "Creative", "integrations": "Integrations", "research": "Research", "coding": "Coding", "documents": "Documents", "data": "Data analysis", "chat": "Chat", "compare": "Compare", "agents": "Agent Studio", "agent-teams": "Agent teams", "workflows": "Workflows", "approvals": "Approvals", "local-ai": "Local AI", "gemini-chat": "Gemini chat", "gemini-compare": "Gemini comparison", "gemini-agents": "Gemini Agent Studio", "gemini-context": "Gemini private context", "knowledge": "Knowledge and memory", "ai-settings": "Gemini connection", "activity": "Workspace activity", "usage": "Workspace usage", "team": "Workspace team", "settings": "Workspace settings"}
 FEATURES["marketplace"] = "Templates and marketplace"
+FEATURES["training"] = "Managed local training"
 
 
 def e(value: object) -> str:
@@ -800,7 +801,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         content='<p>Retained claims started this UTC month through '+e(report['day'])+'. Lease time counts reserved slots. Hardware utilization and charges are excluded.</p>'
         content+=listing([e(x['workload']+' · '+x['device_class']+' · '+str(x['attempts'])+' attempts · '
           +str(x['active'])+' active · '+str(x['succeeded'])+' succeeded · '+str(x['interrupted'])
-          +' interrupted · '+str(x['lease_ms'])+' ms reserved') for x in rows(report['compute'],4)])
+          +' interrupted · '+str(x['lease_ms'])+' ms reserved') for x in rows(report['compute'],6)])
         return ui(request,'Compute allocations',content+link(workspace_path(workspace_id,'usage'),'Usage'),row=row)
 
     @app.get('/app/workspaces/{workspace_id}/billing')
@@ -858,6 +859,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
     from web_entitlements import install_entitlements
     install_entitlements(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
                          read_form=read_form,redirect=redirect)
+    from web_training import install_training_forms
+    install_training_forms(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,read_form=read_form)
     from web_connectors import install_connector_forms
     connector_summary=install_connector_forms(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
                                                read_form=read_form,redirect=redirect)

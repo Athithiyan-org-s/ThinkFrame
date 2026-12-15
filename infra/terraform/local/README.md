@@ -15,7 +15,8 @@ local-worker, workflow-worker, embeddings, knowledge-worker, grpc-bridge.
 Select the appropriate core/worker images with Redis and LangGraph extras
 when those options are enabled, and a gRPC-enabled gateway when grpc_tls
 is configured. Do not mix a GGUF image with a torch model configuration.
-The CUDA profiles remain the explicit Compose path for approved NVIDIA hosts.
+Explicit CUDA placement is available through the accelerator map and the
+matching Compose overlays for separately approved NVIDIA hosts.
 
 Use worker_secret_files entries for each selected worker. The file must be
 readable only by the appropriate service identity and contain its service-role
@@ -59,6 +60,39 @@ The optional `gemini_parallel_siblings` flag is false by default. Setting it onl
 
 ### Dedicated GPU placement
 
-Leave `accelerators` empty for CPU. On a separately approved Linux host with the NVIDIA container runtime registered as `nvidia`, map a selected service name (`local-model`, `neural-generator` or `speech-recognizer`) to the approved full physical `uuid`, `memory_mib` and `lock_file`. Use a pre-existing, read-only regular file named after the UUID with suffix `.lock`. Use the same inode in all external workloads on that device. The module requires a different physical GPU per resident service. Supply immutable CUDA images and independently reviewed device-compatible artifact manifests. GGUF requires explicit positive `layers`. Other models use zero. The runtime limits visibility and the workloads check the device UUID. Memory admission and cooperative process locks provide no hardware VRAM partition. No host setup, runtime registration or activation is automatic.
+Leave `accelerators` empty for CPU. On a separately approved Linux host with the NVIDIA container runtime registered as `nvidia`, map a selected service name (`local-model`, `neural-generator`, `speech-recognizer` or `training-supervisor`) to the approved full physical `uuid`, `memory_mib` and `lock_file`. Use a pre-existing, read-only regular file named after the UUID with suffix `.lock`. Use the same inode in all external workloads on that device. The module requires a different physical GPU per resident service. Supply immutable CUDA images and independently reviewed device-compatible artifact manifests. GGUF requires explicit positive `layers`. Other models use zero. The runtime limits visibility and the workloads check the device UUID. Memory admission and cooperative process locks provide no hardware VRAM partition. No host setup, runtime registration or activation is automatic.
 
 Offline CUDA training requires the additional Compose training lock overlay and a full physical UUID. New optimizer checkpoints include the UUID and memory ceiling in runtime identity. Earlier CUDA checkpoints without this identity require independent review before any new training. CPU operation is unchanged.
+
+### Managed training source profile
+
+`training` is optional and defaults to null. It selects the existing durable
+training broker and an isolated supervisor; it never activates a trained model.
+Supply approved immutable image digests named `training-worker` and
+`training-supervisor`, an independent `worker_secret_files["training-worker"]`,
+and the exact training registry file and its SHA-256. The registry contains at
+most sixteen independently reviewed actor/workspace profiles. See
+[MANAGED_TRAINING.md](../../../docs/migration/MANAGED_TRAINING.md).
+
+The `profiles`, `socket_dir` and `outputs` entries must be separate pre-existing
+private absolute directories for UID65532. Profiles and the inventory are
+mounted read-only; only the no-network supervisor can write output and socket
+state. The broker has its own database credential and reads the supervisor
+socket. Secret values never enter Terraform state. `memory_mib` bounds host
+memory from512 through32768MiB, and `storage_bytes` bounds retained trainer
+files from1MiB through128GiB. The supervisor reserves profile storage against
+this shared root budget and observes actual space; an operator filesystem
+quota remains a separate host control. Container CPU time is bounded to four
+cores using the provider's documented `cpu_period`/`cpu_quota` settings. See the
+[Docker container resource schema](https://registry.terraform.io/providers/kreuzwerker/docker/latest/docs/resources/container).
+
+CPU is the default. A separately selected `training-supervisor` accelerator
+publishes the exact UUID and explicit GPU memory ceiling, using the same
+pre-existing physical-device lock inode. The profile must fit that ceiling;
+allocation is cooperative and does not establish hardware VRAM partitioning.
+Private worker metrics use port8068 and the existing operator scrape token.
+Training profiles are excluded from inference candidate lists. Keep the exact
+registry, input versions and output root while any attempt or retention hold is
+unsettled; missing storage never establishes that an execution did not happen.
+No Terraform initialization, plan, apply, build, activation or runtime acceptance
+was performed for this source addition.

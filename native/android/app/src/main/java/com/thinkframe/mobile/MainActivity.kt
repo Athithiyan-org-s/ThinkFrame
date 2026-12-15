@@ -54,6 +54,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
     var studios by remember { mutableStateOf(false) }
     var knowledge by remember { mutableStateOf(false) }
     var connectors by remember { mutableStateOf(false) }
+    var training by remember { mutableStateOf(false) }
     var boards by remember { mutableStateOf(false) }
     var draftOpen by remember { mutableStateOf(false) }
     var liveID by remember { mutableStateOf<String?>(null) }
@@ -139,6 +140,8 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
         } else if (connectors) {
             ConnectorsPanel(api,checkNotNull(selected),foreground,
                 onGemini={connectors=false;gemini=true},onStudios={connectors=false;studios=true},onBack={connectors=false})
+        } else if (training) {
+            TrainingPanel(api,checkNotNull(selected),foreground){training=false}
         } else if (boards) {
             Boards(api,checkNotNull(selected).id) { boards=false }
         } else if (approvals) {
@@ -160,6 +163,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
             if(workspace.role!="viewer") OutlinedButton({studios=true},enabled=!busy){Text("Productivity studios")}
             if(workspace.role!="viewer") OutlinedButton({knowledge=true},enabled=!busy){Text("Knowledge and memory")}
             if(workspace.role!="viewer") OutlinedButton({connectors=true},enabled=!busy){Text("Integrations and connector activity")}
+            if(workspace.role!="viewer") OutlinedButton({training=true},enabled=!busy){Text("Managed training and retained jobs")}
             if (workspace.kind=="organization") OutlinedButton({ approvals=true },enabled=!busy){Text("Organization approvals")}
             if(workspace.kind=="organization" && workspace.role!="viewer") OutlinedButton({boards=true},enabled=!busy){Text("Projects")}
             OutlinedButton({ gemini = true }, enabled = !busy) { Text("Gemini connection and chat") }

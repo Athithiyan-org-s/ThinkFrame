@@ -5,7 +5,7 @@ struct JobRule: Codable, Hashable {
     let kind:String
     static let roles=["admin","manager","member"]
     static let kinds=["chat_response","comparison","agent_run","knowledge_ingest","team_run",
-                      "workflow_run","local_chat","gemini_chat","local_speech","neural_media"]
+                      "workflow_run","local_chat","gemini_chat","local_speech","neural_media","model_training"]
     static let all=roles.flatMap{ role in kinds.map{JobRule(role:role,kind:$0)} }
 }
 

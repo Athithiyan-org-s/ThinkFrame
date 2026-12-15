@@ -131,7 +131,7 @@ variable "worker_secret_files" {
   default     = {}
   validation {
     condition = alltrue([for key, path in var.worker_secret_files :
-      contains(["workflow-worker", "local-worker", "local-specialist", "speech-worker", "neural-worker", "knowledge-worker", "dispatch-worker"], key) && startswith(path, "/")
+      contains(["workflow-worker", "local-worker", "local-specialist", "speech-worker", "neural-worker", "knowledge-worker", "dispatch-worker", "training-worker"], key) && startswith(path, "/")
     ])
     error_message = "Only designated worker secret file paths are accepted."
   }

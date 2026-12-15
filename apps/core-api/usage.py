@@ -226,7 +226,7 @@ class Capacity(BaseModel):
 
 class ComputeOccupancy(BaseModel):
     model_config=ConfigDict(extra="forbid",strict=True)
-    workload: Literal["local_chat","neural_media"]
+    workload: Literal["local_chat","neural_media","model_training"]
     device_class: Literal["cpu","cuda"]
     attempts: int = Field(ge=1)
     active: int = Field(ge=0)
@@ -236,7 +236,7 @@ class ComputeOccupancy(BaseModel):
 
 
 class LedgerWindow(Capacity):
-    compute: list[ComputeOccupancy] = Field(max_length=4)
+    compute: list[ComputeOccupancy] = Field(max_length=6)
     daily_counts: list[Annotated[int,Field(strict=True,ge=0)]] = Field(min_length=1,max_length=31)
     daily_ceiling: int | None = Field(ge=0,le=100000)
 
@@ -278,7 +278,7 @@ class Restriction(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["admin","manager","member"]
     kind: Literal["chat_response","comparison","agent_run","knowledge_ingest","team_run",
-                  "workflow_run","local_chat","gemini_chat","local_speech","neural_media"]
+                  "workflow_run","local_chat","gemini_chat","local_speech","neural_media","model_training"]
 
 
 class RolePolicyRequest(BaseModel):
@@ -286,13 +286,13 @@ class RolePolicyRequest(BaseModel):
     workspace_id: UUID
     scope: Literal["roles"]
     revision: int | None = Field(strict=True,default=None,ge=0,le=2147483646)
-    restrictions: list[Restriction] | None = Field(default=None,max_length=30)
+    restrictions: list[Restriction] | None = Field(default=None,max_length=33)
 
 
 class RoleChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int
-    restrictions: list[Restriction] = Field(max_length=30)
+    restrictions: list[Restriction] = Field(max_length=33)
     changed_at: str
     changed_by: UUID | None
 
@@ -302,7 +302,7 @@ class RolePolicy(BaseModel):
     workspace_id: UUID
     revision: int
     can_edit: bool
-    restrictions: list[Restriction] = Field(max_length=30)
+    restrictions: list[Restriction] = Field(max_length=33)
     history: list[RoleChange] = Field(max_length=10)
 
 

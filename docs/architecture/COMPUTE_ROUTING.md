@@ -112,3 +112,10 @@ The registered CPU recognizer now uses isolated bounded per-request children wit
 ### Registered video interval accounting
 
 The017 continuation admits `video-intervals` only with its exact independently reviewed registered visual/speech route and operation-specific CTC readiness. Six fixed source-PTS intervals each consume one invocation with330 reserved wall seconds and660 reserved CPU seconds. The larger wall ceiling accounts for bounded delegated speech work after the generator wait ends; it is not hardware utilization. Unknown process release retains existing holds. Prior short/video grants and their440-second delegated CPU ceiling are preserved. See [the video source contract](../migration/VIDEO_INTERVAL_CONTINUATION.md). Runtime acceptance remains pending.
+
+
+## Managed offline training admission · 2026-12-15
+
+The022 continuation uses the existing durable job and compute allocation ledgers for explicitly reviewed training profiles. Each profile fixes actor/workspace, approved model/data manifests, runtime/device, optimizer/resume source and resource ceilings. A durable supervisor preparation is bound before the SQL effect barrier; only its one-use run may spawn. Missing storage or unknown process release retains the original device hold. Reads, cancellation, retention and receipt reconciliation do not authorize another run.
+
+Training offers are excluded from inference-model discovery. CPU reserved time, observed child CPU, process occupancy and hardware telemetry remain separate measures. The fixed Unix supervisor has no network; the networked worker holds the independent service credential. Model promotion, rollback, retirement and activation remain the existing separately reviewed operator lifecycle. See [MANAGED_TRAINING.md](../migration/MANAGED_TRAINING.md). No infrastructure or model activation is performed by this source definition.

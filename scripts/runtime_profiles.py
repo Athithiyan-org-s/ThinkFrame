@@ -328,6 +328,7 @@ def profiles(args, source=None):
         "THINKFRAME_RUST_TOOLS_ENABLED": getattr(args, "workflows", False),
         "THINKFRAME_MEDIA_STORAGE_ENABLED": bool(getattr(args, "workflows", False) and source.get("THINKFRAME_MEDIA_STORAGE_ENABLED") == "true"),
         "THINKFRAME_APPROVALS_ENABLED": getattr(args, "approvals", False),
+        "THINKFRAME_TRAINING_ENABLED": getattr(args, "managed_training", False),
     }
     for flag, enabled in feature_flags.items():
         core[flag] = web[flag] = "true" if enabled else "false"
@@ -373,6 +374,27 @@ def profiles(args, source=None):
             "THINKFRAME_WORKFLOW_WORKER_SERVICE_ROLE_KEY": service_key(source.get("THINKFRAME_WORKFLOW_WORKER_SERVICE_ROLE_KEY", "")),
         }
         result["workflow-worker"]["THINKFRAME_MEDIA_STORAGE_ENABLED"] = core["THINKFRAME_MEDIA_STORAGE_ENABLED"]
+    if getattr(args, "managed_training", False):
+        if os.name == "nt" or not Path("/run/thinkframe/training/trainer.sock").is_socket():
+            raise RuntimeError("Managed training requires the existing isolated supervisor socket on Linux/WSL")
+        inventory = Path("/run/thinkframe/training.json")
+        digest = source.get("THINKFRAME_TRAINING_REGISTRY_SHA256", "")
+        secret = source.get("THINKFRAME_TRAINING_WORKER_SECRET", "")
+        if (inventory.is_symlink() or not inventory.is_file() or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or not secret or Path(secret).expanduser().is_symlink()):
+            raise RuntimeError("Managed training requires its pinned inventory and independent worker secret file")
+        secret_path = Path(secret).expanduser().resolve()
+        if not secret_path.is_file():
+            raise RuntimeError("Configure the existing private training worker secret file")
+        worker_origin = local_origin(source.get("THINKFRAME_LOCAL_WORKER_SUPABASE_URL", origin))
+        if worker_origin != origin:
+            raise RuntimeError("Training worker must use the same local database")
+        result["training-worker"] = base | {
+            "THINKFRAME_TRAINING_ENABLED": "true", "THINKFRAME_TRAINING_REGISTRY_SHA256": digest,
+            "THINKFRAME_LOCAL_WORKER_SUPABASE_URL": worker_origin,
+            "THINKFRAME_LOCAL_WORKER_SERVICE_ROLE_KEY_FILE": str(secret_path),
+            "PYTHON_OFFLINE_EXECUTION_ENABLED": "false",
+        }
     if args.semantic:
         revision = source.get("AI_EMBEDDING_MODEL_REVISION", "")
         if not re.fullmatch(r"[0-9a-f]{40}", revision):
@@ -402,7 +424,7 @@ def profiles(args, source=None):
         namespace = source.get("THINKFRAME_REDIS_NAMESPACE", "local")
         if not re.fullmatch(r"[a-z0-9-]{1,40}", namespace):
             raise RuntimeError("Invalid Redis wakeup namespace")
-        for service in ("core", "knowledge-worker", "local-worker", "workflow-worker"):
+        for service in ("core", "knowledge-worker", "local-worker", "workflow-worker", "training-worker"):
             if service in result:
                 result[service].update(THINKFRAME_REDIS_ENABLED="true", THINKFRAME_REDIS_NAMESPACE=namespace)
         revision=source.get("THINKFRAME_REDIS_CACHE_REVISION","")

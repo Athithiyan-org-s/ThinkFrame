@@ -1338,6 +1338,7 @@ class NativeApi(context: Context) {
                 "orcid"->"/v1/orcid-profile"
                 "github"->"/v1/github-profile"
                 "connectors"->"/v1/connectors"
+                "training"->"/v1/training"
                 "limits"->"/v1/execution-policy"
                 "statements"->"/v1/workspace-statement"
                 else->error("Unsupported command")

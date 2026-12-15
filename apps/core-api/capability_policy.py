@@ -18,7 +18,7 @@ class DiscoveryPolicy(BaseModel):
 
 
 JOB_KINDS = {"chat_response", "comparison", "agent_run", "team_run", "knowledge_ingest",
-             "workflow_run", "local_chat", "gemini_chat", "local_speech", "neural_media"}
+             "workflow_run", "local_chat", "gemini_chat", "local_speech", "neural_media", "model_training"}
 POLICY_REASONS = {"WORKSPACE_SUBSCRIPTION_INACTIVE", "WORKSPACE_EXECUTION_RESTRICTED"}
 
 

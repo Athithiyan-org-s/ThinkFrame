@@ -19,7 +19,8 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, token
 
 TARGETS = {"core": 8000, "gateway": 8080, "knowledge": 8061,
-           "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066, "hardware": 8067}
+           "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066, "hardware": 8067,
+           "training": 8068}
 METRIC = re.compile(r"([a-z_][a-z0-9_]*)(?:\{([A-Za-z0-9_=\".,+/{\}:\-]+)\})? ([0-9.eE+\-]+)")
 STATUS = re.compile(r'(?:^|,)status="([1-5]xx)"(?:,|$)')
 OUTCOME = re.compile(r'(?:^|,)outcome="([A-Za-z_]+)"(?:,|$)')

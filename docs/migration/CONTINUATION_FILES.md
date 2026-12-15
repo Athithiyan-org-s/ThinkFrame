@@ -2431,3 +2431,16 @@ No inference queue or blanket regeneration consent is added. Adoption uses a sep
 - [DESKTOP_RESEARCH_INTAKE.md](DESKTOP_RESEARCH_INTAKE.md)
 
 The existing Python local research/citation lifecycle is unchanged. The native bridge constructs only the supported exact request and keeps its Rust-owned session out of the webview. Preceding021 delivery is confirmed at remote `82df0daa0d183f1598906b26ef17f2d8b84018ff`, equivalent to local `a041577ac817ac5f155188d3aa529e38078149f8`.
+
+## Exact managed training source · 2026-12-15
+
+- `supabase/migrations/20261215002200_managed_model_training.sql`
+- `apps/core-api/training_contracts.py`, `model_training.py`, `training_worker.py`, `web_training.py`
+- Existing job kinds, compute/role contracts, worker observability, fixed Go/gRPC/native routes, core installer and image/context source closure
+- `services/model-training/training_server.py`, `managed_training.py`, `train.py`, `Dockerfile`
+- Next training contracts/BFF/workspace/navigation and Tauri/SwiftUI/Compose Training controls
+- `compose.training-managed.yaml`, `compose.training-managed-cuda.yaml`, `compose.metrics.training.yaml`
+- `infra/terraform/local/training.tf`, shared service, GPU and private operations definitions
+- [MANAGED_TRAINING.md](MANAGED_TRAINING.md)
+
+Preceding native research delivery is confirmed at remote `6549f3f9fddb11c0ab33120a8aa00c2f9432e78c`, equivalent to local `cf053f8e3d6d04ac4581858692411e972b5a458f`. The existing branch/checkpoint refs preserve both. Prepared022 does not activate profiles, artifacts, services or training jobs.

@@ -40,7 +40,7 @@ locals {
     browser = {
       network = "host"
       command = []
-      env = merge(local.read_flags, local.local_flags, local.write_flags, local.speech_flags, {
+      env = merge(local.read_flags, local.local_flags, local.write_flags, local.speech_flags, local.training_flags, {
         HOSTNAME                      = "127.0.0.1"
         PORT                          = "3010"
         PYTHON_CORE_URL               = "http://127.0.0.1:8000"

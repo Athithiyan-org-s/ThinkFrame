@@ -8,14 +8,14 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import monotonic
 
-PORTS = {"knowledge_ingest": 8061, "local_chat": 8062, "workflow_run": 8063, "gemini_chat": 8064, "local_speech": 8065, "neural_media": 8066, "hardware": 8067}
+PORTS = {"knowledge_ingest": 8061, "local_chat": 8062, "workflow_run": 8063, "gemini_chat": 8064, "local_speech": 8065, "neural_media": 8066, "hardware": 8067, "model_training": 8068}
 OUTCOMES = frozenset({"LOST", "SUCCEEDED", "FAILED", "QUEUED", "CANCELLED",
     "RECONCILIATION_REQUIRED", "COMMITTED", "OUTCOME_UNKNOWN", "lease_lost", "interrupted"})
 
 
 QUEUE_KEYS=frozenset({"ready","delayed","oldest_seconds","leased","expired","reconciliation","cancelling"})
 DEVICE_KEYS=frozenset({"cpu_leases","gpu_leases","gpu_devices_in_use","gpu_routes","cpu_routes"})
-EXTRA_KEYS={"local_chat":DEVICE_KEYS|{"specialist_waiting","specialist_running"},"neural_media":DEVICE_KEYS,
+EXTRA_KEYS={"local_chat":DEVICE_KEYS|{"specialist_waiting","specialist_running"},"neural_media":DEVICE_KEYS,"model_training":DEVICE_KEYS,
             "gemini_chat":{"provider_claims","provider_ambiguous"}}
 
 READINESS_FLAGS=frozenset({"runtime_configured","binding_current","credential_evidence_current",
