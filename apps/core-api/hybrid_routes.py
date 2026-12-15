@@ -31,7 +31,7 @@ from workflow_runtime import enabled as workflows_enabled
 
 class RouteCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph", "cancel_node", "cancel_branch"]
+    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph", "authorize_nodes", "revoke_node_authorization", "cancel_node", "cancel_branch"]
     workspace_id: UUID
     id: UUID
     objective: str = Field(default="", max_length=2400, repr=False)
@@ -50,6 +50,7 @@ class RouteCommand(BaseModel):
     graph_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     skipped_dependencies: list[str] = Field(default_factory=list, max_length=14)
     unavailable_dependencies: list[str] = Field(default_factory=list, max_length=14)
+    graph_nodes: list[str] = Field(default_factory=list, max_length=14)
     media_route: dict[str, object] | None = None
     media_source_token: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     media_caption_source_token: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
@@ -352,6 +353,35 @@ def install_hybrid(app, credentials, authenticated_user, client):
                 scope = {"actor_id": str(actor), "workspace_id": workspace}
                 hosted = request.url.path != "/v1/local/routes" and caller_allowed(actor, body.workspace_id)
                 graph_fields = body.graph_root is not None or body.graph_node is not None or body.graph_digest is not None
+                if body.operation == "authorize_nodes":
+                    if (not local or not body.consent or body.graph_root != body.id or not body.graph_digest
+                            or not body.graph_nodes or body.graph_node or body.source_id or body.decision
+                            or body.graph_outline):
+                        raise HTTPException(400, "Select exact pure-tool or knowledge nodes to pre-authorize")
+                    result = await rpc(upstream, headers, "authorize_graph_nodes", {
+                        "p_workspace": workspace, "p_root": str(body.graph_root),
+                        "p_graph_digest": body.graph_digest, "p_nodes": body.graph_nodes,
+                        "p_consent": True,
+                    }, dict)
+                    if (result.get("workspace_id"), result.get("actor_id"), result.get("root_id"),
+                            result.get("graph_digest")) != (workspace, str(actor), str(body.graph_root), body.graph_digest):
+                        raise HTTPException(502, "Invalid graph authorization receipt")
+                    return await graph_snapshot(upstream, headers, workspace, actor, body.graph_root)
+                if body.operation == "revoke_node_authorization":
+                    if (not local or not body.consent or body.graph_root != body.id or not body.graph_digest
+                            or not body.graph_node or body.graph_nodes or body.source_id or body.decision
+                            or body.graph_outline):
+                        raise HTTPException(400, "Confirm revocation of one exact graph-node authorization")
+                    result = await rpc(upstream, headers, "revoke_graph_node_authorization", {
+                        "p_workspace": workspace, "p_root": str(body.graph_root),
+                        "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
+                        "p_consent": True,
+                    }, dict)
+                    if (result.get("workspace_id"), result.get("actor_id"), result.get("root_id"),
+                            result.get("graph_digest")) != (workspace, str(actor), str(body.graph_root), body.graph_digest):
+                        raise HTTPException(502, "Invalid graph authorization revocation receipt")
+                    await signal_job()
+                    return await graph_snapshot(upstream, headers, workspace, actor, body.graph_root)
                 if body.operation in ("graph", "bind_graph"):
                     if not local or body.graph_outline or body.graph_root or body.graph_node or body.source_id or body.decision:
                         raise HTTPException(400, "Choose a private graph root")

@@ -52,6 +52,16 @@ class Node(BaseModel):
             raise ValueError("Exactly one input source required")
         if self.input is not None and len(self.input.encode()) > 8192:
             raise ValueError("Input exceeds byte limit")
+        if self.tool == "graph_advance":
+            if self.id != "advance" or self.input is None or self.from_node is not None or self.when is not None:
+                raise ValueError("Invalid internal graph advancement request")
+            try:
+                payload = json.loads(self.input)
+                root = payload["root"]
+                if set(payload) != {"root"} or str(UUID(root)) != root:
+                    raise ValueError()
+            except (ValueError, TypeError, KeyError):
+                raise ValueError("Invalid internal graph root") from None
         if self.tool == "media_info" and (
             self.input is None or not re.fullmatch(r"(?:[0-9a-f]{2}){8,4096}", self.input)
         ):
@@ -82,6 +92,8 @@ class WorkflowPlan(BaseModel):
     def graph(self):
         if any(n.tool=="render_media" for n in self.plan) and len(self.plan)!=1:
             raise ValueError("One bounded render per job")
+        if any(n.tool=="graph_advance" for n in self.plan) and len(self.plan)!=1:
+            raise ValueError("Graph advancement is one internal controller step")
         seen = set()
         for node in self.plan:
             if (node.id in seen or (node.from_node is not None and node.from_node not in seen)
@@ -139,6 +151,7 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
             raise JobFailure("INVALID_WORKFLOW_CONTEXT")
 
         rendering=any(n.tool=="render_media" for n in context.plan)
+        advancing=any(n.tool=="graph_advance" for n in context.plan)
         if rendering and not allow_media_render:
             raise JobFailure("MEDIA_RENDER_DISABLED")
 
@@ -151,7 +164,7 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
             if current != context:
                 raise JobFailure("WORKFLOW_CONTEXT_CHANGED")
 
-        durable = rendering or os.getenv("THINKFRAME_WORKFLOW_CHECKPOINTS") == "true"
+        durable = rendering or advancing or os.getenv("THINKFRAME_WORKFLOW_CHECKPOINTS") == "true"
 
         async def checkpoint(node=None, output=None):
             try:
@@ -175,6 +188,24 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
             )
             if len(raw.encode())>16384:
                 raise JobFailure("WORKFLOW_INPUT_LIMIT")
+            if node.tool=="graph_advance":
+                try:
+                    payload=json.loads(raw)
+                    root=UUID(payload["root"])
+                except (ValueError,TypeError,KeyError):
+                    raise JobFailure("INVALID_GRAPH_ADVANCE_REQUEST") from None
+                try:
+                    await authorize(job.workspace_id)
+                    result=json.loads(await rpc("advance_reviewed_graph",{
+                        **binding,"p_root":str(root),"p_tools_enabled":tools_enabled()}))
+                except WorkerUnavailable:
+                    # The admission transaction may have committed. The SQL
+                    # scanner re-reads route legs before creating another controller.
+                    raise JobOutcomeUnknown from None
+                if not valid_tool_result("graph_advance",result):
+                    raise JobFailure("INVALID_GRAPH_ADVANCE_RECEIPT")
+                await authorize(job.workspace_id)
+                return result
             if node.tool=="knowledge_search":
                 try:
                     await authorize(job.workspace_id)

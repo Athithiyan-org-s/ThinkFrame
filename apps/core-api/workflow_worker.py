@@ -13,10 +13,11 @@ from worker_secret import worker_secret
 from durable_worker import DurableWorker, WorkerRPC, WorkerStore
 from workflow_runtime import enabled, make_workflow_handler
 from local_run_contracts import local_database
+from tool_registry import enabled as tools_enabled
 
 
 class WorkflowRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint","expire_media_renders","search_bound_knowledge"}
+    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint","expire_media_renders","search_bound_knowledge","enqueue_pending_graph_advances","advance_reviewed_graph"}
 
 
 def connection():
@@ -62,6 +63,26 @@ async def schedule_loop(rpc,stop):
         except TimeoutError:
             pass
 
+async def graph_advance_loop(rpc,stop):
+    from redis_coordination import signal_job
+    from durable_worker import WorkerUnavailable
+    while not stop.is_set():
+        try:
+            queued=json.loads(await rpc("enqueue_pending_graph_advances",{
+                "p_tools_enabled":tools_enabled()}))
+            if type(queued) is not int or not 0<=queued<=100:
+                raise WorkerUnavailable("Invalid graph advancement enqueue count")
+            if queued:
+                await signal_job()
+        except (WorkerUnavailable,ValueError,TypeError):
+            # PostgreSQL remains authoritative; the next bounded poll reconciles.
+            pass
+        try:
+            await asyncio.wait_for(stop.wait(),timeout=2)
+        except TimeoutError:
+            pass
+
+
 async def cleanup_media(rpc,stop):
     from durable_worker import WorkerUnavailable
     while not stop.is_set():
@@ -95,6 +116,7 @@ async def main():
                              lease_seconds=30,worker_id=worker_id)
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(worker.serve(stop))
+            tasks.create_task(graph_advance_loop(rpc,stop))
             if media:
                 tasks.create_task(cleanup_media(rpc,stop))
             if os.getenv('THINKFRAME_WORKFLOW_SCHEDULES_ENABLED')=='true':

@@ -12,7 +12,7 @@ from media_render_contracts import validate_artifact
 
 SOCKET = "/run/thinkframe/tools/tool.sock"
 MAX_FRAME = 64 * 1024
-ToolName = Literal["text_stats", "sha256", "json_keys", "media_info", "line_diff", "render_media", "knowledge_search"]
+ToolName = Literal["text_stats", "sha256", "json_keys", "media_info", "line_diff", "render_media", "knowledge_search", "graph_advance"]
 
 
 class ToolCapability(BaseModel):
@@ -76,6 +76,8 @@ class ToolRegistry:
         self.capacity = asyncio.Semaphore(4)
 
     async def execute(self, request: ToolRequest, *, authorize):
+        if request.name == "graph_advance":
+            raise ToolUnavailable("INTERNAL_GRAPH_CONTROLLER_ONLY")
         if not enabled():
             raise ToolUnavailable("TOOL_DISABLED")
         request = ToolRequest.model_validate(request.model_dump())
@@ -157,7 +159,7 @@ def valid_media_result(data: dict) -> bool:
 
 def valid_tool_result(name: ToolName, data: object) -> bool:
     """Use the same result boundary for fresh and checkpointed pure tools."""
-    if not isinstance(data, dict) or name not in CAPABILITIES:
+    if not isinstance(data, dict) or (name not in CAPABILITIES and name != "graph_advance"):
         return False
     if name == "sha256":
         valid = set(data) == {"sha256"} and isinstance(data["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", data["sha256"])
@@ -186,6 +188,21 @@ def valid_tool_result(name: ToolName, data: object) -> bool:
                 and type(item["start_character"]) is int and 0<=item["start_character"]<=262143
                 and isinstance(item["excerpt"],str) and 1<=len(item["excerpt"].encode())<=240
                 for item in citations))
+    elif name == "graph_advance":
+        admitted=data.get("admitted")
+        waiting=data.get("waiting")
+        blocked=data.get("blocked")
+        valid=(set(data)=={"admitted","waiting","blocked"}
+            and isinstance(admitted,list) and len(admitted)<=15
+            and all(isinstance(item,dict) and set(item)=={"node","job_id"}
+                and isinstance(item["node"],str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,15}",item["node"])
+                and isinstance(item["job_id"],str) and re.fullmatch(
+                    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",item["job_id"])
+                for item in admitted)
+            and isinstance(waiting,list) and len(waiting)<=15
+            and all(isinstance(item,str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,15}",item) for item in waiting)
+            and isinstance(blocked,list) and len(blocked)<=15
+            and all(isinstance(item,str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,15}",item) for item in blocked))
     else:
         valid = set(data) == {"keys"} and isinstance(data["keys"], list) and len(data["keys"]) <= 128 and all(
             isinstance(k, str) and len(k.encode()) <= 256 for k in data["keys"])
