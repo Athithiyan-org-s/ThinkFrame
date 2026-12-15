@@ -229,3 +229,9 @@ Prepared forward migration `20261214063000_adaptive_route_dependencies.sql` exte
 
 
 Graph refinement: migration `20261214063000_adaptive_route_dependencies.sql` now validates a topologically ordered bounded DAG in which each non-final node is independent or depends on one earlier node, and final synthesis depends on the graph's terminal nodes. This permits mixed sequential chains and independent branches while preserving exact released-source receipts. `route_siblings` resolves the actual terminal dependencies for fan-in rather than assuming all terminals share one parent. Intermediate multi-parent joins, conditional/tool/knowledge/media nodes and automatic uncertain-effect reassignment remain unsupported and must stay blocked rather than being silently dropped.
+
+## Adaptive graph and media-client continuation · 2026-12-15
+
+The existing bounded graph now has general multi-parent dependencies, conditional evaluation, intermediate joins, partial synthesis, exact pure-tool/knowledge/media operation review and dispatch-time uncertainty projection. Registered media route/source/caption selection and explicit approval are integrated in Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose. Python web renders the full bounded graph.
+
+This is a source implementation increment, not phase completion. Phases 13, 16, 17, 18, 19, 20 and 21 remain in progress where requirements are open. Automatic graph advancement after authorized node completion, immutable adaptive plan revisions, specialist reassignment, complete cross-engine resource accounting, long-form media/caption lifecycle, enterprise entitlements, connector/marketplace completeness and remaining infrastructure source work are not yet complete. Runtime acceptance and external activation remain separate and pending.
