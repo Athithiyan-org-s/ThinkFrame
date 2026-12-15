@@ -11,6 +11,7 @@ import {workspaceResearch} from "./workspace-research";
 import {workspaceBilling} from "./workspace-billing";
 import {workspaceKnowledgeLifecycle} from "./workspace-knowledge-lifecycle";
 import {workspaceAuditActivity} from "./workspace-audit-activity";
+import {workspaceProjects} from "./workspace-projects";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -1005,7 +1006,9 @@ function render(){
           revision:Number(rev.value),title:title.value,project:project.value,content:kind==="agent"?
             {objective:body.value,max_output:256}:kind==="workflow"?{plan:JSON.parse(body.value)}:{studio:studio.value,text:body.value}}));
       }
-      command("Project boards","library",()=>({operation:"board",kind:"artifact",action:"list"}));
+      const projects=document.createElement("section");page.append(projects);
+      workspaceProjects(projects,reviewedWorkspace,reviewedActor,payload=>call("library",payload),
+        ()=>projects.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace&&tab.value==="Studios");
       break;
     }
     case "Marketplace":market();break;

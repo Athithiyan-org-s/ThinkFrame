@@ -2657,3 +2657,26 @@ manual CI operations, service activation or deployment were performed.
 `docs/migration/GRAPH_OUTCOME_RECOVERY.md`, plus synchronized continuation and
 migration inventory records. Existing canonical client statuses remain valid;
 optional root reconciliation and erased-attempt metadata supply retained facts.
+
+
+## Retained desktop project-board continuation · 2026-12-15
+
+Tauri now exposes the existing15 project-board actions through typed native
+controls and the fixed Rust-owned library bridge. Explicit reviews bind actor,
+workspace, board revision, participants and exact shared artifact content.
+Server-returned changes are checked before confirmation; unconfirmed mutations
+are not replayed. Private version selection, author-approved replacement,
+membership, assignees, due dates, state changes and deletion reuse existing backend
+contracts. Visibility and scope changes clear private state and pending reviews.
+
+Source paths, limits and receipt distinctions: [TAURI_PROJECT_BOARDS.md](TAURI_PROJECT_BOARDS.md).
+This interface adds no migration or execution authority. Task dependency028 and
+Tauri deterministic Data Studio integration remain separate source increments.
+Runtime acceptance, native builds/distribution, external activation and deployment
+remain pending. No tests, verification builds, checks, browser/database validation,
+manual CI operation or runtime activation occurred.
+
+Project-board paths: `native/desktop/src/project-board-contracts.ts`,
+`native/desktop/src/workspace-projects.ts`, narrow `workspace.ts` Studios mount,
+and `docs/migration/TAURI_PROJECT_BOARDS.md`. No backend, bridge, dependency,
+privileged command or package change belongs to this interface snapshot.

@@ -1371,3 +1371,29 @@ Exact next unit: deliver the already written Tauri project board; finish028
 backend task dependencies with every retained board client, and029 final-synthesis
 successor identity with independent exact model authorization. No whole phase,
 AAI follow-up or technology sprint is marked accepted by this source commit.
+
+
+## Retained desktop project-board continuation · 2026-12-15
+
+Tauri now exposes the existing15 project-board actions through typed native
+controls and the fixed Rust-owned library bridge. Explicit reviews bind actor,
+workspace, board revision, participants and exact shared artifact content.
+Server-returned changes are checked before confirmation; unconfirmed mutations
+are not replayed. Private version selection, author-approved replacement,
+membership, assignees, due dates, state changes and deletion reuse existing backend
+contracts. Visibility and scope changes clear private state and pending reviews.
+
+Source paths, limits and receipt distinctions: [TAURI_PROJECT_BOARDS.md](TAURI_PROJECT_BOARDS.md).
+This interface adds no migration or execution authority. Task dependency028 and
+Tauri deterministic Data Studio integration remain separate source increments.
+Runtime acceptance, native builds/distribution, external activation and deployment
+remain pending. No tests, verification builds, checks, browser/database validation,
+manual CI operation or runtime activation occurred.
+
+The preceding027 controller delivery is confirmed by actual Git fetch at remote
+`efb5817b64417e7fa2a3973410d2f184f7fa3ab0`, tree
+`6e0805370b0976d1391f1e9a0e8703c49368c2e0`, identical to preserved local checkpoint
+`1912e1ed4bcfd64eab60e5e07804b314a3d1c4f6`. Current project-board source is a
+frozen snapshot separate from concurrent028/029 and Tauri Data edits. The next
+source units remain project dependency integration, exact final-synthesis
+successors and the existing deterministic Data Studio native operation.
