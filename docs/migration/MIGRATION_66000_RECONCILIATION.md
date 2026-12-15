@@ -113,3 +113,6 @@ Prepared15001900 extends the existing connector/credential/synchronization/audit
 
 
 Prepared15002000 extends the existing15001500 service-only observer with retained older unsettled graph coverage, exact selection counts and a partial local-reservation index. It depends on the preserved graph/admission/reservation contracts through019. No prior migration, either66000 implementation or reserved15000100 identity is changed.021/022 remain separate working units. No staging, replay, target-history query or database application occurred.
+
+
+Prepared15002100 extends010 caption revisions, existing006/014/017 neural receipts and the013 media restriction with exact reviewed generation adoption, immutable request history, deletion-aware copied tracks and root storage-byte enforcement. The existing014 resource projection is extended without duplicating caption records. All historical SQL, both66000 implementations and reserved15000100 remain unchanged.022/023 are separately assigned subsequent source versions. No staging, replay, target-history query or migration application occurred.

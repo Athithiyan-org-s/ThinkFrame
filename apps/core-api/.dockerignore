@@ -161,3 +161,5 @@
 !connector_registry.py
 !connector_contracts.py
 !web_connectors.py
+!caption_regeneration.py
+!web_caption_regeneration.py

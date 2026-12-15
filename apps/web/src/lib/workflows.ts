@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { captionDigest, captionLanguage } from './caption-contracts';
+import { captionRegenerationCommand } from './caption-regeneration';
+export { captionView, captionCue } from './caption-contracts';
+export type { CaptionView, CaptionCue } from './caption-contracts';
 
 export const toolNames = [
   'text_stats',
@@ -340,63 +344,6 @@ export const neuralView = z
   })
   .strict();
 export type NeuralView = z.infer<typeof neuralView>;
-const captionDigest = z.string().regex(/^[a-f0-9]{64}$/);
-const captionLanguage = z.string().regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}$/);
-const captionRevision = z.object({
-  revision: z.number().int().min(0).max(64),
-  sha256: captionDigest,
-  mime: z.enum(['application/x-subrip', 'text/vtt']),
-  bytes: z.number().int().min(44).max(16384),
-  origin: z.enum(['generated', 'user_edited']),
-  language: captionLanguage.nullable(),
-  language_origin: z.enum(['model_reported', 'user_supplied', 'unspecified']),
-  created_at: z.string().min(1).max(80),
-}).strict();
-export const captionCue = z.object({
-  ordinal: z.number().int().min(1).max(128),
-  start_ms: z.number().int().nonnegative().max(120000),
-  end_ms: z.number().int().positive().max(120000),
-  text: z.string().min(1).max(384),
-}).strict().refine((cue) => cue.end_ms > cue.start_ms);
-export const captionView = z.object({
-  ...scope,
-  actor_id: id,
-  job_id: id,
-  source_token: captionDigest,
-  source_sha256: captionDigest,
-  generated_sha256: captionDigest,
-  expires_at: z.string().min(1).max(80),
-  version: z.number().int().min(0).max(64),
-  head_revision: z.number().int().min(0).max(64),
-  head_sha256: captionDigest,
-  history: z.array(captionRevision).min(1).max(65),
-  selected: captionRevision.extend({ cues: z.array(captionCue).min(1).max(128) }).strict().nullable(),
-  export: z.object({
-    format: z.enum(['srt', 'vtt']),
-    mime: z.enum(['application/x-subrip', 'text/vtt']),
-    bytes: z.number().int().min(44).max(16384),
-    sha256: captionDigest,
-    data: z.string().min(4).max(21848),
-    filename: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/),
-  }).strict().nullable(),
-}).strict().refine((view) => {
-  const selected = view.selected;
-  return view.head_revision <= view.version &&
-    new Set(view.history.map((item) => item.revision)).size === view.history.length &&
-    view.history.some((item) => item.revision === 0 && item.origin === 'generated' && item.sha256 === view.generated_sha256) &&
-    view.history.some((item) => item.revision === view.head_revision && item.sha256 === view.head_sha256) &&
-    view.history.every((item) => item.revision <= view.version && (item.revision === 0) === (item.origin === 'generated')) &&
-    ((!selected && !view.export) || (!!selected && !!view.export &&
-      view.history.some((item) => item.revision === selected.revision && item.sha256 === selected.sha256 &&
-        item.mime === selected.mime && item.origin === selected.origin && item.language === selected.language &&
-        item.language_origin === selected.language_origin) &&
-      selected.cues.every((cue, index) => cue.ordinal === index + 1 &&
-        (index === 0 || cue.start_ms >= selected.cues[index - 1].end_ms)) &&
-      view.export.mime === (view.export.format === 'srt' ? 'application/x-subrip' : 'text/vtt') &&
-      view.export.filename === `thinkframe-captions-${view.job_id}-r${selected.revision}.${view.export.format}`));
-});
-export type CaptionView = z.infer<typeof captionView>;
-export type CaptionCue = z.infer<typeof captionCue>;
 export const rootLimits = z.object({
   local_input_tokens: z.number().int().min(1).max(65536),
   local_output_tokens: z.number().int().min(1).max(5120),
@@ -446,6 +393,7 @@ export const rootResourceView = z.object({
   view.records.length === Math.min(512, view.records_total) && view.records_truncated === (view.records_total > view.records.length));
 export type RootResourceView = z.infer<typeof rootResourceView>;
 export const workflowCommand = z.discriminatedUnion('operation', [
+  captionRegenerationCommand,
   z.object({ ...scope, operation: z.literal('video_intervals'), action: z.enum(['read', 'export']), job_id: id,
     interval: z.number().int().min(1).max(6).optional(), consent: z.literal(false).default(false) }).strict(),
   z.object({ ...scope, operation: z.literal('root_resources'), root_id: id,
@@ -468,6 +416,7 @@ export const workflowCommand = z.discriminatedUnion('operation', [
     revision: z.number().int().min(0).max(64).optional(),
     expected_version: z.number().int().min(0).max(64).optional(),
     expected_sha256: captionDigest.optional(),
+    expected_timing_revision: z.number().int().min(0).max(63).optional(),
     format: z.enum(['srt', 'vtt']).optional(),
     edits: z.array(z.object({
       ordinal: z.number().int().min(1).max(128),

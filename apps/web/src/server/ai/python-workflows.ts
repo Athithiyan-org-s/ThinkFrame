@@ -7,6 +7,7 @@ import { configuredSameOrigin } from '@/server/request-origin';
 import { boundedText } from '@/server/ai/python-offline';
 import { longformView } from '@/lib/longform-media';
 import { videoIntervalView } from '@/lib/video-intervals';
+import { captionRegenerationCandidates, captionRegenerationReview, captionRegenerationAdoption } from '@/lib/caption-regeneration';
 import {
   neuralView,
   captionView,
@@ -74,7 +75,7 @@ export async function workflowProxy(request: Request, schedules: boolean) {
     );
     if (!parsed.success) return fail(400);
     command = parsed.data;
-    if (!schedules && command.operation !== 'root_resources' && (['video_intervals', 'longform_media', 'caption_revisions', 'neural_media', 'speech', 'media_list', 'media_reserve'].includes(command.operation)
+    if (!schedules && command.operation !== 'root_resources' && (['video_intervals', 'longform_media', 'caption_revisions', 'caption_regeneration', 'neural_media', 'speech', 'media_list', 'media_reserve'].includes(command.operation)
       ? process.env.THINKFRAME_MEDIA_STORAGE_ENABLED !== 'true'
       : !workflowsAvailable())) return fail(404);
     if (command.operation === 'root_resources') {
@@ -86,13 +87,19 @@ export async function workflowProxy(request: Request, schedules: boolean) {
     if (command.operation === 'longform_media' && ((command.action === 'export') !== (command.chunk !== undefined) ||
       (command.action === 'read' && command.format !== undefined))) return fail(400);
     if (command.operation === 'video_intervals' && (command.action === 'export') !== (command.interval !== undefined)) return fail(400);
+    if (command.operation === 'caption_regeneration') {
+      const review = command.action !== 'candidates';
+      if ([command.candidate_job_id, command.request_id, command.expected_version, command.expected_sha256].some((value) => (value !== undefined) !== review) ||
+        (command.decision_digest !== undefined) !== (command.action === 'adopt') || command.consent !== (command.action === 'adopt') ||
+        review && (command.candidate_job_id === command.job_id || command.request_id === command.job_id || command.request_id === command.candidate_job_id)) return fail(400);
+    }
     if (command.operation === 'caption_revisions') {
       const mutation = command.action === 'append' || command.action === 'erase';
       if ((command.consent === true) !== mutation ||
           mutation !== (command.expected_version !== undefined && command.expected_sha256 !== undefined) ||
           (command.action !== 'read' && command.revision !== undefined) ||
           (command.action === 'append' && (command.format === undefined || command.edits === undefined)) ||
-          (command.action !== 'append' && (command.edits !== undefined || command.language !== undefined)) ||
+          (command.action !== 'append' && (command.edits !== undefined || command.language !== undefined || command.expected_timing_revision !== undefined)) ||
           (['history', 'erase'].includes(command.action) && command.format !== undefined) ||
           (!mutation && (command.expected_version !== undefined || command.expected_sha256 !== undefined)))
         return fail(400);
@@ -115,6 +122,8 @@ export async function workflowProxy(request: Request, schedules: boolean) {
       error,
     } = await supabase.auth.getUser();
     if (error || !user?.email_confirmed_at) return fail(401);
+    if (['caption_regeneration', 'caption_revisions'].includes(command.operation) &&
+      request.headers.get('X-ThinkFrame-Actor') !== user.id) return fail(403);
     const {
       data: { session },
       error: sessionError,
@@ -195,6 +204,32 @@ export async function workflowProxy(request: Request, schedules: boolean) {
           createHash('sha256').update(bytes).digest('hex') !== view.export.sha256) return fail(502);
       }
       data = view;
+    } else if (command.operation === 'caption_regeneration') {
+      if (command.action === 'candidates') {
+        const view = captionRegenerationCandidates.parse(raw);
+        if (!bound(view) || view.job_id !== command.job_id.toLowerCase()) return fail(502);
+        data = view;
+      } else if (command.action === 'review') {
+        const view = captionRegenerationReview.parse(raw);
+        if (!bound(view) || view.job_id !== command.job_id.toLowerCase() || view.request_id !== command.request_id ||
+          view.candidate.job_id !== command.candidate_job_id || view.expected_version !== command.expected_version ||
+          view.expected_sha256 !== command.expected_sha256) return fail(502);
+        const bytes = Buffer.from(view.preview.data, 'base64');
+        if (bytes.length !== view.preview.bytes || bytes.toString('base64') !== view.preview.data ||
+          createHash('sha256').update(bytes).digest('hex') !== view.preview.sha256) return fail(502);
+        data = view;
+      } else {
+        const view = captionRegenerationAdoption.parse(raw);
+        if (!bound(view) || view.job_id !== command.job_id.toLowerCase() || view.adoption.request_id !== command.request_id ||
+          view.adoption.decision_digest !== command.decision_digest || view.adoption.candidate_job_id !== command.candidate_job_id ||
+          view.adoption.revision !== (command.expected_version ?? -1) + 1) return fail(502);
+        if (view.captions.export) {
+          const artifact = view.captions.export, bytes = Buffer.from(artifact.data, 'base64');
+          if (bytes.length !== artifact.bytes || bytes.toString('base64') !== artifact.data ||
+            createHash('sha256').update(bytes).digest('hex') !== artifact.sha256) return fail(502);
+        }
+        data = view;
+      }
     } else if (command.operation === 'caption_revisions') {
       const view = captionView.parse(raw);
       const selected = view.selected;
@@ -204,6 +239,7 @@ export async function workflowProxy(request: Request, schedules: boolean) {
           (command.action === 'append' && (!selected || selected.origin !== 'user_edited' ||
             view.version !== (command.expected_version ?? -1) + 1 || view.head_revision !== view.version ||
             selected.revision !== view.head_revision || selected.sha256 !== view.head_sha256 ||
+            selected.timing_revision !== (command.expected_timing_revision ?? 0) ||
             selected.language !== (command.language ?? null) ||
             selected.cues.length !== command.edits?.length ||
             selected.cues.some((cue, index) => cue.ordinal !== command.edits?.[index]?.ordinal ||

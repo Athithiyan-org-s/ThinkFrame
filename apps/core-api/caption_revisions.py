@@ -41,6 +41,7 @@ class CaptionCommand(Record):
     revision: int | None = Field(default=None, strict=True, ge=0, le=64)
     expected_version: int | None = Field(default=None, strict=True, ge=0, le=64)
     expected_sha256: str | None = Field(default=None, pattern=DIGEST)
+    expected_timing_revision: int | None = Field(default=None, strict=True, ge=0, le=63)
     format: Literal["srt", "vtt"] | None = None
     language: str | None = Field(default=None, pattern=LANGUAGE, max_length=35)
     edits: list[CaptionEdit] | None = Field(default=None, min_length=1, max_length=128)
@@ -64,6 +65,8 @@ class CaptionCommand(Record):
                 raise ValueError("Caption edits must retain cue order")
         elif self.edits is not None or self.language is not None:
             raise ValueError("Unexpected caption content")
+        if self.action != "append" and self.expected_timing_revision is not None:
+            raise ValueError("Only text edits bind a generated timing revision")
         if self.action in {"history", "erase"} and self.format is not None:
             raise ValueError("Unexpected export format")
         return self
@@ -80,23 +83,68 @@ class CaptionCue(CaptionEdit):
         return self
 
 
+class CaptionGeneration(Record):
+    job_id: UUID
+    source_object: UUID
+    source_version: str = Field(min_length=1, max_length=256)
+    source_token: str = Field(pattern=DIGEST)
+    source_sha256: str = Field(pattern=DIGEST)
+    sha256: str = Field(pattern=DIGEST)
+    receipt_digest: str = Field(pattern=DIGEST)
+    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
+    model_revision: str = Field(pattern=r"^[A-Za-z0-9._-]{1,80}$")
+    model_digest: str = Field(pattern=DIGEST)
+    device: str = Field(pattern=r"^(cpu|GPU-[a-f0-9-]{36})$")
+    format: Literal["srt", "vtt"]
+    bytes: int = Field(strict=True, ge=44, le=MAX_BYTES)
+    language: str | None = Field(pattern=LANGUAGE, max_length=35)
+    created_at: datetime
+    expires_at: datetime
+
+    @model_validator(mode="after")
+    def scoped_receipt(self):
+        if (not self.source_version.isascii() or not self.source_version.isprintable()
+                or self.created_at.utcoffset() is None or self.expires_at.utcoffset() is None
+                or self.expires_at <= self.created_at):
+            raise ValueError("Invalid generated caption provenance")
+        return self
+
+
 class CaptionSummary(Record):
     revision: int = Field(strict=True, ge=0, le=64)
     sha256: str = Field(pattern=DIGEST)
     mime: Literal["application/x-subrip", "text/vtt"]
-    bytes: int = Field(strict=True, ge=44, le=MAX_BYTES)
+    bytes: int = Field(strict=True, ge=0, le=MAX_BYTES)
     origin: Literal["generated", "user_edited"]
     language: str | None = Field(pattern=LANGUAGE, max_length=35)
     language_origin: Literal["model_reported", "user_supplied", "unspecified"]
     created_at: datetime
+    timing_revision: int = Field(default=0, strict=True, ge=0, le=63)
+    generation: CaptionGeneration | None = None
+    available: bool = Field(default=True, strict=True)
+    erased_at: datetime | None = None
 
     @model_validator(mode="after")
     def provenance(self):
         expected = ("model_reported" if self.origin == "generated" else "user_supplied")
         if (self.language_origin != (expected if self.language else "unspecified")
-                or (self.revision == 0) != (self.origin == "generated")
-                or self.created_at.utcoffset() is None):
+                or self.created_at.utcoffset() is None
+                or self.available != (self.erased_at is None)
+                or self.available and self.bytes < 44 or not self.available and self.bytes != 0
+                or self.erased_at is not None and self.erased_at.utcoffset() is None):
             raise ValueError("Invalid caption provenance")
+        if self.revision == 0:
+            valid = self.origin == "generated" and self.timing_revision == 0 and self.generation is None and self.available
+        elif self.origin == "generated":
+            valid = (self.timing_revision == self.revision and self.generation is not None
+                     and self.sha256 == self.generation.sha256 and self.mime == FORMAT_MIME[self.generation.format]
+                     and self.language == self.generation.language
+                     and (not self.available or self.bytes == self.generation.bytes))
+        else:
+            valid = ((self.timing_revision == 0 and self.generation is None)
+                     or (0 < self.timing_revision < self.revision and self.generation is not None))
+        if not valid:
+            raise ValueError("Caption timing provenance changed")
         return self
 
 
@@ -105,6 +153,8 @@ class CaptionSelected(CaptionSummary):
 
     @model_validator(mode="after")
     def timeline(self):
+        if not self.available:
+            raise ValueError("Erased caption bytes cannot be selected")
         previous = 0
         for ordinal, cue in enumerate(self.cues, 1):
             if cue.ordinal != ordinal or cue.start_ms < previous:
@@ -156,11 +206,17 @@ class CaptionView(Record):
             raise ValueError("Invalid caption history")
         if (self.selected is None) != (self.export is None):
             raise ValueError("Incomplete caption export")
+        if any(row.generation is not None and (
+                row.generation.job_id == self.job_id or row.generation.source_token != self.source_token
+                or row.generation.source_sha256 != self.source_sha256) for row in self.history):
+            raise ValueError("Generated revision belongs to another private source")
         if self.selected is not None:
             summary = CaptionSummary.model_validate(
                 self.selected.model_dump(exclude={"cues"}))
             if summary not in self.history:
                 raise ValueError("Selected caption revision is outside this history")
+            if summary.generation is not None and self.expires_at > summary.generation.expires_at:
+                raise ValueError("Caption export exceeds its generated source retention")
             expected = f"thinkframe-captions-{self.job_id}-r{summary.revision}.{self.export.format}"
             if self.export.filename != expected:
                 raise ValueError("Invalid caption export identity")
@@ -262,14 +318,16 @@ async def execute_caption(body, upstream, headers, actor):
     if body.action in {"append", "erase"}:
         payload = {"expected_version": body.expected_version, "expected_sha256": body.expected_sha256}
     if body.action == "append":
-        # The caller supplies text only. Times come from the authenticated,
-        # receipt-checked original, and SQL checks them independently at commit.
-        original = _present(await call("read", revision=0), body, actor)
+        # The caller supplies text only. The current immutable timing track may
+        # be revision zero or a separately reviewed generated revision.
+        original = _present(await call("read"), body, actor)
         if ((original.version, original.head_sha256)
                 != (body.expected_version, body.expected_sha256)):
             raise HTTPException(409, "Caption history changed; refresh before saving")
-        if not original.selected or original.selected.revision != 0:
-            raise HTTPException(502, "Generated caption revision unavailable")
+        timing_revision = body.expected_timing_revision if body.expected_timing_revision is not None else 0
+        if (not original.selected or original.selected.revision != original.head_revision
+                or original.selected.timing_revision != timing_revision):
+            raise HTTPException(409, "Generated timing changed; review the current caption track")
         if len(body.edits) != len(original.selected.cues):
             raise HTTPException(400, "Caption edits must preserve every generated cue")
         cues = [CaptionCue(ordinal=source.ordinal, start_ms=source.start_ms,
@@ -281,6 +339,7 @@ async def execute_caption(body, upstream, headers, actor):
             raise HTTPException(400, "Caption edits exceed the artifact limit") from None
         payload.update({
             "format": body.format, "language": body.language,
+            "expected_timing_revision": timing_revision,
             "edits": [edit.model_dump() for edit in body.edits],
             "data": base64.b64encode(content).decode("ascii"), "sha256": sha256(content).hexdigest(),
         })

@@ -15,42 +15,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
-private fun captionRows(rows:JSONArray)= (0 until rows.length()).map{rows.getJSONObject(it)}
-private fun captionLanguage(row:JSONObject):String?=if(row.isNull("language"))null else row.getString("language")
-private fun captionTextValid(text:String)=text.isNotBlank() && text.toByteArray(Charsets.UTF_8).size<=384 &&
-    text.none{it.isISOControl() || it in "<>&"} && "-->" !in text
-
-private fun requireCaptionHistory(value:JSONObject,workspace:String,actor:String,job:String,
-                                  generated:String,sourceToken:String,sourceDigest:String){
-    require(value.getString("workspace_id")==workspace && value.getString("actor_id")==actor &&
-        value.getString("job_id")==job && value.getString("generated_sha256")==generated &&
-        value.getString("source_token")==sourceToken && value.getString("source_sha256")==sourceDigest)
-    val version=value.getInt("version");val head=value.getInt("head_revision")
-    val rows=captionRows(value.getJSONArray("history"))
-    require(version in 0..64 && head in 0..version && rows.size in 1..65 &&
-        rows.map{it.getInt("revision")}.distinct().size==rows.size &&
-        rows.any{it.getInt("revision")==0 && it.getString("origin")=="generated" && it.getString("sha256")==generated} &&
-        rows.any{it.getInt("revision")==head && it.getString("sha256")==value.getString("head_sha256")} &&
-        rows.all{it.getInt("revision") in 0..version && (it.getInt("revision")==0)==(it.getString("origin")=="generated") &&
-            it.getString("origin") in setOf("generated","user_edited") && it.getString("mime") in setOf("application/x-subrip","text/vtt") &&
-            it.getString("language_origin") in setOf("model_reported","user_supplied","unspecified") && it.getInt("bytes") in 44..16384})
-    val selected=value.optJSONObject("selected")
-    if(selected==null){require(value.isNull("export"));return}
-    val cues=captionRows(selected.getJSONArray("cues"))
-    require(!value.isNull("export") && cues.size in 1..128 && rows.any{
-        it.getInt("revision")==selected.getInt("revision") && it.getString("sha256")==selected.getString("sha256") &&
-            it.getString("mime")==selected.getString("mime") && it.getString("origin")==selected.getString("origin") &&
-            captionLanguage(it)==captionLanguage(selected) && it.getString("language_origin")==selected.getString("language_origin")} && cues.withIndex().all{(index,cue)->
-        cue.getInt("ordinal")==index+1 && cue.getLong("start_ms")>=0 && cue.getLong("end_ms")>cue.getLong("start_ms") && cue.getLong("end_ms")<=120000 &&
-            (index==0 || cue.getLong("start_ms")>=cues[index-1].getLong("end_ms")) &&
-            cue.getString("text").toByteArray(Charsets.UTF_8).size in 1..384})
-}
-
 @Composable
 internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:String,
     generatedDigest:String,sourceToken:String,sourceDigest:String,enabled:Boolean,export:(String,ByteArray)->Unit){
     val scope=rememberCoroutineScope()
-    val owner=remember(api,workspace,actor,job){Any()}
+    val owner=remember(api,workspace,actor,job,generatedDigest,sourceToken,sourceDigest){Any()}
     val currentOwner by rememberUpdatedState(owner)
     var history by remember(owner){mutableStateOf<JSONObject?>(null)}
     var texts by remember(owner){mutableStateOf<List<String>>(emptyList())}
@@ -59,19 +28,20 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
     var saveConsent by remember(owner){mutableStateOf(false)}
     var eraseConsent by remember(owner){mutableStateOf(false)}
     var busy by remember(owner){mutableStateOf(false)}
+    var regenerationBusy by remember(owner){mutableStateOf(false)}
     var uncertain by remember(owner){mutableStateOf(false)}
     var notice by remember(owner){mutableStateOf("")}
     var prepared by remember(owner){mutableStateOf<Pair<String,ByteArray>?>(null)}
     var activeRequest by remember(owner){mutableStateOf<Job?>(null)}
     DisposableEffect(owner){onDispose{activeRequest?.cancel();prepared=null}}
-    val ready=enabled && !busy
+    val ready=enabled && !busy && !regenerationBusy
     fun send(action:String,revision:Int?=null,exportFormat:String?=null){
         if(!ready)return
         val mutation=action in setOf("append","erase")
         val reviewed=history;val selected=reviewed?.optJSONObject("selected")
         val edits=texts.toList();val userLanguage=language.trim();val selectedFormat=format
         if(action=="append" && (reviewed==null || selected==null || reviewed.getInt("version")>=63 || uncertain || !saveConsent ||
-            selected.getInt("revision")!=reviewed.getInt("head_revision") || selected.getString("sha256")!=reviewed.getString("head_sha256") ||
+            !selected.getBoolean("available") || selected.getInt("revision")!=reviewed.getInt("head_revision") || selected.getString("sha256")!=reviewed.getString("head_sha256") ||
             edits.size!=selected.getJSONArray("cues").length() || edits.any{!captionTextValid(it)}))return
         if(action=="erase" && (reviewed==null || reviewed.getInt("head_revision")==0 || reviewed.getInt("version")>=64 || uncertain || !eraseConsent))return
         busy=true;prepared=null;saveConsent=false;eraseConsent=false;notice="Contacting private caption history…"
@@ -86,6 +56,7 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
                 if(action=="append"){
                     val ordered=JSONArray();edits.forEachIndexed{index,text->ordered.put(JSONObject().put("ordinal",index+1).put("text",text))}
                     body.put("edits",ordered).put("format",selectedFormat).put("language",userLanguage.takeIf{it.isNotEmpty()}?:JSONObject.NULL)
+                        .put("expected_timing_revision",checkNotNull(selected).getInt("timing_revision"))
                 }
                 if(revision!=null)body.put("revision",revision)
                 if(exportFormat!=null)body.put("format",exportFormat)
@@ -105,6 +76,7 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
                     require(result.getInt("version")==checkNotNull(reviewed).getInt("version")+1 &&
                         result.getInt("head_revision")==result.getInt("version") && updated.getInt("revision")==result.getInt("head_revision") &&
                         updated.getString("origin")=="user_edited" && updated.getString("sha256")==result.getString("head_sha256") &&
+                        updated.getInt("timing_revision")==selected.getInt("timing_revision") && captionSameGeneration(updated.optJSONObject("generation"),selected.optJSONObject("generation")) &&
                         captionLanguage(updated)==userLanguage.takeIf{it.isNotEmpty()} && cues.size==old.size && cues.withIndex().all{(index,cue)->
                             cue.getInt("ordinal")==old[index].getInt("ordinal") && cue.getLong("start_ms")==old[index].getLong("start_ms") &&
                                 cue.getLong("end_ms")==old[index].getLong("end_ms") && cue.getString("text")==edits[index]})
@@ -130,7 +102,7 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
                 language=if(updated?.optString("origin")=="user_edited")captionLanguage(updated)?:"" else ""
                 format=if(updated?.optString("mime")=="text/vtt")"vtt" else "srt"
                 notice=when{action=="append"->"Immutable user-edited revision saved. History refreshed from the server."
-                    action=="erase"->"Edited history erased. The generated original retains its source-access and retention controls."
+                    action=="erase"->"All added generated tracks and text edits erased. The original retains its source-access and retention controls."
                     exportFormat!=null->"Authenticated export digest verified."
                     action=="history"->"Revision metadata loaded. Reading caption text still requires current source access."
                     else->"Authoritative caption history loaded."}
@@ -138,14 +110,14 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
             catch(_:Exception){if(currentOwner===owner){
                 if(mutation)uncertain=true
                 notice=if(mutation)"Caption operation unconfirmed or history changed. Reload current metadata before another change. No retry was sent."
-                    else "Caption read unavailable. Load revision metadata to review or erase retained edits. No content was changed."
+                    else "Caption read unavailable. Load revision metadata to review or erase retained added tracks. No content was changed."
             }}
             finally{if(currentOwner===owner)busy=false}
         }
     }
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
         Text("Caption text revisions and private export",style=MaterialTheme.typography.titleMedium)
-        Text("Generated timestamps remain unchanged. Edited text is labelled user-edited and does not verify subtitle alignment. Regeneration requires a separately approved media job.")
+        Text("Text edits preserve their selected generated timing track and remain labelled user-edited. Independently generated tracks require the separate receipt review below; neither operation verifies subtitle alignment.")
         TextButton({send("read")},enabled=ready){Text("Load current caption head")}
         TextButton({send("history")},enabled=ready){Text("Load revision metadata only")}
         Text(notice)
@@ -154,13 +126,15 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
             SelectionContainer{Text("Source version: "+view.getString("source_token")+"\nSource SHA-256: "+view.getString("source_sha256")+
                 "\nGenerated SHA-256: "+view.getString("generated_sha256")+"\nHead SHA-256: "+view.getString("head_sha256"))}
             captionRows(view.getJSONArray("history")).forEach{item->
-                Text("Revision "+item.getInt("revision")+" · "+(if(item.getString("origin")=="generated")"Generated original" else "User-edited text")+
+                Text("Revision "+item.getInt("revision")+" · "+captionOrigin(item)+" · Timing revision "+item.getInt("timing_revision")+
                     " · "+item.getString("created_at")+" · "+(captionLanguage(item)?:"Language unspecified")+" · "+item.getString("language_origin").replace('_',' '))
-                TextButton({send("read",item.getInt("revision"))},enabled=ready){Text("Read revision "+item.getInt("revision"))}
+                if(!item.getBoolean("available"))Text("Track content erased or no longer retained · "+item.getString("erased_at")+". Only provenance metadata remains.")
+                item.optJSONObject("generation")?.let{generation->SelectionContainer{Text("Independent generation receipt and source\n"+generation.toString(2))}}
+                TextButton({send("read",item.getInt("revision"))},enabled=ready&&item.getBoolean("available")){Text("Read revision "+item.getInt("revision"))}
             }
             view.optJSONObject("selected")?.let{selected->
-                val editable=selected.getInt("revision")==view.getInt("head_revision") && selected.getString("sha256")==view.getString("head_sha256") && view.getInt("version")<63 && !uncertain
-                Text("Selected revision "+selected.getInt("revision")+" · "+(if(selected.getString("origin")=="generated")"Generated original" else "User-edited text"))
+                val editable=selected.getBoolean("available") && selected.getInt("revision")==view.getInt("head_revision") && selected.getString("sha256")==view.getString("head_sha256") && view.getInt("version")<63 && !uncertain
+                Text("Selected revision "+selected.getInt("revision")+" · "+captionOrigin(selected)+" · Timing revision "+selected.getInt("timing_revision"))
                 if(!editable)Text("This revision is read-only. Load the current head to prepare an edit when the retained history permits it.")
                 captionRows(selected.getJSONArray("cues")).forEachIndexed{index,cue->
                     Text("Cue "+cue.getInt("ordinal")+" · "+cue.getLong("start_ms")+"–"+cue.getLong("end_ms")+" ms (fixed)")
@@ -177,12 +151,21 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
                 TextButton({send("read",selected.getInt("revision"),"vtt")},enabled=ready){Text("Prepare private WebVTT export")}
             }
             if(view.getInt("head_revision")>0){
-                Text("Erasing edited history removes all user-edited revisions. The generated original and parent media job have separate deletion controls.")
-                Row{Checkbox(eraseConsent,{eraseConsent=it},enabled=ready&&!uncertain);Text("Permanently erase this edited caption history.")}
-                TextButton({send("erase")},enabled=ready&&!uncertain&&eraseConsent){Text("Erase edited revisions")}
+                Text("Erasing added history removes adopted generated tracks and user-edited text, including unavailable tracks. The original and independently executed media jobs have separate deletion controls. Bounded adoption receipt metadata remains.")
+                Row{Checkbox(eraseConsent,{eraseConsent=it},enabled=ready&&!uncertain);Text("Permanently erase all displayed added tracks and text edits.")}
+                TextButton({send("erase")},enabled=ready&&!uncertain&&eraseConsent){Text("Erase added caption history")}
             }
-            if(view.getInt("version")>=63)Text("The edit limit has been reached. Any remaining edited history can still be erased.")
+            if(view.getInt("version")>=63)Text("The shared edit and adoption limit has been reached. Remaining added history can still be erased.")
         }
         prepared?.let{(name,bytes)->Button({export(name,bytes)},enabled=ready){Text("Export verified "+name)}}
+        CaptionRegeneration(api,workspace,actor,job,generatedDigest,sourceToken,sourceDigest,enabled&&!busy,
+            onBusy={value->regenerationBusy=value;if(value){prepared=null;saveConsent=false;eraseConsent=false}},adopted={value->
+                history=value;uncertain=false;prepared=null;saveConsent=false;eraseConsent=false
+                val selected=value.optJSONObject("selected")
+                texts=selected?.getJSONArray("cues")?.let{captionRows(it).map{cue->cue.getString("text")}}?:emptyList()
+                language=if(selected?.optString("origin")=="user_edited")captionLanguage(selected)?:"" else ""
+                format=if(selected?.optString("mime")=="text/vtt")"vtt" else "srt"
+                notice="Caption adoption receipt confirmed. Showing the current server head and retained immutable history."
+            },uncertain={uncertain=true;saveConsent=false;eraseConsent=false},export=export)
     }
 }

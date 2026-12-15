@@ -1,31 +1,6 @@
 import SwiftUI
 import CryptoKit
 
-private struct CaptionHistory:Decodable {
-    struct Cue:Decodable,Identifiable {
-        let ordinal,start_ms,end_ms:Int
-        let text:String
-        var id:Int { ordinal }
-    }
-    struct Revision:Decodable,Identifiable {
-        let revision,bytes:Int
-        let sha256,mime,origin,language_origin,created_at:String
-        let language:String?
-        let cues:[Cue]?
-        var id:Int { revision }
-    }
-    struct Artifact:Decodable {
-        let format,mime,sha256,data,filename:String
-        let bytes:Int
-    }
-    let workspace_id,actor_id,job_id:UUID
-    let source_token,source_sha256,generated_sha256,expires_at,head_sha256:String
-    let version,head_revision:Int
-    let history:[Revision]
-    let selected:Revision?
-    let export:Artifact?
-}
-
 struct CaptionRevisions:View {
     let api:NativeAPI
     let workspace,actor,job:UUID
@@ -38,14 +13,16 @@ struct CaptionRevisions:View {
     @State private var saveConsent=false
     @State private var eraseConsent=false
     @State private var busy=false
+    @State private var regenerationBusy=false
     @State private var uncertain=false
     @State private var notice=""
     @State private var prepared:(Data,String)?
     @State private var epoch=UUID()
+    private var binding:String {[workspace.uuidString,actor.uuidString,job.uuidString,generatedDigest,sourceToken,sourceDigest].joined(separator:":")}
 
     var body:some View {
         DisclosureGroup("Caption text revisions and private export") {
-            Text("Generated timestamps remain unchanged. Edited text is labelled user-edited and does not verify subtitle alignment. Regeneration requires a separately approved media job.")
+            Text("Text edits preserve their selected generated timing track and remain labelled user-edited. Independently generated tracks require the separate receipt review below; neither operation verifies subtitle alignment.")
             Button("Load current caption head") { Task { await send("read") } }
             Button("Load revision metadata only") { Task { await send("history") } }
             Text(notice)
@@ -58,13 +35,23 @@ struct CaptionRevisions:View {
                     Text("Head SHA-256: "+current.head_sha256).textSelection(.enabled)
                 }
                 ForEach(current.history) { item in
-                    Text("Revision \(item.revision) · "+(item.origin=="generated" ? "Generated original" : "User-edited text"))
+                    Text("Revision \(item.revision) · "+captionOrigin(item)+" · Timing revision \(item.timing_revision)")
                     Text(item.created_at+" · "+(item.language ?? "Language unspecified")+" · "+item.language_origin.replacingOccurrences(of:"_",with:" "))
-                    Button("Read revision \(item.revision)") { Task { await send("read",revision:item.revision) } }
+                    if !item.available {Text("Track content erased or no longer retained · "+(item.erased_at ?? "Not reported")+". Only provenance metadata remains.")}
+                    if let generation=item.generation {
+                        DisclosureGroup("Independent generation receipt and source") {
+                            Text("Job "+generation.job_id.uuidString+" · Model "+generation.model+" · "+generation.model_revision+" · "+generation.device)
+                            Text("Model artifact SHA-256 "+generation.model_digest).textSelection(.enabled)
+                            Text("Source "+generation.source_object.uuidString+" · Version "+generation.source_version+" · SHA-256 "+generation.source_sha256).textSelection(.enabled)
+                            Text("Generation receipt "+generation.receipt_digest+" · Output SHA-256 "+generation.sha256).textSelection(.enabled)
+                            Text("Created "+generation.created_at+" · Expires "+generation.expires_at)
+                        }
+                    }
+                    Button("Read revision \(item.revision)") { Task { await send("read",revision:item.revision) } }.disabled(!item.available)
                 }
                 if let selected=current.selected,let cues=selected.cues {
-                    let editable=selected.revision==current.head_revision && selected.sha256==current.head_sha256 && current.version<63 && !uncertain
-                    Text("Selected revision \(selected.revision) · "+(selected.origin=="generated" ? "Generated original" : "User-edited text"))
+                    let editable=selected.available && selected.revision==current.head_revision && selected.sha256==current.head_sha256 && current.version<63 && !uncertain
+                    Text("Selected revision \(selected.revision) · "+captionOrigin(selected)+" · Timing revision \(selected.timing_revision)")
                     if !editable { Text("This revision is read-only. Load the current head to prepare an edit when the retained history permits it.") }
                     ForEach(cues) { cue in
                         Text("Cue \(cue.ordinal) · \(cue.start_ms)–\(cue.end_ms) ms (fixed)")
@@ -85,15 +72,22 @@ struct CaptionRevisions:View {
                     Button("Prepare private WebVTT export") { Task { await send("read",revision:selected.revision,exportFormat:"vtt") } }
                 }
                 if current.head_revision>0 {
-                    Text("Erasing edited history removes all user-edited revisions. The generated original and parent media job have separate deletion controls.")
-                    Toggle("Permanently erase this edited caption history",isOn:$eraseConsent).disabled(uncertain)
-                    Button("Erase edited revisions",role:.destructive) { Task { await send("erase") } }
+                    Text("Erasing added history removes adopted generated tracks and user-edited text, including unavailable tracks. The original and independently executed media jobs have separate deletion controls. Bounded adoption receipt metadata remains.")
+                    Toggle("Permanently erase all displayed added tracks and text edits",isOn:$eraseConsent).disabled(uncertain)
+                    Button("Erase added caption history",role:.destructive) { Task { await send("erase") } }
                         .disabled(!eraseConsent || uncertain)
                 }
-                if current.version>=63 { Text("The edit limit has been reached. Any remaining edited history can still be erased.") }
+                if current.version>=63 { Text("The shared edit and adoption limit has been reached. Remaining added history can still be erased.") }
             }
             if let (bytes,name)=prepared { Button("Export verified "+name) { export(bytes,name) } }
-        }.disabled(busy).onDisappear { invalidate() }.onChange(of:workspace) { _ in invalidate() }
+            CaptionRegeneration(api:api,workspace:workspace,actor:actor,job:job,generatedDigest:generatedDigest,sourceToken:sourceToken,sourceDigest:sourceDigest,
+                enabled:!busy,onBusy:{value in regenerationBusy=value;if value{saveConsent=false;eraseConsent=false;prepared=nil}},adopted:{value in
+                    history=value;uncertain=false;drafts=value.selected?.cues?.map(\.text) ?? []
+                    language=value.selected?.origin=="user_edited" ? value.selected?.language ?? "":""
+                    format=value.selected?.mime=="text/vtt" ? "vtt":"srt";prepared=nil;saveConsent=false;eraseConsent=false
+                    notice="Caption adoption receipt confirmed. Showing the current server head and retained immutable history."
+                },uncertain:{uncertain=true;saveConsent=false;eraseConsent=false},export:export)
+        }.disabled(busy || regenerationBusy).onDisappear { invalidate() }.onChange(of:binding) { _,_ in invalidate() }
     }
 
     private var validDrafts:Bool {
@@ -110,17 +104,17 @@ struct CaptionRevisions:View {
 
     private func invalidate() {
         epoch=UUID();history=nil;drafts=[];language="";prepared=nil;notice=""
-        busy=false;uncertain=false;saveConsent=false;eraseConsent=false
+        busy=false;regenerationBusy=false;uncertain=false;saveConsent=false;eraseConsent=false
     }
 
     @MainActor private func send(_ action:String,revision:Int?=nil,exportFormat:String?=nil) async {
-        guard !busy,["history","read","append","erase"].contains(action) else { return }
+        guard !busy,!regenerationBusy,["history","read","append","erase"].contains(action) else { return }
         let mutation=action=="append" || action=="erase"
         let reviewed=history,selected=history?.selected
         let edited=drafts,userLanguage=language.trimmingCharacters(in:.whitespacesAndNewlines),selectedFormat=format
         if action=="append" {
             guard let reviewed,let selected,reviewed.version<63,!uncertain,saveConsent,validDrafts,validLanguage,
-                  selected.revision==reviewed.head_revision,selected.sha256==reviewed.head_sha256,
+                  selected.available,selected.revision==reviewed.head_revision,selected.sha256==reviewed.head_sha256,
                   selected.cues?.count==edited.count else { return }
         }
         if action=="erase" {
@@ -135,6 +129,7 @@ struct CaptionRevisions:View {
             var body:[String:Any]=["operation":"caption_revisions","action":action,"job_id":job.uuidString.lowercased(),"consent":mutation]
             if mutation,let reviewed { body["expected_version"]=reviewed.version;body["expected_sha256"]=reviewed.head_sha256 }
             if action=="append" {
+                body["expected_timing_revision"]=selected?.timing_revision
                 body["format"]=selectedFormat;body["language"]=userLanguage.isEmpty ? NSNull() as Any : userLanguage as Any
                 body["edits"]=edited.enumerated().map{["ordinal":$0.offset+1,"text":$0.element] as [String:Any]}
             }
@@ -154,6 +149,7 @@ struct CaptionRevisions:View {
                 guard let reviewed,let old=selected?.cues,let updated=result.selected,let cues=updated.cues,
                       result.version==reviewed.version+1,result.head_revision==result.version,
                       updated.revision==result.head_revision,updated.origin=="user_edited",updated.sha256==result.head_sha256,
+                      updated.timing_revision==selected?.timing_revision,updated.generation==selected?.generation,
                       updated.language==(userLanguage.isEmpty ? nil : userLanguage),cues.count==old.count,
                       cues.enumerated().allSatisfy({index,cue in cue.ordinal==old[index].ordinal && cue.start_ms==old[index].start_ms &&
                           cue.end_ms==old[index].end_ms && cue.text==edited[index]}) else { throw APIError.invalidResponse }
@@ -175,34 +171,19 @@ struct CaptionRevisions:View {
             language=result.selected?.origin=="user_edited" ? result.selected?.language ?? "" : ""
             format=result.selected?.mime=="text/vtt" ? "vtt" : "srt"
             notice=action=="append" ? "Immutable user-edited revision saved. History refreshed from the server." :
-                action=="erase" ? "Edited history erased. The generated original retains its source-access and retention controls." :
+                action=="erase" ? "All added generated tracks and text edits erased. The original retains its source-access and retention controls." :
                 exportFormat != nil ? "Authenticated export digest verified." :
                 action=="history" ? "Revision metadata loaded. Reading caption text still requires current source access." : "Authoritative caption history loaded."
         } catch {
             if epoch==requestEpoch {
                 if mutation { uncertain=true }
                 notice=mutation ? "Caption operation unconfirmed or history changed. Reload current metadata before another change. No retry was sent." :
-                    "Caption read unavailable. Load revision metadata to review or erase retained edits. No content was changed."
+                    "Caption read unavailable. Load revision metadata to review or erase retained added tracks. No content was changed."
             }
         }
     }
 
     private func validate(_ value:CaptionHistory) throws {
-        guard value.workspace_id==workspace,value.actor_id==actor,value.job_id==job,
-              value.source_token==sourceToken,value.source_sha256==sourceDigest,value.generated_sha256==generatedDigest,
-              (0...64).contains(value.version),(0...value.version).contains(value.head_revision),
-              (1...65).contains(value.history.count),Set(value.history.map(\.revision)).count==value.history.count,
-              value.history.contains(where:{$0.revision==0 && $0.sha256==generatedDigest && $0.origin=="generated"}),
-              value.history.contains(where:{$0.revision==value.head_revision && $0.sha256==value.head_sha256}),
-              value.history.allSatisfy({(0...value.version).contains($0.revision) && ($0.revision==0)==($0.origin=="generated") &&
-                  ["generated","user_edited"].contains($0.origin) && ["application/x-subrip","text/vtt"].contains($0.mime) &&
-                  ["model_reported","user_supplied","unspecified"].contains($0.language_origin) && (44...16384).contains($0.bytes)}) else { throw APIError.invalidResponse }
-        if let selected=value.selected {
-            guard let cues=selected.cues,(1...128).contains(cues.count),value.export != nil,
-                  value.history.contains(where:{$0.revision==selected.revision && $0.sha256==selected.sha256 &&
-                      $0.mime==selected.mime && $0.origin==selected.origin && $0.language==selected.language && $0.language_origin==selected.language_origin}),
-                  cues.enumerated().allSatisfy({index,cue in cue.ordinal==index+1 && cue.start_ms>=0 && cue.end_ms>cue.start_ms && cue.end_ms<=120000 &&
-                      (index==0 || cue.start_ms>=cues[index-1].end_ms) && !cue.text.isEmpty && cue.text.utf8.count<=384}) else { throw APIError.invalidResponse }
-        } else if value.export != nil { throw APIError.invalidResponse }
+        try value.validate(workspace:workspace,actor:actor,job:job,generated:generatedDigest,sourceToken:sourceToken,sourceDigest:sourceDigest)
     }
 }

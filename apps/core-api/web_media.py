@@ -374,26 +374,36 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             bad_core()
         return view
 
-    def caption_page(request,row,workspace,job,view,notice=""):
+    def caption_page(request,row,workspace,job,view,notice="",extra_html=""):
         path=f"/app/workspaces/{workspace}/media/neural/{job}/captions"
         content=link(path,"Load current caption head")+link(path+"?metadata=true","Load revision metadata only")+link(f"/app/workspaces/{workspace}/media/neural","Media jobs")
-        content+="<p>Generated timestamps remain unchanged. Text edits are recorded as user-edited and do not verify subtitle alignment. Regeneration requires a separately approved media job.</p>"
+        content+="<p>Text edits preserve their selected generated timing track. Independently generated tracks require exact receipt review before adoption. Neither operation verifies subtitle alignment.</p>"
+        content+=link(path+"/regeneration","Review independently regenerated caption tracks")+extra_html
         if notice:
             content+='<p role="status">'+e(notice)+'</p>'
         content+="<p>History version "+str(view["version"])+" · Current revision "+str(view["head_revision"])+" · Expires "+e(view["expires_at"])+"</p>"
         content+="<details><summary>Source and original receipt</summary><p>"+e(view["source_token"])+"</p><p>Source SHA-256 "+e(view["source_sha256"])+"</p><p>Generated SHA-256 "+e(view["generated_sha256"])+"</p><p>Head SHA-256 "+e(view["head_sha256"])+"</p></details><ul>"
         for revision in view["history"]:
-            content+="<li>"+link(path+"?revision="+str(revision["revision"]),"Revision "+str(revision["revision"]))+" · "+("Generated original" if revision["origin"]=="generated" else "User-edited text")+" · "+e(revision["created_at"])+" · "+e(revision["language"] or "Language unspecified")+" ("+e(revision["language_origin"].replace("_"," "))+")</li>"
+            name="User-edited text" if revision["origin"]=="user_edited" else "Generated original" if revision["revision"]==0 else "Adopted generated track"
+            title="Revision "+str(revision["revision"])
+            content+="<li>"+(link(path+"?revision="+str(revision["revision"]),title) if revision["available"] else e(title))+" · "+name+" · Timing revision "+str(revision["timing_revision"])+" · "+e(revision["created_at"])+" · "+e(revision["language"] or "Language unspecified")+" ("+e(revision["language_origin"].replace("_"," "))+")"
+            if not revision["available"]:
+                content+="<p>Track bytes erased or no longer retained · "+e(revision["erased_at"])+". Only provenance metadata remains.</p>"
+            if revision["generation"]:
+                content+="<details><summary>Independent generation receipt and private source</summary><pre>"+e(json.dumps(revision["generation"],indent=2))+"</pre></details>"
+            content+="</li>"
         content+="</ul>"
         selected=view["selected"]
         if selected:
-            content+="<h2>Revision "+str(selected["revision"])+" · "+("Generated original" if selected["origin"]=="generated" else "User-edited text")+"</h2><table><thead><tr><th>Cue</th><th>Start ms</th><th>End ms</th><th>Retained text</th></tr></thead><tbody>"
+            name="User-edited text" if selected["origin"]=="user_edited" else "Generated original" if selected["revision"]==0 else "Adopted generated track"
+            content+="<h2>Revision "+str(selected["revision"])+" · "+name+" · Timing revision "+str(selected["timing_revision"])+"</h2><table><thead><tr><th>Cue</th><th>Start ms</th><th>End ms</th><th>Retained text</th></tr></thead><tbody>"
             for cue in selected["cues"]:
                 content+="<tr><td>"+str(cue["ordinal"])+"</td><td>"+str(cue["start_ms"])+"</td><td>"+str(cue["end_ms"])+"</td><td>"+e(cue["text"])+"</td></tr>"
             content+="</tbody></table>"
-            if selected["revision"]==view["head_revision"] and selected["sha256"]==view["head_sha256"] and view["version"]<63:
+            if selected["available"] and selected["revision"]==view["head_revision"] and selected["sha256"]==view["head_sha256"] and view["version"]<63:
                 language=selected["language"] if selected["origin"]=="user_edited" else ""
-                editor=(hidden("expected_version",str(view["version"]))+hidden("expected_sha256",view["head_sha256"])+
+                editor=(hidden("actor_id",view["actor_id"])+hidden("expected_version",str(view["version"]))+hidden("expected_sha256",view["head_sha256"])+
+                    hidden("expected_timing_revision",str(selected["timing_revision"]))+
                     '<p>Edit one caption per line in the same order. Keep the exact number of lines. Times are fixed. Each cue permits 384 UTF-8 bytes of printable text without caption markup.</p>'+
                     '<label>Caption text in cue order<textarea name="caption_text" rows="12" maxlength="49152" required>'+e("\n".join(cue["text"] for cue in selected["cues"]))+'</textarea></label>'+
                     '<label>Language supplied by you (optional, for example en or ta-IN)<input name="language" maxlength="35" pattern="[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,3}" value="'+e(language or "")+'"></label>'+
@@ -404,11 +414,11 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 content+="<p>This revision is read-only. Load the current head to prepare an edit when the retained history permits it.</p>"
             for format in ("srt","vtt"):
                 content+=action(request,path+"/export",hidden("revision",str(selected["revision"]))+
-                    hidden("sha256",selected["sha256"])+hidden("format",format),"Export private "+format.upper())
+                    hidden("actor_id",view["actor_id"])+hidden("sha256",selected["sha256"])+hidden("format",format),"Export private "+format.upper())
         if view["head_revision"]>0:
-            content+="<h2>Erase edited caption history</h2><p>This removes all user-edited revisions. The generated original and its parent media job have separate deletion controls.</p>"
-            content+=action(request,path+"/erase",hidden("expected_version",str(view["version"]))+
-                hidden("expected_sha256",view["head_sha256"])+confirm("Permanently erase this edited caption history"),"Erase edited revisions")
+            content+="<h2>Erase all added caption tracks and edits</h2><p>This removes adopted generated tracks and text edits, including unavailable tracks. The original and independently executed media jobs have separate deletion controls. Bounded adoption receipt metadata remains.</p>"
+            content+=action(request,path+"/erase",hidden("actor_id",view["actor_id"])+hidden("expected_version",str(view["version"]))+
+                hidden("expected_sha256",view["head_sha256"])+confirm("Permanently erase all displayed added tracks and text edits"),"Erase added caption history")
         return ui(request,"Caption revisions",content,row=row)
 
     @app.get("/app/workspaces/{workspace_id}/media/neural/{job_id}/captions")
@@ -434,6 +444,8 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         op=choice(operation,("append","erase","export"))
         values=await read_form(request,max_bytes=256*1024)
         workspace,job=str(workspace_id),str(job_id)
+        if values.pop("actor_id",None)!=str(session.user_id):
+            raise HTTPException(409,"The signed-in actor changed. Reload the caption history.")
         if op=="export":
             exact(values,"revision","sha256","format")
             if not re.fullmatch(r"[0-9]{1,2}",values["revision"]) or not re.fullmatch(r"[a-f0-9]{64}",values["sha256"]):
@@ -459,7 +471,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 "Content-Disposition":'attachment; filename="'+job+"-captions-r"+str(revision)+"."+format+'"'})
         if values.pop("confirm",None)!="yes":
             invalid()
-        exact(values,"expected_version","expected_sha256",*(["caption_text","language","format"] if op=="append" else []))
+        exact(values,"expected_version","expected_sha256",*(["caption_text","language","format","expected_timing_revision"] if op=="append" else []))
         if (not re.fullmatch(r"[0-9]{1,2}",values["expected_version"])
                 or not re.fullmatch(r"[a-f0-9]{64}",values["expected_sha256"])):
             invalid()
@@ -469,9 +481,14 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         params={"expected_version":version,"expected_sha256":values["expected_sha256"],"consent":True}
         original=None
         if op=="append":
+            if not re.fullmatch(r"[0-9]{1,2}",values["expected_timing_revision"]) or int(values["expected_timing_revision"])>63:
+                invalid()
+            params["expected_timing_revision"]=int(values["expected_timing_revision"])
             original=await caption_call(session,workspace,job,"read")
             selected=original["selected"]
-            if original["version"]!=version or original["head_sha256"]!=values["expected_sha256"] or not selected or selected["revision"]!=original["head_revision"]:
+            if (original["version"]!=version or original["head_sha256"]!=values["expected_sha256"] or not selected
+                    or not selected["available"] or selected["revision"]!=original["head_revision"]
+                    or selected["timing_revision"]!=params["expected_timing_revision"]):
                 raise HTTPException(409,"Caption history changed. Reload the current head before saving.")
             lines=values["caption_text"].replace("\r\n","\n").split("\n")
             if len(lines)!=len(selected["cues"]):
@@ -485,6 +502,8 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         if original:
             selected=view["selected"]
             if (not selected or selected["origin"]!="user_edited" or selected["revision"]!=view["head_revision"]
+                    or selected["timing_revision"]!=original["selected"]["timing_revision"]
+                    or selected["generation"]!=original["selected"]["generation"]
                     or view["generated_sha256"]!=original["generated_sha256"] or view["source_sha256"]!=original["source_sha256"]
                     or len(selected["cues"])!=len(original["selected"]["cues"])
                     or any((new["ordinal"],new["start_ms"],new["end_ms"],new["text"])!=
@@ -493,7 +512,11 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 bad_core()
         return caption_page(request,row,workspace,job,view,
             "Immutable user-edited revision saved. Authoritative history refreshed." if op=="append" else
-            "Edited caption history erased. The generated original retains its existing source-access and retention controls.")
+            "All added generated tracks and text edits erased. The original retains its existing source-access and retention controls.")
+
+    from web_caption_regeneration import install_caption_regeneration
+    install_caption_regeneration(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
+        read_form=read_form,caption_page=caption_page)
 
     async def render_call(session, workspace, operation, **body):
         if not available() or not workflows_enabled():

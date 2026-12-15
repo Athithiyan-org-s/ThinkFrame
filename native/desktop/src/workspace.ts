@@ -2,6 +2,7 @@ import {Channel,invoke} from "@tauri-apps/api/core";
 import {workspaceEntitlements} from "./workspace-entitlements";
 import {longformMedia} from "./longform-media";
 import {videoIntervalMedia} from "./video-interval-media";
+import {captionMedia} from "./caption-media";
 import {workspaceMarketplace} from "./workspace-marketplace";
 import {workspaceConnectors} from "./workspace-connectors";
 
@@ -729,126 +730,7 @@ function media(){
   }
 
   async function openCaptions(region:HTMLElement,job:Row){
-    async function request(action:string,settings:Row={},expected?:Row):Promise<Row>{
-      if(!current()||!region.isConnected)throw Error();
-      const view=await mediaRequest({operation:"caption_revisions",job_id:job.id,action,
-        consent:action==="append"||action==="erase",...settings});
-      const history=view.history,selected=view.selected,artifact=view.export;
-      if(!region.isConnected||view.job_id!==job.id||view.generated_sha256!==job.receipt.sha256||
-          view.source_token!==job.receipt.source_token||view.source_sha256!==job.receipt.source_sha256||
-          !Number.isInteger(view.version)||view.version<0||view.version>64||!Number.isInteger(view.head_revision)||
-          view.head_revision<0||view.head_revision>view.version||!Array.isArray(history)||history.length<1||history.length>65||
-          new Set(history.map((item:Row)=>item.revision)).size!==history.length||
-          !history.some((item:Row)=>item.revision===0&&item.sha256===view.generated_sha256&&item.origin==="generated")||
-          !history.some((item:Row)=>item.revision===view.head_revision&&item.sha256===view.head_sha256)||
-          !history.every((item:Row)=>Number.isInteger(item.revision)&&item.revision>=0&&item.revision<=view.version&&
-            (item.revision===0)===(item.origin==="generated")&&["generated","user_edited"].includes(item.origin)&&
-            ["model_reported","user_supplied","unspecified"].includes(item.language_origin)&&
-            ["application/x-subrip","text/vtt"].includes(item.mime)))throw Error();
-      if(selected){
-        const cues=selected.cues;
-        if(!artifact||!history.some((item:Row)=>item.revision===selected.revision&&item.sha256===selected.sha256&&
-            item.origin===selected.origin&&item.mime===selected.mime&&item.language===selected.language)||
-            !Array.isArray(cues)||cues.length<1||cues.length>128||!cues.every((cue:Row,index:number)=>
-              cue.ordinal===index+1&&Number.isSafeInteger(cue.start_ms)&&Number.isSafeInteger(cue.end_ms)&&
-              cue.start_ms>=0&&cue.end_ms>cue.start_ms&&cue.end_ms<=120000&&(index===0||cue.start_ms>=cues[index-1].end_ms)&&
-              typeof cue.text==="string"&&new TextEncoder().encode(cue.text).length<=384)||
-            (expected&&(selected.revision!==expected.revision||selected.sha256!==expected.sha256)))throw Error();
-        if(!["srt","vtt"].includes(artifact.format)||artifact.mime!==(artifact.format==="srt"?"application/x-subrip":"text/vtt")||
-            typeof artifact.data!=="string"||artifact.data.length>21848||
-            artifact.filename!=="thinkframe-captions-"+job.id+"-r"+selected.revision+"."+artifact.format)throw Error();
-        const bytes=Uint8Array.from(atob(artifact.data),value=>value.charCodeAt(0));
-        const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),value=>value.toString(16).padStart(2,"0")).join("");
-        if(bytes.length<44||bytes.length>16384||bytes.length!==artifact.bytes||digest!==artifact.sha256)throw Error();
-      }else if(artifact||!["erase","history"].includes(action))throw Error();
-      if(action==="history"&&(selected||artifact))throw Error();
-      if(action==="read"&&selected?.revision!==(settings.revision??view.head_revision))throw Error();
-      if(settings.format&&artifact?.format!==settings.format)throw Error();
-      if(!current()||!region.isConnected)throw Error();
-      return view;
-    }
-    function render(view:Row,notice=""){
-      region.replaceChildren();text(region,"Caption text revisions and private export","h4");
-      text(region,"Generated timestamps remain unchanged. Edited text is labelled user-edited and does not verify subtitle alignment. Regeneration requires a separately approved media job.");
-      if(notice)text(region,notice);
-      button(region,"Load current caption head",async()=>render(await request("read")));
-      button(region,"Load revision metadata only",async()=>render(await request("history")));
-      text(region,"History version "+view.version+" · current revision "+view.head_revision+" · expires "+view.expires_at);
-      details(region,"Source and original receipt",{source_token:view.source_token,source_sha256:view.source_sha256,
-        generated_sha256:view.generated_sha256,head_sha256:view.head_sha256});
-      for(const item of view.history){
-        text(region,"Revision "+item.revision+" · "+(item.origin==="generated"?"Generated original":"User-edited text")+
-          " · "+item.created_at+" · "+(item.language??"Language unspecified")+" · "+item.language_origin.replaceAll("_"," "));
-        button(region,"Read revision "+item.revision,async()=>render(await request("read",{revision:item.revision},item)));
-      }
-      const selected=view.selected;
-      if(selected){
-        const editable=selected.revision===view.head_revision&&selected.sha256===view.head_sha256&&view.version<63;
-        text(region,"Selected revision "+selected.revision+" · "+(selected.origin==="generated"?"Generated original":"User-edited text"));
-        if(!editable)text(region,"This revision is read-only. Load the current head to prepare an edit when the retained history permits it.");
-        const fields=selected.cues.map((cue:Row)=>{
-          const input=document.createElement("input");input.value=cue.text;input.maxLength=384;input.disabled=!editable;
-          text(region,"Cue "+cue.ordinal+" · "+cue.start_ms+"–"+cue.end_ms+" ms (fixed)","label").append(input);return input;
-        });
-        text(region,"Each cue permits one printable line, up to 384 UTF-8 bytes, without caption markup.");
-        const language=document.createElement("input");language.maxLength=35;language.disabled=!editable;
-        language.value=selected.origin==="user_edited"?selected.language??"":"";
-        text(region,"Language supplied by you (optional, e.g. en or ta-IN)","label").append(language);
-        const format=document.createElement("select");format.add(new Option("SRT","srt"));format.add(new Option("WebVTT","vtt"));
-        format.value=selected.mime==="text/vtt"?"vtt":"srt";format.disabled=!editable;
-        text(region,"Revision format","label").append(format);
-        if(editable){
-          const consent=document.createElement("input");consent.type="checkbox";
-          text(region,"Save this exact text and language as a new immutable revision with the displayed timestamps","label").prepend(consent);
-          for(const input of [...fields,language,format])input.addEventListener("input",()=>{consent.checked=false;});
-          button(region,"Save user-edited revision",async()=>{
-            const edits=fields.map((input:HTMLInputElement,index:number)=>({ordinal:index+1,text:input.value}));
-            const suppliedLanguage=language.value.trim()||null;
-            if(!consent.checked||edits.some((edit:{text:string})=>!edit.text.trim()||new TextEncoder().encode(edit.text).length>384||
-                /[\u0000-\u001f\u007f<>&]/u.test(edit.text)||edit.text.includes("-->"))||
-                (suppliedLanguage&&!/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}$/.test(suppliedLanguage))){
-              text(region,"Review the text, optional language and explicit save consent before saving.");return;
-            }
-            consent.checked=false;
-            const result=await request("append",{expected_version:view.version,expected_sha256:view.head_sha256,
-              edits,language:suppliedLanguage,format:format.value});
-            const saved=result.selected;
-            if(result.version!==view.version+1||result.head_revision!==result.version||!saved||saved.revision!==result.head_revision||
-                saved.sha256!==result.head_sha256||saved.origin!=="user_edited"||saved.language!==suppliedLanguage||
-                saved.cues.length!==selected.cues.length||!saved.cues.every((cue:Row,index:number)=>
-                  cue.ordinal===selected.cues[index].ordinal&&cue.start_ms===selected.cues[index].start_ms&&
-                  cue.end_ms===selected.cues[index].end_ms&&cue.text===edits[index]?.text))throw Error();
-            render(result,"Immutable user-edited revision saved. History refreshed from the server.");
-          });
-        }
-        for(const format of ["srt","vtt"]){
-          button(region,"Export private "+format.toUpperCase(),async()=>{
-            const result=await request("read",{revision:selected.revision,format},selected);
-            const artifact=result.export;
-            const bytes=Uint8Array.from(atob(artifact.data),value=>value.charCodeAt(0));
-            render(result,"Authenticated export digest verified.");
-            download(region,artifact.filename,new Blob([bytes],{type:artifact.mime}));
-          });
-        }
-      }
-      if(view.head_revision>0){
-        text(region,"Erase edited caption history","h5");
-        text(region,"This removes all user-edited revisions. The generated original and parent media job have separate deletion controls.");
-        const consent=document.createElement("input");consent.type="checkbox";
-        text(region,"Permanently erase this edited caption history","label").prepend(consent);
-        button(region,"Erase edited revisions",async()=>{
-          if(!consent.checked){text(region,"Explicit edited-history erasure consent is required.");return;}
-          consent.checked=false;
-          const result=await request("erase",{expected_version:view.version,expected_sha256:view.head_sha256});
-          if(result.version!==view.version+1||result.head_revision!==0||result.head_sha256!==result.generated_sha256||
-              result.history.length!==1||(result.selected&&result.selected.revision!==0))throw Error();
-          render(result,"Edited history erased. The generated original retains its source-access and retention controls.");
-        });
-      }
-      if(view.version>=63)text(region,"The edit limit has been reached. Any remaining edited history can still be erased.");
-      button(region,"Close caption editor",async()=>{region.remove();});
-    }
-    render(await request("history"));
+    await captionMedia(region,reviewedWorkspace,reviewedActor,job,mediaRequest,current);
   }
   const terms=field("Find retained prompts, files and visual answers");
   button(page,"Search private results",()=>refresh(terms.value.trim()));

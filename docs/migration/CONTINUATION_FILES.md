@@ -2410,3 +2410,15 @@ The existing retained application contracts consume these policy-aware rows. No 
 - `docs/operations/GRAPH_OBSERVABILITY.md`
 
 This forward source extends the existing service-only observation and dashboard. Complete retained candidate counts, bounded sampled detail, conservative unavailable coverage and unresolved-work warnings remain independent from execution and settlement authority. Preceding019 is confirmed at remote `c6f513db2f43dd035eedb1db97bd5d8a96b7fc76` with equivalent local `fd9a14f98828657011fb191f8b16382a98e2a9a5`. No validation, CI or migration history was modified.
+
+
+## Source-linked caption regeneration · 2026-12-15
+
+- `supabase/migrations/20261215002100_caption_regeneration.sql`
+- `apps/core-api/caption_regeneration.py`, `caption_revisions.py`, `workflow_api.py`, `offline_api.py`
+- `apps/core-api/web_caption_regeneration.py`, `web_media.py`, core/compatibility Dockerfiles and source context allowlist
+- Next `lib/caption-contracts.ts`, `lib/caption-regeneration.ts`, caption/regeneration panels, workflow command/schema and authenticated proxy
+- Existing native caption panels plus regeneration controls in Tauri, SwiftUI and Compose
+- [CAPTION_REGENERATION.md](CAPTION_REGENERATION.md)
+
+No inference queue or blanket regeneration consent is added. Adoption uses a separately completed job receipt, exact current-head review and immutable command identity.020 remote delivery is confirmed at `93c2af5c3867bcb95fbd8b5fafab2ad6d390c102` with equivalent local checkpoint `a87a96ff1e5fef6ea44adc03ac84147970475384`.
