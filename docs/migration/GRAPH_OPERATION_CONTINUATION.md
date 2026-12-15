@@ -252,3 +252,22 @@ separate implementation units. Runtime acceptance and external activation,
 native builds/distribution and production deployment remain pending. Broad
 phase/AAI/technology completion is not asserted; prohibited validation and CI
 operations were not performed.
+
+
+## Cataloged backup and recovery continuation · 2026-12-15
+
+The existing backup/archival entrypoints now publish exact immutable catalogs,
+cover the current private Storage buckets, verify complete remote ciphertext
+readback and support reviewed local-retention plans with interrupted-intent
+recovery. Disposable restore remains isolated and separately authorized.
+The source runbook connects draining, original reservations, erasure constraints,
+migration reconciliation and schema-compatible immutable-image rollback.
+Implementation paths and concrete bounds:
+[BACKUP_RECOVERY_SOURCE.md](BACKUP_RECOVERY_SOURCE.md).
+
+This Phase21 unit adds no migration and performs no backup, restore, deletion,
+transfer or service operation. Runtime acceptance, external archive/key/export
+dependencies, activation and production deployment remain pending. Semantic
+process cancellation and streamed PCM continuation are still independent source
+work. Broad completion is not asserted; prohibited validation and manual CI were
+not performed.

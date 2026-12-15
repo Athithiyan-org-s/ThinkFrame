@@ -1192,3 +1192,28 @@ remote `d84342094619f84e3e490f7ced05af700bb18668`, tree
 `7a7b6813fecc555084d0b17ae8eb46b7e818eeb8`, identical to preserved local checkpoint
 `9ee59ad5e9fe63bf2f5524f89742c418f6560091`. The current native and operational
 working source was preserved outside that delivery. No CI was inspected.
+
+
+## Cataloged backup and recovery continuation · 2026-12-15
+
+The existing backup/archival entrypoints now publish exact immutable catalogs,
+cover the current private Storage buckets, verify complete remote ciphertext
+readback and support reviewed local-retention plans with interrupted-intent
+recovery. Disposable restore remains isolated and separately authorized.
+The source runbook connects draining, original reservations, erasure constraints,
+migration reconciliation and schema-compatible immutable-image rollback.
+Implementation paths and concrete bounds:
+[BACKUP_RECOVERY_SOURCE.md](BACKUP_RECOVERY_SOURCE.md).
+
+This Phase21 unit adds no migration and performs no backup, restore, deletion,
+transfer or service operation. Runtime acceptance, external archive/key/export
+dependencies, activation and production deployment remain pending. Semantic
+process cancellation and streamed PCM continuation are still independent source
+work. Broad completion is not asserted; prohibited validation and manual CI were
+not performed.
+
+The preceding native audit unit is confirmed by fresh Git fetch at remote
+`3611148c3a60db14d8fb375abc29ebb2ce9024e2`, tree
+`5684c659287da7648a1738f51beb17485ae55a5b`, identical to preserved local checkpoint
+`464a54c24cbb440e49ed20b20dd852099a7e604a`. Concurrent semantic and media source
+remains outside that delivered tree. No CI was inspected.
