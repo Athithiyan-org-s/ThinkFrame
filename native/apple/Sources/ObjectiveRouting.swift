@@ -27,7 +27,7 @@ private struct RouteReport: Decodable {
         let budget:Budget?
     }
     struct MediaRoute: Codable, Hashable, Identifiable {
-        var id: String { digest }
+        var id: String { digest + ":" + revision + ":" + device }
         let workspace,model,revision,digest,family,device: String
         let memory_mib: Int
         let speech_model,speech_revision,speech_digest,speech_device: String?
