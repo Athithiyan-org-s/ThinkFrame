@@ -24,7 +24,8 @@ RPC_NAMES = {"search_private_outputs","route_siblings","submit_reviewed_turn","s
              "create_offline_thread","list_offline_threads","submit_offline_run","list_offline_runs",
              "read_offline_run","cancel_durable_job","cancel_offline_lane",
              "workflow_activity","submit_tool_workflow","read_tool_workflow","list_tool_workflows","queue_knowledge_reindex","list_knowledge_documents","list_knowledge_ingests","list_knowledge_memories","queue_knowledge_ingest",
-             "search_knowledge_documents","match_knowledge_chunks","remember_preference","forget_knowledge_document","forget_preference"}
+             "search_knowledge_documents","match_knowledge_chunks","remember_preference","forget_knowledge_document","forget_preference",
+             "review_route_graph","submit_reviewed_graph_operation","read_graph_operation_admission"}
 
 
 async def rpc(upstream,headers,name,params,shape):
