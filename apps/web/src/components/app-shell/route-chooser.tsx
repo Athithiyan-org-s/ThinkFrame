@@ -34,6 +34,17 @@ type Item = {
   context_remaining?: number | null;
   registered_output_ceiling?: number;
 };
+type MediaRoute = {
+  workspace: string;
+  model: string;
+  revision: string;
+  digest: string;
+  family: string;
+  device: string;
+  memory_mib: number;
+  [key: string]: unknown;
+};
+type MediaSource = { title: string; mime: string; size: number; token: string; object: string };
 type GraphNode = {
   id: string;
   action: string;
@@ -42,9 +53,16 @@ type GraphNode = {
   max_output: number;
   ready: boolean;
   state: string;
+  execution_state?: string;
+  blocked_reason?: string | null;
+  pending_dependencies?: string[];
+  uncertain_dependencies?: string[];
   job_id?: string;
   tool?: string;
   input?: string;
+  family?: string;
+  prompt?: string;
+  seed?: number;
   when?: { node: string; field: string; op: string; value?: string };
   dependency_sources?: { node: string; id: string; digest: string; kind: string; excerpt: string }[];
   skipped_dependencies?: string[];
@@ -58,6 +76,13 @@ type Report = {
   graph_node?: string;
   node?: GraphNode;
   signal?: string;
+  operation_kind?: string;
+  media_routes?: MediaRoute[];
+  media_sources?: MediaSource[];
+  caption_sources?: MediaSource[];
+  requires_source?: boolean;
+  selection?: { route: MediaRoute; source?: MediaSource | null; caption?: MediaSource | null; prompt: string; seed: number };
+  objective_state?: string;
   nodes?: GraphNode[];
   routes?: Item[];
   strategy?: string;
@@ -93,6 +118,9 @@ type Input = {
   seconds: number;
   delay?: number;
   aggregate_total_limit?: number;
+  media_route?: MediaRoute;
+  media_source_token?: string;
+  media_caption_source_token?: string;
 };
 
 export default function RouteChooser({ workspace }: { workspace: string }) {
@@ -100,6 +128,9 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
   const [report, setReport] = useState<Report>();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [mediaRoute, setMediaRoute] = useState('');
+  const [mediaSource, setMediaSource] = useState('');
+  const [mediaCaptionSource, setMediaCaptionSource] = useState('');
   async function send(payload: Input, operation: string, decision?: string) {
     setBusy(true);
     setStatus('Contacting workspace…');
@@ -350,8 +381,8 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
         <section>
           <h3>Reviewed objective graph</h3>
           <p>
-            State: {report.state}. Planning never authorizes a provider
-            transfer. Every node requires a current route preview and approval.
+            State: {report.state} · Objective: {report.objective_state ?? 'not reported'}.
+            Planning never authorizes a provider transfer. Every node requires a current route preview and approval.
           </p>
           {report.nodes.map((node) => (
             <article key={node.id}>
@@ -368,26 +399,35 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.input && <pre>{node.input}</pre>}
               {node.skipped_dependencies?.length ? <p>Skipped prerequisites: {node.skipped_dependencies.join(', ')}</p> : null}
               {node.unavailable_dependencies?.length ? <p>Unavailable prerequisites: {node.unavailable_dependencies.join(', ')}</p> : null}
+              {node.execution_state && <p>Execution: {node.execution_state}</p>}
+              {node.blocked_reason && <p>Blocked: {node.blocked_reason}</p>}
+              {node.pending_dependencies?.length ? <p>Pending dependencies: {node.pending_dependencies.join(', ')}</p> : null}
+              {node.uncertain_dependencies?.length ? <p>Uncertain dependencies: {node.uncertain_dependencies.join(', ')}</p> : null}
               {node.job_id && <p>{node.job_id}</p>}
               {node.ready && report.id && report.graph_digest && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() =>
-                    void send(
-                      {
-                        workspace_id: workspace,
-                        id: crypto.randomUUID(),
-                        objective: '',
-                        preference: 'local',
-                        max_output: 256,
-                        seconds: 300,
-                        graph_root: report.id,
-                        graph_node: node.id,
-                        graph_digest: report.graph_digest,
-                      },
-                      'preview',
-                    )
+                    {
+                      setMediaRoute('');
+                      setMediaSource('');
+                      setMediaCaptionSource('');
+                      void send(
+                        {
+                          workspace_id: workspace,
+                          id: crypto.randomUUID(),
+                          objective: '',
+                          preference: 'local',
+                          max_output: 256,
+                          seconds: 300,
+                          graph_root: report.id,
+                          graph_node: node.id,
+                          graph_digest: report.graph_digest,
+                        },
+                        'preview',
+                      );
+                    }
                   }
                 >
                   Preview exact node route
@@ -442,6 +482,102 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
             >
               Refresh graph
             </button>
+          )}
+        </section>
+      )}
+      {report?.strategy === 'graph' && report.operation_kind === 'media' && report.node &&
+        report.graph_root && report.graph_node && report.graph_digest && (
+        <section>
+          <h3>Review registered media operation</h3>
+          <p>{report.signal}</p>
+          <p>{report.node.objective}</p>
+          <p>Family: {report.node.family} · Operation: {report.node.prompt} · Seed: {report.node.seed}</p>
+          <p>Dependencies: {report.node.after.join(', ') || 'Planner release'}</p>
+          {report.media_routes?.length ? (
+            <>
+              <label>
+                Registered deployment
+                <select value={mediaRoute} onChange={(event) => setMediaRoute(event.target.value)}>
+                  <option value="">Choose a registered deployment</option>
+                  {report.media_routes.map((route, index) => (
+                    <option key={route.digest + ':' + route.revision + ':' + index} value={JSON.stringify(route)}>
+                      {route.model} · {route.revision} · {route.device} · {route.memory_mib} MiB
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {report.requires_source && (
+                <label>
+                  Private source version
+                  <select value={mediaSource} onChange={(event) => setMediaSource(event.target.value)}>
+                    <option value="">Choose a private source</option>
+                    {(report.media_sources ?? []).map((source) => (
+                      <option key={source.token} value={source.token}>
+                        {source.title} · {source.mime} · {source.size} bytes
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {report.caption_sources?.length ? (
+                <label>
+                  Optional private caption sidecar
+                  <select value={mediaCaptionSource} onChange={(event) => setMediaCaptionSource(event.target.value)}>
+                    <option value="">No caption sidecar</option>
+                    {report.caption_sources.map((source) => (
+                      <option key={source.token} value={source.token}>
+                        {source.title} · {source.mime} · {source.size} bytes
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <button
+                type="button"
+                disabled={busy || !mediaRoute || (!!report.requires_source && !mediaSource)}
+                onClick={() => {
+                  try {
+                    const route = JSON.parse(mediaRoute) as MediaRoute;
+                    void send({
+                      workspace_id: workspace,
+                      id: report.id!,
+                      objective: '',
+                      preference: 'local',
+                      max_output: 1,
+                      seconds: 300,
+                      graph_root: report.graph_root,
+                      graph_node: report.graph_node,
+                      graph_digest: report.graph_digest,
+                      media_route: route,
+                      media_source_token: mediaSource || undefined,
+                      media_caption_source_token: mediaCaptionSource || undefined,
+                    }, 'preview');
+                  } catch {
+                    setStatus('Select a valid registered media deployment.');
+                  }
+                }}
+              >
+                Preview exact media selection
+              </button>
+            </>
+          ) : <p>No currently available registered media deployment or private source capability.</p>}
+          {report.state === 'eligible' && report.decision && input?.media_route && (
+            <>
+              <p>Exact reviewed selection: {report.selection?.route.model} · {report.selection?.route.revision}</p>
+              <p>Source: {report.selection?.source?.title ?? 'No source (generation)'}</p>
+              <p>Caption sidecar: {report.selection?.caption?.title ?? 'None'}</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm('Approve this exact registered media model, source versions, parameters and graph dependencies?')) {
+                    void send(input, 'submit', report.decision);
+                  }
+                }}
+              >
+                Approve and queue this exact media operation
+              </button>
+            </>
           )}
         </section>
       )}
