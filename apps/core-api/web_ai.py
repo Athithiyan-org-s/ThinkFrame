@@ -1754,8 +1754,13 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                       'media_source_token':values['media_source_token'] or None,
                       'media_caption_source_token':values['media_caption_source_token'] or None}
             else:
-                exact(values,'graph_root','graph_node','graph_digest')
-                body={'id':str(uuid4()),'operation':'preview','graph_root':uid(values['graph_root']),
+                if 'id' in values:
+                    exact(values,'id','graph_root','graph_node','graph_digest')
+                    identifier=uid(values['id'])
+                else:
+                    exact(values,'graph_root','graph_node','graph_digest')
+                    identifier=str(uuid4())
+                body={'id':identifier,'operation':'preview','graph_root':uid(values['graph_root']),
                       'graph_node':values['graph_node'],'graph_digest':values['graph_digest']}
         elif 'history' in values:
             exact(values,'history')
