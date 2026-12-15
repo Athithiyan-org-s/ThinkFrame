@@ -244,8 +244,40 @@ def execution_contract(route, measured, seconds, delay, completion_seconds):
         "required_operation_capability": CAPABILITY, "manifest": measured, "chunk_execution_contract": child}
 
 
+async def with_source_authority(operation, authorize):
+    """Race bounded work with current authority, without granting any new work."""
+    if authorize is None:
+        return await operation()
+    await authorize()
+
+    async def observe():
+        while True:
+            await asyncio.sleep(5)
+            await authorize()
+
+    work = asyncio.create_task(operation())
+    guard = asyncio.create_task(observe())
+    try:
+        await asyncio.wait((work, guard), return_when=asyncio.FIRST_COMPLETED)
+        # An observed loss of authority wins over a simultaneous result.
+        if guard.done():
+            await guard
+            raise RuntimeError("Source authorization monitor ended unexpectedly")
+        result = await work
+    finally:
+        for task in (work, guard):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(work, guard, return_exceptions=True)
+    # Even a successful transfer or collected child is not a publication grant.
+    if not guard.cancelled():
+        guard.result()
+    await authorize()
+    return result
+
+
 @asynccontextmanager
-async def source_spool(client, headers, source, *, seconds=30):
+async def source_spool(client, headers, source, *, seconds=30, authorize=None):
     """One anonymous bounded spool per process; no public URLs or full bytearray."""
     expected = source["size"]
     if (source["mime"] not in ("audio/wav", "audio/aiff") or type(expected) is not int
@@ -266,23 +298,27 @@ async def source_spool(client, headers, source, *, seconds=30):
                 raise SpoolUnavailable("Private PCM spool is unavailable")
             measured = 0
             digest = sha256()
-            async with asyncio.timeout(seconds), client.stream("GET",
+            async def download():
+                nonlocal measured
+                async with client.stream("GET",
                     "/storage/v1/object/authenticated/thinkframe-media/" + source["path"],
                     headers={**headers, "Accept-Encoding": "identity", "Cache-Control": "no-cache"},
                     follow_redirects=False) as response:
-                declared = response.headers.get("content-length")
-                if response.status_code in (401, 403):
-                    raise SpoolUnavailable("Private PCM source authorization is no longer available", response.status_code)
-                if (response.status_code != 200 or response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != source["mime"]
-                        or response.headers.get("content-encoding", "identity").lower() != "identity"
-                        or declared is not None and (len(declared) > 10 or not declared.isdecimal() or int(declared) != expected)):
-                    raise SpoolUnavailable("Private PCM source is unavailable or changed", 409)
-                async for block in response.aiter_raw(chunk_size=65536):
-                    measured += len(block)
-                    if measured > expected:
-                        raise SpoolUnavailable("Private PCM source length changed", 409)
-                    stream.write(block)
-                    digest.update(block)
+                    declared = response.headers.get("content-length")
+                    if response.status_code in (401, 403):
+                        raise SpoolUnavailable("Private PCM source authorization is no longer available", response.status_code)
+                    if (response.status_code != 200 or response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != source["mime"]
+                            or response.headers.get("content-encoding", "identity").lower() != "identity"
+                            or declared is not None and (len(declared) > 10 or not declared.isdecimal() or int(declared) != expected)):
+                        raise SpoolUnavailable("Private PCM source is unavailable or changed", 409)
+                    async for block in response.aiter_raw(chunk_size=65536):
+                        measured += len(block)
+                        if measured > expected:
+                            raise SpoolUnavailable("Private PCM source length changed", 409)
+                        stream.write(block)
+                        digest.update(block)
+            async with asyncio.timeout(seconds):
+                await with_source_authority(download, authorize)
             if measured != expected:
                 raise SpoolUnavailable("Private PCM source length changed", 409)
             stream.flush()

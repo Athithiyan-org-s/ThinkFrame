@@ -144,8 +144,11 @@ async def reviewed_media_selection(body, actor, node, upstream, headers):
         from streaming_pcm import execution_contract, manifest as streaming_manifest, source_spool, SpoolUnavailable
         if before[0] is None or before[1] is not None:
             raise HTTPException(409, "Streaming captions require one exact private PCM source")
+        async def require_source():
+            if await resolve() != before:
+                raise HTTPException(409, "Private source version changed during review; review again")
         try:
-            async with source_spool(upstream, headers, before[0]) as (stream, digest):
+            async with source_spool(upstream, headers, before[0], authorize=require_source) as (stream, digest):
                 measured = streaming_manifest(stream, before[0]["size"], before[0]["mime"], digest)
                 execution = execution_contract(route, measured, body.seconds, body.delay, body.media_completion_seconds)
         except (TimeoutError, httpx.HTTPError, OSError):

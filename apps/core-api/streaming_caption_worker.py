@@ -10,11 +10,25 @@ from uuid import UUID
 from caption_revisions import CaptionCue, serialize_caption
 from durable_worker import JobFailure, JobOutcomeUnknown, WorkerUnavailable, WorkerStore
 from streaming_caption_media import StreamingAttempt as ChunkAttempt, source_cues
-from streaming_pcm import manifest as pcm_manifest, pcm_source, source_spool
+from streaming_pcm import manifest as pcm_manifest, pcm_source, source_spool, with_source_authority
 
 
 def _canonical(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+async def require_current(current, expected, *, consumed=False):
+    try:
+        if await current() != expected:
+            raise JobFailure("MEDIA_SCOPE_CHANGED")
+    except WorkerUnavailable:
+        # Authority loss and transport uncertainty cannot be distinguished by
+        # this RPC. In particular, do not retry a possibly consumed invocation.
+        raise JobOutcomeUnknown() from None
+    except JobFailure:
+        if consumed:
+            raise JobOutcomeUnknown() from None
+        raise
 
 
 async def _generate_ranges(job, worker, rpc, generate, current, expected, stream, pcm):
@@ -72,8 +86,7 @@ async def _generate_ranges(job, worker, rpc, generate, current, expected, stream
     for spec, part in zip(manifest["chunks"], progress["parts"], strict=True):
         if part["complete"] or len(part["attempts"]) >= contract["chunk_attempt_limit"]:
             continue
-        if await current() != expected:
-            raise JobFailure("MEDIA_SCOPE_CHANGED")
+        await require_current(current, expected)
         chunk_raw = pcm.chunk_bytes(stream, spec["start_sample"], spec["end_sample"])
         if len(chunk_raw) != spec["input_bytes"] or sha256(chunk_raw).hexdigest() != spec["input_sha256"]:
             raise JobFailure("STREAMING_CHUNK_CHANGED")
@@ -102,12 +115,28 @@ async def _generate_ranges(job, worker, rpc, generate, current, expected, stream
             "execution_contract": contract["chunk_execution_contract"],
         }
         started = monotonic()
+        expires = datetime.fromisoformat(authorization["expires_at"])
+        deadline = min(job.deadline, expires)
         seconds = min(contract["chunk_execution_contract"]["wall_seconds"],
-            (job.deadline-datetime.now(timezone.utc)).total_seconds())
+            (deadline-datetime.now(timezone.utc)).total_seconds())
         if seconds <= 0:
-            raise JobFailure("DEADLINE_EXCEEDED")
+            # Admission is already consumed; a replacement cannot replay it.
+            raise JobOutcomeUnknown()
+
+        async def check_consumed():
+            await require_current(current, expected, consumed=True)
+
+        async def invoke():
+            remaining = min(seconds, (deadline-datetime.now(timezone.utc)).total_seconds())
+            if remaining <= 0:
+                raise JobOutcomeUnknown()
+            return await generate(_canonical(chunk_payload).encode(), seconds=remaining, maximum_bytes=16384)
+
         try:
-            output = await generate(_canonical(chunk_payload).encode(), seconds=seconds, maximum_bytes=16384)
+            # Interrupt the private socket on a lost fence, revoked grant or
+            # source change. Socket closure is not a process-reaping receipt.
+            async with asyncio.timeout(seconds):
+                output = await with_source_authority(invoke, check_consumed)
             # This path receives bytes only after the generator's child exits.
             # A closed socket or timeout is not proof that processing released.
             elapsed_ms = round((monotonic()-started)*1000)
@@ -128,8 +157,7 @@ async def _generate_ranges(job, worker, rpc, generate, current, expected, stream
             # Continue independent ranges. Failed/silent/unusable transcription
             # is not converted into fabricated cues or a successful parent.
             continue
-        if await current() != expected:
-            raise JobFailure("MEDIA_SCOPE_CHANGED")
+        await require_current(current, expected, consumed=True)
         try:
             saved = json.loads(await rpc("publish_neural_streaming_chunk", {
                 **binding, "p_attempt": str(receipt.id), "p_ordinal": spec["ordinal"],
@@ -183,12 +211,21 @@ async def generate_streaming(job, worker, rpc, generate, current, expected, clie
         # The unlinked spool stays scoped to this claimed job. HTTP headers on
         # client are the worker's approved Storage identity; the database has
         # already fenced actor, workspace, private version and current grant.
-        async with source_spool(client, {}, source) as (stream, digest):
-            if digest != authorization["source_sha256"] or await current() != expected:
+        async def check_source():
+            await require_current(current, expected)
+
+        expires = datetime.fromisoformat(authorization["expires_at"])
+        seconds = min(30, (min(job.deadline, expires)-datetime.now(timezone.utc)).total_seconds())
+        if seconds <= 0:
+            raise JobFailure("DEADLINE_EXCEEDED")
+        async with source_spool(client, {}, source, seconds=seconds, authorize=check_source) as (stream, digest):
+            if digest != authorization["source_sha256"]:
                 raise JobFailure("STREAMING_SOURCE_CHANGED")
+            await check_source()
             measured = pcm_manifest(stream, source["size"], source["mime"], digest)
             if measured != contract["manifest"]:
                 raise JobFailure("STREAMING_SOURCE_CHANGED")
+            await check_source()
             pcm = pcm_source(stream, source["size"], source["mime"])
             return await _generate_ranges(job, worker, rpc, generate, current, expected, stream, pcm)
     except ValueError:
