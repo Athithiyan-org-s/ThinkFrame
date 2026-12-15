@@ -884,7 +884,28 @@ No tests, builds, lint, formatting, type checks, browser validation, database va
 
 ### Durable graph node and branch cancellation
 
-Commits `c77d9936772f1cbd0fcd17e44289d58b4dc10a15`, `cf07ae3de3122f67e7a2dd0879946b9da41d9b24`, `e27c02efa81b8b8aea00a039db1041162dc971ee`, `0bbec41649d4794030307dfda99ab7de97f64a3f`, `47504170e0b6e4a2395807860099b885ab85e7a7`, `1327c50c2f803be6aac512d94d57f4d3a7c0738e`, `3ef558a4ea6b3efa504e0e638103d6addafe045e`, `bf46c4979569f39fcdf70a953506d711e247765d`, `85346cd58f45cc763ceeda225a8535e1c41e069c`, `f09ed119f2b44619efe44bbd2ea22fb337ba09fb`, `1ee1c18848bccd9c9a208d405ce6e8d3c56c6eaf`, `749a0891f6b171a73a0ee1e6f3679625bf291abe`, `ffd4914c4b7cb7d13308cd161ba9c7052d727a2a`, `a4cb2eea628eac2d7817ba78297a8648cd6db5cf`, `1f1e328f441cadfaf441d45db53374859e07e982`, `d208434994fe34735aa3a5c907059e95f187a9b7`, `c8f17894bb5ad0c99f617bda0e6045d018c3338b`, `ebbc4458abec207cfe591d1b2a33d326c975512c`, `17925821b3acaf628569258d93d43389cb646c2d`, `1ee1c18848bccd9c9a208d405ce6e8d3c56c6eaf`, `749a0891f6b171a73a0ee1e6f3679625bf291abe` add the existing durable-job cancellation contract to graph nodes and branches.
+Commits:
+`c77d9936772f1cbd0fcd17e44289d58b4dc10a15`,
+`e27c02efa81b8b8aea00a039db1041162dc971ee`,
+`0bbec41649d4794030307dfda99ab7de97f64a3f`,
+`47504170e0b6e4a2395807860099b885ab85e7a7`,
+`1327c50c2f803be6aac512d94d57f4d3a7c0738e`,
+`3ef558a4ea6b3efa504e0e638103d6addafe045e`,
+`bf46c4979569f39fcdf70a953506d711e247765d`,
+`85346cd58f45cc763ceeda225a8535e1c41e069c`,
+`f09ed119f2b44619efe44bbd2ea22fb337ba09fb`,
+`1ee1c18848bccd9c9a208d405ce6e8d3c56c6eaf`,
+`749a0891f6b171a73a0ee1e6f3679625bf291abe`,
+`ffd4914c4b7cb7d13308cd161ba9c7052d727a2a`,
+`cf07ae3de3122f67e7a2dd0879946b9da41d9b24`,
+`a4cb2eea628eac2d7817ba78297a8648cd6db5cf`,
+`1f1e328f441cadfaf441d45db53374859e07e982`,
+`d208434994fe34735aa3a5c907059e95f187a9b7`,
+`c8f17894bb5ad0c99f617bda0e6045d018c3338b`,
+`ebbc4458abec207cfe591d1b2a33d326c975512c`,
+`17925821b3acaf628569258d93d43389cb646c2d`,
+`0924289d199eea9c4126a828bc6e1331e5d6bf86`
+ add the existing durable-job cancellation contract to graph nodes and branches.
 
 The backend verifies the exact bound graph digest and actor/workspace, resolves the selected node and transitive descendants, then calls the existing `cancel_durable_job` RPC in reverse topological order. A specialist branch cancellation preserves the final `finish` synthesis node when it is not the selected node, allowing the graph projection to expose eligible released partial evidence. Explicit cancellation of `finish` remains possible. Running jobs receive cancellation requests; the durable worker and existing effect barrier determine terminal cancellation versus reconciliation-required state. No new queue or cancellation ledger was introduced.
 
