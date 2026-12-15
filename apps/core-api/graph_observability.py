@@ -10,6 +10,7 @@ ROOT_STATES = frozenset({"completed", "partially_completed", "blocked", "failed"
                          "reconciliation_required", "expired", "running", "queued", "ready",
                          "awaiting_authorization", "review_required"})
 GRAPH_KEYS = frozenset({"window_hours", "roots_total", "sampled", "unavailable", "truncated",
+                       "recent_roots", "older_unsettled", "unsettled_total", "sampled_unsettled", "sampled_older",
                        "local_unsettled", "gemini_unsettled", "media_unsettled", "proposals_pending",
                        "media_history_uncertain", "grants_revoked"}
                       | {"root_" + state for state in ROOT_STATES}
@@ -52,10 +53,15 @@ class RootObservation(Record):
 
 
 class Observation(Record):
-    schema_version: Literal["thinkframe.operator-graph-observation.v1"] = Field(alias="schema")
+    schema_version: Literal["thinkframe.operator-graph-observation.v2"] = Field(alias="schema")
     window_hours: Literal[24]
     roots_total: int = Field(ge=0, le=2**53 - 1)
+    recent_roots: int = Field(ge=0, le=2**53 - 1)
+    older_unsettled: int = Field(ge=0, le=2**53 - 1)
+    unsettled_total: int = Field(ge=0, le=2**53 - 1)
     sampled: int = Field(ge=0, le=16)
+    sampled_unsettled: int = Field(ge=0, le=16)
+    sampled_older: int = Field(ge=0, le=16)
     unavailable: int = Field(ge=0, le=16)
     truncated: bool
     observations: list[RootObservation] = Field(max_length=16)
@@ -63,7 +69,11 @@ class Observation(Record):
     @model_validator(mode="after")
     def coverage(self):
         if (self.sampled != len(self.observations) + self.unavailable
-                or self.sampled > self.roots_total
+                or self.roots_total != self.recent_roots + self.older_unsettled
+                or not self.older_unsettled <= self.unsettled_total <= self.roots_total
+                or self.sampled != min(16, self.roots_total)
+                or self.sampled_unsettled != min(self.sampled, self.unsettled_total)
+                or self.sampled_older != min(self.sampled, self.older_unsettled)
                 or self.truncated != (self.roots_total > self.sampled)):
             raise ValueError("Invalid graph observation coverage")
         return self
@@ -74,7 +84,8 @@ def graph_gauges(raw):
         raise ValueError("Graph observation too large")
     observed = Observation.model_validate_json(raw)
     gauges = dict.fromkeys(GRAPH_KEYS, 0)
-    for key in ("window_hours", "roots_total", "sampled", "unavailable"):
+    for key in ("window_hours", "roots_total", "recent_roots", "older_unsettled", "unsettled_total",
+                "sampled", "sampled_unsettled", "sampled_older", "unavailable"):
         gauges[key] = getattr(observed, key)
     gauges["truncated"] = int(observed.truncated)
     for root in observed.observations:

@@ -2401,3 +2401,12 @@ The existing retained application contracts consume these policy-aware rows. No 
 - Tauri `workspace-connectors.ts`, `workspace.ts`, narrow Rust session routes and `open_connector` browser handoff
 
 [CONNECTOR_LIFECYCLE.md](CONNECTOR_LIFECYCLE.md) records exact scopes, credentials, receipts, native state fencing and pending acceptance.
+
+
+## Retained graph monitoring beyond the recent window · 2026-12-15
+
+- `supabase/migrations/20261215002000_retained_graph_observability.sql`
+- `apps/core-api/graph_observability.py`, `ops_dashboard.py`
+- `docs/operations/GRAPH_OBSERVABILITY.md`
+
+This forward source extends the existing service-only observation and dashboard. Complete retained candidate counts, bounded sampled detail, conservative unavailable coverage and unresolved-work warnings remain independent from execution and settlement authority. Preceding019 is confirmed at remote `c6f513db2f43dd035eedb1db97bd5d8a96b7fc76` with equivalent local `fd9a14f98828657011fb191f8b16382a98e2a9a5`. No validation, CI or migration history was modified.

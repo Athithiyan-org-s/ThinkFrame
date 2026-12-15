@@ -110,3 +110,6 @@ Prepared15001800 adds entitlement-aware compute/adaptation/video capability proj
 
 
 Prepared15001900 extends the existing connector/credential/synchronization/audit contracts after018 and013 policy definitions. No historical identifier or SQL is rewritten. The forward script is source only; no database history, staging or migration application was performed.020–022 continue separately.
+
+
+Prepared15002000 extends the existing15001500 service-only observer with retained older unsettled graph coverage, exact selection counts and a partial local-reservation index. It depends on the preserved graph/admission/reservation contracts through019. No prior migration, either66000 implementation or reserved15000100 identity is changed.021/022 remain separate working units. No staging, replay, target-history query or database application occurred.
