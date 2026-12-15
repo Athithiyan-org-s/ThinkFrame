@@ -149,7 +149,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 Text("Action · "+node.getString("action")+" · "+node.optString("tool"))
                 if(!node.isNull("input"))SelectionContainer { Text(node.getString("input")) }
                 Text("Dependencies · "+node.getJSONArray("after").toString())
-                Button({send("submit",view.getString("graph_digest"))}){Text("Approve and run this exact node")}
+                Button({send("submit",view.getString("decision"))},enabled=!view.isNull("decision")){Text("Approve and run this exact node")}
             }
             if(view.optString("strategy")=="graph" && view.optString("operation_kind")=="media" && !view.isNull("node")){
                 val node=view.getJSONObject("node")
