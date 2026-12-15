@@ -847,7 +847,7 @@ the owner invokes the new Verify API key action.
 
 ## Continuation · adaptive graph operation parity and migration evidence · 2026-12-15
 
-PR #90 was fetched at `00ed828255b1f152cc2bd2c5dcd507a43c04b181` before this continuation. The branch now includes the preserved 32-commit continuation from the earlier checkpoint plus the newer remote work. The latest confirmed delivery SHA is recorded in the PR and the migration collision record; PR #90 remains open on the same branch and base. PR #92 is merged and its migration reconciliation/staging work remains intact.
+PR #90's current remote head is `960883022114dea4dbf22bb9ff9667cf1b82371d`. It is 64 commits ahead of the previously supplied `e82383acc7eaaba6ed1a12d354d519f2846a06b9` checkpoint and 96 commits ahead of `bf280224b434f05db0568f661a42fd1647701acb`. All intervening commits are preserved. PR #90 remains open on `feat/thinkframe-autonomous-integration` against `Develop`. PR #92 is merged and its migration reconciliation/staging work remains intact.
 
 ### Target-specific 66000 migration evidence
 
@@ -910,3 +910,10 @@ Commits:
 The backend verifies the exact bound graph digest and actor/workspace, resolves the selected node and transitive descendants, then calls the existing `cancel_durable_job` RPC in reverse topological order. A specialist branch cancellation preserves the final `finish` synthesis node when it is not the selected node, allowing the graph projection to expose eligible released partial evidence. Explicit cancellation of `finish` remains possible. Running jobs receive cancellation requests; the durable worker and existing effect barrier determine terminal cancellation versus reconciliation-required state. No new queue or cancellation ledger was introduced.
 
 Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose expose explicit confirmation for node and branch cancellation. Root cancellation continues through the existing `stop_route_tree` operation. This does not replace broader cross-engine uncertain-effect reconciliation or adaptive plan revision.
+
+
+## Media capability discovery gate correction · 2026-12-15
+
+The shared route capability projection in `apps/core-api/hybrid_routes.py` now reports registered neural-media capability independently of the workflow and Rust tool feature flags. The private media-storage switch and current registered deployment/capacity remain required. Procedural graphic and melody capabilities retain their workflow-worker and Rust-tool prerequisites. This aligns discovery with the already separate neural-media admission and worker path; it does not authorize execution or relax per-node review, workspace role, source, resource or dispatch-time checks. No schema migration was required.
+
+This is a source implementation increment only. No tests, builds, lint, formatting, type checks, database validation, migration replay, manual CI inspection, CI triggering, deployment, hosted migration or activation was performed. Phase 16, AAI-08 and the mandatory stack remain in progress.

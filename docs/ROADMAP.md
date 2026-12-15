@@ -241,3 +241,8 @@ This is a source implementation increment, not phase completion. Phases 13, 16, 
 Exact graph-node and specialist-branch cancellation now reuse the existing durable-job cancellation lifecycle. Dependent descendants are processed in reverse topological order, and final synthesis is preserved where partial released evidence remains eligible. All five client surfaces expose explicit confirmation and cancellation receipts. Root cancellation remains on the existing route-tree stop path.
 
 This source increment does not complete autonomous orchestration, adaptive plan revision, cross-engine uncertain-effect reconciliation or native parity as a whole.
+
+
+## Media capability discovery gate correction · 2026-12-15
+
+Source implementation now separates registered neural-media discovery from the workflow and Rust tool feature flags. Private media storage, registered deployment, workspace authorization and resource admission remain required; procedural rendering still requires its workflow and Rust tool runtimes. This is a narrow Phase 16 / AAI-08 source correction, not phase completion. Long-form media, caption revision lifecycle, autonomous graph advancement, adaptive plan revisions, cross-engine accounting and runtime/native acceptance remain open. No tests, builds, CI inspection, migration replay, hosted migration, deployment or activation were performed.

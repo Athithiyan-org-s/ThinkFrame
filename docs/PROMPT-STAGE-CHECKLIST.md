@@ -203,3 +203,8 @@ This does not mark Phases 13, 16, 17 or 20 complete. Automatic graph advancement
 The backend now supports exact graph-node cancellation and specialist-branch cancellation using the existing durable-job lifecycle. Branch descendants are cancelled in reverse topological order; final synthesis is preserved for eligible partial evidence unless explicitly selected. All five application surfaces expose confirmation and cancellation receipts. In-flight work remains subject to worker fencing and uncertain-effect reconciliation.
 
 This does not complete Phase 13 or AAI-07. Full adaptive plan revision, automatic dispatch of already-authorized nodes, replacement-worker reconciliation and cross-engine settlement remain open. No runtime acceptance was performed.
+
+
+## Media capability discovery gate correction · 2026-12-15
+
+The Python route capability projection now keeps registered neural-media discovery independent of workflow and Rust tool feature flags while retaining the media-storage, registered deployment, workspace role and resource gates. Procedural rendering remains gated by the workflow and Rust tool runtimes. This is a source-only Phase 16 / AAI-08 correction; it does not complete media processing, long-form chunking, caption revisions, graph scheduling or native acceptance. Phase 16, AAI-08 and S5-07 remain In Progress. No tests, builds, validation, CI inspection, migration replay, hosted changes or activation were performed.

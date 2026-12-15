@@ -88,13 +88,15 @@ async def graph_snapshot(upstream, headers, workspace, actor, root, *, bind=Fals
 
 
 def media_capabilities(workspace, local, capacity):
-    storage = local and workflows_enabled() and tools_enabled() and os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") == "true"
+    storage = local and os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") == "true"
+    # Neural media uses its own worker; procedural rendering also needs workflow and Rust tools.
+    procedural = storage and workflows_enabled() and tools_enabled()
     speech = (storage and os.getenv("THINKFRAME_LOCAL_SPEECH") == "true"
               and os.getenv("THINKFRAME_SPEECH_WORKSPACE") == str(workspace)
               and bool(re.fullmatch("[a-f0-9]{64}", os.getenv("THINKFRAME_SPEECH_DIGEST", ""))))
     features = [
-        ("Procedural graphic", "design", "BMP", storage),
-        ("Procedural melody", "score", "WAV", storage),
+        ("Procedural graphic", "design", "BMP", procedural),
+        ("Procedural melody", "score", "WAV", procedural),
         ("Speech recognition", "WAV or AIFF", "text", speech),
         ("Semantic search", "text", "embedding", local and semantic_enabled()),
         ("Sandbox tools", "typed input", "receipt", local and tools_enabled()),

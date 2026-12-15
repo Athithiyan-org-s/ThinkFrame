@@ -52,3 +52,8 @@ This increment does not complete the entire autonomous scheduler or adaptive pla
 Source updates are committed to the existing PR #90 branch. This work was implementation-only: no tests, builds, formatting, lint, type checks, browser validation, database validation, migration replay, manual CI inspection or CI triggering were performed. Existing automated safeguards were not removed or disabled.
 
 Runtime acceptance and migration application remain pending. No hosted migration, production data change, model activation, paid inference, infrastructure provisioning, deployment or merge was performed.
+
+
+## Media capability discovery gate correction · 2026-12-15
+
+The shared `media_capabilities()` projection now separates private media storage from feature-specific execution gates. Registered neural-media deployments remain discoverable when the workflow worker or Rust tool runtime is disabled, matching the existing neural-media preview and dispatch path. Procedural graphic and melody operations remain gated by both the workflow worker and Rust tool runtime. This changes capability reporting only; registered route, workspace role, source-version, resource and dispatch-time authorization checks remain authoritative. No new worker, queue, grant or migration was added.
