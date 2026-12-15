@@ -37,14 +37,14 @@ struct AuditCommand:Codable,Equatable {
     var cursor:AuditCursor? {if let before_created_at,let before_id{return AuditCursor(created_at:before_created_at,id:before_id)};return nil}
     func validate(workspace:UUID)throws {
         guard ["workspace","organization"].contains(scope),(1...100).contains(limit),(before_created_at==nil)==(before_id==nil),
-              before_created_at.map({AuditMoment.parse($0) != nil}) ?? true else{throw APIError.configuration}
+              before_created_at.map({AuditMoment.parse($0) != nil}) ?? true,
+              category.map({$0.range(of:"^[a-z][a-z0-9]{0,31}$",options:.regularExpression) != nil}) ?? true else{throw APIError.configuration}
         if scope=="workspace" {
-            guard organization_id==nil,selected_workspace_id==nil,from_created_at==nil,to_created_at==nil,category==nil else{throw APIError.configuration}
+            guard organization_id==nil,selected_workspace_id==nil,from_created_at==nil,to_created_at==nil else{throw APIError.configuration}
         }else{
             guard organization_id != nil,selected_workspace_id==nil||selected_workspace_id==workspace,
                   let start=from_created_at.flatMap(AuditMoment.parse),let end=to_created_at.flatMap(AuditMoment.parse),
-                  start<end,end.microseconds-start.microseconds<=31*86400*1000000,
-                  category.map({$0.range(of:"^[a-z][a-z0-9]{0,31}$",options:.regularExpression) != nil}) ?? true else{throw APIError.configuration}
+                  start<end,end.microseconds-start.microseconds<=31*86400*1000000 else{throw APIError.configuration}
             if let time=before_created_at.flatMap(AuditMoment.parse){guard start<=time,time<end else{throw APIError.configuration}}
         }
     }
@@ -84,10 +84,11 @@ struct AuditPage:Codable,Equatable {
         var previous=command.cursor
         for event in value.events {
             guard scope.contains(event.workspace_id),event.event_type.range(of:"^[a-zA-Z0-9_.:-]{1,128}$",options:.regularExpression) != nil,
-                  let time=AuditMoment.parse(event.created_at),previous.map({event.cursor.precedes($0)}) ?? true else{throw APIError.invalidResponse}
+                  let time=AuditMoment.parse(event.created_at),previous.map({event.cursor.precedes($0)}) ?? true,
+                  command.category.map({event.event_type.hasPrefix($0+".")}) ?? true else{throw APIError.invalidResponse}
             if command.scope=="organization" {
                 guard let start=command.from_created_at.flatMap(AuditMoment.parse),let end=command.to_created_at.flatMap(AuditMoment.parse),
-                      start<=time,time<end,command.category.map({event.event_type.hasPrefix($0+".")}) ?? true else{throw APIError.invalidResponse}
+                      start<=time,time<end else{throw APIError.invalidResponse}
             }
             previous=event.cursor
         }

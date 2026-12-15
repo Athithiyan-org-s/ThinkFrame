@@ -32,7 +32,7 @@ export default async function ActivityPage({
   if (
     keys.some(
       (key) =>
-        !['workspace_id', 'before_created_at', 'before_id'].includes(key) ||
+        !['workspace_id', 'before_created_at', 'before_id', 'category'].includes(key) ||
         typeof params[key] !== 'string',
     )
   )
@@ -42,6 +42,9 @@ export default async function ActivityPage({
         <Link href="/app/activity">Start again</Link>
       </p>,
     );
+  const category = (params.category as string | undefined) || '';
+  if (category && !/^[a-z][a-z0-9]{0,31}$/.test(category))
+    return frame(<p role="alert">Invalid activity category. <Link href="/app/activity">Start again</Link></p>);
   const requested = params.workspace_id as string | undefined;
   if (
     requested !== undefined &&
@@ -89,6 +92,7 @@ export default async function ActivityPage({
   if (sessionError || !session || session.user.id !== user.id)
     redirect('/login');
   const query = new URLSearchParams({ limit: '25' });
+  if (category) query.set('category', category);
   for (const key of ['before_created_at', 'before_id']) {
     const value = params[key];
     if (typeof value === 'string') query.set(key, value);
@@ -119,6 +123,12 @@ export default async function ActivityPage({
   const { events, next_cursor } = parsed.data;
   return frame(
     <>
+      <form action="/app/activity" method="get">
+        <input type="hidden" name="workspace_id" value={workspace} />
+        <label htmlFor="activity-category">Event category prefix (optional)</label>
+        <input id="activity-category" name="category" defaultValue={category} maxLength={32} pattern="[a-z][a-z0-9]{0,31}" placeholder="workspace" />
+        <button type="submit">Filter activity</button>
+      </form>
       {events.length === 0 ? (
         <p>No activity on this page.</p>
       ) : (
@@ -138,7 +148,7 @@ export default async function ActivityPage({
         </ol>
       )}
       <p>
-        <Link href="/app/activity">Latest activity</Link>
+        <Link href={{ pathname: '/app/activity', query: { workspace_id: workspace, ...(category ? { category } : {}) } }}>Latest activity</Link>
       </p>
       {next_cursor && (
         <Link
@@ -147,6 +157,7 @@ export default async function ActivityPage({
             pathname: '/app/activity',
             query: {
               workspace_id: workspace,
+              ...(category ? { category } : {}),
               before_created_at: next_cursor.created_at,
               before_id: next_cursor.id,
             },

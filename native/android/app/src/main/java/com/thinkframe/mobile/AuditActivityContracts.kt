@@ -20,14 +20,14 @@ internal data class AuditCursor(val createdAt:String,val id:String){
 internal data class AuditQuery(val scope:String,val organization:String?,val selectedWorkspace:String?,val start:String?,val end:String?,
     val category:String?,val limit:Int,val before:AuditCursor?){
     fun validate(workspace:String){
-        require(scope in listOf("workspace","organization")&&limit in 1..100)
+        require(scope in listOf("workspace","organization")&&limit in 1..100&&
+            (category==null||category.matches(Regex("[a-z][a-z0-9]{0,31}"))))
         before?.let{auditUUID(it.id);auditMoment(it.createdAt)}
-        if(scope=="workspace")require(organization==null&&selectedWorkspace==null&&start==null&&end==null&&category==null)
+        if(scope=="workspace")require(organization==null&&selectedWorkspace==null&&start==null&&end==null)
         else{
             auditUUID(checkNotNull(organization));require(selectedWorkspace==null||selectedWorkspace==workspace)
             val first=auditMoment(checkNotNull(start));val last=auditMoment(checkNotNull(end));val duration=Duration.between(first,last)
-            require(!duration.isNegative&&!duration.isZero&&duration<=Duration.ofDays(31)&&
-                (category==null||category.matches(Regex("[a-z][a-z0-9]{0,31}"))))
+            require(!duration.isNegative&&!duration.isZero&&duration<=Duration.ofDays(31))
             before?.let{val at=auditMoment(it.createdAt);require(!at.isBefore(first)&&at.isBefore(last))}
         }
     }
@@ -81,8 +81,8 @@ internal fun confirmedAuditPage(raw:String,scope:List<String>,query:AuditQuery):
         val type=row.getString("event_type");require(type.matches(Regex("[a-zA-Z0-9_.:-]{1,128}")))
         val created=row.getString("created_at");val time=auditMoment(created);val event=AuditEvent(id,actor,workspace,type,created)
         previous?.let{require(event.cursor.compare(it)<0)};previous=event.cursor
-        if(query.scope=="organization")require(!time.isBefore(auditMoment(checkNotNull(query.start)))&&time.isBefore(auditMoment(checkNotNull(query.end)))&&
-            (query.category==null||type.startsWith(query.category+".")))
+        require(query.category==null||type.startsWith(query.category+"."))
+        if(query.scope=="organization")require(!time.isBefore(auditMoment(checkNotNull(query.start)))&&time.isBefore(auditMoment(checkNotNull(query.end))))
         event
     }
     val next=if(root.isNull("next_cursor"))null else root.getJSONObject("next_cursor").let{row->

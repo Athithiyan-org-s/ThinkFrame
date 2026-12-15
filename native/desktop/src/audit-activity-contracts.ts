@@ -16,9 +16,10 @@ export function compareAuditCursor(left:AuditCursor,right:AuditCursor){const a=i
 export function validAuditCommand(command:AuditCommand,workspace:string):boolean {
   if(!fields(command,commandKeys)||!['workspace','organization'].includes(command.scope)||!Number.isSafeInteger(command.limit)||command.limit<1||command.limit>100||
     (command.before_created_at===null)!==(command.before_id===null)||command.before_created_at!==null&&(!stamp(command.before_created_at)||!uuid(command.before_id)))return false;
-  if(command.scope==='workspace')return ['organization_id','selected_workspace_id','from_created_at','to_created_at','category'].every(key=>command[key as keyof AuditCommand]===null);
+  if(command.category!==null&&(typeof command.category!=='string'||!/^[a-z][a-z0-9]{0,31}$/.test(command.category)))return false;
+  if(command.scope==='workspace')return ['organization_id','selected_workspace_id','from_created_at','to_created_at'].every(key=>command[key as keyof AuditCommand]===null);
   if(!uuid(command.organization_id)||command.selected_workspace_id!==null&&command.selected_workspace_id!==workspace||
-    !stamp(command.from_created_at)||!stamp(command.to_created_at)||command.category!==null&&!/^[a-z][a-z0-9]{0,31}$/.test(command.category))return false;
+    !stamp(command.from_created_at)||!stamp(command.to_created_at))return false;
   const start=instant(command.from_created_at!),end=instant(command.to_created_at!);
   return end>start&&end-start<=31n*86400n*1000000n&&
     (command.before_created_at===null||instant(command.before_created_at)>=start&&instant(command.before_created_at)<end);
@@ -38,8 +39,8 @@ export function confirmedAuditPage(raw:unknown,workspace:string,actor:string,com
       event.actor_user_id!==null&&!uuid(event.actor_user_id)||!raw.scope_workspaces.includes(event.workspace_id)||
       typeof event.event_type!=='string'||!/^[a-zA-Z0-9_.:-]{1,128}$/.test(event.event_type)||!stamp(event.created_at)||seen.has(event.id)||
       previous&&compareAuditCursor(event as AuditEvent,previous)>=0||
-      command.scope==='organization'&&(instant(event.created_at)<instant(command.from_created_at!)||instant(event.created_at)>=instant(command.to_created_at!)||
-        command.category!==null&&!event.event_type.startsWith(command.category+'.')))throw Error('Audit page changed');
+      command.category!==null&&!event.event_type.startsWith(command.category+'.')||
+      command.scope==='organization'&&(instant(event.created_at)<instant(command.from_created_at!)||instant(event.created_at)>=instant(command.to_created_at!)))throw Error('Audit page changed');
     seen.add(event.id);previous=event as AuditEvent;
   }
   if(raw.page.next_cursor!==null){const cursor=raw.page.next_cursor;

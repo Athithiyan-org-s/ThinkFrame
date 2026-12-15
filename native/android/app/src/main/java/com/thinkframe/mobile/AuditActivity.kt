@@ -71,7 +71,7 @@ fun AuditActivityPanel(api:NativeApi,workspace:Workspace,foreground:Boolean,onBa
     }
     fun query(cursor:AuditCursor?)=AuditQuery(mode,if(mode=="organization")workspace.organizationId else null,
         if(mode=="organization"&&currentOnly)workspace.id else null,if(mode=="organization")start else null,
-        if(mode=="organization")end else null,category.takeIf{mode=="organization"&&it.isNotEmpty()},limit,cursor)
+        if(mode=="organization")end else null,category.takeIf{it.isNotEmpty()},limit,cursor)
     fun read(cursor:AuditCursor?=null,history:List<AuditCursor?> = emptyList(),exporting:Boolean=false){
         if(busy||!foreground||workspace.role !in listOf("owner","admin"))return
         val previous=report;val command=if(exporting)previous?.query else query(cursor)
@@ -114,9 +114,10 @@ fun AuditActivityPanel(api:NativeApi,workspace:Workspace,foreground:Boolean,onBa
             Text("Otherwise, include only current owner/admin workspaces in this organization, up to 100. Other workspaces remain outside the returned scope.")
             OutlinedTextField(start,{start=it;changed()},enabled=ready,label={Text("From timestamp, inclusive, with timezone")},modifier=Modifier.fillMaxWidth())
             OutlinedTextField(end,{end=it;changed()},enabled=ready,label={Text("To timestamp, exclusive, with timezone")},modifier=Modifier.fillMaxWidth())
-            OutlinedTextField(category,{category=it;changed()},enabled=ready,label={Text("Optional exact event category prefix")},modifier=Modifier.fillMaxWidth())
-            Text("Use a range of at most 31 days. A category such as workspace matches workspace.* events.")
+            Text("Use a range of at most 31 days.")
         }
+        OutlinedTextField(category,{category=it;changed()},enabled=ready,label={Text("Optional exact event category prefix")},modifier=Modifier.fillMaxWidth())
+        Text("A category such as workspace matches workspace.* events.")
         Text("Events per page")
         Row{listOf(25,50,100).forEach{size->FilterChip(limit==size,{limit=size;changed()},label={Text(size.toString())},enabled=ready)}}
         Button({read()},enabled=ready){Text("Read new first page")}

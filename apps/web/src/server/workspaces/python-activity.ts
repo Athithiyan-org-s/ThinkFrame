@@ -48,7 +48,7 @@ export async function readPythonWorkspaceActivity(
   if (
     new Set(keys).size !== keys.length ||
     keys.some(
-      (key) => !['limit', 'before_created_at', 'before_id'].includes(key),
+      (key) => !['limit', 'before_created_at', 'before_id', 'category'].includes(key),
     )
   )
     return activityError('Invalid activity pagination', 400);
@@ -56,7 +56,9 @@ export async function readPythonWorkspaceActivity(
   const limit = Number(rawLimit);
   const beforeTime = query.get('before_created_at');
   const beforeId = query.get('before_id');
+  const category = query.get('category');
   if (
+    (category !== null && !/^[a-z][a-z0-9]{0,31}$/.test(category)) ||
     !/^\d{1,3}$/.test(rawLimit) ||
     !Number.isInteger(limit) ||
     limit < 1 ||
@@ -74,6 +76,7 @@ export async function readPythonWorkspaceActivity(
       privateReadOrigin(origin),
     );
     url.searchParams.set('limit', String(limit));
+    if (category !== null) url.searchParams.set('category', category);
     if (beforeTime !== null && beforeId !== null) {
       url.searchParams.set('before_created_at', beforeTime);
       url.searchParams.set('before_id', beforeId);
@@ -98,7 +101,9 @@ export async function readPythonWorkspaceActivity(
       events.length > limit ||
       new Set(events.map((event) => event.id)).size !== events.length ||
       events.some(
-        (event) => event.workspace_id !== workspaceId.toLowerCase(),
+        (event) =>
+          event.workspace_id !== workspaceId.toLowerCase() ||
+          (category !== null && !event.event_type.startsWith(category + '.')),
       ) ||
       (next_cursor !== null &&
         (events.length !== limit ||

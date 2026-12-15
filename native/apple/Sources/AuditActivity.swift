@@ -46,10 +46,11 @@ struct AuditActivityView:View {
                         Text("Otherwise, include only current owner/admin workspaces in this organization, up to 100. Other workspaces remain outside the returned scope.").font(.caption)
                         TextField("From timestamp, inclusive, with timezone",text:$start).textInputAutocapitalization(.never).autocorrectionDisabled()
                         TextField("To timestamp, exclusive, with timezone",text:$end).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField("Optional exact event category prefix",text:$category).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Text("Use a range of at most 31 days. A category such as workspace matches workspace.* events.").font(.caption)
+                        Text("Use a range of at most 31 days.").font(.caption)
                     }
                 }
+                TextField("Optional exact event category prefix",text:$category).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Text("A category such as workspace matches workspace.* events.").font(.caption)
                 Picker("Events per page",selection:$limit){ForEach([25,50,100],id:\.self){Text(String($0)).tag($0)}}
                 Button("Read new first page"){read()}
                 if busy{ProgressView()}
@@ -102,7 +103,7 @@ struct AuditActivityView:View {
         AuditCommand(scope:scope,organization_id:scope=="organization" ? membership.workspaces?.organization_id:nil,
             selected_workspace_id:scope=="organization"&&currentOnly ? membership.id:nil,
             from_created_at:scope=="organization" ? start:nil,to_created_at:scope=="organization" ? end:nil,
-            category:scope=="organization" && !category.isEmpty ? category:nil,limit:limit,
+            category:!category.isEmpty ? category:nil,limit:limit,
             before_created_at:cursor?.created_at,before_id:cursor?.id)
     }
     private func read(cursor:AuditCursor?=nil,history:[AuditCursor?]=[],forExport:Bool=false){

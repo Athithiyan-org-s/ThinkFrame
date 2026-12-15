@@ -223,7 +223,10 @@ def activity_time(value: str) -> datetime:
 
 async def read_workspace_activity(upstream: httpx.AsyncClient, headers: dict[str, str],
                                   workspace_id: UUID, user_id: UUID, limit: int,
-                                  before_created_at: str | None, before_id: str | None) -> ActivityPage:
+                                  before_created_at: str | None, before_id: str | None,
+                                  category: str | None = None) -> ActivityPage:
+    if category is not None and not re.fullmatch(r"[a-z][a-z0-9]{0,31}", category):
+        raise HTTPException(400, "Invalid activity category")
     if not 1 <= limit <= 100 or (before_created_at is None) != (before_id is None):
         raise HTTPException(400, "Invalid activity pagination")
     cursor = None
@@ -239,6 +242,8 @@ async def read_workspace_activity(upstream: httpx.AsyncClient, headers: dict[str
         "order": "created_at.desc,id.desc",
         "limit": str(limit + 1),
     }
+    if category is not None:
+        params["event_type"] = f"like.{category}.*"
     if cursor is not None:
         time = cursor[0].isoformat()
         identifier = cursor[1]
@@ -246,6 +251,8 @@ async def read_workspace_activity(upstream: httpx.AsyncClient, headers: dict[str
     result = await upstream.get("/rest/v1/audit_events", headers=headers, params=params)
     result.raise_for_status()
     rows = TypeAdapter(list[ActivityEvent]).validate_python(result.json())
+    if category is not None and any(not event.event_type.startswith(category + ".") for event in rows):
+        raise ValueError("Invalid activity category")
     page = validated_activity_page(rows, {workspace_id}, limit, cursor)
     # RLS authorizes the actual select. Rechecking avoids treating a newly
     # revoked membership as a legitimate empty page.

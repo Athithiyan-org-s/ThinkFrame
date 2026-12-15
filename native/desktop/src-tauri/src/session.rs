@@ -70,9 +70,15 @@ fn audit_query(payload:&Value,workspace:&str)->Result<(String,Vec<(String,String
         if !audit_timestamp(&payload["before_created_at"]){return Err(INVALID.into());}
         query.push(("before_id".into(),id.into()));query.push(("before_created_at".into(),payload["before_created_at"].as_str().ok_or(INVALID)?.into()));
     }
+    if !payload["category"].is_null(){
+        let category=payload["category"].as_str().filter(|value|!value.is_empty() && value.len()<=32
+            && value.as_bytes()[0].is_ascii_lowercase()
+            && value.bytes().all(|byte|byte.is_ascii_lowercase()||byte.is_ascii_digit())).ok_or(INVALID)?;
+        query.push(("category".into(),category.into()));
+    }
     match payload["scope"].as_str(){
         Some("workspace")=>{
-            if keys[1..6].iter().any(|key|!payload[*key].is_null()){return Err(INVALID.into());}
+            if keys[1..5].iter().any(|key|!payload[*key].is_null()){return Err(INVALID.into());}
             Ok((format!("/v1/workspaces/{workspace}/activity"),query))
         }
         Some("organization")=>{
@@ -83,12 +89,6 @@ fn audit_query(payload:&Value,workspace:&str)->Result<(String,Vec<(String,String
             if !payload["selected_workspace_id"].is_null(){
                 if payload["selected_workspace_id"]!=workspace{return Err(INVALID.into());}
                 query.push(("workspace_id".into(),workspace.into()));
-            }
-            if !payload["category"].is_null(){
-                let category=payload["category"].as_str().filter(|value|!value.is_empty() && value.len()<=32
-                    && value.as_bytes()[0].is_ascii_lowercase()
-                    && value.bytes().all(|byte|byte.is_ascii_lowercase()||byte.is_ascii_digit())).ok_or(INVALID)?;
-                query.push(("category".into(),category.into()));
             }
             Ok((format!("/v1/organizations/{organization}/activity"),query))
         }
@@ -118,7 +118,7 @@ fn audit_scope(value:&Value,workspace:&str,payload:&Value)->Result<Vec<String>,S
     if eligible.is_empty() || eligible.len()>100{return Err("Select one workspace to narrow organization activity".into());}
     Ok(eligible.into_iter().collect())
 }
-fn audit_page(value:&Value,scope:&[String],limit:usize)->Result<(),String>{
+fn audit_page(value:&Value,scope:&[String],limit:usize,category:Option<&str>)->Result<(),String>{
     if !audit_fields(value,&["events","next_cursor"]){return Err(UNAVAILABLE.into());}
     let rows=value["events"].as_array().filter(|rows|rows.len()<=limit).ok_or(UNAVAILABLE)?;
     let mut seen=std::collections::BTreeSet::new();
@@ -128,7 +128,7 @@ fn audit_page(value:&Value,scope:&[String],limit:usize)->Result<(),String>{
         let workspace=row["workspace_id"].as_str().ok_or(UNAVAILABLE)?;
         let kind=row["event_type"].as_str().filter(|value|!value.is_empty() && value.len()<=128
             && value.bytes().all(|byte|byte.is_ascii_alphanumeric()||b"_.:-".contains(&byte))).ok_or(UNAVAILABLE)?;
-        if !seen.insert(id) || !scope.iter().any(|id|id==workspace) || kind.is_empty() || !audit_timestamp(&row["created_at"])
+        if !seen.insert(id) || !scope.iter().any(|id|id==workspace) || category.is_some_and(|prefix|!kind.strip_prefix(prefix).is_some_and(|suffix|suffix.starts_with('.'))) || !audit_timestamp(&row["created_at"])
             || !row["actor_user_id"].is_null() && !row["actor_user_id"].as_str().is_some_and(uuid){return Err(UNAVAILABLE.into());}
     }
     if !value["next_cursor"].is_null(){
@@ -263,7 +263,7 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         let memberships=read(service.http.get(format!("{}/v1/workspaces",service.api)).bearer_auth(token),1048576).await?;
         let scope=audit_scope(&memberships,&w,&payload)?;
         let page=read(service.http.get(format!("{}{}",service.api,path)).query(&query).bearer_auth(token),262144).await?;
-        audit_page(&page,&scope,payload["limit"].as_u64().ok_or(INVALID)? as usize)?;
+        audit_page(&page,&scope,payload["limit"].as_u64().ok_or(INVALID)? as usize,payload["category"].as_str())?;
         let latest=read(service.http.get(format!("{}/v1/workspaces",service.api)).bearer_auth(token),1048576).await?;
         if audit_scope(&latest,&w,&payload)?!=scope{return Err("Audit scope changed. Read a new first page".into());}
         // This wrapper records the authenticated native read context. It is not

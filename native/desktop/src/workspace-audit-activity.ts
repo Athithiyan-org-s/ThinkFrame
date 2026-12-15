@@ -13,7 +13,7 @@ export function workspaceAuditActivity(parent:HTMLElement,workspace:string,actor
   const events=document.createElement('section');parent.append(events);
   function command(cursor?:AuditCursor):AuditCommand{return {scope,organization_id:scope==='organization'?organization:null,
     selected_workspace_id:scope==='organization'&&currentOnly?workspace:null,from_created_at:scope==='organization'?start:null,
-    to_created_at:scope==='organization'?end:null,category:scope==='organization'&&category?category:null,limit,
+    to_created_at:scope==='organization'?end:null,category:category||null,limit,
     before_created_at:cursor?.created_at??null,before_id:cursor?.id??null};}
   async function read(cursor?:AuditCursor,history:(AuditCursor|undefined)[]=[],exporting=false){
     if(busy||!current()||document.visibilityState!=='visible')return;const query=exporting?active:command(cursor),oldPage=page;
@@ -65,7 +65,7 @@ export function workspaceAuditActivity(parent:HTMLElement,workspace:string,actor
   text(scopeFields,'Clearing this choice includes only current owner/admin workspaces in this organization, up to 100. Other workspaces remain outside the returned scope.');
   function orgField(label:string,value:string,set:(value:string)=>void){const element=field(label,value,set);scopeFields.append(element.parentElement!);return element;}
   orgField('From timestamp (inclusive, with timezone)',start,value=>{start=value;});orgField('To timestamp (exclusive, with timezone)',end,value=>{end=value;});
-  orgField('Optional exact event category prefix, such as workspace',category,value=>{category=value;}).maxLength=32;
+  field('Optional exact event category prefix, such as workspace',category,value=>{category=value;}).maxLength=32;
   const sizes=document.createElement('select');for(const size of [25,50,100])sizes.add(new Option(String(size),String(size)));sizes.onchange=()=>{limit=Number(sizes.value);invalidate();};text(controls,'Events per page','label').append(sizes);
   button(controls,'Read new first page',()=>read());void read();
 }

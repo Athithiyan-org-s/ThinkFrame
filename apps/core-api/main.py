@@ -424,6 +424,7 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     @app.get("/v1/workspaces/{workspace_id}/activity", response_model=ActivityPage)
     async def workspace_activity(workspace_id: str, authorization: BearerHeader, request: Request,
                                  limit: Annotated[int, Query(ge=1, le=100)] = 25,
+                                 category: Annotated[str | None, Query(max_length=32)] = None,
                                  before_created_at: Annotated[str | None, Query(max_length=40)] = None,
                                  before_id: Annotated[str | None, Query(max_length=36)] = None):
         if os.getenv("PYTHON_ACTIVITY_READS_ENABLED") != "true":
@@ -435,9 +436,9 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
                 identifier = workspace_uuid(workspace_id, 403, "Forbidden")
                 pairs = list(request.query_params.multi_items())
                 keys = [key for key, _ in pairs]
-                if len(set(keys)) != len(keys) or any(key not in {"limit", "before_created_at", "before_id"} for key in keys):
+                if len(set(keys)) != len(keys) or any(key not in {"limit", "before_created_at", "before_id", "category"} for key in keys):
                     raise HTTPException(400, "Invalid activity pagination")
-                return await read_workspace_activity(upstream, headers, identifier, user_id, limit, before_created_at, before_id)
+                return await read_workspace_activity(upstream, headers, identifier, user_id, limit, before_created_at, before_id, category)
         except (httpx.HTTPError, ValueError, TypeError, KeyError, ValidationError):
             raise HTTPException(502, "Activity unavailable") from None
 
