@@ -3,6 +3,7 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable
+from copy import deepcopy
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -679,18 +680,85 @@ async def execute_local_plan(
     if request.max_output_tokens>ceiling or request.max_output_tokens>=context:
         raise JobFailure("INVALID_LOCAL_CONTEXT")
 
-    async def call(messages, limit, max_bytes=MAX_RESULT_BYTES, node=None, reservation_id=None):
+    def prompt_request(messages, limit):
+        # The transport byte ceiling is independent of the loaded token window.
+        if (not 1 <= limit <= getattr(route, "max_output", 512) or limit >= context
+                or sum(len(message.content.encode("utf-8")) for message in messages) > MAX_CONTEXT_BYTES):
+            raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
+        return LocalChatRequest(
+            workspace_id=request.workspace_id, messages=messages, max_output_tokens=limit,
+        )
+
+    def local_failure(error):
+        code = str(error)
+        if code not in {"LOCAL_CONTEXT_EXCEEDED", "LOCAL_CONTEXT_CHANGED", "LOCAL_ROUTE_CHANGED",
+                        "LOCAL_CONTEXT_UNAVAILABLE", "LOCAL_PROMPT_CHANGED"}:
+            code = "LOCAL_MODEL_UNAVAILABLE"
+        return JobFailure(code)
+
+    async def prepare_call(messages, limit):
+        # Non-generative measurement does not reserve, dispatch or settle an
+        # inference. The exact measured payload is reused by the later call.
+        await reauthorize()
+        prompt = prompt_request(messages, limit)
+        measurement = await runtime.measure_prompt(prompt)
+        if (measurement.route != route or measurement.profile != profile
+                or measurement != build_prompt_measurement(route, profile, prompt, measurement.input_tokens)):
+            raise LocalUnavailable("LOCAL_PROMPT_CHANGED")
+        return measurement
+
+    async def prepare_evidence(directive, payload, limit, *, final):
+        # Preserve the historical packing when it fits, including existing
+        # checkpoint-derived prompt identities. If a required objective does
+        # not fit that conservative byte target, use the actual transport bound.
+        # Only an exact tokenizer result can admit any candidate for inference.
+        hard_budget = MAX_CONTEXT_BYTES - len(directive.encode("utf-8"))
+        preferred = min(hard_budget, context - limit - 96 - len(directive.encode("utf-8")))
+        budget = preferred
+        context_failure = "LOCAL_CONTEXT_EXCEEDED" if final else "LOCAL_SPECIALIST_CONTEXT_LIMIT"
+        for attempt in range(4):
+            try:
+                message = fit_evidence(deepcopy(payload), budget)
+            except JobFailure as error:
+                if error.code != "INVALID_LOCAL_CONTEXT":
+                    raise
+                if attempt == 0 and preferred < hard_budget:
+                    try:
+                        message = fit_evidence(deepcopy(payload), hard_budget)
+                    except JobFailure as fallback:
+                        if fallback.code != "INVALID_LOCAL_CONTEXT":
+                            raise
+                        raise JobFailure(context_failure) from None
+                else:
+                    raise JobFailure(context_failure) from None
+            messages = [Message(role="system", content=directive), Message(role="user", content=message)]
+            try:
+                return messages, await prepare_call(messages, limit)
+            except LocalUnavailable as error:
+                if str(error) != "LOCAL_CONTEXT_EXCEEDED":
+                    raise local_failure(error) from None
+                # Before any inference dispatch, try a smaller bounded excerpt
+                # envelope. Never trim the objective, authorized tool evidence,
+                # system directive or change the reviewed model/route.
+                size = len(message.encode("utf-8"))
+                budget = size - max(1, size // 3)
+        raise JobFailure(context_failure)
+
+    async def call(messages, limit, max_bytes=MAX_RESULT_BYTES, node=None, reservation_id=None,
+                   prepared_measurement=None):
         await reauthorize()
         try:
-            if not 1<=limit<=getattr(route,"max_output",512) or limit>=context:
-                raise LocalUnavailable("LOCAL_CONTEXT_EXCEEDED")
-            prompt = LocalChatRequest(
-                workspace_id=request.workspace_id, messages=messages, max_output_tokens=limit,
-            )
+            prompt = prompt_request(messages, limit)
             if exact_prompt_measurement is not None and (
-                    reservation_id != "answer" or node is not None or prompt != request):
+                    reservation_id != "answer" or node is not None or prompt != request
+                    or prepared_measurement is not None):
                 raise JobFailure("LOCAL_GRAPH_PROMPT_CHANGED")
-            measurement=await runtime.measure_prompt(prompt)
+            measurement = prepared_measurement
+            if measurement is None:
+                measurement = await runtime.measure_prompt(prompt)
+            elif (measurement.route != route or measurement.profile != profile
+                    or measurement != build_prompt_measurement(route, profile, prompt, measurement.input_tokens)):
+                raise LocalUnavailable("LOCAL_PROMPT_CHANGED")
             if exact_prompt_measurement is not None and measurement != exact_prompt_measurement:
                 raise JobFailure("LOCAL_GRAPH_PROMPT_CHANGED")
             if measurement.input_tokens+limit>context:
@@ -734,11 +802,7 @@ async def execute_local_plan(
                                 pass
                         raise
         except LocalUnavailable as error:
-            code=str(error)
-            if code not in {"LOCAL_CONTEXT_EXCEEDED","LOCAL_CONTEXT_CHANGED","LOCAL_ROUTE_CHANGED",
-                            "LOCAL_CONTEXT_UNAVAILABLE","LOCAL_PROMPT_CHANGED"}:
-                code="LOCAL_MODEL_UNAVAILABLE"
-            raise JobFailure(code) from None
+            raise local_failure(error) from None
         if (not result.text.strip() or len(result.text.encode()) > max_bytes
                 or result.completion_tokens > limit
                 or result.prompt_tokens != measurement.input_tokens):
@@ -754,11 +818,18 @@ async def execute_local_plan(
     planner_limit = min(256, policy.support_tokens // 2, getattr(route,"max_output",512))
     support = policy.support_tokens - planner_limit
     subject=objective_subject(request.messages[-1].content)
-    # Keep room for the exact objective and the planner's control text. If
-    # insufficient, the direct route is still subject to exact token admission.
-    planner_bytes=len(PLANNER_INSTRUCTION.encode())+len(subject.encode())+320
-    slots = min(2, support // 96) if (policy.roles and planner_limit >= 128
-        and planner_bytes+planner_limit+96<=context) else 0
+    # Potential specialist slots follow the output budget and policy, not a
+    # byte-to-token estimate. Historical snapshots without positional grants
+    # retain their old conservative packing/slot calculation on recovery.
+    potential_slots = min(2, support // 96) if policy.roles and planner_limit >= 128 else 0
+    planner_bytes = len(PLANNER_INSTRUCTION.encode()) + len(subject.encode()) + 320
+    legacy_slots = potential_slots if planner_bytes + planner_limit + 96 <= context else 0
+    slots = potential_slots if initial is None else legacy_slots
+    if (initial is not None and not initial.structured and explicit_plan is None
+            and initial.planning is not None and initial.reservations is not None):
+        slots = len(initial.reservations)
+        if slots > potential_slots:
+            raise JobFailure("INVALID_AGENT_RESERVATIONS")
     step_limit = min(256, request.max_output_tokens, support // max(1, slots))
     checkpoint = initial
     if explicit_plan is not None:
@@ -777,7 +848,7 @@ async def execute_local_plan(
         step_limit = min(256, request.max_output_tokens, support // max(1, model_count))
     elif checkpoint is not None and isinstance(checkpoint.proposal, ExplicitGraph):
         raise JobFailure("INVALID_EXPLICIT_GRAPH")
-    if checkpoint is None and slots and needs_planning(request,mode):
+    if checkpoint is None and legacy_slots and needs_planning(request,mode):
         structured = structured_graph(request.messages[-1].content,policy)
         if structured:
             checkpoint = Checkpoint(
@@ -789,28 +860,39 @@ async def execute_local_plan(
     if checkpoint is None:
         proposal, planning = LocalGraph(tasks=[]), None
         if slots and needs_planning(request, mode):
-            if save:
-                # Reserve planning before invoking the model. If interrupted, a
-                # new coordinator uses one direct answer without replanning.
-                await save(Checkpoint(proposal=proposal))
             _, signal = intake(request.messages[-1].content)
-            planner = await call([
+            planner_messages = [
                 Message(role="system", content=PLANNER_INSTRUCTION +
                     f" Intake signal: {signal}. Available roles: {', '.join(policy.roles)}. Maximum assignments: {slots}."
                     f" Loaded usable context: {context} tokens per call. Output ceiling: {ceiling}."
                     " Keep each assignment and its evidence within that envelope."),
                 Message(role="user", content=subject),
-            ], planner_limit, SUPPORT_OUTPUT_BYTES, reservation_id="planner")
-            planning = PlanningUsage(
-                prompt_tokens=planner.prompt_tokens, completion_tokens=planner.completion_tokens,
-            )
+            ]
             try:
-                if planner.finish_reason == "stop":
-                    suggested = consolidate(Proposal.model_validate_json(planner.text))
-                    if len(suggested.tasks) <= slots and policy.permits(suggested):
-                        proposal = LocalGraph(tasks=suggested.tasks)
-            except ValidationError:
-                pass
+                planner_measurement = await prepare_call(planner_messages, planner_limit)
+            except LocalUnavailable as error:
+                if str(error) != "LOCAL_CONTEXT_EXCEEDED":
+                    raise local_failure(error) from None
+                # No planner generation or reservation occurred. The direct
+                # answer still needs its own exact measurement and admission.
+                planner_measurement = None
+            if planner_measurement is not None:
+                if save:
+                    # If interrupted after this point, the original checkpoint
+                    # prevents an automatic replay of a dispatched planner.
+                    await save(Checkpoint(proposal=proposal))
+                planner = await call(planner_messages, planner_limit, SUPPORT_OUTPUT_BYTES,
+                                     reservation_id="planner", prepared_measurement=planner_measurement)
+                planning = PlanningUsage(
+                    prompt_tokens=planner.prompt_tokens, completion_tokens=planner.completion_tokens,
+                )
+                try:
+                    if planner.finish_reason == "stop":
+                        suggested = consolidate(Proposal.model_validate_json(planner.text))
+                        if len(suggested.tasks) <= slots and policy.permits(suggested):
+                            proposal = LocalGraph(tasks=suggested.tasks)
+                except ValidationError:
+                    pass
         checkpoint = Checkpoint(
             proposal=proposal, planning=planning,
             reservations=reserve_specialists(proposal.tasks, slots, support, request.max_output_tokens),
@@ -919,22 +1001,19 @@ async def execute_local_plan(
                             limit = min(256, request.max_output_tokens, limit + max(0, savings))
             if org_directive:
                 directive += "\n" + org_directive
-            # Reserve output and the conservative template allowance before
-            # serializing optional evidence. The runtime counts the exact
-            # template again before each actual generation.
-            budget = min(MAX_CONTEXT_BYTES,context-limit-96) - len(directive.encode())
+            # Preserve required instructions; optional excerpts may be packed
+            # only before inference and the final template is measured exactly.
             payload = {"objective": objective, "dependencies": evidence, "reference": reference}
             if task.action == "finalize" and answer_reference:
                 payload["answer_reference"] = answer_reference
             if granted:
                 payload["authorized_tool_evidence"] = granted
-            message = fit_evidence(payload, budget)
-            return await call([
-                Message(role="system", content=directive),
-                Message(role="user", content=message),
-            ], limit, MAX_RESULT_BYTES if task.action == "finalize" else SUPPORT_OUTPUT_BYTES,
+            messages, measured = await prepare_evidence(
+                directive, payload, limit, final=task.action == "finalize")
+            return await call(messages, limit, MAX_RESULT_BYTES if task.action == "finalize" else SUPPORT_OUTPUT_BYTES,
                 node=None if task.action == "finalize" else task.task_id,
-                reservation_id="answer" if task.action == "finalize" else task.task_id)
+                reservation_id="answer" if task.action == "finalize" else task.task_id,
+                prepared_measurement=measured)
 
         async def observe(task):
             try:
@@ -942,6 +1021,7 @@ async def execute_local_plan(
             except JobFailure as failure:
                 if task.task_id == "answer" or failure.code not in {
                     "LOCAL_MODEL_UNAVAILABLE", "LOCAL_OUTPUT_LIMIT", "LOCAL_TOOL_REVOKED", "LOCAL_TOOL_REJECTED",
+                    "LOCAL_SPECIALIST_CONTEXT_LIMIT",
                 }:
                     raise
                 return task.task_id, None, failure.code == "LOCAL_OUTPUT_LIMIT"
