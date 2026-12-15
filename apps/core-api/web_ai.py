@@ -2184,6 +2184,12 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+=adaptation_content(request,path,result)
         elif body['operation'] in ('graph','bind_graph','authorize_nodes','revoke_node_authorization'):
             content+='<h2>Reviewed graph · '+e(result['state'])+' · objective '+e(result.get('objective_state','not reported'))+'</h2><p>Binding the plan authorizes no inference. Fixed-input pure-tool and knowledge operations can be separately authorized to advance when their reviewed dependencies are released. Model and media operations need their own exact review.</p>'
+            if result.get('reconciliation_reason'):
+                content+='<p role="status">Reconciliation: '+e(result['reconciliation_reason'].replace('_',' '))+'. Uncertain attempts cannot be replayed.</p>'
+            if result.get('execution_history_erased'):
+                content+='<p>Some retained attempts were erased. Historical states do not establish current execution or released evidence.</p>'
+            if result.get('omitted_work'):
+                content+='<p>Some original work was omitted or unavailable.</p>'
             content+=link(workspace_path(workspace,'intelligence/'+body['id']+'/resources'),'Objective resources and budget ceilings')
             if result['state']=='bound':
                 content+=action(request,path,hidden('adaptation_read',body['id']),'Adaptive plans, alternatives and immutable history')
@@ -2202,7 +2208,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 if result['state']=='bound':
                     authorization_fields=(hidden('id',body['id'])+hidden('actor_id',str(session.user_id))
                         +hidden('graph_root',body['id'])+hidden('graph_node',node['id'])+hidden('graph_digest',result['graph_digest']))
-                    if (node['action'] in ('tool','knowledge') and not node.get('job_id')
+                    if (node['action'] in ('tool','knowledge') and not node.get('attempt_erased') and not node.get('job_id')
                             and not node.get('auto_authorized') and not node.get('cancellation_requested')
                             and node['state']!='cancelled'):
                         content+=action(request,path,authorization_fields+hidden('graph_authorize','yes')
@@ -2224,12 +2230,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     content+='<p>Uncertain: '+e(', '.join(node['uncertain_dependencies']))+'</p>'
                 if node.get('blocked_reason'):
                     content+='<p>Blocked: '+e(node['blocked_reason'])+'</p>'
-                if node.get('execution_state'):
+                if node.get('attempt_erased'):
+                    content+='<p>Erased attempt · Historical state: '+e(node.get('erased_attempt_state') or 'unknown')+'. No current job or reusable result.</p>'
+                elif node.get('execution_state'):
                     content+='<p>Execution: '+e(node['execution_state'])+'</p>'
                 if node.get('job_id'):
                     content+='<p>'+e(node['job_id'])+'</p>'
                 if result['state']=='bound':
-                    if not node.get('cancellation_requested') and (not node.get('job_id') or node.get('state') in ('queued','running')):
+                    if not node.get('attempt_erased') and not node.get('cancellation_requested') and (not node.get('job_id') or node.get('state') in ('queued','running')):
                         cancel_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
                             +hidden('graph_digest',result['graph_digest'])+hidden('cancel_node','yes')
                             +confirm('Request cancellation of this exact node? In-flight work may require reconciliation'))
@@ -2238,7 +2246,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         +hidden('graph_digest',result['graph_digest'])+hidden('cancel_branch','yes')
                         +confirm('Cancel this specialist branch and dependent work? Final synthesis may still use other released evidence; in-flight work may require reconciliation'))
                     content+=action(request,path,branch_fields,'Cancel branch')
-                if node['ready']:
+                if node['ready'] and not node.get('attempt_erased'):
                     content+=action(request,path,hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
                         +hidden('graph_digest',result['graph_digest']),'Review exact node route')
             if result['state']=='review':

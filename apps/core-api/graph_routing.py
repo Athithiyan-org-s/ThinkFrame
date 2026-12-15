@@ -96,10 +96,21 @@ def execution_projection(node, *, bound):
         raise ValueError("Inconsistent graph authorization state")
     authorization = "not_authorized" if grant == "none" else grant
     state, execution = node.get("state"), node.get("execution_state")
+    erased = node.get("attempt_erased", False)
+    if type(erased) is not bool or erased and (node.get("job_id") is not None or node.get("ready") is True):
+        raise ValueError("Invalid retained attempt identity")
+    if erased:
+        # The separately retained erased_attempt_state is historical evidence,
+        # never a live job, released result, or authorization to admit it again.
+        execution = "history_erased"
+        node = {**node, "execution_state": execution}
     reason = node.get("blocked_reason")
     if (execution == "reconciliation_required" or node.get("uncertain_dependencies")
             or reason in {"UNCERTAIN_EXECUTION_REQUIRES_RECONCILIATION", "MEDIA_ROOT_RECONCILIATION_REQUIRED"}):
         status = "reconciliation_required"
+    elif erased:
+        status = "unavailable"
+        reason = "The retained attempt was erased; its former state is historical, not current execution or reusable evidence."
     elif execution in ("queued", "running", "failed", "cancelled"):
         status = execution
     elif state in ("released", "failed", "cancelled", "skipped", "unavailable"):

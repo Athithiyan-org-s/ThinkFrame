@@ -651,6 +651,9 @@ function routes(){
   function renderGraph(root:string,report:Row){
     output.replaceChildren();text(output,"Reviewed graph · "+report.state+" · objective "+graphLabel(report.objective_state));
     text(output,"Binding a plan grants no execution permission. Fixed-input tool and knowledge nodes can be authorized separately for automatic advancement. Model and media requests require their own exact review.");
+    if(typeof report.reconciliation_reason==="string")text(output,"Reconciliation: "+graphLabel(report.reconciliation_reason)+". Uncertain attempts cannot be replayed.");
+    if(report.execution_history_erased===true)text(output,"Some retained attempts were erased. Historical states do not establish current execution or released evidence.");
+    if(report.omitted_work===true)text(output,"Some original work was omitted or unavailable.");
     if(report.graph_digest)details(output,"Exact graph identity",{root,digest:report.graph_digest});
     button(output,"Objective resources and budget ceilings",()=>openResources(root,report.graph_digest));
     if(report.state==="bound")button(output,"Adaptive plans, alternatives and immutable history",()=>openAdaptation(root));
@@ -680,23 +683,24 @@ function routes(){
       if(n.uncertain_dependencies?.length)text(panel,"Uncertain: "+n.uncertain_dependencies.join(", "));
       if(n.blocked_reason)text(panel,"Blocked: "+n.blocked_reason);
       if(n.status_reason&&n.status_reason!==n.blocked_reason)text(panel,n.status_reason);
-      if(n.execution_state)text(panel,"Execution: "+n.execution_state);
+      if(n.attempt_erased===true)text(panel,"Erased attempt · Historical state: "+(n.erased_attempt_state??"unknown")+". No current job or reusable result.");
+      else if(n.execution_state)text(panel,"Execution: "+n.execution_state);
       const cancelled=n.cancellation_requested===true||n.state==="cancelled";
       if(n.cancellation_requested===true)text(panel,"Cancellation requested");
-      details(panel,"Recorded state",{state:n.state,execution_state:n.execution_state,
+      details(panel,"Recorded state",{state:n.state,execution_state:n.execution_state,attempt_erased:n.attempt_erased,erased_attempt_state:n.erased_attempt_state,
         auto_authorization_state:n.auto_authorization_state,blocked_reason:n.blocked_reason,cancellation_requested:n.cancellation_requested});
       if(report.state==="bound"&&typeof report.graph_digest==="string"){
-        if(!cancelled&&!n.job_id&&n.auto_authorized!==true&&["tool","knowledge"].includes(n.action)&&
+        if(!cancelled&&n.attempt_erased!==true&&!n.job_id&&n.auto_authorized!==true&&["tool","knowledge"].includes(n.action)&&
             typeof n.tool==="string"&&typeof n.input==="string")
           button(panel,"Authorize this fixed-input node",()=>graphAction(root,report,n,"authorize_nodes"));
         if((n.grant_revocable??n.auto_authorized)===true)
           button(panel,"Revoke automatic authorization",()=>graphAction(root,report,n,"revoke_node_authorization"));
-        if(!cancelled&&(!n.job_id||n.state==="queued"||n.state==="running"))
+        if(!cancelled&&n.attempt_erased!==true&&(!n.job_id||n.state==="queued"||n.state==="running"))
           button(panel,"Cancel node",()=>graphAction(root,report,n,"cancel_node"));
         button(panel,"Cancel branch",()=>graphAction(root,report,n,"cancel_branch"));
       }
       if(n.job_id)text(panel,n.job_id);
-      if(n.ready&&!cancelled)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest,streaming:n.action==="media"&&n.prompt==="captions-stream"}));
+      if(n.ready&&!cancelled&&n.attempt_erased!==true)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest,streaming:n.action==="media"&&n.prompt==="captions-stream"}));
     }
     button(output,"Refresh graph",()=>openGraph(root));
   }

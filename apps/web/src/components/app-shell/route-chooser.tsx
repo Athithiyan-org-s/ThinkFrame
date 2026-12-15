@@ -66,6 +66,8 @@ type GraphNode = {
   ready: boolean;
   state: string;
   execution_state?: string;
+  attempt_erased?: boolean;
+  erased_attempt_state?: string | null;
   blocked_reason?: string | null;
   pending_dependencies?: string[];
   uncertain_dependencies?: string[];
@@ -106,6 +108,9 @@ type Report = {
   selection?: { route: MediaRoute; source?: MediaSource | null; caption?: MediaSource | null; prompt: string; seed: number; source_sha256?: string | null; caption_sha256?: string | null; execution_contract?: unknown };
   cancellations?: { node: string; job_id: string; state: string }[];
   objective_state?: string;
+  reconciliation_reason?: string | null;
+  execution_history_erased?: boolean;
+  omitted_work?: boolean;
   nodes?: GraphNode[];
   routes?: Item[];
   strategy?: string;
@@ -566,6 +571,9 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
             State: {report.state} · Objective: {report.objective_state ?? 'not reported'}.
             Planning never authorizes a provider transfer. Fixed-input pure-tool and knowledge nodes can be separately pre-authorized for automatic advancement. Other nodes require exact route approval.
           </p>
+          {report.reconciliation_reason && <p role="status">Reconciliation: {report.reconciliation_reason.replaceAll('_', ' ')}. Uncertain attempts cannot be replayed.</p>}
+          {report.execution_history_erased && <p>Some retained attempts were erased. Their historical states do not establish current execution or released evidence.</p>}
+          {report.omitted_work && <p>Some original work was omitted or unavailable.</p>}
           {report.nodes.map((node) => (
             <article key={node.id}>
               <h4>
@@ -581,7 +589,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.input && <pre>{node.input}</pre>}
               {node.skipped_dependencies?.length ? <p>Skipped prerequisites: {node.skipped_dependencies.join(', ')}</p> : null}
               {node.unavailable_dependencies?.length ? <p>Unavailable prerequisites: {node.unavailable_dependencies.join(', ')}</p> : null}
-              {node.execution_state && <p>Execution: {node.execution_state}</p>}
+              {node.attempt_erased ? <p>Erased attempt · Historical state: {node.erased_attempt_state ?? 'unknown'}. No current job or reusable result.</p> : node.execution_state && <p>Execution: {node.execution_state}</p>}
               {node.blocked_reason && <p>Blocked: {node.blocked_reason}</p>}
               {node.pending_dependencies?.length ? <p>Pending dependencies: {node.pending_dependencies.join(', ')}</p> : null}
               {node.uncertain_dependencies?.length ? <p>Uncertain dependencies: {node.uncertain_dependencies.join(', ')}</p> : null}
@@ -589,7 +597,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.status_reason && <p>{node.status_reason}</p>}
               {report.state === 'bound' && report.id && report.graph_digest && (
                 <>
-                  {!node.job_id && !node.auto_authorized && !node.cancellation_requested && node.state !== 'cancelled' &&
+                  {!node.attempt_erased && !node.job_id && !node.auto_authorized && !node.cancellation_requested && node.state !== 'cancelled' &&
                     ['tool', 'knowledge'].includes(node.action) && (
                       <button type="button" disabled={busy} onClick={() => {
                         if (window.confirm('Authorize this exact fixed-input operation to advance automatically when its reviewed dependencies are released?')) {
@@ -617,7 +625,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.job_id && <p>{node.job_id}</p>}
               {report.state === 'bound' && report.id && report.graph_digest && (
                 <>
-                  {!node.cancellation_requested && (!node.job_id || ['queued', 'running'].includes(node.state)) && (
+                  {!node.attempt_erased && !node.cancellation_requested && (!node.job_id || ['queued', 'running'].includes(node.state)) && (
                     <button
                       type="button"
                       disabled={busy}
@@ -651,7 +659,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                   </button>
                 </>
               )}
-              {node.ready && report.id && report.graph_digest && (
+              {node.ready && !node.attempt_erased && report.id && report.graph_digest && (
                 <button
                   type="button"
                   disabled={busy}

@@ -110,9 +110,6 @@ def graph_gauges(raw):
                                        else "DEPENDENCIES_PENDING" if node.dependencies_pending else None)
             if node.attempt_erased:
                 gauges["node_attempt_erased"] += 1
-                # Retained historical states are not current running work or released bytes.
-                facts["execution_state"] = "history_erased"
-                facts["state"] = "unavailable" if not node.uncertain_execution else "blocked"
             projection = execution_projection(facts, bound=True)
             gauges["node_" + projection["execution_status"]] += 1
             gauges["grants_revoked"] += int(node.auto_authorization_state == "revoked")

@@ -98,7 +98,8 @@ private struct RouteReport: Decodable {
         let when: Condition?
         let skipped_dependencies, unavailable_dependencies: [String]?
         let pending_dependencies, uncertain_dependencies: [String]?
-        let blocked_reason, execution_state: String?
+        let blocked_reason, execution_state, erased_attempt_state: String?
+        let attempt_erased: Bool?
         let auto_authorized, cancellation_requested, grant_revocable: Bool?
         let auto_authorization_state, authorization_status, execution_status: String?
         let status_label, status_reason: String?
@@ -123,7 +124,8 @@ private struct RouteReport: Decodable {
     let selection: MediaSelection?
     let cancellations: [Cancellation]?
     let cancelled_nodes: [String]?
-    let objective_state: String?
+    let objective_state, reconciliation_reason: String?
+    let execution_history_erased, omitted_work: Bool?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
     let decision, state, strategy, reason: String?
@@ -255,6 +257,11 @@ struct ObjectiveRouting: View {
                     }
                     Section("Reviewed graph · "+(snapshot.state ?? "")+" · objective "+(snapshot.objective_state ?? "not reported")) {
                         Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
+                        if let reason=snapshot.reconciliation_reason {
+                            Text("Reconciliation: "+routeStateLabel(reason)+". Uncertain attempts cannot be replayed.")
+                        }
+                        if snapshot.execution_history_erased==true { Text("Some retained attempts were erased. Historical states do not establish current execution or released evidence.") }
+                        if snapshot.omitted_work==true { Text("Some original work was omitted or unavailable.") }
                         ForEach(nodes) { node in
                             Text(node.id+" · "+node.action+" · "+node.progressLabel)
                             Text("Authorization: "+node.authorizationLabel)
@@ -275,7 +282,9 @@ struct ObjectiveRouting: View {
                             if let pending=node.pending_dependencies,!pending.isEmpty { Text("Pending: "+pending.joined(separator:", ")) }
                             if let uncertain=node.uncertain_dependencies,!uncertain.isEmpty { Text("Uncertain: "+uncertain.joined(separator:", ")) }
                             if let reason=node.blocked_reason { Text("Blocked: "+reason) }
-                            if let state=node.execution_state { Text("Execution: "+state) }
+                            if node.attempt_erased==true {
+                                Text("Erased attempt · Historical state: "+(node.erased_attempt_state ?? "unknown")+". No current job or reusable result.")
+                            } else if let state=node.execution_state { Text("Execution: "+state) }
                             if let reason=node.status_reason { Text(reason) }
                             if node.cancellation_requested==true { Text("Cancellation requested") }
                             if snapshot.state=="bound", let proof=snapshot.graph_digest {
@@ -283,13 +292,13 @@ struct ObjectiveRouting: View {
                                     Button("Revoke node authorization",role:.destructive) {
                                         pendingGraphAction=PendingGraphAction(operation:"revoke_node_authorization",snapshot:snapshot,node:node,digest:proof)
                                     }
-                                } else if node.auto_authorized != true,node.job_id==nil,node.cancellation_requested != true,node.state != "cancelled",
+                                } else if node.attempt_erased != true,node.auto_authorized != true,node.job_id==nil,node.cancellation_requested != true,node.state != "cancelled",
                                           (node.action=="tool" || node.action=="knowledge"),node.tool != nil,node.input != nil {
                                     Button("Authorize this exact fixed input") {
                                         pendingGraphAction=PendingGraphAction(operation:"authorize_nodes",snapshot:snapshot,node:node,digest:proof)
                                     }
                                 }
-                                if node.cancellation_requested != true,node.state != "cancelled",
+                                if node.attempt_erased != true,node.cancellation_requested != true,node.state != "cancelled",
                                    node.job_id==nil || node.state=="queued" || node.state=="running" {
                                     Button("Cancel node",role:.destructive) {
                                         pendingGraphAction=PendingGraphAction(operation:"cancel_node",snapshot:snapshot,node:node,digest:proof)
@@ -300,7 +309,7 @@ struct ObjectiveRouting: View {
                                 }
                             }
                             if let job=node.job_id { Text(job.uuidString).textSelection(.enabled) }
-                            if node.ready,node.cancellation_requested != true,node.state != "cancelled",let proof=snapshot.graph_digest {
+                            if node.ready,node.attempt_erased != true,node.cancellation_requested != true,node.state != "cancelled",let proof=snapshot.graph_digest {
                                 Button(node.action=="tool" || node.action=="knowledge" ? "Review exact tool node" : "Preview exact node route") {
                                     selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
                                     Task { await send("preview", graphRoot:snapshot.id, node:node.id, planDigest:proof) }

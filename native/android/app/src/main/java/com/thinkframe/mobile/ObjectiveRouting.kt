@@ -388,6 +388,9 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 }
                 Text("Reviewed graph · "+view.getString("state")+" · objective "+view.optString("objective_state","not reported"))
                 Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
+                if(!view.isNull("reconciliation_reason"))Text("Reconciliation: "+graphStateLabel(view.getString("reconciliation_reason"))+". Uncertain attempts cannot be replayed.")
+                if(view.optBoolean("execution_history_erased"))Text("Some retained attempts were erased. Historical states do not establish current execution or released evidence.")
+                if(view.optBoolean("omitted_work"))Text("Some original work was omitted or unavailable.")
                 repeat(nodes.length()){i->
                     val n=nodes.getJSONObject(i)
                     Text(n.getString("id")+" · "+n.getString("action")+" · "+
@@ -408,20 +411,22 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(!n.isNull("pending_dependencies"))Text("Pending · "+n.getJSONArray("pending_dependencies").toString())
                     if(!n.isNull("uncertain_dependencies"))Text("Uncertain · "+n.getJSONArray("uncertain_dependencies").toString())
                     if(!n.isNull("blocked_reason"))Text("Blocked · "+n.getString("blocked_reason"))
-                    if(!n.isNull("execution_state"))Text("Execution · "+n.getString("execution_state"))
+                    val erased=n.optBoolean("attempt_erased")
+                    if(erased)Text("Erased attempt · Historical state: "+(if(n.isNull("erased_attempt_state"))"unknown" else n.getString("erased_attempt_state"))+". No current job or reusable result.")
+                    else if(!n.isNull("execution_state"))Text("Execution · "+n.getString("execution_state"))
                     if(!n.isNull("status_reason"))Text(n.getString("status_reason"))
                     val cancelled=n.optBoolean("cancellation_requested") || n.optString("state")=="cancelled"
                     if(n.optBoolean("cancellation_requested"))Text("Cancellation requested")
                     if(view.optString("state")=="bound" && !view.isNull("graph_digest")){
                         val authorized=n.optBoolean("auto_authorized")
                         val revocable=n.optBoolean("grant_revocable",authorized)
-                        if(revocable || (!authorized && n.isNull("job_id") && !cancelled && n.optString("action") in setOf("tool","knowledge") &&
+                        if(revocable || (!erased && !authorized && n.isNull("job_id") && !cancelled && n.optString("action") in setOf("tool","knowledge") &&
                             !n.isNull("tool") && !n.isNull("input"))){
                             Button({
                                 pendingGraphAction=PendingGraphAction(if(revocable)"revoke_node_authorization" else "authorize_nodes",view,n)
                             },enabled=!busy){Text(if(revocable)"Revoke node authorization" else "Authorize this exact fixed input")}
                         }
-                        if(!cancelled && (n.isNull("job_id") || n.optString("state") in setOf("queued","running"))){
+                        if(!erased && !cancelled && (n.isNull("job_id") || n.optString("state") in setOf("queued","running"))){
                             Button({pendingGraphAction=PendingGraphAction("cancel_node",view,n)},enabled=!busy){
                                 Text("Cancel node")
                             }
@@ -431,7 +436,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                         }
                     }
                     if(!n.isNull("job_id"))Text(n.getString("job_id"))
-                    if(n.getBoolean("ready") && !cancelled)Button({
+                    if(n.getBoolean("ready") && !cancelled && !erased)Button({
                         selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
                         send("preview",graphRoot=view.getString("id"),node=n.getString("id"),planDigest=view.getString("graph_digest"))
                     }){Text("Review exact node route")}
