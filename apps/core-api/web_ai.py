@@ -1801,7 +1801,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                           else 'intelligence')
             content+='<p>'+e(result['state'])+' · '+e(body['id'])+' · Eligible from '+e(result['available_at'])+'</p>'+link(workspace_path(workspace,destination),'Activity and cancellation')
         elif body['operation'] in ('graph','bind_graph'):
-            content+='<h2>Reviewed graph · '+e(result['state'])+'</h2><p>Binding the plan authorizes no inference. Review each exact node route separately.</p>'
+            content+='<h2>Reviewed graph · '+e(result['state'])+' · objective '+e(result.get('objective_state','not reported'))+'</h2><p>Binding the plan authorizes no inference. Review each exact node route separately.</p>'
             for node in rows(result['nodes'],15):
                 content+='<h3>'+e(node['id']+' · '+node['action']+' · '+node['state'])+'</h3><p>'+e(node['objective'])+'</p>'
                 content+='<p>Dependencies: '+e(', '.join(node['after']) or 'Planner release')+' · Output cap '+e(node['max_output'])+'</p>'
