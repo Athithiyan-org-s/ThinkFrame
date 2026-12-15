@@ -31,7 +31,11 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     var report by remember(workspace){mutableStateOf<JSONObject?>(null)}
     var notice by remember(workspace){mutableStateOf("")}
     var busy by remember(workspace){mutableStateOf(false)}
-    fun send(action:String,digest:String?=null,root:String?=null,graphRoot:String?=null,node:String?=null,planDigest:String?=null){
+    var selectedMediaRoute by remember(workspace){mutableStateOf("")}
+    var selectedMediaSource by remember(workspace){mutableStateOf("")}
+    var selectedCaptionSource by remember(workspace){mutableStateOf("")}
+    fun send(action:String,digest:String?=null,root:String?=null,graphRoot:String?=null,node:String?=null,planDigest:String?=null,
+        requestId:String?=null,mediaRoute:JSONObject?=null,mediaSource:String?=null,mediaCaptionSource:String?=null){
         stopping=null
         if(busy)return
         busy=true
@@ -41,14 +45,19 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         scope.launch {
             try {
                 val actor=api.approvalIdentity()
-                val id=if(root!=null){require(previous?.getString("actor_id")==actor);root}else if(digest==null) UUID.randomUUID().toString() else {
+                val id=if(root!=null){require(previous?.getString("actor_id")==actor);root}else if(requestId!=null){requestId}else if(digest==null) UUID.randomUUID().toString() else {
                     val preview=checkNotNull(previous)
                     require(preview.getString("actor_id")==actor)
                     preview.getString("id")
                 }
                 var body=JSONObject().put("operation",action).put("id",id)
                 if(root!=null){body.put("consent",action=="stop"||action=="bind_graph");if(planDigest!=null)body.put("graph_digest",planDigest)}
-                else if(graphRoot!=null&&node!=null&&planDigest!=null){body.put("graph_root",graphRoot).put("graph_node",node).put("graph_digest",planDigest)}
+                else if(graphRoot!=null&&node!=null&&planDigest!=null){
+                    body.put("graph_root",graphRoot).put("graph_node",node).put("graph_digest",planDigest)
+                    if(mediaRoute!=null)body.put("media_route",mediaRoute)
+                    if(mediaSource!=null)body.put("media_source_token",mediaSource)
+                    if(mediaCaptionSource!=null)body.put("media_caption_source_token",mediaCaptionSource)
+                }
                 else if(action!="history"){
                     body.put("objective",objective).put("seconds",seconds.toInt()).put("delay",delay.toInt()).put("max_output",maximum.toInt())
                         .put("preference",if(preference=="hosted")"gemini" else preference).put("graph_outline",graphOutline)
@@ -107,7 +116,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
         if(view!=null){
             OutlinedButton({report=null;notice=""}){Text("Change objective or route")}
             view.optJSONArray("nodes")?.let { nodes->
-                Text("Reviewed graph · "+view.getString("state"))
+                Text("Reviewed graph · "+view.getString("state")+" · objective "+view.optString("objective_state","not reported"))
                 Text("Binding the plan grants no inference permission. Review each exact node route.")
                 repeat(nodes.length()){i->
                     val n=nodes.getJSONObject(i)
@@ -117,13 +126,22 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(!n.isNull("when"))Text("Condition · "+n.getJSONObject("when").toString())
                     if(!n.isNull("tool"))Text("Tool · "+n.getString("tool"))
                     if(!n.isNull("input"))SelectionContainer { Text(n.getString("input")) }
+                    if(!n.isNull("skipped_dependencies"))Text("Skipped · "+n.getJSONArray("skipped_dependencies").toString())
+                    if(!n.isNull("unavailable_dependencies"))Text("Unavailable · "+n.getJSONArray("unavailable_dependencies").toString())
+                    if(!n.isNull("pending_dependencies"))Text("Pending · "+n.getJSONArray("pending_dependencies").toString())
+                    if(!n.isNull("uncertain_dependencies"))Text("Uncertain · "+n.getJSONArray("uncertain_dependencies").toString())
+                    if(!n.isNull("blocked_reason"))Text("Blocked · "+n.getString("blocked_reason"))
+                    if(!n.isNull("execution_state"))Text("Execution · "+n.getString("execution_state"))
                     if(!n.isNull("job_id"))Text(n.getString("job_id"))
-                    if(n.getBoolean("ready"))Button({send("preview",graphRoot=view.getString("id"),node=n.getString("id"),planDigest=view.getString("graph_digest"))}){Text(if(n.getString("action")=="tool"||n.getString("action")=="knowledge")"Review exact tool node" else "Preview exact node route")}
+                    if(n.getBoolean("ready"))Button({
+                        selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
+                        send("preview",graphRoot=view.getString("id"),node=n.getString("id"),planDigest=view.getString("graph_digest"))
+                    }){Text("Review exact node route")}
                 }
                 if(view.getString("state")=="review")Button({send("bind_graph",root=view.getString("id"),planDigest=view.getString("graph_digest"))}){Text("Bind this reviewed plan (no inference)")}
                 OutlinedButton({send("graph",root=view.getString("id"))}){Text("Refresh graph")}
             }
-            if(view.optString("strategy")=="tool" && !view.isNull("node")){
+            if(view.optString("strategy")=="graph" && view.optString("operation_kind")=="tool" && !view.isNull("node")){
                 val node=view.getJSONObject("node")
                 Text("Review exact graph tool or knowledge node")
                 Text(view.optString("signal"))
@@ -132,6 +150,70 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(!node.isNull("input"))SelectionContainer { Text(node.getString("input")) }
                 Text("Dependencies · "+node.getJSONArray("after").toString())
                 Button({send("submit",view.getString("graph_digest"))}){Text("Approve and run this exact node")}
+            }
+            if(view.optString("strategy")=="graph" && view.optString("operation_kind")=="media" && !view.isNull("node")){
+                val node=view.getJSONObject("node")
+                Text("Review registered media operation")
+                Text(view.optString("signal"))
+                SelectionContainer { Text(node.optString("objective")) }
+                Text("Family · "+node.optString("family")+" · Operation · "+node.optString("prompt")+" · Seed · "+node.optInt("seed"))
+                Text("Dependencies · "+node.optJSONArray("after").toString())
+                val routes=view.optJSONArray("media_routes")?:org.json.JSONArray()
+                val sources=view.optJSONArray("media_sources")?:org.json.JSONArray()
+                val captions=view.optJSONArray("caption_sources")?:org.json.JSONArray()
+                if(view.optString("state")=="eligible" && !view.isNull("decision")){
+                    val selection=view.optJSONObject("selection")
+                    val selectedRoute=selection?.optJSONObject("route")
+                    Text("Deployment · "+(selectedRoute?.optString("model")?: ""))
+                    Text("Source · "+(selection?.optJSONObject("source")?.optString("title")?: "No source (generation)"))
+                    Text("Caption sidecar · "+(selection?.optJSONObject("caption")?.optString("title")?: "None"))
+                    Button({send("submit",view.getString("decision"))}){Text("Approve and queue this exact media operation")}
+                    Button({send("preview",graphRoot=view.getString("graph_root"),node=view.getString("graph_node"),
+                        planDigest=view.getString("graph_digest"),requestId=view.getString("id"))}){Text("Change media selection")}
+                }else{
+                    Text("Registered deployments")
+                    repeat(routes.length()){i->
+                        val route=routes.getJSONObject(i)
+                        Row {
+                            RadioButton(selectedMediaRoute==i.toString(),{selectedMediaRoute=i.toString()})
+                            Text(route.optString("model")+" · "+route.optString("revision")+" · "+route.optString("device")+
+                                " · "+route.optInt("memory_mib")+" MiB")
+                        }
+                    }
+                    if(view.optBoolean("requires_source")){
+                        Text("Private source versions")
+                        repeat(sources.length()){i->
+                            val source=sources.getJSONObject(i)
+                            Row {
+                                RadioButton(selectedMediaSource==source.optString("token"),{selectedMediaSource=source.optString("token")})
+                                Text(source.optString("title")+" · "+source.optString("mime")+" · "+source.optInt("size")+" bytes")
+                            }
+                        }
+                    }
+                    if(captions.length()>0){
+                        Text("Optional caption sidecar")
+                        Row { RadioButton(selectedCaptionSource.isEmpty(),{selectedCaptionSource=""});Text("None") }
+                        repeat(captions.length()){i->
+                            val source=captions.getJSONObject(i)
+                            Row {
+                                RadioButton(selectedCaptionSource==source.optString("token"),{selectedCaptionSource=source.optString("token")})
+                                Text(source.optString("title")+" · "+source.optString("mime")+" · "+source.optInt("size")+" bytes")
+                            }
+                        }
+                    }
+                    Button({
+                        val index=selectedMediaRoute.toIntOrNull()
+                        if(index!=null && index in 0 until routes.length() &&
+                            (!view.optBoolean("requires_source") || selectedMediaSource.isNotEmpty())){
+                            send("preview",graphRoot=view.getString("graph_root"),node=view.getString("graph_node"),
+                                planDigest=view.getString("graph_digest"),requestId=view.getString("id"),
+                                mediaRoute=routes.getJSONObject(index),mediaSource=selectedMediaSource.ifEmpty{null},
+                                mediaCaptionSource=selectedCaptionSource.ifEmpty{null})
+                        }
+                    },enabled=selectedMediaRoute.isNotEmpty() && (!view.optBoolean("requires_source") || selectedMediaSource.isNotEmpty())){
+                        Text("Preview exact media selection")
+                    }
+                }
             }
             view.optJSONArray("routes")?.let { routes->
                 repeat(routes.length()){ i->
