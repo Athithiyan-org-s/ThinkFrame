@@ -31,7 +31,7 @@ from workflow_runtime import enabled as workflows_enabled
 
 class RouteCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph"]
+    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph", "cancel_node", "cancel_branch"]
     workspace_id: UUID
     id: UUID
     objective: str = Field(default="", max_length=2400, repr=False)
@@ -357,6 +357,44 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if bind and (not body.consent or not body.graph_digest):
                         raise HTTPException(400, "Review and confirm the exact plan")
                     return await graph_snapshot(upstream, headers, workspace, actor, body.id, bind=bind, digest=body.graph_digest)
+                if body.operation in ("cancel_node", "cancel_branch"):
+                    if (not local or not body.consent or not body.graph_root or body.graph_root != body.id
+                            or not body.graph_node or not body.graph_digest or body.graph_outline):
+                        raise HTTPException(400, "Confirm an exact node or branch within a reviewed graph")
+                    graph = await graph_snapshot(upstream, headers, workspace, actor, body.graph_root)
+                    if graph.get("state") != "bound" or graph.get("graph_digest") != body.graph_digest:
+                        raise HTTPException(409, "Graph revision changed; refresh before cancelling")
+                    nodes = graph.get("nodes", [])
+                    selected = next((item for item in nodes if item.get("id") == body.graph_node), None)
+                    if selected is None:
+                        raise HTTPException(404, "Graph node unavailable")
+                    targets = {body.graph_node}
+                    if body.operation == "cancel_branch":
+                        changed = True
+                        while changed:
+                            changed = False
+                            for item in nodes:
+                                if item.get("id") not in targets and any(dep in targets for dep in item.get("after", [])):
+                                    targets.add(item["id"])
+                                    changed = True
+                    outcomes = []
+                    for item in reversed(nodes):
+                        if item.get("id") not in targets or not item.get("job_id"):
+                            continue
+                        if item.get("state") not in ("queued", "running"):
+                            continue
+                        state = await rpc(upstream, headers, "cancel_durable_job", {
+                            "p_id": item["job_id"], "p_workspace": workspace}, str)
+                        if state not in ("CANCEL_REQUESTED", "CANCELLED", "SUCCEEDED", "FAILED", "RECONCILIATION_REQUIRED"):
+                            raise HTTPException(502, "Invalid durable cancellation receipt")
+                        outcomes.append({"node": item["id"], "job_id": item["job_id"], "state": state})
+                    if outcomes:
+                        await signal_job()
+                    return {**scope, "id": str(body.graph_root), "graph_node": body.graph_node,
+                        "graph_digest": body.graph_digest, "operation": body.operation,
+                        "state": "cancel_requested" if any(x["state"] in ("CANCEL_REQUESTED", "CANCELLED") for x in outcomes)
+                            else "no_active_work", "cancellations": outcomes,
+                        "signal": "Cancellation is durable; in-flight work may still settle or require reconciliation."}
                 graph_node = None
                 sources = []
                 if graph_fields:
