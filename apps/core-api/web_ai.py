@@ -775,6 +775,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         content += '<h2>Recent accounting records</h2>' + listing([e(item.get('reserved_at')) + ' · ' + e(item.get('execution_state')) for item in rows(result.get('history'), 25)])
         content+=link(workspace_path(workspace_id,'compute'),'Compute allocation history')
         content+=link(workspace_path(workspace_id,'billing'),'Internal plans and invoices')
+        content+=link(workspace_path(workspace_id,'billing/entitlements'),'Workspace feature entitlements and subscription lifecycle')
         return ui(request, 'Workspace usage', content, row=row)
 
     @app.get('/app/workspaces/{workspace_id}/compute')
@@ -803,6 +804,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 or result.get('payments_enabled') is not False):
             bad_core()
         content=('<p>Internal reporting only. No payment is due. Use approved seat estimates and closed statements.</p>'
+                 +link(path+'/entitlements','Workspace feature entitlements and subscription lifecycle')
                  +link(path,'Refresh billing')+'<p>Active members '+e(result['members'])+' · Revision '+e(result['revision'])+'</p>')
         content+='<pre>'+e(json.dumps(result['current_plan'],indent=2))+'</pre>'
         content+='<p>Invoicing '+('enabled' if result['entitled'] else 'inactive')+'</p>'
@@ -843,6 +845,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         return redirect(workspace_path(workspace_id,'billing'))
 
 
+
+    from web_entitlements import install_entitlements
+    install_entitlements(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
+                         read_form=read_form,redirect=redirect)
 
     # Pure, deterministic workflow actions; arbitrary code and external tools
     # are not accepted by this UI or the underlying registry.

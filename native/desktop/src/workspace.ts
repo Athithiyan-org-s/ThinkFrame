@@ -1,4 +1,5 @@
 import {Channel,invoke} from "@tauri-apps/api/core";
+import {workspaceEntitlements} from "./workspace-entitlements";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -1223,6 +1224,13 @@ function administration(){
         if(window.confirm(decision.label+"? No real payment will be processed."))show(await call("billing",{change}));
       });
     }
+  });
+  button(page,"Workspace entitlements and subscription lifecycle",async()=>{
+    const workspace=space.value,user=actor;
+    output.replaceChildren();
+    const container=card("Workspace restrictions");
+    await workspaceEntitlements(container,workspace,user,payload=>call("entitlements",payload),
+      ()=>container.isConnected && workspace===space.value && user===actor);
   });
 }
 

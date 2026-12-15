@@ -160,7 +160,9 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                 actor = await authenticated_user(upstream,headers)
                 if isinstance(body, OfficePreview):
                     from knowledge_context import authorize_workspace
+                    from workspace_entitlements import require_execution_entitlement
                     await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                    await require_execution_entitlement(upstream, headers, body.workspace_id, actor, "knowledge")
                     try:
                         if body.kind == "png":
                             if os.getenv("THINKFRAME_PNG_OCR") != "true":

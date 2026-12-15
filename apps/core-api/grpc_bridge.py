@@ -22,7 +22,7 @@ _BEARER = re.compile(r"Bearer [A-Za-z0-9._-]{1,8185}")
 _READ = {"/ready", "/v1/profile", "/v1/workspaces", "/v1/dashboard/summary",
          "/v1/models", "/v1/models/detail", "/v1/models/preferences",
          "/v1/offline/threads", "/v1/offline/runs"}
-_POST = {"/v1/workspaces", "/v1/knowledge", "/v1/agents", "/v1/tools/execute", "/v1/workspace-statement", "/v1/billing", "/v1/execution-policy", "/v1/library", "/v1/workflows", "/v1/workflow-schedules", "/v1/approvals", "/v1/models/preferences",
+_POST = {"/v1/workspaces", "/v1/knowledge", "/v1/agents", "/v1/tools/execute", "/v1/workspace-statement", "/v1/billing", "/v1/entitlements", "/v1/execution-policy", "/v1/library", "/v1/workflows", "/v1/workflow-schedules", "/v1/approvals", "/v1/models/preferences",
          "/v1/offline/threads", "/v1/offline/runs"}
 
 
@@ -77,6 +77,7 @@ class CoreBridge(rpc.CoreTransportServicer):
                       or (request.method=="POST" and request.path=="/v1/local/chat-stream"))
         if stream != request.event_stream or (stream and os.getenv("THINKFRAME_GRPC_STREAMS_ENABLED") != "true"):
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, "Stream unavailable")
+        command = None
         try:
             if len(request.query) > 2048 or len(request.json_body) > 128 * 1024:
                 raise ValueError
@@ -89,8 +90,10 @@ class CoreBridge(rpc.CoreTransportServicer):
             if request.method == "GET":
                 if request.json_body:
                     raise ValueError
-            elif request.query or not isinstance(json.loads(request.json_body), dict):
-                raise ValueError
+            else:
+                command = json.loads(request.json_body)
+                if request.query or not isinstance(command, dict):
+                    raise ValueError
         except (ValueError, UnicodeError, RecursionError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid request")
         headers = {"Accept-Encoding": "identity", "Accept": "text/event-stream" if stream else "application/json"}
@@ -105,6 +108,10 @@ class CoreBridge(rpc.CoreTransportServicer):
         try:
             remaining = context.time_remaining()
             ceiling = 125.0 if request.path == "/v1/local/context-chat" else (85.0 if request.path == "/v1/local/chat-stream" else (70.0 if request.path == "/v1/local/chat" else (35.0 if stream else 30.0)))
+            if (request.method == "POST" and request.path in {"/v1/local/routes", "/v1/intelligence/routes"}
+                    and isinstance(command, dict) and isinstance(command.get("graph_node"), str)
+                    and command["graph_node"] and command.get("operation") in {"preview", "submit"}):
+                ceiling = 50.0
             limit = min(ceiling, remaining if remaining is not None else ceiling)
             async with asyncio.timeout(max(0.001, limit)):
                 async with self.client.stream(request.method, request.path, params=pairs,

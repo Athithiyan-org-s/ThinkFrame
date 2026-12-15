@@ -18,6 +18,7 @@ from github_profile import read_granted_snapshot
 from knowledge_api import Citation, Document, Memory
 from local_tasks import Task, DataProfile, profile_csv, profile_reference, task_instruction
 from knowledge_context import authorize_workspace, live_rows, visible_context, confirm_context
+from workspace_entitlements import require_execution_entitlement
 from durable_worker import JobFailure
 from local_agent import AgentPolicy, LocalPlanResult, execute_direct_objective
 from local_run_contracts import AnswerToolGrant, local_database
@@ -309,6 +310,9 @@ def install_local_routes(app, credentials, authenticated_user, client):
                         raise HTTPException(403, "Caller identity changed")
                     await authorize_workspace(upstream, headers, body.workspace_id, user_id)
 
+                    await require_execution_entitlement(upstream, headers, body.workspace_id, user_id,
+                                                        "local_inference", durable_required=True)
+
                 result = await execute_direct_objective(runtime, body, mode="chat", reauthorize=authorize)
                 return LocalChatResult.model_validate(result.model_dump(include=set(LocalChatResult.model_fields)))
         except (ToolUnavailable, JobFailure, LocalUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError):
@@ -345,6 +349,8 @@ def install_local_routes(app, credentials, authenticated_user, client):
             async with asyncio.timeout(120), client(origin) as upstream:
                 user_id = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, user_id)
+                await require_execution_entitlement(upstream, headers, body.workspace_id, user_id,
+                                                    "local_inference", durable_required=True)
                 if selected:
                     request, refs, mems = await retrieve_context(upstream, headers, body, user_id)
                 else:
@@ -371,6 +377,10 @@ def install_local_routes(app, credentials, authenticated_user, client):
                     if await authenticated_user(upstream, headers) != user_id:
                         raise HTTPException(403, "Caller identity changed")
                     await authorize_workspace(upstream, headers, body.workspace_id, user_id)
+                    await require_execution_entitlement(upstream, headers, body.workspace_id, user_id,
+                                                        "local_inference", durable_required=True)
+                    if body.grant:
+                        await require_execution_entitlement(upstream, headers, body.workspace_id, user_id, "tools")
                     await confirm_context(upstream, headers, body.workspace_id, refs, mems)
 
                 activity = None

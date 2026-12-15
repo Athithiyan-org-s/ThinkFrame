@@ -21,6 +21,7 @@ from local_registry import ModelRoute, active_route
 from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, ContextProfile, PromptMeasurement, build_prompt_measurement, require_listener_profile, reserve_input, completion_payload, ORIGIN, enabled, model_token
 from local_run_contracts import local_database
 from knowledge_context import authorize_workspace
+from workspace_entitlements import require_execution_entitlement
 from offline_api import Bearer
 
 MAX_UPSTREAM = 1024 * 1024
@@ -271,10 +272,12 @@ def install_local_stream(app, runtime, credentials, authenticated_user, client):
             if await authenticated_user(upstream,headers)!=actor:
                 raise HTTPException(403,"Caller changed")
             await authorize_workspace(upstream,headers,body.workspace_id,actor)
+            await require_execution_entitlement(upstream,headers,body.workspace_id,actor,
+                                                "local_inference",durable_required=True)
         try:
             async with asyncio.timeout(8),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
-                await authorize_workspace(upstream,headers,body.workspace_id,actor)
+                await authorize(upstream,actor)
         except (TimeoutError,httpx.HTTPError,ValueError,TypeError,AttributeError):
             raise HTTPException(503,"Local authorization unavailable") from None
 

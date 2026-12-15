@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import EntitlementsPanel from './entitlements-panel';
 
 type Offer = {
   label: string;
@@ -87,6 +88,7 @@ export default function BillingPanel({ workspace }: { workspace: string }) {
   return (
     <details>
       <summary>Internal plans and invoices</summary>
+      <EntitlementsPanel key={workspace} workspace={workspace} />
       <p>
         Internal allocation only. No payment is due. Create a seat estimate
         against a closed statement before selecting terms. Rates are workspace

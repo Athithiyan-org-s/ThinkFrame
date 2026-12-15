@@ -2305,3 +2305,18 @@ Preceding confirmed delivery: remote `05b12748dfd3fc5df46a7ad8e9a1f0af6cea78da`,
 The roadmap pair, prompt/follow-up and technology checklist, integration/graph continuation, migration inventory/reconciliation and applicable autonomous/compute architecture records are synchronized. No source in the existing test or CI safeguards was changed; runtime acceptance and deployment remain pending.
 
 Transport source in this unit also includes `apps/core-api/python_web.py`, `apps/web/src/app/api/ai/routes/route.ts` and `native/desktop/src-tauri/src/session.rs`; only exact graph review receives the larger bounded deadline. Native revision proposal/acceptance controls are implemented across all retained clients.
+
+## Workspace entitlement definitions, enforcement and native controls · 2026-12-15
+
+- `supabase/migrations/20261215001300_workspace_entitlements.sql`
+- `apps/core-api/workspace_entitlements.py`, `billing.py`, `offline_api.py`, `graph_routing.py`, `web_entitlements.py`, `web_ai.py`, `Dockerfile`, `Dockerfile.public-web`
+- `apps/core-api/caption_revisions.py` (lazy core RPC import for the public compatibility receipt model)
+- `apps/core-api/tool_api.py`, `local_api.py`, `local_token_stream.py`, `knowledge_api.py` (membership-bound synchronous execution restrictions; managed local inference requires its durable reservation path)
+- `apps/core-api/grpc_bridge.py`, `services/api-gateway/gateway.go` (fixed entitlement route and bounded exact graph-review transport)
+- `.env.example`, `compose.billing.yaml`
+- `apps/web/src/lib/entitlements.ts`, `apps/web/src/app/api/ai/entitlements/route.ts`, `apps/web/src/components/app-shell/entitlements-panel.tsx`, `billing-panel.tsx`
+- `native/desktop/src/workspace-entitlements.ts`, `native/desktop/src/workspace.ts`, `native/desktop/src-tauri/src/session.rs`
+- `native/apple/Sources/WorkspaceEntitlements.swift`, `BillingView.swift`, `NativeAPI.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/WorkspaceEntitlements.kt`, `BillingPanel.kt`, `NativeApi.kt`
+
+Contracts, resource units, default-off write gates and remaining source scope are in [WORKSPACE_ENTITLEMENTS.md](WORKSPACE_ENTITLEMENTS.md). No test/CI safeguards were changed or disabled, and no runtime acceptance operation was performed.

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from offline_api import Bearer, rpc
 from workspaces import require_workspace_admin
+from workspace_entitlements import install_entitlements
 
 
 class Strict(BaseModel):
@@ -112,6 +113,8 @@ def present(report,workspace,actor,writes):
 
 
 def install_billing(app,credentials,authenticated_user,client):
+    install_entitlements(app,credentials,authenticated_user,client)
+
     @app.post("/v1/billing")
     async def billing(body:Command,authorization:Bearer,response:Response):
         response.headers["Cache-Control"]="private, no-store"

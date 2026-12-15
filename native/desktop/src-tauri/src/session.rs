@@ -184,7 +184,7 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         "localRoutes"=>"/v1/local/routes","routes"=>"/v1/intelligence/routes","hostedRoutes"=>"/v1/gemini/routes",
         "knowledge"=>"/v1/knowledge","workflow"=>"/v1/workflows","schedules"=>"/v1/workflow-schedules",
         "github"=>"/v1/github-profile","orcid"=>"/v1/orcid-profile",
-        "library"=>"/v1/library","capacity"=>"/v1/execution-policy","billing"=>"/v1/billing",
+        "library"=>"/v1/library","capacity"=>"/v1/execution-policy","billing"=>"/v1/billing","entitlements"=>"/v1/entitlements",
         _=>return Err("Unknown service".into())
     };
     if matches!(resource.as_str(),"github"|"orcid") && !matches!(payload["operation"].as_str(),

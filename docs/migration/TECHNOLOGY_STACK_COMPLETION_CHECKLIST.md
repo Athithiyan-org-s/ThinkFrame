@@ -673,3 +673,11 @@ The preceding cancellation/fairness unit is confirmed remotely at `05b12748dfd3f
 No entire phase, AAI follow-up or technology sprint is marked complete. Runtime acceptance, external activation, platform builds and production deployment remain pending. No tests, verification builds, lint/format/type checks, browser/database validation, migration replay or manual CI operations were performed.
 
 See [the exact operation and resource contracts](GRAPH_AUTHORIZATION_AND_RESOURCES.md) for implemented behavior, units, bounds and remaining source work. Continue with bounded long-form media, caption alignment/regeneration, remaining model/GPU lifecycle, integrations/marketplace/enterprise gaps and native/operational parity.
+
+## Workspace entitlement continuation · 2026-12-15
+
+Source extends the existing billing-event and execution-day ledgers with immutable owner-defined workspace entitlements, subscription/renewal/suspension/cancellation/restoration, feature and resource restrictions, member/seat admission and retained conservative usage. The existing billing and invoice behavior remains separate; no commercial prices, payments or execution grants are created. All five retained applications use explicit exact-command review and server-confirmed policy results.
+
+Prepared migration15001300 follows the confirmed graph/resource delivery at `ef20a49874462a698de60db6cbbe88196ea58b28` (equivalent local `b83fa4071237b3230561247ee1a46d35da5a34de`). Runtime acceptance, policy activation and deployment remain pending. This unit does not mark Phase19, AAI09 or the complete technology stack finished. Long-form media014 and private graph observability015 continue separately; all earlier SQL remains unchanged.
+
+Detailed source contract and remaining scope: [workspace entitlements](WORKSPACE_ENTITLEMENTS.md). No prohibited validation or production operation was performed.

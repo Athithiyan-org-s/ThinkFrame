@@ -1311,6 +1311,7 @@ class NativeApi(context: Context) {
                 "localRoutes"->"/v1/local/routes"
                 "hostedRoutes"->"/v1/gemini/routes"
                 "billing"->"/v1/billing"
+                "entitlements"->"/v1/entitlements"
                 "library"->"/v1/library"
                 "agent"->"/v1/local/runs"
                 "workflow"->"/v1/workflows"

@@ -103,6 +103,9 @@ def execution_projection(node, *, bound):
         status = execution
     elif state in ("released", "failed", "cancelled", "skipped", "unavailable"):
         status = state
+    elif node.get("entitlement_blocked_reason"):
+        status = "waiting_for_resources" if node.get("resource_wait_reason") else "blocked"
+        reason = node["entitlement_blocked_reason"]
     elif node.get("authorization_required"):
         status = "awaiting_additional_approval"
         reason = reason or "Review the changed exact operation before authorizing it"

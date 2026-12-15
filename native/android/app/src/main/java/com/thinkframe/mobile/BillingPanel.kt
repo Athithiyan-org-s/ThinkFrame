@@ -10,6 +10,7 @@ import java.util.UUID
 
 @Composable
 fun BillingPanel(api:NativeApi,workspace:String){
+    WorkspaceEntitlements(api,workspace)
     val scope=rememberCoroutineScope()
     var report by remember(workspace){mutableStateOf<JSONObject?>(null)}
     var terms by remember(workspace){mutableStateOf<JSONObject?>(null)}

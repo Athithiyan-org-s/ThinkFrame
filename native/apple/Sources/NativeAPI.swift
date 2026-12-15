@@ -1357,7 +1357,7 @@ actor NativeAPI {
 
     func templateCommand(_ workspace:UUID,_ actor:UUID,_ kind:String,_ values:[String:Any]) async throws -> Data {
         guard try await approvalIdentity()==actor else { throw APIError.denied }
-        guard let route=["billing":"/v1/billing","routes":"/v1/intelligence/routes","localRoutes":"/v1/local/routes","hostedRoutes":"/v1/gemini/routes","library":"/v1/library","agent":"/v1/local/runs","workflow":"/v1/workflows","schedules":"/v1/workflow-schedules",
+        guard let route=["billing":"/v1/billing","entitlements":"/v1/entitlements","routes":"/v1/intelligence/routes","localRoutes":"/v1/local/routes","hostedRoutes":"/v1/gemini/routes","library":"/v1/library","agent":"/v1/local/runs","workflow":"/v1/workflows","schedules":"/v1/workflow-schedules",
                          "orcid":"/v1/orcid-profile","limits":"/v1/execution-policy","statements":"/v1/workspace-statement"][kind]
             else { throw APIError.configuration }
         var body=values

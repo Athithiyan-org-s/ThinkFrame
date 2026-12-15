@@ -5,6 +5,7 @@ import httpx
 from fastapi import HTTPException
 from offline_api import Bearer
 from tool_registry import ToolRegistry, ToolRequest, ToolResult, ToolUnavailable, enabled
+from workspace_entitlements import require_execution_entitlement
 
 
 def install_tool_routes(app, credentials, authenticated_user, client):
@@ -34,6 +35,8 @@ def install_tool_routes(app, credentials, authenticated_user, client):
                         or rows[0].get("status") != "active"
                         or rows[0].get("role") not in {"owner", "admin", "manager", "member"}):
                         raise HTTPException(403, "Forbidden")
+
+                    await require_execution_entitlement(upstream, headers, workspace_id, user_id, "tools")
 
                 return await registry.execute(body, authorize=authorize)
         except (ToolUnavailable, TimeoutError, httpx.HTTPError, ValueError, TypeError, AttributeError):

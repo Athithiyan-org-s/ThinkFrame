@@ -8,9 +8,6 @@ from uuid import UUID
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from offline_api import rpc
-
-
 FORMAT_MIME = {"srt": "application/x-subrip", "vtt": "text/vtt"}
 LANGUAGE = r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}$"
 DIGEST = r"^[0-9a-f]{64}$"
@@ -250,6 +247,10 @@ def _present(snapshot, body, actor, export_format=None):
 
 
 async def execute_caption(body, upstream, headers, actor):
+    # The compatibility frontend imports only receipt models/serializers. Its
+    # image intentionally has no privileged core RPC transport.
+    from offline_api import rpc
+
     async def call(action, *, revision=None, payload=None, consent=False):
         return await rpc(upstream, headers, "caption_revisions", {
             "p_workspace": str(body.workspace_id), "p_job": str(body.job_id),

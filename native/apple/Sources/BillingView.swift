@@ -26,6 +26,7 @@ struct BillingView:View {
 
     var body:some View {
         Form {
+            WorkspaceEntitlements(api:api,workspace:workspace).id(workspace)
             Text("Only internal cost allocation. No payment is due. Prepare seat estimates under Statements.")
             Button("Refresh billing"){send(nil)}
             Text(notice)
