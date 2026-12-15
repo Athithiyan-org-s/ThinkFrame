@@ -19,3 +19,12 @@ Supabase Postgres authoritative; RLS required; direct client only safe RLS data,
 Reliability: idempotency/outbox, leases, recovery, bounded retry, atomic budgets, concurrency limits, cancellation and redacted correlation logs.
 
 MVP: foundation, Supabase/auth/RLS, providers/catalog, chat, compare, bounded agents/tools/approvals, usage and tests.
+
+## Local frontend source alignment · 2026-12-15
+
+The approved Next.js frontend and authoritative Python Core also define the
+local Terraform default. Python web is an explicit retained compatibility option,
+independently imaged and separately identified in outputs. Existing resource
+identities, fixed origins and public-only browser configuration are retained.
+See [LOCAL_FRONTEND_CONSOLIDATION.md](../migration/LOCAL_FRONTEND_CONSOLIDATION.md).
+No infrastructure activation or runtime acceptance is implied.

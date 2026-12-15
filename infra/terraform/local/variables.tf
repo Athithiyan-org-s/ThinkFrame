@@ -18,10 +18,12 @@ variable "images" {
   description = "Approved immutable image references, never mutable tags."
   type        = map(string)
   validation {
-    condition = alltrue([
+    condition = (alltrue([
       for image in values(var.images) : can(regex("@sha256:[0-9a-f]{64}$", image))
-    ]) && alltrue([for k in ["core", "web", "gateway"] : contains(keys(var.images), k)])
-    error_message = "Supply immutable core, web and gateway image references."
+    ]) && alltrue([for k in ["core", "gateway"] : contains(keys(var.images), k)]) &&
+      (!var.enable_browser || contains(keys(var.images), "browser")) &&
+      (!var.enable_python_web_compat || contains(keys(var.images), "web")))
+    error_message = "Supply immutable core/gateway and selected frontend images: browser for Next.js, web only for explicitly enabled Python compatibility."
   }
 }
 variable "supabase_origin" {
@@ -218,8 +220,8 @@ variable "distributed_specialists" {
 
 variable "enable_browser" {
   type        = bool
-  default     = false
-  description = "Enable a separately built Next standalone browser BFF at the loopback origin."
+  default     = true
+  description = "Run the official Next.js BFF on loopback3010. False selects a headless profile; it never enables a Python frontend."
 }
 
 variable "speech" {

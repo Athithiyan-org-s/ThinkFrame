@@ -2456,3 +2456,14 @@ Preceding native research delivery is confirmed at remote `6549f3f9fddb11c0ab331
 - [INTERNAL_INVOICE_LIFECYCLE.md](INTERNAL_INVOICE_LIFECYCLE.md)
 
 The existing billing endpoint and shared013 entitlement revision remain authoritative.022 delivery is confirmed at remote `776069ae96c71d77982818b9f3eb745d50c98c2f` with equivalent local `b7a70749cdd495535d5bbab93f51cb94f17454c8`. No external payment or infrastructure operation is performed.
+
+## Explicit local frontend selection · 2026-12-15
+
+- `infra/terraform/local/frontend.tf`, `main.tf`, `speech.tf` and `variables.tf`
+- Both environment examples and the local Terraform README
+- [LOCAL_FRONTEND_CONSOLIDATION.md](LOCAL_FRONTEND_CONSOLIDATION.md)
+
+No SQL, Terraform state or live service is changed.023 delivery is confirmed at
+remote `c8acc7b64c1bb8514710422e0de757bf18afd92c` with equivalent local checkpoint
+`c74fe380301d66f80b1815e6af09b7270dd4e146`. Retained Python compatibility remains
+available only when explicitly selected.

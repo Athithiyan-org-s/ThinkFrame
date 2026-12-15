@@ -366,3 +366,21 @@ Details and source paths: [MANAGED_TRAINING.md](migration/MANAGED_TRAINING.md). 
 Prepared023 extends existing invoice/subscription/statement/quote records and the shared013 billing revision with append-only draft adjustments and reversals, exact content-bound issue/void decisions, owner-supplied tax information, integer currency precision, immutable snapshots and command receipts. All retained applications expose current review, older invoice and administrative-history pages, exact invoice selection and authenticated private exports. Legacy approval gaps remain explicit; no payment balance, commercial price or external receipt is invented.
 
 Source paths and boundaries: [INTERNAL_INVOICE_LIFECYCLE.md](migration/INTERNAL_INVOICE_LIFECYCLE.md). This bounded source unit is implemented.024 knowledge lifecycle and broader source reconciliation continue. Runtime acceptance, migration application, external activation and production deployment remain pending. No tests/builds/lint/format/type/browser/database validation, migration replay, manual CI, hosted migrations, paid infrastructure or payments occurred.
+
+
+## Local infrastructure frontend alignment · 2026-12-15
+
+The local Terraform source now defaults to the approved Next.js application and
+Python Core. Python UI retention requires its own explicit compatibility option
+and image. Existing resource keys are preserved, public origins and invitation
+links reflect the selected frontend, and worker/provider secrets remain outside
+the Next container. Old Python-only inputs require an explicit image/profile
+choice before any later authorized plan. No infrastructure state or live service
+was changed.
+
+Details: [LOCAL_FRONTEND_CONSOLIDATION.md](migration/LOCAL_FRONTEND_CONSOLIDATION.md). This bounded source unit adds no
+migration.024 knowledge lifecycle,025 semantic artifact attestation and backup
+recovery continue independently. Broad phase/AAI/technology source remains under
+reconciliation; runtime acceptance, external dependencies/activation and
+production deployment remain pending. No prohibited validation or CI operation
+was performed.

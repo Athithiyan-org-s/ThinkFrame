@@ -1093,3 +1093,27 @@ The bounded training source unit is implemented;023 internal invoice adjustments
 Prepared023 completes the bounded internal invoice continuation: immutable adjusted drafts, one-time append-only reversals, exact review-bound issue/void actions, owner tax metadata, currency precision, current-scope administrative/invoice pagination and receipt-verified private exports across all retained applications. It reuses existing records and the shared013 revision ledger. Historical records retain missing-evidence flags; independently reported provider totals and zero-cost proof are not reinterpreted. Payment processing remains disabled. Details: [INTERNAL_INVOICE_LIFECYCLE.md](INTERNAL_INVOICE_LIFECYCLE.md).
 
 024 fixes knowledge expiry, exact older citation resolution and source-retention propagation. Infrastructure frontend alignment and backup/recovery source reconciliation continue independently. Broad phase/AAI/stack source completion is not asserted. Runtime acceptance, external dependencies, activation and production deployment remain separate. No prohibited validation, CI, migration replay, hosted database changes, paid operations or deployment occurred.
+
+
+## Local infrastructure frontend alignment · 2026-12-15
+
+The local Terraform source now defaults to the approved Next.js application and
+Python Core. Python UI retention requires its own explicit compatibility option
+and image. Existing resource keys are preserved, public origins and invitation
+links reflect the selected frontend, and worker/provider secrets remain outside
+the Next container. Old Python-only inputs require an explicit image/profile
+choice before any later authorized plan. No infrastructure state or live service
+was changed.
+
+Details: [LOCAL_FRONTEND_CONSOLIDATION.md](LOCAL_FRONTEND_CONSOLIDATION.md). This bounded source unit adds no
+migration.024 knowledge lifecycle,025 semantic artifact attestation and backup
+recovery continue independently. Broad phase/AAI/technology source remains under
+reconciliation; runtime acceptance, external dependencies/activation and
+production deployment remain pending. No prohibited validation or CI operation
+was performed.
+
+The preceding023 invoice source is confirmed at remote
+`c8acc7b64c1bb8514710422e0de757bf18afd92c`, tree
+`7f5f5dc3e0cebbba9540205d682382eb9abb47ba`, identical to preserved local checkpoint
+`c74fe380301d66f80b1815e6af09b7270dd4e146`. A fresh Git fetch established delivery
+to PR90 without CI inspection.024 and025 working source is outside that tree.

@@ -99,7 +99,7 @@ locals {
       command = ["python", "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
       env = merge(local.public_env, local.training_flags, local.neural_flags, local.research_flags, local.delivery_flags, local.speech_flags, local.metrics_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.local_token_env, {
         PYTHON_INVITATION_EMAIL_MODE = "preview"
-        PYTHON_INVITATION_APP_URL = "http://127.0.0.1:8010"
+        PYTHON_INVITATION_APP_URL = local.frontend_origin
         PYTHON_OFFLINE_EXECUTION_ENABLED      = "false"
         PYTHON_GEMINI_BYOK_ENABLED            = "false"
         PYTHON_GEMINI_LIVE_EXECUTION_ENABLED  = "false"
@@ -110,18 +110,6 @@ locals {
         THINKFRAME_RUST_TOOLS_ENABLED        = tostring(var.enable_tools)
       })
       mounts = concat(local.core_mounts,local.neural_registry)
-      memory = 512
-    }
-    web = {
-      network = "host"
-      command = ["python", "-m", "uvicorn", "python_web:app", "--host", "127.0.0.1", "--port", "8010", "--no-access-log", "--no-proxy-headers"]
-      env = merge(local.public_env, local.read_flags, local.write_flags, local.invitation_flags, local.local_flags, local.delivery_flags, local.speech_flags, local.training_flags, {
-        PYTHON_WEB_ORIGIN                = "http://127.0.0.1:8010"
-        PYTHON_WEB_CORE_URL              = "http://127.0.0.1:8000"
-        PYTHON_OFFLINE_EXECUTION_ENABLED = "false"
-        PYTHON_GEMINI_BYOK_ENABLED       = "false"
-      })
-      mounts = []
       memory = 512
     }
     gateway = {
@@ -295,7 +283,7 @@ locals {
       memory = 64
     }
   } : {}
-  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.browser_service, local.browser_edge_service, local.speech_services, local.neural_services, local.training_services, local.operations_service)
+  services = merge(local.base_services, local.optional_services, local.ai_services, local.dispatch_services, local.delivery_service, local.compatibility_service, local.browser_service, local.browser_edge_service, local.speech_services, local.neural_services, local.training_services, local.operations_service)
 }
 
 resource "docker_image" "service" {
@@ -307,8 +295,8 @@ resource "docker_image" "service" {
       error_message = "Every selected service requires its own immutable image digest."
     }
     precondition {
-      condition     = !var.enable_invitations || var.enable_workspace_writes
-      error_message = "Local invitation preview requires the explicit workspace write option."
+      condition     = !var.enable_invitations || (var.enable_workspace_writes && local.frontend_origin != "")
+      error_message = "Local invitation preview requires explicit workspace writes and a selected frontend."
     }
     precondition {
       condition = ((!var.enable_workflows || var.enable_tools) && (!var.enable_workflow_schedules || var.enable_workflows) &&
@@ -384,7 +372,8 @@ resource "docker_container" "service" {
 output "preview" {
   value = {
     environment = var.environment
-    web         = "http://127.0.0.1:8010"
+    web         = var.enable_browser ? local.browser_url : null
+    python_compatibility = var.enable_python_web_compat ? "http://127.0.0.1:8010" : null
     gateway     = "http://127.0.0.1:8080"
     started     = var.start_services
   }

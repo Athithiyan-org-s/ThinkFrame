@@ -36,25 +36,4 @@ locals {
       memory = 4096
     }
   }
-  browser_service = var.enable_browser ? {
-    browser = {
-      network = "host"
-      command = []
-      env = merge(local.read_flags, local.local_flags, local.write_flags, local.speech_flags, local.training_flags, {
-        HOSTNAME                      = "127.0.0.1"
-        PORT                          = "3010"
-        PYTHON_CORE_URL               = "http://127.0.0.1:8000"
-        NEXT_PUBLIC_APP_URL           = local.browser_url
-        THINKFRAME_ORCID_ENABLED       = tostring(var.orcid!=null)
-        NEXT_PUBLIC_SUPABASE_URL      = var.supabase_origin
-        NEXT_PUBLIC_SUPABASE_ANON_KEY = var.supabase_public_key
-      })
-      mounts = []
-      memory = 768
-    }
-  } : {}
-}
-
-output "browser_origin" {
-  value = var.enable_browser ? local.browser_url : null
 }

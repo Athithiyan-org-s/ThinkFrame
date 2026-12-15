@@ -1,6 +1,6 @@
 # Terraform local environment
 
-This is real Docker resource configuration for development/staging, not a cloud hosting decision. A distinct Linux VM/daemon and local Supabase project are required per environment because the existing preview uses fixed host-loopback ports. Select a matching Terraform workspace, provide immutable image digests and a public key, and review a saved plan. Do not apply or start services without explicit owner approval. No production environment, cloud account, public port, privileged credential or paid service is provisioned by the source.
+This is real Docker resource configuration for development/staging, not a cloud hosting decision. A distinct Linux VM/daemon and local Supabase project are required per environment because the application and its internal services use fixed host-loopback ports. Select a matching Terraform workspace, provide immutable image digests and a public key, and review a saved plan. Do not apply or start services without explicit owner approval. No production environment, cloud account, public port, privileged credential or paid service is provisioned by the source.
 
 Optional Redis and tools containers have no network and mount only their dedicated socket directories. Provision mode-0700 directories for UID 65532 and approved matching images. Metrics read only a mounted token file. No file contents or privileged secrets are interpolated into Terraform state. Protect state and plans outside Git. Supabase lifecycle, remote infrastructure, image signing, state-backend selection and cloud network/firewall provisioning require a separate hosting decision. This module was not initialized, planned or applied.
 
@@ -28,19 +28,46 @@ readiness guarantee; allow the explicitly selected services to become ready
 before submitting work. No Terraform initialization, plan, apply, image
 build, deployment or runtime verification was performed.
 
-## Python-primary account integration
+## Official Next.js application and retained compatibility
 
-Both the Python core and standalone web receive the same caller-authorized read switches and explicit workspace/avatar write settings. The optional `enable_invitations` setting (default false) requires `enable_workspace_writes` and selects loopback manual links only. No hosted mail, inference, privileged credential or external ingress is enabled by these settings. The default stopped-container and separate approval requirements remain unchanged.
+Next.js is the default official application. Supply the approved immutable
+`images.browser` built from `apps/web/Dockerfile`. Its build-time public Supabase
+origin/key and application origin must match this environment. The default
+application origin is `http://127.0.0.1:3010`; the optional TLS edge changes that
+public origin to the configured loopback HTTPS name on port9443. Python Core
+remains authoritative for domain and intelligence operations, through the fixed
+`PYTHON_CORE_URL`. Next receives only public configuration and feature switches;
+worker, provider, training and metrics credentials remain outside its container.
 
-### Browser and speech profiles
+`enable_browser` defaults to true. Setting it false is an explicit headless
+configuration and does not start another frontend. The retained Python
+compatibility client requires `enable_python_web_compat=true` plus its separate
+`images.web` from `apps/core-api/Dockerfile.public-web`. It listens on loopback8010.
+Its resource key remains `web` and the Next resource remains `browser`, preserving
+the existing resource identities; there is no implicit state remapping or image
+substitution. An existing configuration with only a Python web image now fails
+closed until the owner selects the approved Next image or explicitly retains
+compatibility. Review a future authorized plan before applying this changed
+default to existing state. No state, container or live service was changed here.
 
-For the optional browser, set enable_browser and supply an immutable browser image built from the standalone Next source. Its public build variables must match the configured loopback Supabase origin, publishable key and http://127.0.0.1:3010. The separate compatibility web service keeps port 8010. Use a private Linux Docker host.
+The `preview.web` output always identifies the official Next application or null
+for a headless profile. `preview.python_compatibility` and the corresponding
+standalone output identify a separately selected compatibility surface. Manual
+invitation links use the selected official origin when enabled, otherwise the
+explicit compatibility origin. Invitations require workspace writes and an
+actual selected frontend. The default `start_services=false` remains unchanged.
+
+Both clients use caller-authorized reads and explicitly selected workspace,
+avatar, invitation, media, speech and training feature switches. Local invitation
+preview sends no email. Hosted inference remains disabled in this local profile.
+
+### Speech profile
 
 The optional speech object configures one disposable workspace UUID, approved model manifest SHA-256, model directory, manifest file and dedicated private socket directory. Supply speech-worker and speech-recognizer image digests. The worker uses the core image with Redis support and a worker_secret_files entry named speech-worker. The recognizer uses the isolated CPU inference image with speech.py. The socket directory must be empty at first start, owned by 65532 and isolated from secrets and other services. Configure workflows, tools and the existing private media storage migration before use. See the private speech activation section of the integration record. Worker metrics use the existing secret file on loopback port 8065.
 
 ### Private media and Research Studio
 
-Set media_storage to true alongside tools and workflows to use private media without a speech model. The speech profile includes media. The Python web and optional browser clients both receive the storage setting. Use only a disposable Supabase project with private Storage policies.
+Set media_storage to true alongside tools and workflows to use private media without a speech model. The speech profile includes media. The official Next application and any explicitly retained Python client receive the storage setting. Use only a disposable Supabase project with private Storage policies.
 
 The citation_workspaces map accepts independent crossref and datacite entries. Each value is one lower-case workspace UUID. Enable these only after the corresponding journal migrations and outbound network and provider terms approval. Each lookup still needs a fresh user grant.
 
