@@ -7,7 +7,7 @@ from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator, StrictInt, StrictStr
 from durable_worker import JobFailure, JobOutcomeUnknown, WorkerUnavailable
-from tool_registry import ToolName, ToolRegistry, ToolRequest, ToolUnavailable, valid_tool_result
+from tool_registry import ToolName, ToolRegistry, ToolRequest, ToolUnavailable, enabled as tools_enabled, valid_tool_result
 from media_render_contracts import DESIGN
 
 
@@ -187,6 +187,8 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                     return data
                 except (WorkerUnavailable,ValueError,TypeError,KeyError,TimeoutError):
                     raise JobFailure("KNOWLEDGE_SEARCH_UNAVAILABLE",retryable=True) from None
+            if not tools_enabled():
+                raise JobFailure("TOOL_DISABLED")
             try:
                 result = await registry.execute(ToolRequest(
                     invocation_id=uuid5(job.id,node.id),workspace_id=job.workspace_id,
