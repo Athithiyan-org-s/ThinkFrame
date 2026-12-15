@@ -235,3 +235,9 @@ Graph refinement: migration `20261214063000_adaptive_route_dependencies.sql` now
 The existing bounded graph now has general multi-parent dependencies, conditional evaluation, intermediate joins, partial synthesis, exact pure-tool/knowledge/media operation review and dispatch-time uncertainty projection. Registered media route/source/caption selection and explicit approval are integrated in Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose. Python web renders the full bounded graph.
 
 This is a source implementation increment, not phase completion. Phases 13, 16, 17, 18, 19, 20 and 21 remain in progress where requirements are open. Automatic graph advancement after authorized node completion, immutable adaptive plan revisions, specialist reassignment, complete cross-engine resource accounting, long-form media/caption lifecycle, enterprise entitlements, connector/marketplace completeness and remaining infrastructure source work are not yet complete. Runtime acceptance and external activation remain separate and pending.
+
+## Graph cancellation continuation · 2026-12-15
+
+Exact graph-node and specialist-branch cancellation now reuse the existing durable-job cancellation lifecycle. Dependent descendants are processed in reverse topological order, and final synthesis is preserved where partial released evidence remains eligible. All five client surfaces expose explicit confirmation and cancellation receipts. Root cancellation remains on the existing route-tree stop path.
+
+This source increment does not complete autonomous orchestration, adaptive plan revision, cross-engine uncertain-effect reconciliation or native parity as a whole.
