@@ -2,7 +2,7 @@
 
 ## Source baseline and evidence
 
-Baseline: PR #90, branch `feat/thinkframe-autonomous-integration`, commit `e82383acc7eaaba6ed1a12d354d519f2846a06b9`. It is 32 commits ahead of `bf280224b434f05db0568f661a42fd1647701acb`. Preserve the merged PR #92 repair work.
+Baseline: PR #90, branch `feat/thinkframe-autonomous-integration`, actual remote head `00ed828255b1f152cc2bd2c5dcd507a43c04b181` (2026-12-15). This is 34 commits ahead of `bf280224b434f05db0568f661a42fd1647701acb` and two commits ahead of `e82383acc7eaaba6ed1a12d354d519f2846a06b9`. PR #92 is closed and merged at `7b135f82a11b66df4db2aa5b91ea18ebf68cac0e`; preserve its migration staging and repair work.
 
 Two distinct implementations have the historical version `20261214066000`:
 
@@ -11,9 +11,32 @@ Two distinct implementations have the historical version `20261214066000`:
 | `20261214066000_graph_media_nodes.sql` | `a6077c874408bfb8053f8fb7f4a29bd499733b0a` | Existing graph, neural media and provenance contracts through 65100 |
 | `20261214066000_gemini_credential_verification.sql` | `cc5eac2b6037067887adce0dbd8c8312468af42f` | Existing Gemini owner connection, Vault binding, account and dedicated BYOK writer role |
 
-The credential migration was introduced by `e82383a`. Its implementation record says prepared-only. A read-only listing of the owner's known AI Agent hosted project on 2026-12-15 returned 16 historical migrations, ending at `20261202162929`; neither 66000 implementation is recorded there. This does not establish the history of a local Supabase instance, another database, or unrecorded manual SQL. No local checkout or local database history is available in this execution environment.
+The credential migration was introduced by `e82383a`; its source record is prepared-only. On 2026-12-15, the connected Supabase project **AI Agent Project** reported `ACTIVE_HEALTHY`. A read-only `list_migrations` request returned the following complete 16-entry history. Neither `20261214066000` nor `20261215000100` appears in either the recorded version or migration name fields.
 
-**Do not blindly rename either historical source.** Both original files and all SQL remain unchanged. A canonical repository-wide identity assignment remains blocked on the applicable local history. The offline staging mechanism now resolves the collision only for an explicitly declared empty target or an evidence-identified existing target. Direct replay from the unresolved original directory is not authorized by this record.
+| Recorded version | Migration name |
+| --- | --- |
+| `20261128090539` | `20261128000100_workspace_security_foundation` |
+| `20261128090547` | `20261128000200_invitation_expiry_and_privilege_grants` |
+| `20261128090551` | `20261128000300_storage_viewer_permissions` |
+| `20261128090615` | `20261128000500_harden_rls_auto_enable_function` |
+| `20261128090717` | `20261128000600_least_privilege_table_grants_and_org_policy` |
+| `20261128091046` | `20261128000700_audit_events_foundation` |
+| `20261128091323` | `20261128000800_preserve_audit_history_on_workspace_delete` |
+| `20261128093019` | `20261128000400_auth_workspace_provisioning_audit` |
+| `20261128093220` | `20261128000900_invitation_resend_and_rejection` |
+| `20261128093521` | `20261128001000_workspace_settings_rpc` |
+| `20261128094131` | `20261128001100_organization_rpc_invoker_security` |
+| `20261128094808` | `20261128001200_allow_secure_invitation_token_rotation` |
+| `20261128095232` | `20261128001300_fix_invitation_rejection_and_org_rpc` |
+| `20261128100327` | `20261128001400_secure_invitation_rpcs_and_durable_expiry` |
+| `20261202160427` | `deepseek_vault_secret` |
+| `20261202162929` | `deepseek_vault_case_insensitive_lookup` |
+
+This proves that both 66000 implementations are pending for this connected hosted target. It does **not** establish the history of a local Supabase instance, another database, or unrecorded manual SQL. The repository execution environment has no authenticated local checkout or local database history. The Supabase list operation was read-only; no schema, data or migration history was changed.
+
+**Do not blindly rename either historical source.** Both original files and all SQL remain unchanged. The target-specific offline staging map is deterministic for the connected hosted project: retain `20261214066000_graph_media_nodes.sql` at 66000 and stage `20261214066000_gemini_credential_verification.sql` unchanged at reserved `20261215000100_gemini_credential_verification.sql`. This is the mapping already encoded by `scripts/stage_migrations.py` when complete history shows no 66000 entry. The newer `20261215000200_graph_operation_admission.sql` and `20261215000300_graph_dispatch_projection.sql` remain after 15000100 in dependency order.
+
+For any other target, especially a local database, preserve the original evidence and use its own complete, current history snapshot. If 66000 is present, the source blob identity must independently establish which implementation was applied. If that cannot be established, do not stage either identity as canonical; preserve both originals and request the target's migration evidence. No repository-wide filename rename or applied-history rewrite is authorized by the hosted target's evidence. Direct replay from the unresolved original directory is not authorized by this record.
 
 ## Offline preparation contract
 
@@ -65,6 +88,6 @@ The generated `MIGRATION_SOURCE_MANIFEST.json` records each original filename, s
 
 ## Status
 
-Source: history-aware collision preparation implemented; original SQL preserved. Applicable local history: unavailable. Canonical identity reconciliation: pending that evidence. Runtime/migration acceptance: not run. External activation and deployment: pending separate authorization.
+Source: both SQL implementations preserved; history-aware offline collision preparation implemented; source blob identities independently re-confirmed at the current PR #90 head. Connected hosted target: 66000 absent from the complete read-only migration listing; target-specific staging mapping is unambiguous and reserved output 15000100 is unused. Local/other target histories: unavailable, so no global rename is safe. The offline staging command was not run because no repository checkout is mounted in this execution environment. Runtime/migration acceptance: not run. No migration was applied. External activation and deployment remain separately gated.
 
 No tests, builds, formatting, lint, type checks, migration replay, manual CI inspection, hosted migrations, production changes or paid operations were performed.
