@@ -93,6 +93,7 @@ services:
 
   embeddings:
     profiles: ["semantic"]
+    init: true
     build:
       context: ./apps/core-api
       dockerfile: Dockerfile.semantic
@@ -102,8 +103,12 @@ services:
       AI_EMBEDDING_MODEL_MANIFEST_SHA256: ${AI_EMBEDDING_MODEL_MANIFEST_SHA256:-}
       AI_EMBEDDING_MODEL_DIR: /models/${AI_EMBEDDING_MODEL_REVISION:-unconfigured}
       AI_EMBEDDING_MODEL_MANIFEST_FILE: /run/thinkframe/embedding-manifest.json
-      OMP_NUM_THREADS: "4"
-      MKL_NUM_THREADS: "4"
+      THINKFRAME_EMBEDDING_STARTUP_SECONDS: ${THINKFRAME_EMBEDDING_STARTUP_SECONDS:-20}
+      THINKFRAME_EMBEDDING_REQUEST_SECONDS: ${THINKFRAME_EMBEDDING_REQUEST_SECONDS:-25}
+      THINKFRAME_EMBEDDING_CPU_SECONDS: ${THINKFRAME_EMBEDDING_CPU_SECONDS:-120}
+      THINKFRAME_EMBEDDING_MEMORY_MIB: ${THINKFRAME_EMBEDDING_MEMORY_MIB:-3584}
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
     volumes:
       - type: bind
         source: ${AI_EMBEDDING_MODEL_DIR:-./.local-models/unconfigured}
@@ -120,8 +125,9 @@ services:
     read_only: true
     tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=128m"]
     mem_limit: 4g
-    cpus: 4
+    cpus: 2
     pids_limit: 64
+    stop_grace_period: 30s
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     restart: "no"

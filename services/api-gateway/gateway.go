@@ -257,6 +257,26 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if geminiConnectionRoute.MatchString(path) {
 		deadline = 20 * time.Second
 	}
+	if r.Method == http.MethodPost && (path == "/v1/knowledge" || path == "/v1/local/runs" || path == "/v1/gemini/chats") {
+		var semantic struct {
+			Operation     string `json:"operation"`
+			Method        string `json:"method"`
+			UseDocuments  bool   `json:"use_documents"`
+			DocumentQuery string `json:"document_query"`
+		}
+		if json.Unmarshal(raw, &semantic) == nil {
+			// Only these existing operations can await bounded private embedding
+			// computation. This transport allowance grants no retrieval or inference.
+			if path == "/v1/local/runs" && semantic.Operation == "submit" && semantic.UseDocuments {
+				deadline = 100 * time.Second
+			} else if path == "/v1/knowledge" && semantic.Operation == "search" && semantic.Method == "vector" {
+				deadline = 80 * time.Second
+			} else if path == "/v1/gemini/chats" && (semantic.Operation == "context_preview" || semantic.Operation == "context_submit") &&
+				semantic.Method == "vector" && strings.TrimSpace(semantic.DocumentQuery) != "" {
+				deadline = 80 * time.Second
+			}
+		}
+	}
 	if r.Method == http.MethodPost && (path == "/v1/local/routes" || path == "/v1/intelligence/routes") {
 		var review struct {
 			Operation string `json:"operation"`

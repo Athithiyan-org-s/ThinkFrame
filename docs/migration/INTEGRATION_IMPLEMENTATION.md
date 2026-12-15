@@ -1217,3 +1217,27 @@ The preceding native audit unit is confirmed by fresh Git fetch at remote
 `5684c659287da7648a1738f51beb17485ae55a5b`, identical to preserved local checkpoint
 `464a54c24cbb440e49ed20b20dd852099a7e604a`. Concurrent semantic and media source
 remains outside that delivered tree. No CI was inspected.
+
+
+## Bounded semantic process continuation · 2026-12-15
+
+Private semantic computation now uses a fresh attested CPU child per request,
+bounded IPC/process resources and one admission slot retained through confirmed
+group reaping. Disconnect, shutdown and deadlines stop the child; uncertainty
+blocks replacement admission. The existing025 artifact/source/vector evidence
+and database contracts remain unchanged. Selected knowledge/local/Gemini context
+deadlines are aligned across Core, Go/gRPC and all retained clients. Source,
+limits, affected files and the local HTTPS availability correction:
+[SEMANTIC_PROCESS_LIFECYCLE.md](SEMANTIC_PROCESS_LIFECYCLE.md).
+
+No migration or model artifact is added. Runtime acceptance, actual approved
+artifacts, external activation and deployment remain pending. Streamed PCM026
+and controller outcome/recovery027 are independent unfinished source increments.
+Broad completion is not asserted. No prohibited validation, manual CI or runtime
+activation occurred.
+
+The preceding backup/recovery source is confirmed by fresh Git fetch at remote
+`4fab5be1a35625fe1795ad3d57e22c9f6ef390aa`, tree
+`3e0630bdf02369ecbf7a63bd5bb4255cc5ccc56e`, identical to preserved local checkpoint
+`70e152857b9c025085f7a8cc7ee74877f5fbbe7c`. Concurrent process/media/controller
+working changes were preserved outside that delivered tree. No CI was inspected.

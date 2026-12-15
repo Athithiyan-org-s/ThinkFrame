@@ -120,6 +120,10 @@ variable "semantic_model" {
     revision   = string
     manifest_file = string
     manifest_sha256 = string
+    startup_seconds = optional(number, 20)
+    request_seconds = optional(number, 25)
+    cpu_seconds = optional(number, 120)
+    memory_mib = optional(number, 3584)
   })
   default = null
   validation {
@@ -130,9 +134,18 @@ variable "semantic_model" {
       abspath(var.semantic_model.manifest_file) == var.semantic_model.manifest_file &&
       var.semantic_model.directory != var.semantic_model.manifest_file &&
       can(regex("^[0-9a-f]{40}$", var.semantic_model.revision)) &&
-      can(regex("^[0-9a-f]{64}$", var.semantic_model.manifest_sha256))
+      can(regex("^[0-9a-f]{64}$", var.semantic_model.manifest_sha256)) &&
+      var.semantic_model.startup_seconds == floor(var.semantic_model.startup_seconds) &&
+      var.semantic_model.startup_seconds >= 5 && var.semantic_model.startup_seconds <= 30 &&
+      var.semantic_model.request_seconds == floor(var.semantic_model.request_seconds) &&
+      var.semantic_model.request_seconds >= 5 && var.semantic_model.request_seconds <= 30 &&
+      var.semantic_model.startup_seconds + var.semantic_model.request_seconds <= 50 &&
+      var.semantic_model.cpu_seconds == floor(var.semantic_model.cpu_seconds) &&
+      var.semantic_model.cpu_seconds >= 10 && var.semantic_model.cpu_seconds <= 180 &&
+      var.semantic_model.memory_mib == floor(var.semantic_model.memory_mib) &&
+      var.semantic_model.memory_mib >= 1024 && var.semantic_model.memory_mib <= 4096
     )
-    error_message = "Supply the approved local embedding directory, exact revision and independent read-only artifact manifest with its reviewed SHA-256."
+    error_message = "Supply the approved embedding directory/revision/manifest, startup and request ceilings 5..30 seconds each totaling at most50, CPU10..180 seconds and memory1024..4096 MiB."
   }
 }
 variable "worker_secret_files" {

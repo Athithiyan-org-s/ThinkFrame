@@ -112,6 +112,17 @@ class CoreBridge(rpc.CoreTransportServicer):
         try:
             remaining = context.time_remaining()
             ceiling = 125.0 if request.path == "/v1/local/context-chat" else (85.0 if request.path == "/v1/local/chat-stream" else (70.0 if request.path == "/v1/local/chat" else (35.0 if stream else 30.0)))
+            if request.method == "POST" and isinstance(command, dict):
+                if (request.path == "/v1/local/runs" and command.get("operation") == "submit"
+                        and command.get("use_documents") is True):
+                    ceiling = 100.0
+                elif (request.path == "/v1/knowledge" and command.get("operation") == "search"
+                        and command.get("method") == "vector"):
+                    ceiling = 80.0
+                elif (request.path == "/v1/gemini/chats" and command.get("operation") in {"context_preview", "context_submit"}
+                        and command.get("method") == "vector" and isinstance(command.get("document_query"), str)
+                        and command["document_query"].strip()):
+                    ceiling = 80.0
             if (request.method == "POST" and request.path in {"/v1/local/routes", "/v1/intelligence/routes"}
                     and isinstance(command, dict) and isinstance(command.get("graph_node"), str)
                     and command["graph_node"] and command.get("operation") in {"preview", "submit"}):

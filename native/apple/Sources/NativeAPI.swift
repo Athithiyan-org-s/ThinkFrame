@@ -558,14 +558,17 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 
 actor NativeAPI {
     private let delegate = NoRedirect()
-    private lazy var http: URLSession = {
+    private func makeHTTP(requestTimeout:TimeInterval,resourceTimeout:TimeInterval) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCache = nil
-        config.timeoutIntervalForRequest = 75
-        config.timeoutIntervalForResource = 80
+        config.timeoutIntervalForRequest = requestTimeout
+        config.timeoutIntervalForResource = resourceTimeout
         return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
-    }()
+    }
+    private lazy var http = makeHTTP(requestTimeout:75,resourceTimeout:80)
+    private lazy var semanticHTTP = makeHTTP(requestTimeout:80,resourceTimeout:80)
+    private lazy var localDocumentsHTTP = makeHTTP(requestTimeout:100,resourceTimeout:100)
     private var current: NativeSession?
     private var generation = UUID()
     private var renewal: Task<Void, Error>?
@@ -618,7 +621,20 @@ actor NativeAPI {
     }
     private func request(_ url: URL, method: String = "GET", bearer: String? = nil,
                          key: String? = nil, body: [String: Any]? = nil) async throws -> Data {
+        let epoch=generation
+        let operation=body?["operation"] as? String
+        let localDocuments=method=="POST" && url.path=="/v1/local/runs" && operation=="submit" && (body?["use_documents"] as? Bool)==true
+        let vectorSearch=method=="POST" && url.path=="/v1/knowledge" && operation=="search" && (body?["method"] as? String)=="vector"
+        let hostedContext=method=="POST" && url.path=="/v1/gemini/chats" &&
+            ["context_preview","context_submit"].contains(operation ?? "") && (body?["method"] as? String)=="vector" &&
+            !(body?["document_query"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        let deadline:TimeInterval?=localDocuments ? 100 : (vectorSearch || hostedContext ? 80:nil)
+        let transport=localDocuments ? localDocumentsHTTP : (vectorSearch || hostedContext ? semanticHTTP:http)
+        // Each selected request retains its original bearer and one total resource
+        // deadline. A timeout never retries or implies that admission did not occur.
+        if deadline != nil {try Task.checkCancellation()}
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        if let deadline {request.timeoutInterval=deadline}
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let bearer { request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization") }
@@ -627,7 +643,7 @@ actor NativeAPI {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (bytes, response) = try await http.bytes(for: request)
+        let (bytes, response) = try await transport.bytes(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw APIError.invalidResponse }
         if status == 401 || status == 403 { throw APIError.denied }
         if status == 409 { throw APIConflict() }
@@ -636,6 +652,10 @@ actor NativeAPI {
         for try await byte in bytes {
             guard data.count < 2_097_152 else { throw APIError.invalidResponse }
             data.append(byte)
+        }
+        if deadline != nil {
+            try Task.checkCancellation()
+            guard generation==epoch else {throw APIError.denied}
         }
         return data
     }

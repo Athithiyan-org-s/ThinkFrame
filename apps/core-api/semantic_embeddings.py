@@ -1,6 +1,7 @@
 """Request-bound embeddings from the private, operator-attested CPU service."""
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import asyncio
 import json
 import math
 import os
@@ -145,7 +146,7 @@ async def embed_attested(texts: list[str], *, query: bool, scope: EmbeddingScope
         "kind": "query" if query else "document", "scope": scope, "texts": texts,
     })
     started_at = datetime.now(timezone.utc)
-    async with httpx.AsyncClient(base_url=ORIGIN, trust_env=False,
+    async with asyncio.timeout(60), httpx.AsyncClient(base_url=ORIGIN, trust_env=False,
                                 follow_redirects=False, timeout=httpx.Timeout(60, connect=2)) as client:
         async with client.stream("POST", "/embed", json=request.model_dump(mode="json", by_alias=True)) as response:
             if response.status_code != 200:

@@ -130,14 +130,27 @@ async def core(transport, session, method: str, path: str, body=None, *, array=F
     graph_review = (path in ('/v1/intelligence/routes', '/v1/local/routes')
                     and isinstance(body, dict) and bool(body.get('graph_node'))
                     and body.get('operation') in ('preview', 'submit'))
-    timeout = (50 if graph_review else
+    semantic_timeout = None
+    if method == 'POST' and isinstance(body, dict):
+        if (path in ('/v1/local/runs', '/internal/local/command')
+                and body.get('operation') == 'submit' and body.get('use_documents') is True):
+            semantic_timeout = 100
+        elif (path == '/v1/knowledge' and body.get('operation') == 'search'
+                and body.get('method') == 'vector'):
+            semantic_timeout = 80
+        elif (path == '/v1/gemini/chats' and body.get('operation') in ('context_preview', 'context_submit')
+                and body.get('method') == 'vector' and isinstance(body.get('document_query'), str)
+                and body['document_query'].strip()):
+            semantic_timeout = 80
+    timeout = (semantic_timeout if semantic_timeout is not None else 50 if graph_review else
                130 if path == '/internal/local/command' else
                65 if path in ('/internal/invitations', '/internal/profile/avatar') else
                125 if path == '/v1/local/context-chat' else
                75 if path == '/v1/local/chat' else
                20 if path.endswith('/gemini-connection') or path in ('/v1/github-profile','/v1/orcid-profile') else 12)
     try:
-        async with httpx.AsyncClient(base_url=origin, transport=transport, follow_redirects=False, timeout=timeout, trust_env=False) as client:
+        async with asyncio.timeout(semantic_timeout), httpx.AsyncClient(
+                base_url=origin, transport=transport, follow_redirects=False, timeout=timeout, trust_env=False) as client:
             headers = {"Authorization": "Bearer " + session.access}
             if isinstance(body, bytes):
                 if path != '/internal/profile/avatar' or method != 'POST':
@@ -188,7 +201,7 @@ async def core(transport, session, method: str, path: str, body=None, *, array=F
         if not isinstance(result, list if array else dict):
             raise ValueError("unexpected response shape")
         return result
-    except (ValueError, UnicodeError, httpx.HTTPError):
+    except (ValueError, UnicodeError, httpx.HTTPError, TimeoutError):
         raise HTTPException(503, "Core unavailable" if method == "GET" else "Mutation outcome unknown. Reload before retrying.") from None
 
 

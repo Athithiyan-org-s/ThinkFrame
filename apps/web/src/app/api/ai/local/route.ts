@@ -88,7 +88,13 @@ export async function POST(request: Request) {
         redirect: 'error',
         signal: AbortSignal.any([
           request.signal,
-          AbortSignal.timeout(command.operation === 'direct' ? 130000 : 15000),
+          AbortSignal.timeout(
+            command.operation === 'direct'
+              ? 130000
+              : command.operation === 'submit' && command.use_documents
+                ? 100000
+                : 15000,
+          ),
         ]),
       },
     );

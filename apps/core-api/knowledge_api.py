@@ -156,7 +156,8 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
         params={"p_workspace":str(body.workspace_id)}
         op=body.operation
         try:
-            async with asyncio.timeout(10),client(origin) as upstream:
+            deadline = 70 if isinstance(body, KnowledgeSearch) and body.method == "vector" else 10
+            async with asyncio.timeout(deadline),client(origin) as upstream:
                 actor = await authenticated_user(upstream,headers)
                 if isinstance(body, OfficePreview):
                     from knowledge_context import authorize_workspace

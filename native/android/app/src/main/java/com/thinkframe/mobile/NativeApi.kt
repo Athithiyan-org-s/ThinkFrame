@@ -177,9 +177,29 @@ class NativeApi(context: Context) {
         require(it.startsWith("sb_publishable_") && it.length in 16..512)
     }
     private fun request(url: URL, method: String = "GET", bearer: String? = null,
-                        key: String? = null, body: JSONObject? = null): String {
-        val connection = url.openConnection() as HttpsURLConnection
+                        key: String? = null, body: JSONObject? = null,
+                        totalDeadlineMillis:Int?=null,
+                        connection:HttpsURLConnection=url.openConnection() as HttpsURLConnection,
+                        cancelled:()->Boolean={false}): String {
+        val deadline=totalDeadlineMillis?.let{System.nanoTime()+it.toLong()*1_000_000L}
+        val timer=totalDeadlineMillis?.let{
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor { action ->
+                Thread(action,"thinkframe-context-deadline").apply{isDaemon=true}
+            }
+        }
+        fun remaining() {
+            if(cancelled())throw CancellationException("Request cancelled")
+            deadline?.let{
+                val nanos=it-System.nanoTime()
+                if(nanos<=0)throw java.net.SocketTimeoutException("Context request deadline exceeded")
+                connection.readTimeout=((nanos+999_999L)/1_000_000L).coerceAtMost(totalDeadlineMillis!!.toLong()).toInt()
+            }
+        }
         try {
+            if(totalDeadlineMillis!=null){
+                require(totalDeadlineMillis in setOf(80_000,100_000))
+                timer!!.schedule(Runnable{connection.disconnect()},totalDeadlineMillis.toLong(),java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
             connection.requestMethod = method
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 5000
@@ -188,6 +208,7 @@ class NativeApi(context: Context) {
             connection.setRequestProperty("Accept", "application/json")
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             key?.let { connection.setRequestProperty("apikey", it) }
+            remaining()
             if (body != null) {
                 connection.doOutput = true
                 val bytes = body.toString().encodeToByteArray()
@@ -195,6 +216,7 @@ class NativeApi(context: Context) {
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
             }
+            remaining()
             val status=connection.responseCode
             if(status==409)throw APIConflictException()
             require(status in 200..299)
@@ -202,14 +224,50 @@ class NativeApi(context: Context) {
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
                 while (true) {
+                    remaining()
                     val n = input.read(buffer)
                     if (n < 0) break
                     require(output.size() + n <= 2 * 1024 * 1024)
                     output.write(buffer, 0, n)
                 }
+                remaining()
                 output.toByteArray().decodeToString()
             }
-        } finally { connection.disconnect() }
+        } finally { timer?.shutdownNow(); connection.disconnect() }
+    }
+    private suspend fun contextPost(path:String,bearer:String,body:JSONObject):String {
+        val operation=body.optString("operation")
+        val deadline=when{
+            path=="/v1/local/runs" && operation=="submit" && body.opt("use_documents")==true -> 100_000
+            path=="/v1/knowledge" && operation=="search" && body.optString("method")=="vector" -> 80_000
+            path=="/v1/gemini/chats" && operation in setOf("context_preview","context_submit") &&
+                body.optString("method")=="vector" && (body.opt("document_query") as? String)?.isNotBlank()==true -> 80_000
+            else -> null
+        }
+        val url=endpoint(BuildConfig.API_ORIGIN,path)
+        if(deadline==null)return request(url,"POST",bearer,body=body)
+        // The mutex-owning caller keeps this bearer fixed. Cancellation closes
+        // the connection; neither cancellation nor deadline expiry retries a POST.
+        return coroutineScope {
+            val connection=url.openConnection() as HttpsURLConnection
+            val cancelled=java.util.concurrent.atomic.AtomicBoolean(false)
+            suspendCancellableCoroutine<String>{ continuation->
+                continuation.invokeOnCancellation{
+                    cancelled.set(true)
+                    connection.disconnect()
+                }
+                launch(Dispatchers.IO){
+                    try {
+                        currentCoroutineContext().ensureActive()
+                        val value=request(url,"POST",bearer,body=body,totalDeadlineMillis=deadline,
+                            connection=connection,cancelled=cancelled::get)
+                        if(continuation.isActive)continuation.resumeWith(Result.success(value))
+                    }catch(error:Exception){
+                        if(continuation.isActive)continuation.resumeWith(Result.failure(error))
+                    }finally{connection.disconnect()}
+                }
+            }
+        }
     }
     private fun token(grant: String, body: JSONObject) {
         val result = JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN, "/auth/v1/token",
@@ -290,9 +348,9 @@ class NativeApi(context: Context) {
             reply.getString("text").also { require(it.encodeToByteArray().size <= 32768) }
         }
     }
-    private fun localRunRequest(workspace: String, body: JSONObject): String {
+    private suspend fun localRunRequest(workspace: String, body: JSONObject): String {
         body.put("workspace_id", UUID.fromString(workspace).toString())
-        return request(endpoint(BuildConfig.API_ORIGIN,"/v1/local/runs"),"POST",access(),body=body)
+        return contextPost("/v1/local/runs",access(),body)
     }
     suspend fun transferEvidence(workspace:String,rows:List<GeminiRun>,goal:String,id:String,
                                  preview:EvidencePreview?):EvidencePreview=withContext(Dispatchers.IO){
@@ -595,9 +653,9 @@ class NativeApi(context: Context) {
             connectionRequest(workspace,"POST",JSONObject().put("revision",revision),actor).also{require(it.revision==revision)}
         }
     }
-    private fun geminiRequest(workspace: String,body: JSONObject): String {
+    private suspend fun geminiRequest(workspace: String,body: JSONObject): String {
         body.put("workspace_id",UUID.fromString(workspace).toString())
-        return request(endpoint(BuildConfig.API_ORIGIN,"/v1/gemini/chats"),"POST",access(),body=body)
+        return contextPost("/v1/gemini/chats",access(),body)
     }
     private fun decodeGeminiRun(row: JSONObject,workspace: String): GeminiRun {
         val id=UUID.fromString(row.getString("id")).toString()
@@ -1199,7 +1257,7 @@ class NativeApi(context: Context) {
     suspend fun knowledge(workspace:String,operation:String,fields:JSONObject):Any = withContext(Dispatchers.IO){
         mutex.withLock{
             val body=fields.put("workspace_id",workspace).put("operation",operation)
-            val response=JSONObject(request(endpoint(BuildConfig.API_ORIGIN,"/v1/knowledge"),"POST",access(),body=body))
+            val response=JSONObject(contextPost("/v1/knowledge",access(),body))
             require(response.getString("operation")==operation)
             response.get("data")
         }
@@ -1368,7 +1426,7 @@ class NativeApi(context: Context) {
                 val allowed=if(kind=="github")listOf("status","repositories","sync","enable_sync","disable_sync","disconnect") else listOf("status","works","disconnect")
                 require(body.getString("operation") in allowed)
             }
-            request(endpoint(BuildConfig.API_ORIGIN,path),"POST",bearer,body=body.put("workspace_id",workspace))
+            contextPost(path,bearer,body.put("workspace_id",workspace))
         }
     }
 

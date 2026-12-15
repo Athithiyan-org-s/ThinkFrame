@@ -381,8 +381,20 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
     let graph_review=matches!(resource.as_str(),"localRoutes"|"routes")
         && payload["graph_node"].as_str().is_some()
         && matches!(payload["operation"].as_str(),Some("preview"|"submit"));
+    let local_documents=resource=="local" && payload["operation"]=="submit"
+        && payload["use_documents"]==true;
+    let vector_search=resource=="knowledge" && payload["operation"]=="search"
+        && payload["method"]=="vector";
+    let hosted_context=resource=="gemini"
+        && matches!(payload["operation"].as_str(),Some("context_preview"|"context_submit"))
+        && payload["method"]=="vector"
+        && payload["document_query"].as_str().is_some_and(|query|!query.trim().is_empty());
     let mut request=service.http.post(format!("{}{}",service.api,path)).bearer_auth(token).json(&payload);
-    if graph_review {request=request.timeout(Duration::from_secs(50));}
+    // Only operations awaiting bounded semantic retrieval extend the ordinary
+    // transport deadline. Keep the same session and never replay a timed-out POST.
+    if local_documents {request=request.timeout(Duration::from_secs(100));}
+    else if vector_search || hosted_context {request=request.timeout(Duration::from_secs(80));}
+    else if graph_review {request=request.timeout(Duration::from_secs(50));}
     let result=read(request,2097152).await?;
     let scoped=|v:&Value|v.get("workspace_id").is_none_or(|id|id==&w)
         && v.get("actor_id").is_none_or(|id|id==&actor);

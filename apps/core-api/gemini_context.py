@@ -45,6 +45,9 @@ async def build_preview(upstream, headers, body, actor):
     # large first hit to use the budget. Keep only the exact references shown.
     candidates = []
     if body.document_query:
+        if body.method == "vector":
+            from workspace_entitlements import require_execution_entitlement
+            await require_execution_entitlement(upstream, headers, body.workspace_id, actor, "knowledge")
         _,params=await search_parameters(body.document_query,body.method,body.collection)
         hits=await rpc(upstream,headers,"private_context_search",{
             "p_workspace":str(body.workspace_id),"p_query":None,"p_embedding":None,

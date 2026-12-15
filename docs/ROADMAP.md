@@ -460,3 +460,21 @@ dependencies, activation and production deployment remain pending. Semantic
 process cancellation and streamed PCM continuation are still independent source
 work. Broad completion is not asserted; prohibited validation and manual CI were
 not performed.
+
+
+## Bounded semantic process continuation · 2026-12-15
+
+Private semantic computation now uses a fresh attested CPU child per request,
+bounded IPC/process resources and one admission slot retained through confirmed
+group reaping. Disconnect, shutdown and deadlines stop the child; uncertainty
+blocks replacement admission. The existing025 artifact/source/vector evidence
+and database contracts remain unchanged. Selected knowledge/local/Gemini context
+deadlines are aligned across Core, Go/gRPC and all retained clients. Source,
+limits, affected files and the local HTTPS availability correction:
+[SEMANTIC_PROCESS_LIFECYCLE.md](migration/SEMANTIC_PROCESS_LIFECYCLE.md).
+
+No migration or model artifact is added. Runtime acceptance, actual approved
+artifacts, external activation and deployment remain pending. Streamed PCM026
+and controller outcome/recovery027 are independent unfinished source increments.
+Broad completion is not asserted. No prohibited validation, manual CI or runtime
+activation occurred.

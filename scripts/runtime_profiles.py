@@ -5,6 +5,7 @@ import json
 import ipaddress
 import os
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -407,6 +408,22 @@ def profiles(args, source=None):
             "PYTHON_OFFLINE_EXECUTION_ENABLED": "false",
         }
     if args.semantic:
+        if sys.platform != "linux":
+            raise RuntimeError("Run supervised semantic computation in the approved Linux/WSL service environment")
+        semantic_limits = {}
+        for name, default, low, high in (
+            ("STARTUP_SECONDS", 20, 5, 30),
+            ("REQUEST_SECONDS", 25, 5, 30),
+            ("CPU_SECONDS", 120, 10, 180),
+            ("MEMORY_MIB", 3584, 1024, 4096),
+        ):
+            key_name = "THINKFRAME_EMBEDDING_" + name
+            raw = source.get(key_name, str(default))
+            if not re.fullmatch(r"[0-9]{1,5}", raw) or not low <= int(raw) <= high:
+                raise RuntimeError("Invalid configured embedding process limit")
+            semantic_limits[key_name] = raw
+        if int(semantic_limits["THINKFRAME_EMBEDDING_STARTUP_SECONDS"]) + int(semantic_limits["THINKFRAME_EMBEDDING_REQUEST_SECONDS"]) > 50:
+            raise RuntimeError("Embedding startup plus request limits must total at most50 seconds")
         revision = source.get("AI_EMBEDDING_MODEL_REVISION", "")
         if not re.fullmatch(r"[0-9a-f]{40}", revision):
             raise RuntimeError("Configure the approved local embedding model revision")
@@ -428,10 +445,10 @@ def profiles(args, source=None):
         core["AI_EMBEDDING_MODEL_MANIFEST_SHA256"] = manifest_digest
         web["AI_EMBEDDING_MODEL_REVISION"] = revision
         web["AI_EMBEDDING_MODEL_MANIFEST_SHA256"] = manifest_digest
-        result["embeddings"] = base | {
+        result["embeddings"] = base | semantic_limits | {
             "AI_EMBEDDING_MODEL_REVISION": revision, "AI_EMBEDDING_MODEL_DIR": str(directory),
             "AI_EMBEDDING_MODEL_MANIFEST_FILE": str(manifest_path), "AI_EMBEDDING_MODEL_MANIFEST_SHA256": manifest_digest,
-            "OMP_NUM_THREADS": "4", "MKL_NUM_THREADS": "4",
+            "OMP_NUM_THREADS": "2", "MKL_NUM_THREADS": "2",
             "PYTHON_SEMANTIC_KNOWLEDGE_ENABLED": "true", "HF_HUB_OFFLINE": "1",
             "TRANSFORMERS_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1",
         }

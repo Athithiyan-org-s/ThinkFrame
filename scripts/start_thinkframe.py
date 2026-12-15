@@ -134,9 +134,11 @@ def require_port(number, *, host="127.0.0.1"):
         raise RuntimeError(f"Local port {number} is already in use") from None
 
 
-def start(module, number, env, *, workers=1, tls=None, host="127.0.0.1"):
+def start(module, number, env, *, workers=1, tls=None, host="127.0.0.1", graceful_seconds=None):
     command = [sys.executable, "-m", "uvicorn", module, "--host", host, "--port", str(number),
                "--workers", str(workers), "--no-access-log", "--no-proxy-headers"]
+    if graceful_seconds is not None:
+        command += ["--timeout-graceful-shutdown", str(graceful_seconds)]
     if tls:
         certificate, key = tls
         command += ["--ssl-certfile", str(certificate), "--ssl-keyfile", str(key)]
@@ -208,9 +210,9 @@ def main(argv=None):
             processes.append(core)
             ready(core, args.core_port, "/ready", lambda response: response.json() == {"status": "ready"})
         if args.semantic:
-            embeddings = start("semantic_service:app", 8030, environments["embeddings"])
+            embeddings = start("semantic_service:app", 8030, environments["embeddings"], workers=1, graceful_seconds=20)
             processes.append(embeddings)
-            ready(embeddings, 8030, "/health", lambda response: response.json().get("status") == "ready", seconds=180)
+            ready(embeddings, 8030, "/health", lambda response: response.json().get("status") == "ready", seconds=45)
             processes.append(start_worker("semantic_worker", environments["knowledge-worker"]))
         if args.local_durable:
             processes.append(start_worker("local_run_worker", environments["local-worker"]))

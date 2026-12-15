@@ -64,7 +64,10 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
         origin,headers=credentials(authorization)
         params={"p_workspace":str(body.workspace_id)}
         try:
-            async with asyncio.timeout(10),client(origin) as upstream:
+            # Only locally composed vector-context preview/submission needs
+            # the embedding service's bounded startup and request window.
+            deadline = 70 if isinstance(body, (ContextPreview, ContextSubmit)) and body.document_query and body.method == "vector" else 10
+            async with asyncio.timeout(deadline),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
                 def bind(row, identifier=None):
                     if (row.workspace_id, row.actor_id) != (body.workspace_id, actor):

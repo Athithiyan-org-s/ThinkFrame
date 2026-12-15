@@ -53,7 +53,14 @@ export async function POST(request: Request) {
         body: JSON.stringify(command),
         cache: 'no-store',
         redirect: 'error',
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.any([
+          request.signal,
+          AbortSignal.timeout(
+            command.operation === 'search' && command.method === 'vector'
+              ? 80000
+              : 12000,
+          ),
+        ]),
       },
     );
     if (!response.ok) return offlineError(response.status);

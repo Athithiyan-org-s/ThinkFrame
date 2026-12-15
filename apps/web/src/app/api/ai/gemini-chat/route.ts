@@ -96,7 +96,17 @@ export async function POST(request: Request) {
         body: JSON.stringify(command),
         cache: 'no-store',
         redirect: 'error',
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
+        signal: AbortSignal.any([
+          request.signal,
+          AbortSignal.timeout(
+            (command.operation === 'context_preview' ||
+              command.operation === 'context_submit') &&
+              command.method === 'vector' &&
+              Boolean(command.document_query?.trim())
+              ? 80000
+              : 15000,
+          ),
+        ]),
       },
     );
     if (!response.ok) {

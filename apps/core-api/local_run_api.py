@@ -97,7 +97,10 @@ def install_local_run_routes(app,credentials,authenticated_user,client,execute_d
             raise HTTPException(404,"Local execution disabled")
         params={"p_workspace":str(body.workspace_id)}
         try:
-            async with asyncio.timeout(10),client(origin) as upstream:
+            # Semantic context includes independently bounded artifact loading
+            # and encoding plus the existing exact local prompt measurements.
+            deadline = 90 if isinstance(body, Submit) and body.use_documents else 10
+            async with asyncio.timeout(deadline),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
                 def bind(row):
                     if (row.workspace_id,row.actor_id,row.kind,row.id)!=(body.workspace_id,actor,"local_chat",row.resource_id):
