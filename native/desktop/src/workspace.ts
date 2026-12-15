@@ -264,7 +264,7 @@ function routes(){
           text(output,"Cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
         });
         button(panel,"Cancel branch",async()=>{
-          if(!window.confirm("Cancel this node and every dependent descendant? In-flight work may require reconciliation."))return;
+          if(!window.confirm("Cancel this specialist branch and its dependent work? Final synthesis may still use other released evidence; in-flight work may require reconciliation."))return;
           const result=await call("routes",{id:root,operation:"cancel_branch",consent:true,
             graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
           if(result.id!==root||result.graph_node!==n.id)throw Error();
