@@ -1,5 +1,6 @@
 """Caller-scoped submission, read, and cancellation of durable pure-tool workflows."""
 import asyncio
+import json
 import os
 import re
 from local_run_contracts import local_database
@@ -9,8 +10,8 @@ from uuid import UUID
 from datetime import datetime
 
 import httpx
-from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from durable_worker import DurableJob
 from knowledge_context import authorize_workspace
@@ -24,6 +25,7 @@ from caption_regeneration import (
     CaptionRegenerationAdoption, execute_caption_regeneration,
 )
 from longform_media import LongformCommand, LongformView, execute_longform
+from streaming_caption_media import StreamingCaptionCommand, StreamingCaptionView, execute_streaming_captions
 from video_interval_media import VideoIntervalCommand, VideoIntervalView, execute_video_intervals
 from root_resources import RootResourceCommand, RootResourceView, read_root_resources
 from private_media import MediaItem, MediaList, MediaReserve, media_library
@@ -131,14 +133,59 @@ class CancelStatus(BaseModel):
     status: Literal["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"]
 
 
-Command = Annotated[RootResourceCommand | ProgressRequest | CaptionCommand | CaptionRegenerationCommand | LongformCommand | VideoIntervalCommand | NeuralCommand | RenderCommand | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
+Command = Annotated[RootResourceCommand | ProgressRequest | CaptionCommand | CaptionRegenerationCommand | LongformCommand | StreamingCaptionCommand | VideoIntervalCommand | NeuralCommand | RenderCommand | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
+
+
+async def read_workflow_command(request: Request):
+    if (request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json"
+            or request.headers.get("content-encoding", "identity").lower() != "identity"):
+        raise HTTPException(415, "Application JSON required")
+    declared = request.headers.get("content-length")
+    if len(request.headers.getlist("content-length")) > 1:
+        raise HTTPException(400, "Ambiguous workflow content length")
+    if declared is not None and (len(declared) > 10 or not declared.isdecimal() or int(declared) > 1048576):
+        raise HTTPException(413, "Workflow request exceeds its byte ceiling")
+    raw = bytearray()
+    try:
+        async with asyncio.timeout(10):
+            async for chunk in request.stream():
+                if len(raw) + len(chunk) > 1048576:
+                    raise HTTPException(413, "Workflow request exceeds its byte ceiling")
+                raw.extend(chunk)
+    except TimeoutError:
+        raise HTTPException(408, "Workflow request body timed out") from None
+    if declared is not None and int(declared) != len(raw):
+        raise HTTPException(400, "Workflow content length changed")
+    def pairs(items):
+        value = {}
+        for key, item in items:
+            if key in value:
+                raise ValueError("Duplicate JSON member")
+            value[key] = item
+        return value
+    def reject_constant(value):
+        raise ValueError("Nonfinite JSON value")
+    try:
+        value = json.loads(raw, object_pairs_hook=pairs, parse_constant=reject_constant)
+        if not isinstance(value, dict):
+            raise ValueError("Workflow object required")
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        expanded = value.get("operation") == "caption_revisions" and value.get("action") == "append"
+        if len(raw) > 65536 and not expanded:
+            raise HTTPException(413, "Workflow request exceeds its ordinary byte ceiling")
+        # This exception only carries bounded text to the authoritative caption
+        # revision contract. It does not select or widen the parent's profile.
+        return TypeAdapter(Command).validate_python(value)
+    except (ValueError, TypeError, UnicodeError, RecursionError, ValidationError):
+        raise HTTPException(422, "Invalid workflow command") from None
 
 
 def install_workflow_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflows",response_model=RootResourceView | CaptionView | CaptionRegenerationCandidates | CaptionRegenerationReview | CaptionRegenerationAdoption | LongformView | VideoIntervalView | NeuralView | Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob] | list[RenderRow],
+    @app.post("/v1/workflows",response_model=RootResourceView | CaptionView | CaptionRegenerationCandidates | CaptionRegenerationReview | CaptionRegenerationAdoption | LongformView | StreamingCaptionView | VideoIntervalView | NeuralView | Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob] | list[RenderRow],
               response_model_exclude_none=False)
-    async def workflow(body: Command,authorization: Bearer):
-        if not isinstance(body, (RootResourceCommand, CaptionCommand, CaptionRegenerationCommand, LongformCommand, VideoIntervalCommand, NeuralCommand, SpeechCommand, MediaList, MediaReserve)) and (not enabled() or not tools_enabled()):
+    async def workflow(request: Request,authorization: Bearer):
+        body = await read_workflow_command(request)
+        if not isinstance(body, (RootResourceCommand, CaptionCommand, CaptionRegenerationCommand, LongformCommand, StreamingCaptionCommand, VideoIntervalCommand, NeuralCommand, SpeechCommand, MediaList, MediaReserve)) and (not enabled() or not tools_enabled()):
             raise HTTPException(404,"NOT_FOUND")
         origin,headers=credentials(authorization)
         params={"p_workspace":str(body.workspace_id)}
@@ -162,6 +209,11 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(404,"Private long-form storage unavailable")
                     await authorize_workspace(upstream,headers,body.workspace_id,actor)
                     return await execute_longform(body,upstream,headers,actor)
+                if isinstance(body, StreamingCaptionCommand):
+                    if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") != "true":
+                        raise HTTPException(404,"Local streaming captions unavailable")
+                    await authorize_workspace(upstream,headers,body.workspace_id,actor)
+                    return await execute_streaming_captions(body,upstream,headers,actor)
                 if isinstance(body, VideoIntervalCommand):
                     if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")!="true":
                         raise HTTPException(404,"Private video interval storage unavailable")

@@ -83,3 +83,30 @@ artifacts, external activation and deployment remain pending. Streamed PCM026
 and controller outcome/recovery027 are independent unfinished source increments.
 Broad completion is not asserted. No prohibited validation, manual CI or runtime
 activation occurred.
+
+
+## Streamed PCM caption continuation · 2026-12-15
+
+The exact `captions-stream` graph operation extends finite uncompressed PCM
+WAV/AIFF captioning to at most 600 seconds and 32 MiB using an authenticated,
+unlinked bounded spool and at most 30 immutable sample ranges. Each range has
+one fenced generator attempt, a durable private checkpoint and independently
+verified input/output bytes. The existing neural worker and root resource
+ledger remain authoritative. The reviewed completion window, deployment,
+source version/SHA, ranges, generation limits and private destination all stay
+inside the independent exact media authorization; root expiry is never extended.
+
+Next.js, retained Python compatibility, Tauri, SwiftUI and Compose expose exact
+review, progress, partial export and 32-cue pages for larger caption histories.
+Per-parent limits distinguish legacy 128-cue/16-KiB tracks from the streamed
+2,048-cue/256-KiB profile. Generated-track adoption and user text edits preserve
+source/timing/receipt identity and require explicit confirmation. Bounded
+caption-append transport and temporary container storage are integrated.
+
+Prepared forward migration 026 preserves all original SQL and staging identities.
+Source contracts and concrete limits: [STREAMING_PCM_CAPTIONS.md](../migration/STREAMING_PCM_CAPTIONS.md). This unit does not enable
+compressed long-form audio or continuous video understanding. Controller
+outcome/recovery 027 and remaining project/native dependencies are separate
+source work. Source implementation, external dependencies, runtime acceptance,
+activation and production deployment remain distinct. No prohibited validation,
+manual CI, migration application, model activation or deployment was performed.

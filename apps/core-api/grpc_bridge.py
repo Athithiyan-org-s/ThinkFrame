@@ -81,7 +81,8 @@ class CoreBridge(rpc.CoreTransportServicer):
             await context.abort(grpc.StatusCode.PERMISSION_DENIED, "Stream unavailable")
         command = None
         try:
-            if len(request.query) > 2048 or len(request.json_body) > 128 * 1024:
+            maximum_body = 1024 * 1024 if request.method == "POST" and request.path == "/v1/workflows" else 128 * 1024
+            if len(request.query) > 2048 or len(request.json_body) > maximum_body:
                 raise ValueError
             pairs = parse_qsl(request.query, keep_blank_values=True, strict_parsing=True,
                               max_num_fields=16, encoding="utf-8", errors="strict")
@@ -95,6 +96,10 @@ class CoreBridge(rpc.CoreTransportServicer):
             else:
                 command = json.loads(request.json_body)
                 if request.query or not isinstance(command, dict):
+                    raise ValueError
+                if (len(request.json_body) > 128 * 1024 and not
+                        (request.path == "/v1/workflows" and command.get("operation") == "caption_revisions"
+                         and command.get("action") == "append")):
                     raise ValueError
         except (ValueError, UnicodeError, RecursionError):
             await context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid request")
@@ -169,7 +174,7 @@ async def serve():
     async with httpx.AsyncClient(base_url="http://127.0.0.1:8000", trust_env=False,
                                  follow_redirects=False, timeout=125.0) as client:
         server = grpc.aio.server(maximum_concurrent_rpcs=16, options=[
-            ("grpc.max_receive_message_length", 256 * 1024),
+            ("grpc.max_receive_message_length", 2 * 1024 * 1024),
             ("grpc.max_send_message_length", 1024 * 1024),
         ])
         rpc.add_CoreTransportServicer_to_server(CoreBridge(client), server)

@@ -1,6 +1,7 @@
 # Add to the workflow and coordination profiles on a local Linux host.
 services:
   core:
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
     environment:
       THINKFRAME_MEDIA_STORAGE_ENABLED: ${THINKFRAME_MEDIA_STORAGE_ENABLED:-false}
       THINKFRAME_NEURAL_ENABLED: ${THINKFRAME_NEURAL_ENABLED:-false}
@@ -37,6 +38,7 @@ services:
     read_only: true
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
     mem_limit: 256m
     pids_limit: 32
     restart: on-failure:3

@@ -22,9 +22,9 @@ private fun generationScope(value:JSONObject,workspace:String,actor:String,job:S
 
 @Composable
 internal fun CaptionRegeneration(api:NativeApi,workspace:String,actor:String,job:String,generatedDigest:String,sourceToken:String,sourceDigest:String,
-    enabled:Boolean,onBusy:(Boolean)->Unit,adopted:(JSONObject)->Unit,uncertain:()->Unit,export:(String,ByteArray)->Unit){
+    streaming:Boolean,enabled:Boolean,onBusy:(Boolean)->Unit,adopted:(JSONObject)->Unit,uncertain:()->Unit,export:(String,ByteArray)->Unit){
     val scope=rememberCoroutineScope()
-    val owner=remember(api,workspace,actor,job,generatedDigest,sourceToken,sourceDigest){Any()}
+    val owner=remember(api,workspace,actor,job,generatedDigest,sourceToken,sourceDigest,streaming){Any()}
     val currentOwner by rememberUpdatedState(owner)
     var request by remember(owner){mutableStateOf<Job?>(null)}
     var candidates by remember(owner){mutableStateOf<JSONObject?>(null)}
@@ -34,6 +34,7 @@ internal fun CaptionRegeneration(api:NativeApi,workspace:String,actor:String,job
     var confirmed by remember(owner){mutableStateOf(false)}
     var busy by remember(owner){mutableStateOf(false)}
     var notice by remember(owner){mutableStateOf("")}
+    var cuePage by remember(owner){mutableStateOf(0)}
     DisposableEffect(owner){onDispose{request?.cancel();preview=null;onBusy(false)}}
     suspend fun current(){
         currentCoroutineContext().ensureActive();require(currentOwner===owner&&api.approvalIdentity()==actor)
@@ -61,20 +62,23 @@ internal fun CaptionRegeneration(api:NativeApi,workspace:String,actor:String,job
                 val value=JSONObject(api.templateCommand(workspace,actor,"workflow",command))
                 current();generationScope(value,workspace,actor,job)
                 if(action=="candidates"){
+                    val limits=requireCaptionLimits(value.getJSONObject("limits"),streaming)
                     val entries=captionRows(value.getJSONArray("candidates"));val version=value.getInt("version");val head=value.getInt("head_revision")
                     UUID.fromString(value.getString("source_object"));OffsetDateTime.parse(value.getString("expires_at"))
                     require(value.getString("source_token")==sourceToken&&value.getString("source_sha256")==sourceDigest&&value.getString("generated_sha256")==generatedDigest&&
                         version in 0..64&&head in 0..63&&head<=version&&Regex("^[a-f0-9]{64}$").matches(value.getString("head_sha256"))&&
                         value.getString("source_version").length in 1..256&&value.getString("source_version").all{it.code in 32..126}&&
                         entries.size<=20&&entries.distinctBy{it.getString("job_id")}.size==entries.size)
-                    entries.forEach{entry->requireCaptionGeneration(entry);require(entry.getString("job_id")!=job&&
+                    entries.forEach{entry->requireCaptionGeneration(entry,limits);require(entry.getString("job_id")!=job&&
                         entry.getString("source_object")==value.getString("source_object")&&entry.getString("source_version")==value.getString("source_version")&&
                         entry.getString("source_token")==sourceToken&&entry.getString("source_sha256")==sourceDigest)}
                     candidates=value;notice="Retained independently completed caption jobs loaded. No inference was requested."
                 }else if(action=="review"){
-                    val selected=value.getJSONObject("candidate");requireCaptionGeneration(selected)
+                    val limits=requireCaptionLimits(value.getJSONObject("limits"),streaming)
+                    val selected=value.getJSONObject("candidate");requireCaptionGeneration(selected,limits)
                     val previous=requireNotNull(baseline);val chosen=requireNotNull(candidate);val cues=captionRows(value.getJSONArray("cues"));val artifact=value.getJSONObject("preview")
-                    requireCaptionCues(cues)
+                    requireCaptionCues(cues,limits)
+                    require(limits==requireCaptionLimits(previous.getJSONObject("limits"),streaming))
                     require(value.getString("request_id")==requestId&&requestId!=job&&requestId!=chosen.getString("job_id")&&captionSameGeneration(selected,chosen)&&
                         value.getInt("expected_version")==previous.getInt("version")&&value.getInt("expected_head_revision")==previous.getInt("head_revision")&&
                         value.getString("expected_sha256")==previous.getString("head_sha256")&&value.getString("generated_sha256")==generatedDigest&&
@@ -82,11 +86,12 @@ internal fun CaptionRegeneration(api:NativeApi,workspace:String,actor:String,job
                         Regex("^[a-f0-9]{64}$").matches(value.getString("decision_digest"))&&generationCurrent(value.getString("expires_at"))&&
                         !OffsetDateTime.parse(value.getString("expires_at")).isAfter(OffsetDateTime.parse(selected.getString("expires_at")))&&
                         artifact.getString("format")==chosen.getString("format")&&artifact.getString("sha256")==chosen.getString("sha256")&&artifact.getInt("bytes")==chosen.getInt("bytes"))
-                    preview=artifact.getString("filename") to captionArtifactBytes(artifact,chosen.getString("job_id"),0)
-                    review=value;notice="Exact generated track and authenticated artifact loaded. Review the real source timing and model receipt before adoption."
+                    preview=artifact.getString("filename") to captionArtifactBytes(artifact,chosen.getString("job_id"),0,limits)
+                    review=value;cuePage=0;notice="Exact generated track and authenticated artifact loaded. Review the real source timing and model receipt before adoption."
                 }else{
                     val reviewed=requireNotNull(exact);val accepted=value.getJSONObject("adoption");val captions=value.getJSONObject("captions")
-                    requireCaptionHistory(captions,workspace,actor,job,generatedDigest,sourceToken,sourceDigest)
+                    requireCaptionHistory(captions,workspace,actor,job,generatedDigest,sourceToken,sourceDigest,streaming)
+                    require(requireCaptionLimits(captions.getJSONObject("limits"),streaming)==requireCaptionLimits(reviewed.getJSONObject("limits"),streaming))
                     val retained=captionRows(captions.getJSONArray("history")).firstOrNull{it.getInt("revision")==accepted.getInt("revision")}
                     require(accepted.getString("request_id")==reviewed.getString("request_id")&&accepted.getString("decision_digest")==reviewed.getString("decision_digest")&&
                         accepted.getString("candidate_job_id")==reviewed.getJSONObject("candidate").getString("job_id")&&accepted.getString("sha256")==reviewed.getJSONObject("candidate").getString("sha256")&&
@@ -128,7 +133,15 @@ internal fun CaptionRegeneration(api:NativeApi,workspace:String,actor:String,job
             Text("Exact generated-track adoption review",style=MaterialTheme.typography.titleSmall)
             CaptionGenerationEvidence(data.getJSONObject("candidate"))
             SelectionContainer{Text("Actor $actor · Workspace $workspace · Target job $job\nExpected version ${data.getInt("expected_version")} · Head revision ${data.getInt("expected_head_revision")}\nHead SHA-256 ${data.getString("expected_sha256")}\nRequest ${data.getString("request_id")}\nReview expires ${data.getString("expires_at")}\nDecision digest ${data.getString("decision_digest")}")}
-            captionRows(data.getJSONArray("cues")).forEach{cue->Text("Cue ${cue.getInt("ordinal")} · Measured ${cue.getInt("start_ms")}–${cue.getInt("end_ms")} ms");SelectionContainer{Text(cue.getString("text"))}}
+            val limits=requireCaptionLimits(data.getJSONObject("limits"),streaming)
+            val cues=captionRows(data.getJSONArray("cues"))
+            Text("Destination caption profile v${limits.version}: ${limits.maxCues} cues, ${limits.maxBytes} bytes, source clock through ${limits.durationMs} ms.")
+            Text("Cues ${cuePage*32+1}–${minOf((cuePage+1)*32,cues.size)} of ${cues.size}. Approval binds the complete reviewed track.")
+            Row{
+                TextButton({cuePage-=1},enabled=ready&&cuePage>0){Text("Previous cues")}
+                TextButton({cuePage+=1},enabled=ready&&(cuePage+1)*32<cues.size){Text("Next cues")}
+            }
+            cues.drop(cuePage*32).take(32).forEach{cue->Text("Cue ${cue.getInt("ordinal")} · Measured ${cue.getInt("start_ms")}–${cue.getInt("end_ms")} ms");SelectionContainer{Text(cue.getString("text"))}}
             preview?.let{(name,bytes)->OutlinedButton({export(name,bytes)},enabled=ready){Text("Export reviewed private $name")}}
             Row{Checkbox(confirmed,{confirmed=it},enabled=ready);Text("Adopt this exact released track, source version, timing and receipt as a new immutable revision. This does not authorize inference.")}
             Button({send("adopt")},enabled=ready&&confirmed&&generationCurrent(data.getString("expires_at"))){Text("Adopt reviewed generated track")}

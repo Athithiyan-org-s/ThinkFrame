@@ -13,8 +13,9 @@ from fastapi import HTTPException, Request, Response
 
 from web_account import CallerAPI
 from media_render_contracts import DESIGN, RenderRow
-from caption_revisions import CaptionView
+from caption_revisions import CaptionEdit, CaptionView
 from longform_media import LongformView
+from streaming_caption_media import StreamingCaptionView
 from video_interval_media import VideoIntervalView
 from pydantic import ValidationError
 from web_ai import (bad_core, choice, confirm, e, enabled, exact, invalid, link,
@@ -166,6 +167,8 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"
             if job.get("longform") is True:
                 content+=link(path+"/"+job["id"]+"/longform","Long-form chunk progress and private partial exports")
+            if job.get("streaming_captions") is True:
+                content+=link(path+"/"+job["id"]+"/streaming","Streaming PCM progress and private partial exports")
             if job.get("video_intervals") is True:
                 content+=link(path+"/"+job["id"]+"/intervals","Sampled video interval progress and private exports")
             if job["state"] in ("queued","running"):
@@ -288,6 +291,80 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         return Response(data,media_type=artifact["mime"],headers={"X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store",
             "Content-Security-Policy":"default-src 'none'; sandbox","Content-Disposition":'attachment; filename="'+artifact["filename"]+'"'})
 
+    async def streaming_call(session,workspace,job,operation,**params):
+        result=await invoke(session,"POST","/v1/workflows",{"workspace_id":workspace,"job_id":job,
+            "operation":"streaming_captions","action":operation,"consent":False,**params})
+        try:
+            view=StreamingCaptionView.model_validate(result).model_dump(mode="json")
+        except (ValueError,TypeError,ValidationError):
+            bad_core()
+        if view["workspace_id"]!=workspace or view["actor_id"]!=str(session.user_id) or view["job_id"]!=job:
+            bad_core()
+        return view
+
+    @app.get("/app/workspaces/{workspace_id}/media/neural/{job_id}/streaming")
+    async def streaming_page(request:Request,workspace_id:UUID,job_id:UUID):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private streaming captions unavailable")
+        workspace,job=str(workspace_id),str(job_id)
+        path=f"/app/workspaces/{workspace}/media/neural/{job}/streaming"
+        view=await streaming_call(session,workspace,job,"read")
+        if view["export"] is not None:
+            bad_core()
+        content=link(path,"Read durable chunk progress")+link(f"/app/workspaces/{workspace}/media/neural","Parent job controls")
+        content+='<p>This independently reviewed operation processes private WAV/AIFF PCM over 20 seconds and up to 10 minutes, within 32 MiB. At most 30 immutable source ranges each contain no more than 20 seconds and 4 MiB of normalized PCM. Each range has one fenced attempt. Partial publication does not establish parent success.</p>'
+        content+='<p>Parent state: '+e(view["state"])+'. Published chunks '+e(view["completed_count"])+"/"+e(view["chunk_count"])+'. Expires '+e(view["expires_at"])+'.</p>'
+        content+='<p>'+e(view["frame_count"])+' samples at '+e(view["sample_rate"])+' Hz; duration '+e(view["duration_ms"])+' ms. Generated CTC times use decoded source sample offsets. Subtitle alignment is not independently verified.</p>'
+        content+='<p>Reviewed completion window '+e(view["completion_seconds"])+' seconds; deadline '+e(view["deadline"])+'. Private source '+e(view["source_bytes"])+' bytes, '+e(view["channels"])+' channels, '+e(view["sample_width"])+' bytes per sample.</p>'
+        if not view["source_current"]:
+            content+='<p>Source access is no longer current. Retained checkpoint metadata remains visible; private exports are unavailable.</p>'
+        content+='<details><summary>Exact source and graph identity</summary><pre>'+e(json.dumps({key:view[key] for key in
+            ("job_id","root_id","graph_node","graph_digest","grant_digest","source_token","source_sha256")},indent=2))+'</pre></details>'
+        for chunk in view["chunks"]:
+            content+='<h2>Chunk '+e(chunk["ordinal"])+" · "+e(chunk["state"])+'</h2>'
+            content+='<p>Immutable sample range ['+e(chunk["start_sample"])+', '+e(chunk["end_sample"])+'). Source interval '+e(chunk["start_sample"]*1000//view["sample_rate"])+"–"+e(chunk["end_sample"]*1000//view["sample_rate"])+" ms.</p>"
+            content+='<p>Normalized PCM '+e(chunk["input_bytes"])+' bytes. Input SHA-256 '+e(chunk["input_sha256"])+'</p>'
+            for attempt in chunk["attempts"]:
+                if attempt["process_release"]=="unconfirmed":
+                    content+='<p>Process release is unconfirmed. Processing resource holds remain unresolved.</p>'
+                content+='<details><summary>Attempt '+e(attempt["attempt"])+" · "+e(attempt["state"])+" · fence "+e(attempt["fence"])+'</summary><p>Elapsed time is observed wall time, not measured CPU utilization.</p><pre>'+e(json.dumps(attempt,indent=2))+'</pre></details>'
+            published=next((attempt for attempt in chunk["attempts"] if attempt["state"]=="published"),None)
+            if view["source_current"] and chunk["state"]=="completed" and published:
+                fields=''.join(hidden(key,view[key]) for key in ("root_id","graph_node","graph_digest","grant_digest","source_token","source_sha256"))
+                fields+=hidden("actor_id",view["actor_id"])+hidden("chunk",str(chunk["ordinal"]))+hidden("input_sha256",chunk["input_sha256"])+hidden("checkpoint_sha256",published["sha256"])
+                for format in ("srt","vtt"):
+                    content+=action(request,path+"/export",fields+hidden("format",format),"Export private chunk "+str(chunk["ordinal"])+" "+format.upper())
+        content+='<p>Use the parent job controls to cancel remaining work or erase retained outputs. The final artifact is available only when the parent reports success. Published partials remain subject to current source access and retention.</p>'
+        return ui(request,"Streaming PCM caption progress",content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/media/neural/{job_id}/streaming/export")
+    async def streaming_export(request:Request,workspace_id:UUID,job_id:UUID):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private streaming captions unavailable")
+        values=await read_form(request)
+        if values.pop("actor_id",None)!=str(session.user_id):
+            raise HTTPException(409,"The signed-in actor changed. Reload streaming progress.")
+        exact(values,"root_id","graph_node","graph_digest","grant_digest","source_token","source_sha256","chunk","input_sha256","checkpoint_sha256","format")
+        if not re.fullmatch(r"[1-9]|[12][0-9]|30",values["chunk"]):
+            invalid()
+        ordinal=int(values["chunk"])
+        format=choice(values["format"],("srt","vtt"))
+        view=await streaming_call(session,str(workspace_id),str(job_id),"export",chunk=ordinal,format=format)
+        if any(view[key]!=values[key] for key in ("root_id","graph_node","graph_digest","grant_digest","source_token","source_sha256")):
+            bad_core()
+        artifact=view["export"]
+        if (not artifact or artifact["ordinal"]!=ordinal or artifact["format"]!=format
+                or artifact["checkpoint_sha256"]!=values["checkpoint_sha256"]
+                or view["chunks"][ordinal-1]["input_sha256"]!=values["input_sha256"]):
+            bad_core()
+        data=base64.b64decode(artifact["data"],validate=True)
+        if not 44<=len(data)<=16384 or len(data)!=artifact["bytes"] or hashlib.sha256(data).hexdigest()!=artifact["sha256"]:
+            bad_core()
+        return Response(data,media_type=artifact["mime"],headers={"X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store",
+            "Content-Security-Policy":"default-src 'none'; sandbox","Content-Disposition":'attachment; filename="'+artifact["filename"]+'"'})
+
     async def interval_call(session,workspace,job,operation,**params):
         result=await invoke(session,"POST","/v1/workflows",{"workspace_id":workspace,"job_id":job,
             "operation":"video_intervals","action":operation,"consent":False,**params})
@@ -374,7 +451,12 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             bad_core()
         return view
 
-    def caption_page(request,row,workspace,job,view,notice="",extra_html=""):
+    def caption_limits_digest(view):
+        return hashlib.sha256(json.dumps(view["limits"],sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()
+
+    def caption_page(request,row,workspace,job,view,notice="",extra_html="",page=0):
+        if not isinstance(page,int) or isinstance(page,bool) or not 0<=page<=63:
+            invalid()
         path=f"/app/workspaces/{workspace}/media/neural/{job}/captions"
         content=link(path,"Load current caption head")+link(path+"?metadata=true","Load revision metadata only")+link(f"/app/workspaces/{workspace}/media/neural","Media jobs")
         content+="<p>Text edits preserve their selected generated timing track. Independently generated tracks require exact receipt review before adoption. Neither operation verifies subtitle alignment.</p>"
@@ -382,6 +464,8 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         if notice:
             content+='<p role="status">'+e(notice)+'</p>'
         content+="<p>History version "+str(view["version"])+" · Current revision "+str(view["head_revision"])+" · Expires "+e(view["expires_at"])+"</p>"
+        limits=view["limits"]
+        content+="<p>Caption profile v"+str(limits["version"])+": at most "+str(limits["max_cues"])+" cues, "+str(limits["max_bytes"])+" artifact bytes, through "+str(limits["duration_ms"])+" ms on the source clock.</p>"
         content+="<details><summary>Source and original receipt</summary><p>"+e(view["source_token"])+"</p><p>Source SHA-256 "+e(view["source_sha256"])+"</p><p>Generated SHA-256 "+e(view["generated_sha256"])+"</p><p>Head SHA-256 "+e(view["head_sha256"])+"</p></details><ul>"
         for revision in view["history"]:
             name="User-edited text" if revision["origin"]=="user_edited" else "Generated original" if revision["revision"]==0 else "Adopted generated track"
@@ -395,26 +479,39 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         content+="</ul>"
         selected=view["selected"]
         if selected:
+            start=page*32
+            if start>=len(selected["cues"]):
+                invalid()
+            shown=selected["cues"][start:start+32]
+            selected_path=path+"?revision="+str(selected["revision"])+"&page="
+            content+="<p>Cues "+str(start+1)+"–"+str(start+len(shown))+" of "+str(len(selected["cues"]))+". Save this page before moving to another page. Saving changes only these texts and preserves every other cue and timestamp.</p>"
+            if page:
+                content+=link(selected_path+str(page-1),"Previous cues")
+            if start+len(shown)<len(selected["cues"]):
+                content+=link(selected_path+str(page+1),"Next cues")
             name="User-edited text" if selected["origin"]=="user_edited" else "Generated original" if selected["revision"]==0 else "Adopted generated track"
             content+="<h2>Revision "+str(selected["revision"])+" · "+name+" · Timing revision "+str(selected["timing_revision"])+"</h2><table><thead><tr><th>Cue</th><th>Start ms</th><th>End ms</th><th>Retained text</th></tr></thead><tbody>"
-            for cue in selected["cues"]:
+            for cue in shown:
                 content+="<tr><td>"+str(cue["ordinal"])+"</td><td>"+str(cue["start_ms"])+"</td><td>"+str(cue["end_ms"])+"</td><td>"+e(cue["text"])+"</td></tr>"
             content+="</tbody></table>"
             if selected["available"] and selected["revision"]==view["head_revision"] and selected["sha256"]==view["head_sha256"] and view["version"]<63:
                 language=selected["language"] if selected["origin"]=="user_edited" else ""
                 editor=(hidden("actor_id",view["actor_id"])+hidden("expected_version",str(view["version"]))+hidden("expected_sha256",view["head_sha256"])+
-                    hidden("expected_timing_revision",str(selected["timing_revision"]))+
-                    '<p>Edit one caption per line in the same order. Keep the exact number of lines. Times are fixed. Each cue permits 384 UTF-8 bytes of printable text without caption markup.</p>'+
-                    '<label>Caption text in cue order<textarea name="caption_text" rows="12" maxlength="49152" required>'+e("\n".join(cue["text"] for cue in selected["cues"]))+'</textarea></label>'+
+                    hidden("expected_timing_revision",str(selected["timing_revision"]))+hidden("cue_start",str(start+1))+
+                    hidden("cue_count",str(len(shown)))+hidden("limits_digest",caption_limits_digest(view))+
+                    '<p>Edit one caption per line for this page in the same order. Keep the exact displayed number of lines. Times are fixed. Each cue permits 384 UTF-8 bytes of printable text without caption markup.</p>'+
+                    '<label>Caption text for this page<textarea name="caption_text" rows="12" maxlength="'+str(len(shown)*384+len(shown)-1)+'" required>'+e("\n".join(cue["text"] for cue in shown))+'</textarea></label>'+
                     '<label>Language supplied by you (optional, for example en or ta-IN)<input name="language" maxlength="35" pattern="[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,3}" value="'+e(language or "")+'"></label>'+
                     '<label>Revision format<select name="format"><option value="srt"'+(' selected' if selected["mime"]=="application/x-subrip" else '')+'>SRT</option><option value="vtt"'+(' selected' if selected["mime"]=="text/vtt" else '')+'>WebVTT</option></select></label>'+
-                    confirm("Save this exact text and language as a new immutable revision with the displayed timestamps"))
+                    confirm("Save these exact page texts and the supplied language as a new immutable revision, preserving all other cue texts and every timestamp"))
                 content+=action(request,path+"/append",editor,"Save user-edited revision")
             else:
                 content+="<p>This revision is read-only. Load the current head to prepare an edit when the retained history permits it.</p>"
             for format in ("srt","vtt"):
                 content+=action(request,path+"/export",hidden("revision",str(selected["revision"]))+
                     hidden("actor_id",view["actor_id"])+hidden("sha256",selected["sha256"])+hidden("format",format),"Export private "+format.upper())
+        elif page:
+            invalid()
         if view["head_revision"]>0:
             content+="<h2>Erase all added caption tracks and edits</h2><p>This removes adopted generated tracks and text edits, including unavailable tracks. The original and independently executed media jobs have separate deletion controls. Bounded adoption receipt metadata remains.</p>"
             content+=action(request,path+"/erase",hidden("actor_id",view["actor_id"])+hidden("expected_version",str(view["version"]))+
@@ -422,11 +519,11 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         return ui(request,"Caption revisions",content,row=row)
 
     @app.get("/app/workspaces/{workspace_id}/media/neural/{job_id}/captions")
-    async def caption_history(request:Request,workspace_id:UUID,job_id:UUID,revision:int|None=None,metadata:bool=False):
+    async def caption_history(request:Request,workspace_id:UUID,job_id:UUID,revision:int|None=None,metadata:bool=False,page:int=0):
         session,row=await access(request,workspace_id)
         if not enabled("THINKFRAME_MEDIA_STORAGE_ENABLED") or row["role"]=="viewer":
             raise HTTPException(404,"Private media unavailable")
-        if revision is not None and (not 0<=revision<=64 or metadata):
+        if not 0<=page<=63 or metadata and page or revision is not None and (not 0<=revision<=64 or metadata):
             invalid()
         workspace,job=str(workspace_id),str(job_id)
         params={"revision":revision} if revision is not None else {}
@@ -434,7 +531,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         if ((metadata and (view["selected"] is not None or view["export"] is not None)) or
                 (not metadata and (not view["selected"] or (revision is not None and view["selected"]["revision"]!=revision)))):
             bad_core()
-        return caption_page(request,row,workspace,job,view)
+        return caption_page(request,row,workspace,job,view,page=page)
 
     @app.post("/app/workspaces/{workspace_id}/media/neural/{job_id}/captions/{operation}")
     async def caption_action(request:Request,workspace_id:UUID,job_id:UUID,operation:str):
@@ -463,7 +560,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             except (ValueError,binascii.Error):
                 bad_core()
             mime="application/x-subrip" if format=="srt" else "text/vtt"
-            if (not 1<=len(data)<=16384 or len(data)!=artifact["bytes"] or artifact["mime"]!=mime
+            if (not 44<=len(data)<=view["limits"]["max_bytes"] or len(data)!=artifact["bytes"] or artifact["mime"]!=mime
                     or hashlib.sha256(data).hexdigest()!=artifact["sha256"]):
                 bad_core()
             return Response(data,media_type=mime,headers={"X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store",
@@ -471,7 +568,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 "Content-Disposition":'attachment; filename="'+job+"-captions-r"+str(revision)+"."+format+'"'})
         if values.pop("confirm",None)!="yes":
             invalid()
-        exact(values,"expected_version","expected_sha256",*(["caption_text","language","format","expected_timing_revision"] if op=="append" else []))
+        exact(values,"expected_version","expected_sha256",*(["caption_text","language","format","expected_timing_revision","cue_start","cue_count","limits_digest"] if op=="append" else []))
         if (not re.fullmatch(r"[0-9]{1,2}",values["expected_version"])
                 or not re.fullmatch(r"[a-f0-9]{64}",values["expected_sha256"])):
             invalid()
@@ -480,21 +577,43 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             invalid()
         params={"expected_version":version,"expected_sha256":values["expected_sha256"],"consent":True}
         original=None
+        page=0
         if op=="append":
-            if not re.fullmatch(r"[0-9]{1,2}",values["expected_timing_revision"]) or int(values["expected_timing_revision"])>63:
+            if (not re.fullmatch(r"[0-9]{1,2}",values["expected_timing_revision"]) or int(values["expected_timing_revision"])>63
+                    or not re.fullmatch(r"[1-9][0-9]{0,3}",values["cue_start"])
+                    or not re.fullmatch(r"[1-9]|[12][0-9]|3[0-2]",values["cue_count"])
+                    or not re.fullmatch(r"[a-f0-9]{64}",values["limits_digest"])):
                 invalid()
+            start=int(values["cue_start"])-1
+            count=int(values["cue_count"])
+            if start>2016 or start%32:
+                invalid()
+            page=start//32
             params["expected_timing_revision"]=int(values["expected_timing_revision"])
             original=await caption_call(session,workspace,job,"read")
             selected=original["selected"]
             if (original["version"]!=version or original["head_sha256"]!=values["expected_sha256"] or not selected
                     or not selected["available"] or selected["revision"]!=original["head_revision"]
-                    or selected["timing_revision"]!=params["expected_timing_revision"]):
+                    or selected["sha256"]!=original["head_sha256"]
+                    or selected["timing_revision"]!=params["expected_timing_revision"]
+                    or not hmac.compare_digest(caption_limits_digest(original),values["limits_digest"])):
                 raise HTTPException(409,"Caption history changed. Reload the current head before saving.")
+            shown=selected["cues"][start:start+32]
+            if not shown or len(shown)!=count or shown[0]["ordinal"]!=start+1:
+                raise HTTPException(409,"The reviewed caption page changed. Reload it before saving.")
             lines=values["caption_text"].replace("\r\n","\n").split("\n")
-            if len(lines)!=len(selected["cues"]):
+            if len(lines)!=count:
                 raise HTTPException(400,"Keep exactly one caption line for each displayed cue.")
+            try:
+                changed=[CaptionEdit(ordinal=cue["ordinal"],text=line).model_dump() for cue,line in zip(shown,lines)]
+            except ValidationError:
+                raise HTTPException(400,"Each cue must be a printable line of at most 384 UTF-8 bytes without caption markup.") from None
+            edits=[{"ordinal":cue["ordinal"],"text":cue["text"]} for cue in selected["cues"]]
+            edits[start:start+count]=changed
+            if sum(len(cue["text"].encode("utf-8")) for cue in edits)>original["limits"]["max_bytes"]:
+                raise HTTPException(400,"The complete caption text exceeds this source's retained byte ceiling.")
             params.update(format=choice(values["format"],("srt","vtt")),language=values["language"].strip() or None,
-                edits=[{"ordinal":cue["ordinal"],"text":line} for cue,line in zip(selected["cues"],lines)])
+                edits=edits)
         view=await caption_call(session,workspace,job,op,**params)
         unchanged_erase=op=="erase" and view["version"]==version and values["expected_sha256"]==view["generated_sha256"]
         if (view["version"]!=version+1 and not unchanged_erase) or (op=="erase" and (view["head_revision"]!=0 or view["head_sha256"]!=view["generated_sha256"])):
@@ -504,6 +623,8 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             if (not selected or selected["origin"]!="user_edited" or selected["revision"]!=view["head_revision"]
                     or selected["timing_revision"]!=original["selected"]["timing_revision"]
                     or selected["generation"]!=original["selected"]["generation"]
+                    or view["limits"]!=original["limits"] or selected["language"]!=params["language"]
+                    or selected["mime"]!=("application/x-subrip" if params["format"]=="srt" else "text/vtt")
                     or view["generated_sha256"]!=original["generated_sha256"] or view["source_sha256"]!=original["source_sha256"]
                     or len(selected["cues"])!=len(original["selected"]["cues"])
                     or any((new["ordinal"],new["start_ms"],new["end_ms"],new["text"])!=
@@ -511,8 +632,8 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                         for new,old,edit in zip(selected["cues"],original["selected"]["cues"],params["edits"]))):
                 bad_core()
         return caption_page(request,row,workspace,job,view,
-            "Immutable user-edited revision saved. Authoritative history refreshed." if op=="append" else
-            "All added generated tracks and text edits erased. The original retains its existing source-access and retention controls.")
+            "Immutable user-edited revision saved. Authoritative history refreshed; other cue texts and every timestamp were preserved." if op=="append" else
+            "All added generated tracks and text edits erased. The original retains its existing source-access and retention controls.",page=page)
 
     from web_caption_regeneration import install_caption_regeneration
     install_caption_regeneration(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,

@@ -153,6 +153,9 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
             if(j.opt("longform")==true){
                 key(workspace,j.getString("actor_id"),id){LongformMedia(api,workspace,j.getString("actor_id"),id,ready,export)}
             }
+            if(j.opt("streaming_captions")==true){
+                key(workspace,j.getString("actor_id"),id,"streaming"){StreamingCaptionMedia(api,workspace,j.getString("actor_id"),id,ready,export)}
+            }
             if(j.opt("video_intervals")==true){
                 key(workspace,j.getString("actor_id"),id,"video"){VideoIntervalMedia(api,workspace,j.getString("actor_id"),id,ready,export)}
             }
@@ -171,7 +174,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                     !receipt.isNull("source_token") && !receipt.isNull("source_sha256")){
                     key(workspace,j.getString("actor_id"),id){
                         CaptionRevisions(api,workspace,j.getString("actor_id"),id,receipt.getString("sha256"),
-                            receipt.getString("source_token"),receipt.getString("source_sha256"),ready,export)
+                            receipt.getString("source_token"),receipt.getString("source_sha256"),j.opt("streaming_captions")==true,ready,export)
                     }
                 }
             }

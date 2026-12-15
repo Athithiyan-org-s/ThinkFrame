@@ -15,7 +15,7 @@ from agent_plan import Plan
 from capability_policy import restriction_reason
 from graph_media_authorization import reviewed_media_selection
 from neural_media import (
-    CAPTION_FAMILIES, Deployment, NeuralCommand, PRESETS, SOURCES, SUBTITLES, VisionSource,
+    CAPTION_FAMILIES, Deployment, NeuralCommand, PRESETS, SOURCES, SUBTITLES, VisionSource, StreamingPCMSource,
     capacity_view, ready_deployments,
 )
 from offline_api import rpc
@@ -194,6 +194,9 @@ def review_digest(body, actor, node, selection=None):
 
 async def operation_preview(body, actor, node, upstream, headers, *, local):
     """Discover current capabilities and bind an optional exact selection, without dispatch."""
+    streaming = node["action"] == "media" and node.get("family") in CAPTION_FAMILIES and node.get("prompt") == "captions-stream"
+    if body.media_completion_seconds is not None and not streaming:
+        raise HTTPException(400, "Expanded completion consent belongs only to the exact streaming caption operation")
     report = {
         "workspace_id": str(body.workspace_id), "actor_id": str(actor), "id": str(body.id),
         "graph_root": str(body.graph_root), "graph_node": body.graph_node,
@@ -261,7 +264,7 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
             video_intervals = family == "video-understanding" and node.get("prompt") == "video-intervals"
             routes = [item for item in ready_deployments(body.workspace_id, status, require_capacity=False)
                       if item.family == family]
-            if video_intervals:
+            if video_intervals or streaming:
                 readiness = await rpc(upstream, headers, "read_neural_operation_capabilities",
                     {"p_workspace": str(body.workspace_id)}, dict)
                 if ((readiness.get("workspace_id"), readiness.get("actor_id")) != (str(body.workspace_id), str(actor))
@@ -269,18 +272,21 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
                     raise HTTPException(502, "Invalid video operation readiness")
                 known = readiness["routes"]
                 if any(not isinstance(item, dict) or set(item) != {"route", "operation", "ready", "observed"}
-                       or item["operation"] != "video_intervals_ctc_v1" or type(item["ready"]) is not bool for item in known):
+                       or item["operation"] not in {"video_intervals_ctc_v1", "pcm_stream_ctc_v2"}
+                       or type(item["ready"]) is not bool for item in known):
                     raise HTTPException(502, "Invalid video operation capability")
-                routes = [route for route in routes if any(item["ready"] is True
+                operation = "pcm_stream_ctc_v2" if streaming else "video_intervals_ctc_v1"
+                routes = [route for route in routes if any(item["ready"] is True and item["operation"] == operation
                     and item["route"] == route.model_dump(mode="json", exclude_none=True) for item in known)]
-            if family in PRESETS and ((node.get("prompt") not in PRESETS[family] and not longform) or node.get("seed") != 0):
+            if family in PRESETS and ((node.get("prompt") not in PRESETS[family] and not longform and not streaming) or node.get("seed") != 0):
                 report["reason"] = "The proposed media settings are not supported by the registered processor"
                 routes = []
             report["media_routes"] = [item.model_dump(mode="json", exclude_none=True) for item in routes]
             report["requires_source"] = family in SOURCES
             sources = []
             if routes and family in SOURCES:
-                sources = await rpc(upstream, headers, "vision_library", {"p_workspace": str(body.workspace_id)}, list[VisionSource])
+                sources = await rpc(upstream, headers, "read_streaming_pcm_sources" if streaming else "vision_library",
+                    {"p_workspace": str(body.workspace_id)}, list[StreamingPCMSource] if streaming else list[VisionSource])
                 if len(sources) > 20 or len({item.token for item in sources}) != len(sources):
                     raise HTTPException(502, "Invalid private source inventory")
             allowed = [item for item in sources if item.mime in SOURCES.get(family, [])
@@ -316,7 +322,12 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
                     resource_wait_reason=None if available else "MEDIA_DEVICE_CAPACITY",
                     reason="Authorize this exact registered media operation, source bytes, parameters and released evidence. "
                            "The existing controller admits it when resources are available; the grant expires with this objective.")
-                if longform:
+                if streaming:
+                    report["reason"] = ("Authorize the complete measured PCM source and every immutable sample range, "
+                        "one bounded invocation per range, the full processing and private storage ceilings, and the explicit "
+                        "completion window. The original short-caption grant cannot authorize this larger operation. "
+                        "Unconfirmed process release retains its reservation and is never replayed.")
+                elif longform:
                     report["reason"] = ("Authorize the measured PCM source, every ordered sample range and the aggregate "
                         "processing/storage ceilings. Partial captions retain real CTC offsets; the existing neural worker "
                         "may use at most two attempts per chunk within the original objective deadline.")
@@ -378,14 +389,17 @@ async def read_operation(body, actor, upstream, headers):
             route = Deployment.model_validate(body.media_route).model_dump(mode="json", exclude_none=True)
         except ValueError:
             raise HTTPException(400, "Invalid registered media selection") from None
-        authorized = await rpc(upstream, headers, "read_graph_media_authorization", {
+        parameters = {
             "p_workspace": str(body.workspace_id), "p_root": str(body.graph_root),
             "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
             "p_request_id": str(body.id), "p_review_digest": body.decision,
             "p_route": route, "p_source": body.media_source_token,
             "p_caption_source": body.media_caption_source_token,
             "p_seconds": body.seconds, "p_delay": body.delay,
-        }, dict | None)
+        }
+        if body.media_completion_seconds is not None:
+            parameters["p_completion_seconds"] = body.media_completion_seconds
+        authorized = await rpc(upstream, headers, "read_graph_media_authorization", parameters, dict | None)
         if authorized is not None:
             view = await media_authorization_view(body, actor, authorized, upstream, headers)
             return {**view, "reused": True}

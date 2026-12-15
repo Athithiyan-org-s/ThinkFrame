@@ -1,6 +1,5 @@
 package com.thinkframe.mobile
 
-import android.util.Base64
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -13,13 +12,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.MessageDigest
 
 @Composable
 internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:String,
-    generatedDigest:String,sourceToken:String,sourceDigest:String,enabled:Boolean,export:(String,ByteArray)->Unit){
+    generatedDigest:String,sourceToken:String,sourceDigest:String,streaming:Boolean,enabled:Boolean,export:(String,ByteArray)->Unit){
     val scope=rememberCoroutineScope()
-    val owner=remember(api,workspace,actor,job,generatedDigest,sourceToken,sourceDigest){Any()}
+    val owner=remember(api,workspace,actor,job,generatedDigest,sourceToken,sourceDigest,streaming){Any()}
     val currentOwner by rememberUpdatedState(owner)
     var history by remember(owner){mutableStateOf<JSONObject?>(null)}
     var texts by remember(owner){mutableStateOf<List<String>>(emptyList())}
@@ -33,6 +31,7 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
     var notice by remember(owner){mutableStateOf("")}
     var prepared by remember(owner){mutableStateOf<Pair<String,ByteArray>?>(null)}
     var activeRequest by remember(owner){mutableStateOf<Job?>(null)}
+    var cuePage by remember(owner){mutableStateOf(0)}
     DisposableEffect(owner){onDispose{activeRequest?.cancel();prepared=null}}
     val ready=enabled && !busy && !regenerationBusy
     fun send(action:String,revision:Int?=null,exportFormat:String?=null){
@@ -42,7 +41,8 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
         val edits=texts.toList();val userLanguage=language.trim();val selectedFormat=format
         if(action=="append" && (reviewed==null || selected==null || reviewed.getInt("version")>=63 || uncertain || !saveConsent ||
             !selected.getBoolean("available") || selected.getInt("revision")!=reviewed.getInt("head_revision") || selected.getString("sha256")!=reviewed.getString("head_sha256") ||
-            edits.size!=selected.getJSONArray("cues").length() || edits.any{!captionTextValid(it)}))return
+            edits.size!=selected.getJSONArray("cues").length() || edits.any{!captionTextValid(it)} ||
+            edits.sumOf{it.encodeToByteArray().size.toLong()}>reviewed.getJSONObject("limits").getInt("max_bytes")))return
         if(action=="erase" && (reviewed==null || reviewed.getInt("head_revision")==0 || reviewed.getInt("version")>=64 || uncertain || !eraseConsent))return
         busy=true;prepared=null;saveConsent=false;eraseConsent=false;notice="Contacting private caption history…"
         activeRequest=scope.launch{
@@ -64,7 +64,9 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
                 currentCoroutineContext().ensureActive();if(currentOwner!==owner)return@launch
                 require(api.approvalIdentity()==actor)
                 currentCoroutineContext().ensureActive();if(currentOwner!==owner)return@launch
-                requireCaptionHistory(result,workspace,actor,job,generatedDigest,sourceToken,sourceDigest)
+                requireCaptionHistory(result,workspace,actor,job,generatedDigest,sourceToken,sourceDigest,streaming)
+                val limits=requireCaptionLimits(result.getJSONObject("limits"),streaming)
+                if(reviewed!=null)require(limits==requireCaptionLimits(reviewed.getJSONObject("limits"),streaming))
                 val updated=result.optJSONObject("selected")
                 if(revision!=null){
                     val expected=captionRows(checkNotNull(reviewed).getJSONArray("history")).first{it.getInt("revision")==revision}
@@ -90,14 +92,10 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
                     val artifact=result.getJSONObject("export")
                     require(artifact.getString("format")==exportFormat && artifact.getString("mime")==
                         if(exportFormat=="srt")"application/x-subrip" else "text/vtt")
-                    val bytes=Base64.decode(artifact.getString("data"),Base64.NO_WRAP)
-                    val digest=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it)}
-                    require(bytes.size in 44..16384 && bytes.size==artifact.getInt("bytes") && digest==artifact.getString("sha256") &&
-                        Base64.encodeToString(bytes,Base64.NO_WRAP)==artifact.getString("data") &&
-                        artifact.getString("filename")=="thinkframe-captions-"+job+"-r"+checkNotNull(updated).getInt("revision")+"."+exportFormat)
+                    val bytes=captionArtifactBytes(artifact,job,checkNotNull(updated).getInt("revision"),limits)
                     prepared=artifact.getString("filename") to bytes
                 }
-                history=result;uncertain=false
+                history=result;uncertain=false;cuePage=0
                 texts=updated?.getJSONArray("cues")?.let{captionRows(it).map{cue->cue.getString("text")}}?:emptyList()
                 language=if(updated?.optString("origin")=="user_edited")captionLanguage(updated)?:"" else ""
                 format=if(updated?.optString("mime")=="text/vtt")"vtt" else "srt"
@@ -122,7 +120,9 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
         TextButton({send("history")},enabled=ready){Text("Load revision metadata only")}
         Text(notice)
         history?.let{view->
+            val limits=requireCaptionLimits(view.getJSONObject("limits"),streaming)
             Text("History version "+view.getInt("version")+" · Current revision "+view.getInt("head_revision")+" · Expires "+view.getString("expires_at"))
+            Text("Caption profile v${limits.version}: at most ${limits.maxCues} cues, ${limits.maxBytes} artifact bytes and ${limits.durationMs} ms on the source clock.")
             SelectionContainer{Text("Source version: "+view.getString("source_token")+"\nSource SHA-256: "+view.getString("source_sha256")+
                 "\nGenerated SHA-256: "+view.getString("generated_sha256")+"\nHead SHA-256: "+view.getString("head_sha256"))}
             captionRows(view.getJSONArray("history")).forEach{item->
@@ -136,7 +136,14 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
                 val editable=selected.getBoolean("available") && selected.getInt("revision")==view.getInt("head_revision") && selected.getString("sha256")==view.getString("head_sha256") && view.getInt("version")<63 && !uncertain
                 Text("Selected revision "+selected.getInt("revision")+" · "+captionOrigin(selected)+" · Timing revision "+selected.getInt("timing_revision"))
                 if(!editable)Text("This revision is read-only. Load the current head to prepare an edit when the retained history permits it.")
-                captionRows(selected.getJSONArray("cues")).forEachIndexed{index,cue->
+                val cues=captionRows(selected.getJSONArray("cues"))
+                Text("Cues ${cuePage*32+1}–${minOf((cuePage+1)*32,cues.size)} of ${cues.size}. Saving includes every cue's text and preserves the entire timing track.")
+                Row {
+                    TextButton({cuePage-=1},enabled=ready&&cuePage>0){Text("Previous cues")}
+                    TextButton({cuePage+=1},enabled=ready&&(cuePage+1)*32<cues.size){Text("Next cues")}
+                }
+                cues.drop(cuePage*32).take(32).forEach{cue->
+                    val index=cue.getInt("ordinal")-1
                     Text("Cue "+cue.getInt("ordinal")+" · "+cue.getLong("start_ms")+"–"+cue.getLong("end_ms")+" ms (fixed)")
                     OutlinedTextField(texts.getOrElse(index){cue.getString("text")},{value->texts=texts.mapIndexed{offset,text->if(offset==index)value else text};saveConsent=false},
                         enabled=ready&&editable,singleLine=true,label={Text("Caption text for cue "+cue.getInt("ordinal"))})
@@ -145,7 +152,7 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
                 OutlinedTextField(language,{language=it;saveConsent=false},enabled=ready&&editable,singleLine=true,label={Text("Language supplied by you (optional, e.g. en or ta-IN)")})
                 Row{listOf("srt","vtt").forEach{item->FilterChip(selected=format==item,onClick={format=item;saveConsent=false},enabled=ready&&editable,label={Text(item.uppercase())})}}
                 Row{Checkbox(saveConsent,{saveConsent=it},enabled=ready&&editable);Text("Save this exact text and language as a new immutable revision with the displayed timestamps.")}
-                Button({send("append")},enabled=ready&&editable&&saveConsent&&texts.all{captionTextValid(it)}&&
+                Button({send("append")},enabled=ready&&editable&&saveConsent&&texts.all{captionTextValid(it)}&&texts.sumOf{it.encodeToByteArray().size.toLong()}<=limits.maxBytes&&
                     (language.isBlank()||language.trim().matches(Regex("^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}$")))){Text("Save user-edited revision")}
                 TextButton({send("read",selected.getInt("revision"),"srt")},enabled=ready){Text("Prepare private SRT export")}
                 TextButton({send("read",selected.getInt("revision"),"vtt")},enabled=ready){Text("Prepare private WebVTT export")}
@@ -158,9 +165,9 @@ internal fun CaptionRevisions(api:NativeApi,workspace:String,actor:String,job:St
             if(view.getInt("version")>=63)Text("The shared edit and adoption limit has been reached. Remaining added history can still be erased.")
         }
         prepared?.let{(name,bytes)->Button({export(name,bytes)},enabled=ready){Text("Export verified "+name)}}
-        CaptionRegeneration(api,workspace,actor,job,generatedDigest,sourceToken,sourceDigest,enabled&&!busy,
+        CaptionRegeneration(api,workspace,actor,job,generatedDigest,sourceToken,sourceDigest,streaming,enabled&&!busy,
             onBusy={value->regenerationBusy=value;if(value){prepared=null;saveConsent=false;eraseConsent=false}},adopted={value->
-                history=value;uncertain=false;prepared=null;saveConsent=false;eraseConsent=false
+                history=value;uncertain=false;prepared=null;saveConsent=false;eraseConsent=false;cuePage=0
                 val selected=value.optJSONObject("selected")
                 texts=selected?.getJSONArray("cues")?.let{captionRows(it).map{cue->cue.getString("text")}}?:emptyList()
                 language=if(selected?.optString("origin")=="user_edited")captionLanguage(selected)?:"" else ""

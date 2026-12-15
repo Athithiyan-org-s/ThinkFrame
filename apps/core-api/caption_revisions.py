@@ -12,6 +12,7 @@ FORMAT_MIME = {"srt": "application/x-subrip", "vtt": "text/vtt"}
 LANGUAGE = r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,3}$"
 DIGEST = r"^[0-9a-f]{64}$"
 MAX_BYTES = 16384
+MAX_STREAM_BYTES = 262144
 MAX_TEXT_BYTES = 384
 
 
@@ -19,8 +20,23 @@ class Record(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class CaptionLimits(Record):
+    version: Literal[1, 2] = 1
+    max_cues: int = Field(default=128, strict=True)
+    max_bytes: int = Field(default=MAX_BYTES, strict=True)
+    duration_ms: int = Field(default=120000, strict=True, gt=0, le=600000)
+
+    @model_validator(mode="after")
+    def exact_profile(self):
+        if ((self.max_cues, self.max_bytes) != ((128, MAX_BYTES) if self.version == 1 else (2048, MAX_STREAM_BYTES))
+                or self.version == 1 and self.duration_ms > 120000
+                or self.version == 2 and self.duration_ms < 20000):
+            raise ValueError("Caption limits do not match the retained execution profile")
+        return self
+
+
 class CaptionEdit(Record):
-    ordinal: int = Field(strict=True, ge=1, le=128)
+    ordinal: int = Field(strict=True, ge=1, le=2048)
     text: str = Field(min_length=1, max_length=384, repr=False)
 
     @field_validator("text")
@@ -44,7 +60,7 @@ class CaptionCommand(Record):
     expected_timing_revision: int | None = Field(default=None, strict=True, ge=0, le=63)
     format: Literal["srt", "vtt"] | None = None
     language: str | None = Field(default=None, pattern=LANGUAGE, max_length=35)
-    edits: list[CaptionEdit] | None = Field(default=None, min_length=1, max_length=128)
+    edits: list[CaptionEdit] | None = Field(default=None, min_length=1, max_length=2048)
     consent: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
@@ -73,8 +89,8 @@ class CaptionCommand(Record):
 
 
 class CaptionCue(CaptionEdit):
-    start_ms: int = Field(strict=True, ge=0, lt=120000)
-    end_ms: int = Field(strict=True, gt=0, le=120000)
+    start_ms: int = Field(strict=True, ge=0, lt=600000)
+    end_ms: int = Field(strict=True, gt=0, le=600000)
 
     @model_validator(mode="after")
     def interval(self):
@@ -96,7 +112,7 @@ class CaptionGeneration(Record):
     model_digest: str = Field(pattern=DIGEST)
     device: str = Field(pattern=r"^(cpu|GPU-[a-f0-9-]{36})$")
     format: Literal["srt", "vtt"]
-    bytes: int = Field(strict=True, ge=44, le=MAX_BYTES)
+    bytes: int = Field(strict=True, ge=44, le=MAX_STREAM_BYTES)
     language: str | None = Field(pattern=LANGUAGE, max_length=35)
     created_at: datetime
     expires_at: datetime
@@ -114,7 +130,7 @@ class CaptionSummary(Record):
     revision: int = Field(strict=True, ge=0, le=64)
     sha256: str = Field(pattern=DIGEST)
     mime: Literal["application/x-subrip", "text/vtt"]
-    bytes: int = Field(strict=True, ge=0, le=MAX_BYTES)
+    bytes: int = Field(strict=True, ge=0, le=MAX_STREAM_BYTES)
     origin: Literal["generated", "user_edited"]
     language: str | None = Field(pattern=LANGUAGE, max_length=35)
     language_origin: Literal["model_reported", "user_supplied", "unspecified"]
@@ -149,7 +165,7 @@ class CaptionSummary(Record):
 
 
 class CaptionSelected(CaptionSummary):
-    cues: list[CaptionCue] = Field(min_length=1, max_length=128, repr=False)
+    cues: list[CaptionCue] = Field(min_length=1, max_length=2048, repr=False)
 
     @model_validator(mode="after")
     def timeline(self):
@@ -166,9 +182,9 @@ class CaptionSelected(CaptionSummary):
 class CaptionExport(Record):
     format: Literal["srt", "vtt"]
     mime: Literal["application/x-subrip", "text/vtt"]
-    bytes: int = Field(strict=True, ge=44, le=MAX_BYTES)
+    bytes: int = Field(strict=True, ge=44, le=MAX_STREAM_BYTES)
     sha256: str = Field(pattern=DIGEST)
-    data: str = Field(max_length=21848, repr=False)
+    data: str = Field(max_length=349528, repr=False)
     filename: str = Field(pattern=r"^thinkframe-captions-[0-9a-f-]{36}-r[0-9]{1,2}\.(srt|vtt)$")
 
     @model_validator(mode="after")
@@ -191,6 +207,7 @@ class CaptionView(Record):
     version: int = Field(strict=True, ge=0, le=64)
     head_revision: int = Field(strict=True, ge=0, le=64)
     head_sha256: str = Field(pattern=DIGEST)
+    limits: CaptionLimits = Field(default_factory=CaptionLimits)
     history: list[CaptionSummary] = Field(min_length=1, max_length=65)
     selected: CaptionSelected | None
     export: CaptionExport | None
@@ -206,11 +223,17 @@ class CaptionView(Record):
             raise ValueError("Invalid caption history")
         if (self.selected is None) != (self.export is None):
             raise ValueError("Incomplete caption export")
+        if any(row.bytes > self.limits.max_bytes or row.generation is not None and row.generation.bytes > self.limits.max_bytes
+               for row in self.history):
+            raise ValueError("Caption history exceeds its original parent profile")
         if any(row.generation is not None and (
                 row.generation.job_id == self.job_id or row.generation.source_token != self.source_token
                 or row.generation.source_sha256 != self.source_sha256) for row in self.history):
             raise ValueError("Generated revision belongs to another private source")
         if self.selected is not None:
+            if (len(self.selected.cues) > self.limits.max_cues or self.export.bytes > self.limits.max_bytes
+                    or any(cue.end_ms > self.limits.duration_ms for cue in self.selected.cues)):
+                raise ValueError("Caption export exceeds its measured source profile")
             summary = CaptionSummary.model_validate(
                 self.selected.model_dump(exclude={"cues"}))
             if summary not in self.history:
@@ -224,7 +247,7 @@ class CaptionView(Record):
 
 
 class _StoredCaption(CaptionSelected):
-    data: str = Field(max_length=21848, repr=False)
+    data: str = Field(max_length=349528, repr=False)
 
 
 class _Snapshot(Record):
@@ -238,11 +261,12 @@ class _Snapshot(Record):
     version: int = Field(strict=True, ge=0, le=64)
     head_revision: int = Field(strict=True, ge=0, le=64)
     head_sha256: str = Field(pattern=DIGEST)
+    limits: CaptionLimits = Field(default_factory=CaptionLimits)
     history: list[CaptionSummary] = Field(min_length=1, max_length=65)
     selected: _StoredCaption | None
 
 
-def serialize_caption(cues, format, language, origin):
+def serialize_caption(cues, format, language, origin, *, max_bytes=MAX_BYTES, max_cues=128, maximum_ms=120000):
     """Render only validated text and the immutable, generated cue times."""
     def stamp(value):
         seconds, millis = divmod(value, 1000)
@@ -253,6 +277,9 @@ def serialize_caption(cues, format, language, origin):
 
     if format not in FORMAT_MIME or origin not in {"generated", "user_edited"}:
         raise ValueError("Invalid caption format or provenance")
+    if (max_bytes not in (MAX_BYTES, MAX_STREAM_BYTES) or max_cues not in (128, 2048)
+            or not 0 < maximum_ms <= 600000 or not 1 <= len(cues) <= max_cues):
+        raise ValueError("Caption document exceeds its original execution profile")
     lines = []
     if format == "vtt":
         note = ("NOTE CTC-derived offsets relative to decoded audio; not verified subtitles."
@@ -262,15 +289,19 @@ def serialize_caption(cues, format, language, origin):
         if language:
             label = "Model tokenizer language: " if origin == "generated" else "User-supplied language: "
             lines.extend(["NOTE " + label + language, ""])
-    for cue in cues:
+    previous = 0
+    for ordinal, cue in enumerate(cues, 1):
+        if cue.ordinal != ordinal or not previous <= cue.start_ms < cue.end_ms <= maximum_ms:
+            raise ValueError("Caption times exceed the retained source timeline")
+        previous = cue.end_ms
         if format == "srt":
             lines.append(str(cue.ordinal))
         lines.extend([stamp(cue.start_ms) + " --> " + stamp(cue.end_ms), cue.text, ""])
     result = "\n".join(lines).encode("utf-8")
     if len(result) < 44:
         result += b"\n" * (44 - len(result))
-    if len(result) > MAX_BYTES:
-        raise ValueError("Caption artifact exceeds 16 KiB")
+    if len(result) > max_bytes:
+        raise ValueError("Caption artifact exceeds its retained byte ceiling")
     return result
 
 
@@ -283,13 +314,15 @@ def _present(snapshot, body, actor, export_format=None):
     selected = snapshot.selected
     artifact = None
     if selected is not None:
+        limits = snapshot.limits
+        options = {"max_bytes": limits.max_bytes, "max_cues": limits.max_cues, "maximum_ms": limits.duration_ms}
         raw = base64.b64decode(selected.data, validate=True)
         format = "srt" if selected.mime == FORMAT_MIME["srt"] else "vtt"
         if (len(raw) != selected.bytes or sha256(raw).hexdigest() != selected.sha256
-                or raw != serialize_caption(selected.cues, format, selected.language, selected.origin)):
+                or raw != serialize_caption(selected.cues, format, selected.language, selected.origin, **options)):
             raise HTTPException(502, "Invalid caption revision receipt")
         format = export_format or format
-        data = serialize_caption(selected.cues, format, selected.language, selected.origin)
+        data = serialize_caption(selected.cues, format, selected.language, selected.origin, **options)
         artifact = CaptionExport(
             format=format, mime=FORMAT_MIME[format], bytes=len(data),
             sha256=sha256(data).hexdigest(), data=base64.b64encode(data).decode("ascii"),
@@ -334,7 +367,8 @@ async def execute_caption(body, upstream, headers, actor):
                            end_ms=source.end_ms, text=edit.text)
                 for source, edit in zip(original.selected.cues, body.edits, strict=True)]
         try:
-            content = serialize_caption(cues, body.format, body.language, "user_edited")
+            content = serialize_caption(cues, body.format, body.language, "user_edited",
+                max_bytes=original.limits.max_bytes, max_cues=original.limits.max_cues, maximum_ms=original.limits.duration_ms)
         except ValueError:
             raise HTTPException(400, "Caption edits exceed the artifact limit") from None
         payload.update({

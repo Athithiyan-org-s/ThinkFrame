@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { neuralView, type NeuralView } from '@/lib/workflows';
 import CaptionPanel from './caption-panel';
 import LongformMediaPanel from './longform-media-panel';
@@ -18,6 +18,16 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
     text?: string;
   }>();
   const [pending, setPending] = useState<string>();
+  const activeWorkspace = useRef(workspace); activeWorkspace.current = workspace;
+  const active = useRef(false), request = useRef<AbortController | undefined>(undefined);
+  useEffect(() => {
+    active.current = true; setView(undefined); setPreview(undefined); setPending(undefined); setBusy(false); setNotice('');
+    const hidden = () => { if (document.visibilityState !== 'visible') {
+      request.current?.abort(); setView(undefined); setPreview(undefined); setBusy(false);
+    } };
+    document.addEventListener('visibilitychange', hidden);
+    return () => { document.removeEventListener('visibilitychange', hidden); active.current = false; request.current?.abort(); request.current = undefined; };
+  }, [workspace]);
   useEffect(
     () => () => {
       if (preview) URL.revokeObjectURL(preview.url);
@@ -25,7 +35,12 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
     [preview],
   );
   async function run(action: string, id?: string, settings?: object) {
-    if (busy) return;
+    if (busy || request.current || !active.current || document.visibilityState !== 'visible') return;
+    const reviewedActor = view?.actor_id;
+    if (action !== 'list' && !reviewedActor) return;
+    const controller = new AbortController(); request.current = controller;
+    const current = () => active.current && activeWorkspace.current === workspace &&
+      request.current === controller && !controller.signal.aborted && document.visibilityState === 'visible';
     setPreview(undefined);
     setBusy(true);
     setNotice('Contacting private media worker…');
@@ -33,8 +48,8 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
     try {
       const response = await fetch('/api/ai/workflows', {
         method: 'POST',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json', ...(reviewedActor ? { 'X-ThinkFrame-Actor': reviewedActor } : {}) },
         body: JSON.stringify({
           workspace_id: workspace,
           operation: 'neural_media',
@@ -46,16 +61,19 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
       });
       if (!response.ok) throw Error();
       const data = neuralView.parse((await response.json()).data);
-      if (data.workspace_id !== workspace) throw Error();
+      if (data.workspace_id !== workspace || (reviewedActor && data.actor_id !== reviewedActor)) throw Error();
+      if (!current()) return;
       if (action === 'read') {
         const job = data.jobs[0];
         if (!job?.data || !job.receipt || job.id !== id) throw Error();
         const { mime } = job.receipt;
-        const url = URL.createObjectURL(
-          new Blob([Uint8Array.from(atob(job.data), (c) => c.charCodeAt(0))], {
-            type: mime,
-          }),
-        );
+        const bytes = Uint8Array.from(atob(job.data), (c) => c.charCodeAt(0));
+        const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (value) => value.toString(16).padStart(2, '0')).join('');
+        if (bytes.length !== job.receipt.bytes || digest !== job.receipt.sha256) throw Error();
+        if (!current()) return;
+        const text = ['text/plain', 'application/x-subrip', 'text/vtt'].includes(mime)
+          ? new TextDecoder('utf-8', { fatal: true }).decode(bytes) : undefined;
+        const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
         setPreview({
           url,
           mime,
@@ -67,13 +85,7 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
               : mime === 'application/x-subrip'
                 ? 'srt'
                 : mime.split('/')[1]),
-          text: ['text/plain', 'application/x-subrip', 'text/vtt'].includes(
-            mime,
-          )
-            ? new TextDecoder().decode(
-                Uint8Array.from(atob(job.data), (c) => c.charCodeAt(0)),
-              )
-            : undefined,
+          text,
         });
         setNotice('Digest checked against the private receipt.');
       } else {
@@ -93,11 +105,10 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
         );
       }
     } catch {
-      setNotice(
-        'Action unconfirmed. Refresh before submitting another request.',
-      );
+      if (current()) setNotice('Action unconfirmed. Refresh before submitting another request.');
     } finally {
-      setBusy(false);
+      if (request.current === controller) request.current = undefined;
+      if (active.current && activeWorkspace.current === workspace) setBusy(false);
     }
   }
   return (
@@ -245,7 +256,9 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
           <p>
             {job.id} · Seed {job.seed} · Expires {job.expires_at} {job.error}
           </p>
-          {job.longform && job.workspace_id === workspace && <LongformMediaPanel key={workspace + ':' + job.actor_id + ':' + job.id}
+          {job.streaming_captions && job.workspace_id === workspace && <LongformMediaPanel streaming key={workspace + ':' + job.actor_id + ':' + job.id + ':stream'}
+            workspace={workspace} actor={job.actor_id} job={job.id} />}
+          {job.longform && !job.streaming_captions && job.workspace_id === workspace && <LongformMediaPanel key={workspace + ':' + job.actor_id + ':' + job.id}
             workspace={workspace} actor={job.actor_id} job={job.id} />}
           {job.video_intervals && job.workspace_id === workspace && <VideoIntervalPanel key={workspace + ':' + job.actor_id + ':' + job.id + ':video'}
             workspace={workspace} actor={job.actor_id} job={job.id} />}
@@ -281,7 +294,7 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
           {job.state === 'succeeded' && job.receipt?.source_token && job.receipt.source_sha256 &&
             ['application/x-subrip', 'text/vtt'].includes(job.receipt.mime) &&
             ['speech-caption-srt', 'speech-caption-vtt'].includes(job.route.family) && (
-              <CaptionPanel key={workspace + ':' + job.actor_id + ':' + job.id}
+              <CaptionPanel streaming={job.streaming_captions} key={workspace + ':' + job.actor_id + ':' + job.id}
                 workspace={workspace} actor={job.actor_id} job={job.id}
                 generatedSha256={job.receipt.sha256} sourceToken={job.receipt.source_token} sourceSha256={job.receipt.source_sha256} />
             )}

@@ -18,7 +18,7 @@ from neural_media import Deployment, NeuralCommand, SOURCES, SUBTITLES, media_ex
 from offline_api import rpc
 
 
-def source_snapshot(value, workspace, actor, token, *, caption=False):
+def source_snapshot(value, workspace, actor, token, *, caption=False, streaming=False):
     """Reject unscoped paths before any authenticated Storage request."""
     if token is None:
         if value is not None:
@@ -34,10 +34,11 @@ def source_snapshot(value, workspace, actor, token, *, caption=False):
             or not isinstance(value["object"], str) or str(UUID(value["object"])) != value["object"]
             or not isinstance(value["mime"], str) or value["mime"] not in TYPES):
         raise ValueError("Invalid private source version")
-    maximum = 65536 if caption else 4194304
+    maximum = 65536 if caption else 33554432 if streaming else 4194304
     minimum = 1 if caption else 44
     if (not minimum <= value["size"] <= maximum
-            or caption != (value["mime"] in SUBTITLES)):
+            or caption != (value["mime"] in SUBTITLES)
+            or streaming and (caption or value["mime"] not in {"audio/wav", "audio/aiff"})):
         raise ValueError("Invalid private source size or format")
     path = value["path"]
     prefix = str(workspace) + "/" + str(actor) + "/"
@@ -125,7 +126,8 @@ async def reviewed_media_selection(body, actor, node, upstream, headers):
                 str(body.workspace_id), str(actor), str(body.graph_root), body.graph_node, body.graph_digest):
             raise HTTPException(502, "Private media review scope mismatch")
         try:
-            source = source_snapshot(report.get("source"), body.workspace_id, actor, command.source)
+            source = source_snapshot(report.get("source"), body.workspace_id, actor, command.source,
+                                     streaming=command.prompt == "captions-stream")
             captions = source_snapshot(report.get("caption_source"), body.workspace_id, actor,
                                        command.caption_source, caption=True)
             if source is not None and source["mime"] not in SOURCES.get(route.family, []):
@@ -138,7 +140,22 @@ async def reviewed_media_selection(body, actor, node, upstream, headers):
         return source, captions
 
     before = await resolve()
-    if command.prompt == "video-intervals" and route.family == "video-understanding":
+    if command.prompt == "captions-stream" and route.family in {"speech-caption-srt", "speech-caption-vtt"}:
+        from streaming_pcm import execution_contract, manifest as streaming_manifest, source_spool, SpoolUnavailable
+        if before[0] is None or before[1] is not None:
+            raise HTTPException(409, "Streaming captions require one exact private PCM source")
+        try:
+            async with source_spool(upstream, headers, before[0]) as (stream, digest):
+                measured = streaming_manifest(stream, before[0]["size"], before[0]["mime"], digest)
+                execution = execution_contract(route, measured, body.seconds, body.delay, body.media_completion_seconds)
+        except (TimeoutError, httpx.HTTPError, OSError):
+            raise HTTPException(503, "Exact streaming PCM source review is temporarily unavailable") from None
+        except SpoolUnavailable as error:
+            raise HTTPException(error.status, str(error)) from None
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        hashes = [digest, None]
+    elif command.prompt == "video-intervals" and route.family == "video-understanding":
         from video_interval_contracts import video_execution_contract, video_manifest
         if before[0] is None or before[1] is not None:
             raise HTTPException(409, "Bounded video intervals require one exact private source and no sidecar")

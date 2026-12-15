@@ -5,6 +5,7 @@ struct CaptionRevisions:View {
     let api:NativeAPI
     let workspace,actor,job:UUID
     let generatedDigest,sourceToken,sourceDigest:String
+    let streaming:Bool
     let export:(Data,String)->Void
     @State private var history:CaptionHistory?
     @State private var drafts:[String]=[]
@@ -18,7 +19,8 @@ struct CaptionRevisions:View {
     @State private var notice=""
     @State private var prepared:(Data,String)?
     @State private var epoch=UUID()
-    private var binding:String {[workspace.uuidString,actor.uuidString,job.uuidString,generatedDigest,sourceToken,sourceDigest].joined(separator:":")}
+    @State private var cuePage=0
+    private var binding:String {[workspace.uuidString,actor.uuidString,job.uuidString,generatedDigest,sourceToken,sourceDigest,String(streaming)].joined(separator:":")}
 
     var body:some View {
         DisclosureGroup("Caption text revisions and private export") {
@@ -28,6 +30,7 @@ struct CaptionRevisions:View {
             Text(notice)
             if let current=history {
                 Text("History version \(current.version) · Current revision \(current.head_revision) · Expires \(current.expires_at)")
+                Text("Caption profile v\(current.limits.version): at most \(current.limits.max_cues) cues, \(current.limits.max_bytes) artifact bytes and \(current.limits.duration_ms) ms on the source clock.")
                 DisclosureGroup("Source and original receipt") {
                     Text("Source version: "+current.source_token).textSelection(.enabled)
                     Text("Source SHA-256: "+current.source_sha256).textSelection(.enabled)
@@ -53,7 +56,12 @@ struct CaptionRevisions:View {
                     let editable=selected.available && selected.revision==current.head_revision && selected.sha256==current.head_sha256 && current.version<63 && !uncertain
                     Text("Selected revision \(selected.revision) · "+captionOrigin(selected)+" · Timing revision \(selected.timing_revision)")
                     if !editable { Text("This revision is read-only. Load the current head to prepare an edit when the retained history permits it.") }
-                    ForEach(cues) { cue in
+                    Text("Cues \(cuePage*32+1)–\(min((cuePage+1)*32,cues.count)) of \(cues.count). Saving includes every cue's text and preserves the entire timing track.")
+                    HStack {
+                        Button("Previous cues"){cuePage-=1}.disabled(cuePage==0)
+                        Button("Next cues"){cuePage+=1}.disabled((cuePage+1)*32>=cues.count)
+                    }
+                    ForEach(Array(cues.dropFirst(cuePage*32).prefix(32))) { cue in
                         Text("Cue \(cue.ordinal) · \(cue.start_ms)–\(cue.end_ms) ms (fixed)")
                         TextField("Caption text for cue \(cue.ordinal)",text:Binding(
                             get:{drafts.indices.contains(cue.ordinal-1) ? drafts[cue.ordinal-1] : cue.text},
@@ -80,9 +88,9 @@ struct CaptionRevisions:View {
                 if current.version>=63 { Text("The shared edit and adoption limit has been reached. Remaining added history can still be erased.") }
             }
             if let (bytes,name)=prepared { Button("Export verified "+name) { export(bytes,name) } }
-            CaptionRegeneration(api:api,workspace:workspace,actor:actor,job:job,generatedDigest:generatedDigest,sourceToken:sourceToken,sourceDigest:sourceDigest,
+            CaptionRegeneration(api:api,workspace:workspace,actor:actor,job:job,generatedDigest:generatedDigest,sourceToken:sourceToken,sourceDigest:sourceDigest,streaming:streaming,
                 enabled:!busy,onBusy:{value in regenerationBusy=value;if value{saveConsent=false;eraseConsent=false;prepared=nil}},adopted:{value in
-                    history=value;uncertain=false;drafts=value.selected?.cues?.map(\.text) ?? []
+                    history=value;uncertain=false;drafts=value.selected?.cues?.map(\.text) ?? [];cuePage=0
                     language=value.selected?.origin=="user_edited" ? value.selected?.language ?? "":""
                     format=value.selected?.mime=="text/vtt" ? "vtt":"srt";prepared=nil;saveConsent=false;eraseConsent=false
                     notice="Caption adoption receipt confirmed. Showing the current server head and retained immutable history."
@@ -91,7 +99,7 @@ struct CaptionRevisions:View {
     }
 
     private var validDrafts:Bool {
-        !drafts.isEmpty && drafts.allSatisfy { value in
+        !drafts.isEmpty && drafts.reduce(0,{$0+$1.utf8.count})<=(history?.limits.max_bytes ?? 0) && drafts.allSatisfy { value in
             !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && value.utf8.count<=384 && !value.contains("-->") &&
             value.rangeOfCharacter(from:CharacterSet.controlCharacters.union(CharacterSet(charactersIn:"<>&")))==nil
         }
@@ -103,7 +111,7 @@ struct CaptionRevisions:View {
     }
 
     private func invalidate() {
-        epoch=UUID();history=nil;drafts=[];language="";prepared=nil;notice=""
+        epoch=UUID();history=nil;drafts=[];language="";prepared=nil;notice="";cuePage=0
         busy=false;regenerationBusy=false;uncertain=false;saveConsent=false;eraseConsent=false
     }
 
@@ -141,6 +149,7 @@ struct CaptionRevisions:View {
             guard try await api.approvalIdentity()==actor else { throw APIError.denied }
             guard epoch==requestEpoch,!Task.isCancelled else { return }
             try validate(result)
+            if let reviewed {guard result.limits==reviewed.limits else{throw APIError.invalidResponse}}
             if let revision {
                 guard let expected=reviewed?.history.first(where:{$0.revision==revision}),
                       result.selected?.revision==revision,result.selected?.sha256==expected.sha256 else { throw APIError.invalidResponse }
@@ -160,14 +169,11 @@ struct CaptionRevisions:View {
             } else if action=="read",revision==nil,result.selected?.revision != result.head_revision { throw APIError.invalidResponse }
             if action=="history",result.selected != nil || result.export != nil { throw APIError.invalidResponse }
             if let exportFormat {
-                guard let artifact=result.export,artifact.format==exportFormat,let bytes=Data(base64Encoded:artifact.data),
-                      (44...16384).contains(bytes.count),bytes.count==artifact.bytes,
-                      artifact.mime==(exportFormat=="srt" ? "application/x-subrip" : "text/vtt"),
-                      SHA256.hash(data:bytes).map({String(format:"%02x",$0)}).joined()==artifact.sha256,
-                      artifact.filename=="thinkframe-captions-"+job.uuidString.lowercased()+"-r"+String(result.selected?.revision ?? -1)+"."+exportFormat else { throw APIError.invalidResponse }
+                guard let artifact=result.export,artifact.format==exportFormat,let selected=result.selected else {throw APIError.invalidResponse}
+                let bytes=try artifact.verifiedBytes(job:job,revision:selected.revision,limits:result.limits)
                 prepared=(bytes,artifact.filename)
             }
-            history=result;uncertain=false;drafts=result.selected?.cues?.map(\.text) ?? []
+            history=result;uncertain=false;drafts=result.selected?.cues?.map(\.text) ?? [];cuePage=0
             language=result.selected?.origin=="user_edited" ? result.selected?.language ?? "" : ""
             format=result.selected?.mime=="text/vtt" ? "vtt" : "srt"
             notice=action=="append" ? "Immutable user-edited revision saved. History refreshed from the server." :
@@ -184,6 +190,6 @@ struct CaptionRevisions:View {
     }
 
     private func validate(_ value:CaptionHistory) throws {
-        try value.validate(workspace:workspace,actor:actor,job:job,generated:generatedDigest,sourceToken:sourceToken,sourceDigest:sourceDigest)
+        try value.validate(workspace:workspace,actor:actor,job:job,generated:generatedDigest,sourceToken:sourceToken,sourceDigest:sourceDigest,streaming:streaming)
     }
 }

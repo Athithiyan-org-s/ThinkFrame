@@ -376,8 +376,9 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         return Err("Use the workspace identity flow".into());
     }
 
-    if payload.to_string().len()>65536{return Err("Request too large".into());}
     payload.as_object_mut().ok_or(UNAVAILABLE)?.insert("workspace_id".into(),json!(w));
+    let body_limit=if resource=="workflow" && payload["operation"]=="caption_revisions" && payload["action"]=="append" {1048576} else {65536};
+    if payload.to_string().len()>body_limit{return Err("Request too large".into());}
     let graph_review=matches!(resource.as_str(),"localRoutes"|"routes")
         && payload["graph_node"].as_str().is_some()
         && matches!(payload["operation"].as_str(),Some("preview"|"submit"));

@@ -144,4 +144,33 @@ Migrations15000600–15001200 and exact historical61000/62000 offline-copy repai
 
 ### 20261215001600 — marketplace governance
 
-`20261215001600_marketplace_governance.sql` reuses library versions, template installs and events for exact compatibility/review manifests, command receipts, publication/sharing/governance history and current audience checks. Depends on existing library/template/project ledgers, graph canonical digests and013 entitlement definitions. Source prepared; no replay or hosted application.017 is reserved for the next media continuation and018 for policy-aware capability projection; neither reserved identity is skipped or substituted. Original migration history remains unchanged.
+`20261215001600_marketplace_governance.sql` reuses library versions, template installs and events for exact compatibility/review manifests, command receipts, publication/sharing/governance history and current audience checks. Depends on existing library/template/project ledgers, graph canonical digests and013 entitlement definitions. Source prepared; no replay or hosted application. The later017–026 inventory below supersedes the historical017/018 reservation note. Original migration history remains unchanged.
+
+
+## Prepared continuation inventory through026 · 2026-12-15
+
+All entries below are source only. No replay, database validation or local/hosted
+application was performed in this continuation. Dependencies include all earlier
+source contracts through the preceding version; target-specific staging still
+uses `scripts/stage_migrations.py` and the existing66000 reconciliation record.
+Both original66000 files and reserved staging identity15000100 remain intact.
+
+| Source file | Implemented contract |
+| --- | --- |
+| `20261215001700_video_intervals.sql` | Bounded immutable video intervals, source-linked summaries and private checkpoint receipts. |
+| `20261215001800_capability_policy_visibility.sql` | Caller/workspace policy-aware capability availability without authorization creation. |
+| `20261215001900_connector_lifecycle_registry.sql` | Concrete connector lifecycle, scoped synchronization grants and immutable connection revisions. |
+| `20261215002000_retained_graph_observability.sql` | Retained unsettled graph cohort counts, bounded private detail and conservative accounting. |
+| `20261215002100_caption_regeneration.sql` | Independently generated same-source caption reviews and immutable adoption receipts. |
+| `20261215002200_managed_model_training.sql` | Exact managed training admission, process/resource fences, checkpoint/promotion history. |
+| `20261215002300_internal_invoice_adjustments.sql` | Append-only internal adjustments/reversals and exact invoice lifecycle review, without payments. |
+| `20261215002400_knowledge_lifecycle.sql` | Immutable source/chunk publication, current-source citations and scoped retention/forget recovery. |
+| `20261215002500_semantic_artifact_attestation.sql` | Exact semantic artifact, loaded tokenizer, request and vector publication evidence. |
+| `20261215002600_longform_pcm_streaming.sql` | Independently authorized bounded PCM spooling/chunks, one-attempt checkpoints and per-parent larger caption limits. |
+
+026 reuses014 chunk ledgers and021 caption provenance rather than creating a
+second queue or rewriting older media grants. Its exact source/window/resource
+contracts are documented in
+[migration/STREAMING_PCM_CAPTIONS.md](migration/STREAMING_PCM_CAPTIONS.md).
+027 is reserved for the concurrent graph outcome/recovery source increment;
+its presence in a working checkout does not establish delivery or application.

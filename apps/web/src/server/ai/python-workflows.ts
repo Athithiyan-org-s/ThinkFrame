@@ -6,6 +6,7 @@ import { privateCoreOrigin } from '@/server/python-core';
 import { configuredSameOrigin } from '@/server/request-origin';
 import { boundedText } from '@/server/ai/python-offline';
 import { longformView } from '@/lib/longform-media';
+import { streamingCaptionView } from '@/lib/streaming-captions';
 import { videoIntervalView } from '@/lib/video-intervals';
 import { captionRegenerationCandidates, captionRegenerationReview, captionRegenerationAdoption } from '@/lib/caption-regeneration';
 import {
@@ -69,13 +70,17 @@ export async function workflowProxy(request: Request, schedules: boolean) {
     return fail(400);
   let command;
   try {
-    const raw: unknown = JSON.parse(await boundedText(request, 65536));
+    const encoded = await boundedText(request, schedules ? 65536 : 1048576);
+    const raw: unknown = JSON.parse(encoded);
+    const captionAppend = !schedules && typeof raw === 'object' && raw !== null && !Array.isArray(raw) &&
+      'operation' in raw && raw.operation === 'caption_revisions' && 'action' in raw && raw.action === 'append';
+    if (!captionAppend && new TextEncoder().encode(encoded).length > 65536) return fail(413);
     const parsed = (schedules ? scheduleCommand : workflowCommand).safeParse(
       raw,
     );
     if (!parsed.success) return fail(400);
     command = parsed.data;
-    if (!schedules && command.operation !== 'root_resources' && (['video_intervals', 'longform_media', 'caption_revisions', 'caption_regeneration', 'neural_media', 'speech', 'media_list', 'media_reserve'].includes(command.operation)
+    if (!schedules && command.operation !== 'root_resources' && (['streaming_captions', 'video_intervals', 'longform_media', 'caption_revisions', 'caption_regeneration', 'neural_media', 'speech', 'media_list', 'media_reserve'].includes(command.operation)
       ? process.env.THINKFRAME_MEDIA_STORAGE_ENABLED !== 'true'
       : !workflowsAvailable())) return fail(404);
     if (command.operation === 'root_resources') {
@@ -84,7 +89,7 @@ export async function workflowProxy(request: Request, schedules: boolean) {
         : command.consent || command.expected_revision !== undefined || command.expected_digest !== undefined || command.limits !== undefined)
         return fail(400);
     }
-    if (command.operation === 'longform_media' && ((command.action === 'export') !== (command.chunk !== undefined) ||
+    if ((command.operation === 'longform_media' || command.operation === 'streaming_captions') && ((command.action === 'export') !== (command.chunk !== undefined) ||
       (command.action === 'read' && command.format !== undefined))) return fail(400);
     if (command.operation === 'video_intervals' && (command.action === 'export') !== (command.interval !== undefined)) return fail(400);
     if (command.operation === 'caption_regeneration') {
@@ -122,7 +127,8 @@ export async function workflowProxy(request: Request, schedules: boolean) {
       error,
     } = await supabase.auth.getUser();
     if (error || !user?.email_confirmed_at) return fail(401);
-    if (['caption_regeneration', 'caption_revisions'].includes(command.operation) &&
+    if ((['caption_regeneration', 'caption_revisions', 'streaming_captions'].includes(command.operation) ||
+      command.operation === 'neural_media' && command.action !== 'list') &&
       request.headers.get('X-ThinkFrame-Actor') !== user.id) return fail(403);
     const {
       data: { session },
@@ -192,8 +198,8 @@ export async function workflowProxy(request: Request, schedules: boolean) {
           createHash('sha256').update(bytes).digest('hex') !== view.export.sha256 || view.export.sha256 !== view.export.checkpoint_sha256) return fail(502);
       }
       data = view;
-    } else if (command.operation === 'longform_media') {
-      const view = longformView.parse(raw);
+    } else if (command.operation === 'longform_media' || command.operation === 'streaming_captions') {
+      const view = (command.operation === 'streaming_captions' ? streamingCaptionView : longformView).parse(raw);
       if (!bound(view) || view.job_id !== command.job_id.toLowerCase() ||
         (command.action === 'read' && view.export !== null) ||
         (command.action === 'export' && (!view.export || view.export.ordinal !== command.chunk ||

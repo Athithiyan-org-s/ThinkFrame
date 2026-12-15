@@ -307,3 +307,30 @@ Entitlement recovery is independently confirmed at remote `2d0c9a32fbdcf46c9154d
 The local objective engine now selects prospective planner slots from the existing output budget and role policy, measures the complete planner prompt with the loaded tokenizer before any inference reservation, and uses a direct answer only when that prospective planner is known not to fit. Other measurement/route/authorization failures fail closed. Existing positional checkpoint reservations preserve the historical slot allocation on resume; older snapshots without these grants retain their legacy rule. Specialist and synthesis preparation preserves the previous packing when eligible, can use the full bounded transport envelope for a longer required objective, and performs at most four exact non-generative measurements while reducing only optional reference/evidence excerpts after a context overflow. Required objectives, system instructions, tool evidence and existing model identity are not shortened or changed. A pre-dispatch specialist context limit leaves that task incomplete while independent branches can continue. The final measured payload is bound to the single existing inference reservation and independently rechecked on dispatch; outer exact-authorized graph model calls retain their original single-call prompt unchanged. No provider transfer, second scheduler, ledger or migration is introduced. Source: `apps/core-api/local_agent.py`. Applies to AAI-02/03/05/07, Phases08/10/13/17 and S5/S6. This does not remove existing API byte limits or enable arbitrary long-context execution. Runtime acceptance remains pending; no prohibited validation, CI activity, activation or deployment was performed.
 
 The semantic in-flight fencing/shutdown unit is confirmed on PR90 at `d28c2624db6706ead719a733220b7945222c6179`. All earlier migrations, including knowledge024 and semantic025, and their source contracts are preserved. Streamed PCM026, graph outcome/recovery027 and broader source requirements remain distinct continuations; no whole phase or sprint is marked complete.
+
+
+## Streamed PCM caption continuation · 2026-12-15
+
+The exact `captions-stream` graph operation extends finite uncompressed PCM
+WAV/AIFF captioning to at most 600 seconds and 32 MiB using an authenticated,
+unlinked bounded spool and at most 30 immutable sample ranges. Each range has
+one fenced generator attempt, a durable private checkpoint and independently
+verified input/output bytes. The existing neural worker and root resource
+ledger remain authoritative. The reviewed completion window, deployment,
+source version/SHA, ranges, generation limits and private destination all stay
+inside the independent exact media authorization; root expiry is never extended.
+
+Next.js, retained Python compatibility, Tauri, SwiftUI and Compose expose exact
+review, progress, partial export and 32-cue pages for larger caption histories.
+Per-parent limits distinguish legacy 128-cue/16-KiB tracks from the streamed
+2,048-cue/256-KiB profile. Generated-track adoption and user text edits preserve
+source/timing/receipt identity and require explicit confirmation. Bounded
+caption-append transport and temporary container storage are integrated.
+
+Prepared forward migration 026 preserves all original SQL and staging identities.
+Source contracts and concrete limits: [STREAMING_PCM_CAPTIONS.md](STREAMING_PCM_CAPTIONS.md). This unit does not enable
+compressed long-form audio or continuous video understanding. Controller
+outcome/recovery 027 and remaining project/native dependencies are separate
+source work. Source implementation, external dependencies, runtime acceptance,
+activation and production deployment remain distinct. No prohibited validation,
+manual CI, migration application, model activation or deployment was performed.

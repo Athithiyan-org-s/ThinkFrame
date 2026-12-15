@@ -130,6 +130,8 @@ async def core(transport, session, method: str, path: str, body=None, *, array=F
     graph_review = (path in ('/v1/intelligence/routes', '/v1/local/routes')
                     and isinstance(body, dict) and bool(body.get('graph_node'))
                     and body.get('operation') in ('preview', 'submit'))
+    response_ceiling = (2 * 1024 * 1024 if path == '/v1/workflows' and isinstance(body, dict)
+                        and body.get('operation') in ('caption_revisions', 'caption_regeneration') else 1024 * 1024)
     semantic_timeout = None
     if method == 'POST' and isinstance(body, dict):
         if (path in ('/v1/local/runs', '/internal/local/command')
@@ -195,7 +197,7 @@ async def core(transport, session, method: str, path: str, body=None, *, array=F
                 data = bytearray()
                 async for chunk in response.aiter_bytes():
                     data.extend(chunk)
-                    if len(data) > 1024 * 1024:
+                    if len(data) > response_ceiling:
                         raise HTTPException(502, "Core response too large")
         result = json.loads(data)
         if not isinstance(result, list if array else dict):

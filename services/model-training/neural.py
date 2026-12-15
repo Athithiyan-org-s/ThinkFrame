@@ -13,6 +13,7 @@ import socket
 import sys
 import tempfile
 import wave
+from time import monotonic
 
 from admission import admit_cuda
 from provenance import NAME, MAX_MODEL, approved_model, bounded_text, digest, object_pairs, read_manifest
@@ -423,9 +424,9 @@ def understand(root,device,question,source,captions=None,transcript=None,speech_
     return result
 
 
-def compute():
+def compute(*, pcm=False):
     resource.setrlimit(resource.RLIMIT_FSIZE,(LIMIT,LIMIT))
-    resource.setrlimit(resource.RLIMIT_CPU,(420,440))
+    resource.setrlimit(resource.RLIMIT_CPU,(19,20) if pcm else (420,440))
     payload=json.loads(sys.stdin.buffer.read(5700001),object_pairs_hook=object_pairs)
     if not isinstance(payload,dict) or not {"route","seed","prompt"}<=set(payload) or set(payload)-{"route","seed","prompt","vision","captions","execution_contract"}:
         raise ValueError()
@@ -438,7 +439,14 @@ def compute():
             or type(seed) is not int or not 0<=seed<=2147483647 or not bounded_text(prompt,512)
             or len(prompt.encode())>512):
         raise ValueError()
-    if route["family"]=="video-understanding" and prompt=="video-intervals":
+    if pcm:
+        from pcm_caption import execution_contract as pcm_contract
+        if prompt!="captions-pcm" or seed!=0 or "captions" in payload or "execution_contract" not in payload:
+            raise ValueError("Independent PCM caption contract required")
+        contract=pcm_contract(route,payload["vision"])
+    elif prompt=="captions-pcm":
+        raise ValueError("Bounded PCM supervisor required")
+    elif route["family"]=="video-understanding" and prompt=="video-intervals":
         from video_intervals import execution_contract as interval_contract
         if seed!=0 or "captions" in payload or not isinstance(payload.get("execution_contract"),dict):
             raise ValueError("Independent video interval review required")
@@ -467,12 +475,13 @@ def compute():
     if len(model)!=64 or any(c not in "0123456789abcdef" for c in model):
         raise ValueError()
     if family in CAPTION_FAMILIES:
-        if device!="cpu" or prompt!="captions" or seed!=0:
+        if device!="cpu" or prompt!=("captions-pcm" if pcm else "captions") or seed!=0:
             raise ValueError("Invalid caption operation")
         # The independently supervised CPU recognizer admits 160 CPU seconds
         # and its optional decoder 60. Keep this generation child at 220 so the
         # existing 440-second computation ceiling is not expanded by delegation.
-        resource.setrlimit(resource.RLIMIT_CPU,(210,220))
+        if not pcm:
+            resource.setrlimit(resource.RLIMIT_CPU,(210,220))
         sys.stdout.buffer.write(caption_artifact(transcribe_video(route,payload["vision"],timed=True),family))
         return
     if family in media_codec.FAMILIES:
@@ -524,13 +533,26 @@ def compute():
 
 
 async def serve():
+    from pcm_caption import PCMRunner
+    pcm_runner=PCMRunner()
     slot=asyncio.Lock()
+    connections=set()
     async def request(reader,writer):
+        connection=asyncio.current_task()
+        if len(connections)>=3:
+            writer.close()
+            return
+        connections.add(connection)
+        started=monotonic()
         proc=None
         tasks=[]
         try:
             async with asyncio.timeout(5):
                 length=int.from_bytes(await reader.readexactly(4),"big")
+                if pcm_runner.poisoned:
+                    # Uncollected process occupancy makes the whole generator
+                    # unavailable; another profile cannot bypass that hold.
+                    return
                 if length==0:
                     path=Path("/run/thinkframe/neural.json")
                     checksum=digest(path,32768)[0]
@@ -560,7 +582,9 @@ async def serve():
                             and (Path("/manifests")/(key+".json")).is_file()):
                             mounted.append(key)
                     writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted,speech=speech,
-                        video_intervals_ctc_v1=isinstance(speech,dict) and speech.get("caption_offsets") is True)).encode()+b"\n")
+                        video_intervals_ctc_v1=isinstance(speech,dict) and speech.get("caption_offsets") is True,
+                        pcm_stream_ctc_v2=not pcm_runner.poisoned and device=="cpu" and isinstance(speech,dict)
+                            and speech.get("device")=="cpu" and speech.get("caption_offsets") is True)).encode()+b"\n")
                     await writer.drain()
                     return
                 if not 1<=length<=5700000:
@@ -571,6 +595,13 @@ async def serve():
                 await writer.drain()
                 return
             async with slot:
+                selected=json.loads(raw,object_pairs_hook=object_pairs)
+                if isinstance(selected,dict) and selected.get("prompt")=="captions-pcm":
+                    output=await pcm_runner.run(raw,reader,__file__,started)
+                    writer.write(len(output).to_bytes(4,"big")+output)
+                    async with asyncio.timeout(2):
+                        await writer.drain()
+                    return
                 proc=await asyncio.create_subprocess_exec(sys.executable,__file__,"compute",start_new_session=True,
                     stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
                 child=asyncio.create_task(proc.communicate(raw))
@@ -584,7 +615,7 @@ async def serve():
                     output=b"x" if proc.returncode==75 else b""
                 writer.write(len(output).to_bytes(4,"big")+output)
                 await writer.drain()
-        except (OSError,TimeoutError,asyncio.IncompleteReadError):
+        except (OSError,TimeoutError,ValueError,RuntimeError,RecursionError,asyncio.IncompleteReadError):
             pass
         finally:
             if proc and proc.returncode is None:
@@ -595,6 +626,7 @@ async def serve():
                 task.cancel()
             await asyncio.gather(*tasks,return_exceptions=True)
             writer.close()
+            connections.discard(connection)
     os.umask(0o077)
     if SOCKET.is_socket():
         SOCKET.unlink()
@@ -606,5 +638,9 @@ async def serve():
 if __name__=="__main__":
     if sys.argv[1:]==["compute"]:
         compute()
+    elif len(sys.argv)==3 and sys.argv[1]=="compute-pcm":
+        from pcm_caption import parent_death
+        parent_death(int(sys.argv[2]))
+        compute(pcm=True)
     else:
         asyncio.run(serve())

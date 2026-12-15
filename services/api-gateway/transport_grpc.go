@@ -43,7 +43,7 @@ func configureTransport(g *gateway) (func(), error) {
 			MinVersion: tls.VersionTLS12, RootCAs: roots,
 			Certificates: []tls.Certificate{cert}, ServerName: "thinkframe-core",
 		})), grpc.WithDisableRetry(),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(1<<20), grpc.MaxCallSendMsgSize(256<<10)))
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(1<<20), grpc.MaxCallSendMsgSize(2<<20)))
 	if err != nil {
 		return nil, errors.New("gRPC connection configuration failed")
 	}
@@ -58,8 +58,13 @@ func (t *grpcTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Body != nil {
 		defer r.Body.Close()
 		var err error
-		body, err = io.ReadAll(io.LimitReader(r.Body, (128<<10)+1))
-		if err != nil || len(body) > 128<<10 {
+		maximum := 128 << 10
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/workflows" {
+			maximum = 1 << 20
+		}
+		body, err = io.ReadAll(io.LimitReader(r.Body, int64(maximum)+1))
+		if err != nil || len(body) > maximum ||
+			len(body) > 128<<10 && !captionAppendBody(r.Method, r.URL.Path, body) {
 			return nil, errors.New("invalid gRPC body")
 		}
 	}

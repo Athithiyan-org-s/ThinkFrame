@@ -73,6 +73,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     var preference by remember(workspace,api){mutableStateOf("local")}
     var delay by remember(workspace,api){mutableStateOf("0")}
     var seconds by remember(workspace,api){mutableStateOf("300")}
+    var mediaCompletionSeconds by remember(workspace,api){mutableStateOf("3060")}
     var maximum by remember(workspace,api){mutableStateOf("256")}
     var total by remember(workspace,api){mutableStateOf("")}
     var report by remember(workspace,api){mutableStateOf<JSONObject?>(null)}
@@ -237,6 +238,14 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(root!=null){body.put("consent",action=="stop"||action=="bind_graph");if(planDigest!=null)body.put("graph_digest",planDigest)}
                 else if(graphRoot!=null&&node!=null&&planDigest!=null){
                     body.put("graph_root",graphRoot).put("graph_node",node).put("graph_digest",planDigest)
+                    val nodes=previous?.optJSONArray("nodes")?:JSONArray()
+                    val target=previous?.optJSONObject("node")?.takeIf{it.optString("id")==node}
+                        ?:(0 until nodes.length()).map{nodes.getJSONObject(it)}.firstOrNull{it.optString("id")==node}
+                    if(target?.optString("action")=="media" && target?.optString("prompt")=="captions-stream"){
+                        val completion=requireNotNull(mediaCompletionSeconds.toIntOrNull())
+                        require(completion in 60..3060)
+                        body.put("media_completion_seconds",completion)
+                    }
                     if(mediaRoute!=null)body.put("media_route",mediaRoute)
                     if(mediaSource!=null)body.put("media_source_token",mediaSource)
                     if(mediaCaptionSource!=null)body.put("media_caption_source_token",mediaCaptionSource)
@@ -468,6 +477,9 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     Text("Deployment · "+(selectedRoute?.optString("model")?: ""))
                     Text("Source · "+(selection?.optJSONObject("source")?.optString("title")?: "No source (generation)"))
                     Text("Caption sidecar · "+(selection?.optJSONObject("caption")?.optString("title")?: "None"))
+                    if(node.optString("prompt")=="captions-stream"){
+                        Text("Reviewed streaming completion window: "+(reviewedBody?.let{JSONObject(it).getInt("media_completion_seconds")})+" seconds. The exact execution contract binds the source ranges and separate resource ceilings.")
+                    }
                     SelectionContainer { Text(selection?.toString(2)?:"Exact selection unavailable") }
                     SelectionContainer { Text("Objective: "+view.getString("graph_root")+" · Node: "+view.getString("graph_node")+" · Graph: "+view.getString("graph_digest")) }
                     Row {
@@ -479,6 +491,11 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     Button({send("preview",graphRoot=view.getString("graph_root"),node=view.getString("graph_node"),
                         planDigest=view.getString("graph_digest"),requestId=view.getString("id"))}){Text("Change media selection")}
                 }else{
+                    if(node.optString("prompt")=="captions-stream"){
+                        OutlinedTextField(mediaCompletionSeconds,{mediaCompletionSeconds=it},enabled=!busy,singleLine=true,
+                            label={Text("Streaming completion window in seconds (60–3060)")})
+                        Text("This separate window applies only to the reviewed PCM stream. The backend requires enough time for every bounded range and final publication; existing model and media deadlines keep their own limits.")
+                    }
                     Text("Registered deployments")
                     repeat(routes.length()){i->
                         val route=routes.getJSONObject(i)
@@ -518,7 +535,8 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                                 mediaRoute=routes.getJSONObject(index),mediaSource=selectedMediaSource.takeIf{it.isNotEmpty()},
                                 mediaCaptionSource=selectedCaptionSource.takeIf{it.isNotEmpty()})
                         }
-                    },enabled=selectedMediaRoute.isNotEmpty() && (!view.optBoolean("requires_source") || selectedMediaSource.isNotEmpty())){
+                    },enabled=selectedMediaRoute.isNotEmpty() && (!view.optBoolean("requires_source") || selectedMediaSource.isNotEmpty()) &&
+                        (node.optString("prompt")!="captions-stream" || mediaCompletionSeconds.toIntOrNull()?.let{it in 60..3060}==true)){
                         Text("Preview exact media selection")
                     }
                 }

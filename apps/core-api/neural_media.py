@@ -117,7 +117,17 @@ def media_dispatch_authorization(value, command, actor, source, caption_source):
     if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
         raise ValueError("Media authorization expired")
     contract = value["execution_contract"]
-    if command.prompt == "video-intervals" and command.route.family == "video-understanding":
+    if command.prompt == "captions-stream" and command.route.family in CAPTION_FAMILIES:
+        from streaming_pcm import execution_contract as streaming_contract
+        if (not isinstance(contract, dict) or source is None or caption_source is not None
+                or not isinstance(contract.get("manifest"), dict)
+                or contract["manifest"].get("source_sha256") != value["source_sha256"]
+                or contract["manifest"].get("source_bytes") != source["size"]
+                or source["mime"] != {"wav": "audio/wav", "aiff": "audio/aiff"}.get(contract["manifest"].get("container"))):
+            raise ValueError("Incomplete exact streaming PCM dispatch binding")
+        expected_contract = streaming_contract(command.route, contract["manifest"],
+            contract.get("request_seconds"), contract.get("delay_seconds"), contract.get("completion_seconds"))
+    elif command.prompt == "video-intervals" and command.route.family == "video-understanding":
         from video_interval_contracts import video_execution_contract
         if (not isinstance(contract, dict) or source is None or caption_source is not None
                 or not isinstance(contract.get("manifest"), dict)
@@ -222,7 +232,7 @@ class NeuralCommand(BaseModel):
         if ((self.action=="list")!=(self.id is None) or self.consent!=(self.action in ("submit","erase"))
             or any((x is not None)!=(self.action=="submit") for x in (self.route,self.prompt,self.seed))):
             raise ValueError("Invalid media action")
-        longform = self.route and self.route.family in CAPTION_FAMILIES and self.prompt == "captions-long"
+        longform = self.route and self.route.family in CAPTION_FAMILIES and self.prompt in {"captions-long", "captions-stream"}
         if self.route and self.route.family in PRESETS and ((self.prompt not in PRESETS[self.route.family] and not longform) or self.seed!=0):
             raise ValueError("Choose a fixed codec operation")
         if bool(self.route and self.route.family in SOURCES)!=(self.source is not None):
@@ -265,6 +275,7 @@ class NeuralJob(BaseModel):
     expires_at: datetime
     longform: bool = Field(default=False, strict=True)
     video_intervals: bool = Field(default=False, strict=True)
+    streaming_captions: bool = Field(default=False, strict=True)
     error: str | None
     receipt: Receipt | None
     data: str | None = Field(max_length=699052,repr=False)
@@ -272,6 +283,9 @@ class NeuralJob(BaseModel):
     @model_validator(mode="after")
     def bound(self):
         r=self.receipt
+        if (sum((self.longform, self.video_intervals, self.streaming_captions)) > 1
+                or self.streaming_captions and self.route.family not in CAPTION_FAMILIES):
+            raise ValueError("Expanded media profile changed")
         if ((self.state=="succeeded")!=(r is not None) or self.route.workspace!=str(self.workspace_id)
             or (r and (r.model_digest,r.revision,r.device,r.seed,r.mime)!=(
                 self.route.digest,self.route.revision,self.route.device,self.seed,MIME[self.route.family]))):
@@ -302,6 +316,11 @@ class VisionSource(BaseModel):
         return self
 
 
+class StreamingPCMSource(VisionSource):
+    mime: Literal["audio/wav", "audio/aiff"]
+    size: int = Field(strict=True, ge=44, le=33554432)
+
+
 class NeuralView(BaseModel):
     inputs: dict[str,list[str]] = Field(default_factory=lambda:SOURCES)
     presets: dict[str,list[str]] = Field(default_factory=lambda:PRESETS)
@@ -330,7 +349,7 @@ def ready_deployments(workspace,status,*,require_capacity=True):
 
 
 async def execute_neural(body,upstream,headers,actor):
-    if body.action == "submit" and ((body.prompt == "captions-long" and body.route.family in CAPTION_FAMILIES)
+    if body.action == "submit" and ((body.prompt in {"captions-long", "captions-stream"} and body.route.family in CAPTION_FAMILIES)
             or (body.prompt == "video-intervals" and body.route.family == "video-understanding")):
         raise HTTPException(409,"Expanded media requires a separately reviewed graph operation and aggregate resource consent")
     routes=[]

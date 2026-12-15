@@ -58,6 +58,7 @@ class RouteCommand(BaseModel):
     media_route: dict[str, object] | None = None
     media_source_token: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     media_caption_source_token: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    media_completion_seconds: int | None = Field(default=None, ge=60, le=3060)
     proposal_id: UUID | None = None
     proposal_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     revision_plan: dict[str, object] | None = None
@@ -473,6 +474,9 @@ def install_hybrid(app, credentials, authenticated_user, client):
             if body.operation in ("preview", "submit") and not body.graph_node and (
                     not body.objective.strip() or len(body.objective.encode()) > 2400 or "\x00" in body.objective):
                 raise ValueError()
+            if body.media_completion_seconds is not None and (body.operation not in ("preview", "submit")
+                    or not body.graph_root or not body.graph_node or not body.graph_digest):
+                raise ValueError("Streaming completion consent requires an exact graph operation")
         except (ValueError, TimeoutError):
             raise HTTPException(400, "Invalid route request") from None
         origin, headers = credentials(authorization)
@@ -648,6 +652,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         if body.operation == "preview":
                             return preview
                         return await submit_operation(body, actor, graph_node, preview, upstream, headers)
+                    if body.media_completion_seconds is not None:
+                        raise HTTPException(400, "Streaming completion consent cannot authorize a model operation")
                     if body.delay:
                         raise HTTPException(400, "Graph model authorization uses dependency and resource readiness; a schedule requires separate consent")
                     body = body.model_copy(update={"objective": graph_node["objective"],

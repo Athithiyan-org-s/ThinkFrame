@@ -151,9 +151,23 @@ func writeRoute(method, path string) bool {
 	return false
 }
 
+func captionAppendBody(method, path string, raw []byte) bool {
+	if method != http.MethodPost || path != "/v1/workflows" {
+		return false
+	}
+	var command struct {
+		Operation string `json:"operation"`
+		Action    string `json:"action"`
+	}
+	return json.Unmarshal(raw, &command) == nil && command.Operation == "caption_revisions" && command.Action == "append"
+}
+
 func boundedBody(r *http.Request) ([]byte, error) {
-	const max = 128 * 1024
-	if r.Body == nil || r.ContentLength < 1 || r.ContentLength > max ||
+	max := 128 * 1024
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/workflows" {
+		max = 1024 * 1024
+	}
+	if r.Body == nil || r.ContentLength < 1 || r.ContentLength > int64(max) ||
 		len(r.TransferEncoding) != 0 || r.Header.Get("Content-Encoding") != "" ||
 		len(r.Header.Values("Content-Type")) != 1 {
 		return nil, errors.New("invalid request body")
@@ -162,10 +176,13 @@ func boundedBody(r *http.Request) ([]byte, error) {
 	if err != nil || media != "application/json" {
 		return nil, errors.New("invalid request media")
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, max+1))
+	raw, err := io.ReadAll(io.LimitReader(r.Body, int64(max)+1))
 	trimmed := bytes.TrimSpace(raw)
 	if err != nil || len(raw) > max || int64(len(raw)) != r.ContentLength ||
 		len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(raw) {
+		return nil, errors.New("invalid request body")
+	}
+	if len(raw) > 128*1024 && !captionAppendBody(r.Method, r.URL.Path, raw) {
 		return nil, errors.New("invalid request body")
 	}
 	return raw, nil

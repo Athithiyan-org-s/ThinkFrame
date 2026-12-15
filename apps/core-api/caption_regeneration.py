@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from pydantic import Field, model_validator
 
 from caption_revisions import (
-    CaptionCue, CaptionExport, CaptionGeneration, CaptionView, DIGEST, FORMAT_MIME,
+    CaptionCue, CaptionExport, CaptionGeneration, CaptionLimits, CaptionView, DIGEST, FORMAT_MIME,
     Record, _Snapshot, _present, serialize_caption,
 )
 
@@ -52,6 +52,7 @@ class CaptionRegenerationCandidates(Record):
     head_revision: int = Field(strict=True, ge=0, le=63)
     head_sha256: str = Field(pattern=DIGEST)
     expires_at: datetime
+    limits: CaptionLimits = Field(default_factory=CaptionLimits)
     candidates: list[CaptionGeneration] = Field(max_length=20)
 
     @model_validator(mode="after")
@@ -59,7 +60,7 @@ class CaptionRegenerationCandidates(Record):
         if (self.expires_at.utcoffset() is None or self.head_revision > self.version
                 or not self.source_version.isascii() or not self.source_version.isprintable()
                 or len({row.job_id for row in self.candidates}) != len(self.candidates)
-                or any(row.job_id == self.job_id or
+                or any(row.job_id == self.job_id or row.bytes > self.limits.max_bytes or
                     (row.source_object, row.source_version, row.source_token, row.source_sha256)
                     != (self.source_object, self.source_version, self.source_token, self.source_sha256)
                     for row in self.candidates)):
@@ -78,7 +79,8 @@ class CaptionRegenerationReview(Record):
     generated_sha256: str = Field(pattern=DIGEST)
     expires_at: datetime
     candidate: CaptionGeneration
-    cues: list[CaptionCue] = Field(min_length=1, max_length=128, repr=False)
+    limits: CaptionLimits = Field(default_factory=CaptionLimits)
+    cues: list[CaptionCue] = Field(min_length=1, max_length=2048, repr=False)
     preview: CaptionExport
     decision_digest: str = Field(pattern=DIGEST)
 
@@ -88,23 +90,25 @@ class CaptionRegenerationReview(Record):
                 or self.expected_head_revision > self.expected_version or self.candidate.job_id == self.job_id
                 or self.preview.filename != f"thinkframe-captions-{self.candidate.job_id}-r0.{self.candidate.format}"
                 or (self.preview.format, self.preview.sha256, self.preview.bytes)
-                    != (self.candidate.format, self.candidate.sha256, self.candidate.bytes)):
+                    != (self.candidate.format, self.candidate.sha256, self.candidate.bytes)
+                or self.candidate.bytes > self.limits.max_bytes or len(self.cues) > self.limits.max_cues):
             raise ValueError("Generated caption review binding changed")
         previous = 0
         for ordinal, cue in enumerate(self.cues, 1):
-            if cue.ordinal != ordinal or cue.start_ms < previous:
+            if cue.ordinal != ordinal or cue.start_ms < previous or cue.end_ms > self.limits.duration_ms:
                 raise ValueError("Invalid regenerated source timing")
             previous = cue.end_ms
         if (base64.b64decode(self.preview.data, validate=True)
-                != serialize_caption(self.cues, self.candidate.format, self.candidate.language, "generated")):
+                != serialize_caption(self.cues, self.candidate.format, self.candidate.language, "generated",
+                    max_bytes=self.limits.max_bytes, max_cues=self.limits.max_cues, maximum_ms=self.limits.duration_ms)):
             raise ValueError("Regeneration preview differs from its released artifact")
         return self
 
 
 class _ReviewSnapshot(Record):
     contract: dict
-    cues: list[CaptionCue] = Field(min_length=1, max_length=128, repr=False)
-    data: str = Field(max_length=21848, repr=False)
+    cues: list[CaptionCue] = Field(min_length=1, max_length=2048, repr=False)
+    data: str = Field(max_length=349528, repr=False)
     decision_digest: str = Field(pattern=DIGEST)
 
 
@@ -161,9 +165,13 @@ async def execute_caption_regeneration(body, upstream, headers, actor):
     if body.action == "review":
         saved = await rpc(upstream, headers, "review_caption_regeneration", parameters, _ReviewSnapshot)
         encoded = json.dumps(saved.contract, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-        if sha256(encoded).hexdigest() != saved.decision_digest or saved.contract.get("schema") != "thinkframe.caption-regeneration-review.v1":
+        if (sha256(encoded).hexdigest() != saved.decision_digest or saved.contract.get("schema") not in
+                {"thinkframe.caption-regeneration-review.v1", "thinkframe.caption-regeneration-review.v2"}):
             raise HTTPException(502, "Exact regenerated caption review digest changed")
         fields = {key: value for key, value in saved.contract.items() if key != "schema"}
+        if ((saved.contract["schema"] == "thinkframe.caption-regeneration-review.v2")
+                != (isinstance(fields.get("limits"), dict) and fields["limits"].get("version") == 2)):
+            raise HTTPException(502, "Caption regeneration profile changed")
         candidate = CaptionGeneration.model_validate(fields["candidate"])
         preview = CaptionExport(format=candidate.format, mime=FORMAT_MIME[candidate.format], bytes=candidate.bytes,
             sha256=candidate.sha256, data=saved.data,

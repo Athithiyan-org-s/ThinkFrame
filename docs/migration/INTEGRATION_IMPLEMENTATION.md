@@ -1277,3 +1277,56 @@ Extend `infra/backup/backup_catalog.py` with an operator-invoked `recovery-statu
 ## Confirmed continuation checkpoint · 2026-12-15
 
 PR #90 remote source HEAD was independently read as `b43717eb69f8755661f24ec78b2b8adf6a711727`, tree `eb8f69c3ab4e8f32ab4e7aa663aedc3b31d7ee59`. The recovery-status source unit adds no migration. Entitlement recovery `2d0c9a32fbdcf46c9154da9985dc4c8171015d22`, semantic worker fencing `d28c2624db6706ead719a733220b7945222c6179`, local planning `96b52af6b32e39e4a6999b2883134edbb732ce1b`, workspace audit filters `63ac6e02adc0f8a44792eb2f33fdca30f44874a5` and audit documentation `816a74666f87a7226a9adf048c0e1d8fd154a781` remain ancestors. Preserve all concurrent work. Source gaps: streamed PCM026 and graph outcome/recovery027 (separate recorded continuation units), graph authorization/revision audit-event production and the outstanding broader phase/AAI/technology requirements. Do not allocate conflicting migration identities, interpret prior source as runtime acceptance, or reconstruct erased data. Runtime, external dependencies, activation and production deployment remain independently pending. No prohibited validation, CI inspection, migrations or operational actions occurred.
+
+
+## Streamed PCM caption continuation · 2026-12-15
+
+The exact `captions-stream` graph operation extends finite uncompressed PCM
+WAV/AIFF captioning to at most 600 seconds and 32 MiB using an authenticated,
+unlinked bounded spool and at most 30 immutable sample ranges. Each range has
+one fenced generator attempt, a durable private checkpoint and independently
+verified input/output bytes. The existing neural worker and root resource
+ledger remain authoritative. The reviewed completion window, deployment,
+source version/SHA, ranges, generation limits and private destination all stay
+inside the independent exact media authorization; root expiry is never extended.
+
+Next.js, retained Python compatibility, Tauri, SwiftUI and Compose expose exact
+review, progress, partial export and 32-cue pages for larger caption histories.
+Per-parent limits distinguish legacy 128-cue/16-KiB tracks from the streamed
+2,048-cue/256-KiB profile. Generated-track adoption and user text edits preserve
+source/timing/receipt identity and require explicit confirmation. Bounded
+caption-append transport and temporary container storage are integrated.
+
+Prepared forward migration 026 preserves all original SQL and staging identities.
+Source contracts and concrete limits: [STREAMING_PCM_CAPTIONS.md](STREAMING_PCM_CAPTIONS.md). This unit does not enable
+compressed long-form audio or continuous video understanding. Controller
+outcome/recovery 027 and remaining project/native dependencies are separate
+source work. Source implementation, external dependencies, runtime acceptance,
+activation and production deployment remain distinct. No prohibited validation,
+manual CI, migration application, model activation or deployment was performed.
+
+The preceding semantic-process source is confirmed by fresh Git fetch at remote
+`623fcd2893bad8cb2e1db97e61f758c62f2cd603`, tree
+`3fe1f884c57fdee5dc1d67ad839a1c9801620dad`, identical to preserved local checkpoint
+`0dd79eeae8a050351b235e85eba951aa72a3b369`. The026 client snapshot is staged
+separately from concurrent project-board work. Actual 026 delivery identities
+will be recorded after confirmed remote delivery; no commit SHA is inferred.
+
+Next source unit: finish 027 cancellation-aware dependency folding, active versus
+uncertain attempt classification, retained erasure history and bounded fair
+observation-only scans. Continue project task dependencies and retained native
+project controls, then remaining media/phase requirements against actual source.
+
+
+### Concurrent source reconciliation for026
+
+Local source commit `11e86ad9b9dbe5664bb2f9f302e9a4cfc038c892` records the026
+implementation before reconciliation. The actual remote branch advanced to
+`c7b91bcc30e70c4d4f6cbb3e529aca660e42c008`. Its seven concurrent commits add graph
+entitlement discovery restrictions, semantic in-flight source cancellation,
+exact local planner/evidence measurement, native workspace audit categories and
+bounded local backup recovery-status evidence. All of those source changes and
+their continuation records are retained. Graph/media fields and the Rust
+caption-append exception merge with the concurrent policy/audit changes.
+Uncommitted027 and Tauri project-board files remain outside this026 snapshot.
+This is source reconciliation; no runtime acceptance or CI operation occurred.

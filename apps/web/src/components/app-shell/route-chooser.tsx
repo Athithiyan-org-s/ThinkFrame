@@ -145,6 +145,7 @@ type Input = {
   media_route?: MediaRoute;
   media_source_token?: string;
   media_caption_source_token?: string;
+  media_completion_seconds?: number;
 };
 export type RouteGraphReport = Report;
 
@@ -156,6 +157,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
   const [mediaRoute, setMediaRoute] = useState('');
   const [mediaSource, setMediaSource] = useState('');
   const [mediaCaptionSource, setMediaCaptionSource] = useState('');
+  const [mediaCompletionSeconds, setMediaCompletionSeconds] = useState(3060);
   const [inferenceConsents, setInferenceConsents] = useState<string[]>([]);
   const [transferConsents, setTransferConsents] = useState<string[]>([]);
   const [grantReceipt, setGrantReceipt] = useState<Report>();
@@ -168,6 +170,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
     pending.current = false;
     setBusy(false);
     setInput(undefined);
+    setMediaCompletionSeconds(3060);
     setReport(undefined);
     setStatus('');
     setMediaRoute('');
@@ -776,9 +779,16 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                   </select>
                 </label>
               ) : null}
+              {report.node.prompt === 'captions-stream' && <label>
+                Completion window for this exact PCM operation (seconds)
+                <input type="number" min={60} max={3060} step={1} required value={mediaCompletionSeconds}
+                  onChange={(event) => setMediaCompletionSeconds(Number(event.target.value))} />
+                <span>Supports up to 600 seconds and 32 MiB of finite PCM audio. The exact preview binds each chunk, output limits and this window; the existing objective expiry still applies.</span>
+              </label>}
               <button
                 type="button"
-                disabled={busy || !mediaRoute || (!!report.requires_source && !mediaSource)}
+                disabled={busy || !mediaRoute || (!!report.requires_source && !mediaSource) ||
+                  (report.node.prompt === 'captions-stream' && (!Number.isInteger(mediaCompletionSeconds) || mediaCompletionSeconds < 60 || mediaCompletionSeconds > 3060))}
                 onClick={() => {
                   try {
                     const route = JSON.parse(mediaRoute) as MediaRoute;
@@ -795,6 +805,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                       media_route: route,
                       media_source_token: mediaSource || undefined,
                       media_caption_source_token: mediaCaptionSource || undefined,
+                      ...(report.node?.prompt === 'captions-stream' ? { media_completion_seconds: mediaCompletionSeconds } : {}),
                     }, 'preview');
                   } catch {
                     setStatus('Select a valid registered media deployment.');

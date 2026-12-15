@@ -2009,7 +2009,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         elif 'graph_node' in values:
             if 'media_route' in values:
                 exact(values,'id','graph_root','graph_node','graph_digest','media_route',
-                      'media_source_token','media_caption_source_token')
+                      'media_source_token','media_caption_source_token', *(['media_completion_seconds'] if 'media_completion_seconds' in values else []))
                 try:
                     media_route=json.loads(values['media_route'])
                 except (ValueError,RecursionError):
@@ -2021,6 +2021,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                       'media_route':media_route,
                       'media_source_token':values['media_source_token'] or None,
                       'media_caption_source_token':values['media_caption_source_token'] or None}
+                if 'media_completion_seconds' in values:
+                    body['media_completion_seconds']=integer(values['media_completion_seconds'],60,3060)
             else:
                 if 'id' in values:
                     exact(values,'id','graph_root','graph_node','graph_digest')
@@ -2278,6 +2280,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     media_fields+='<label>Optional caption sidecar<select name="media_caption_source_token"><option value="">None</option>'
                     media_fields+=''.join('<option value="'+e(item['token'])+'">'+e(item['title']+' · '+item['mime']+' · '+str(item['size'])+' bytes')+'</option>'
                         for item in rows(result.get('caption_sources',[]),20))+'</select></label>'
+                    if node.get('prompt')=='captions-stream':
+                        media_fields+='<label>Completion window for this exact PCM operation (seconds)<input name="media_completion_seconds" type="number" min="60" max="3060" step="1" value="3060" required></label>'
+                        media_fields+='<p>Supports finite PCM audio up to 600 seconds and 32 MiB. The exact preview binds every chunk, output limits and this completion window within the existing objective expiry.</p>'
                     content+=action(request,path,media_fields,'Preview exact media selection')
                 elif result.get('state')=='eligible' and result.get('decision'):
                     selection=result.get('selection') or {}

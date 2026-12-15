@@ -905,3 +905,30 @@ Extend `infra/backup/backup_catalog.py` with an operator-invoked `recovery-statu
 ## Confirmed continuation checkpoint · 2026-12-15
 
 PR #90 remote source HEAD was independently read as `b43717eb69f8755661f24ec78b2b8adf6a711727`, tree `eb8f69c3ab4e8f32ab4e7aa663aedc3b31d7ee59`. The recovery-status source unit adds no migration. Entitlement recovery `2d0c9a32fbdcf46c9154da9985dc4c8171015d22`, semantic worker fencing `d28c2624db6706ead719a733220b7945222c6179`, local planning `96b52af6b32e39e4a6999b2883134edbb732ce1b`, workspace audit filters `63ac6e02adc0f8a44792eb2f33fdca30f44874a5` and audit documentation `816a74666f87a7226a9adf048c0e1d8fd154a781` remain ancestors. Preserve all concurrent work. Source gaps: streamed PCM026 and graph outcome/recovery027 (separate recorded continuation units), graph authorization/revision audit-event production and the outstanding broader phase/AAI/technology requirements. Do not allocate conflicting migration identities, interpret prior source as runtime acceptance, or reconstruct erased data. Runtime, external dependencies, activation and production deployment remain independently pending. No prohibited validation, CI inspection, migrations or operational actions occurred.
+
+
+## Streamed PCM caption continuation · 2026-12-15
+
+The exact `captions-stream` graph operation extends finite uncompressed PCM
+WAV/AIFF captioning to at most 600 seconds and 32 MiB using an authenticated,
+unlinked bounded spool and at most 30 immutable sample ranges. Each range has
+one fenced generator attempt, a durable private checkpoint and independently
+verified input/output bytes. The existing neural worker and root resource
+ledger remain authoritative. The reviewed completion window, deployment,
+source version/SHA, ranges, generation limits and private destination all stay
+inside the independent exact media authorization; root expiry is never extended.
+
+Next.js, retained Python compatibility, Tauri, SwiftUI and Compose expose exact
+review, progress, partial export and 32-cue pages for larger caption histories.
+Per-parent limits distinguish legacy 128-cue/16-KiB tracks from the streamed
+2,048-cue/256-KiB profile. Generated-track adoption and user text edits preserve
+source/timing/receipt identity and require explicit confirmation. Bounded
+caption-append transport and temporary container storage are integrated.
+
+Prepared forward migration 026 preserves all original SQL and staging identities.
+Source contracts and concrete limits: [STREAMING_PCM_CAPTIONS.md](STREAMING_PCM_CAPTIONS.md). This unit does not enable
+compressed long-form audio or continuous video understanding. Controller
+outcome/recovery 027 and remaining project/native dependencies are separate
+source work. Source implementation, external dependencies, runtime acceptance,
+activation and production deployment remain distinct. No prohibited validation,
+manual CI, migration application, model activation or deployment was performed.

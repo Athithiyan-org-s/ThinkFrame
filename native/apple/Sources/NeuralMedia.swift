@@ -24,6 +24,7 @@ private struct NeuralSnapshot:Decodable {
         let receipt:Receipt?
         let longform:Bool?
         let video_intervals:Bool?
+        let streaming_captions:Bool?
     }
     let workspace_id,actor_id:UUID
     let deployments:[Route]
@@ -103,6 +104,10 @@ struct NeuralMedia:View {
                             LongformMedia(api:api,workspace:workspace,actor:job.actor_id,job:job.id,export:export)
                                 .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString)
                         }
+                        if job.streaming_captions==true {
+                            StreamingCaptionMedia(api:api,workspace:workspace,actor:job.actor_id,job:job.id,export:export)
+                                .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString+":streaming")
+                        }
                         if job.video_intervals==true {
                             VideoIntervalMedia(api:api,workspace:workspace,actor:job.actor_id,job:job.id,export:export)
                                 .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString+":video")
@@ -120,7 +125,7 @@ struct NeuralMedia:View {
                                ["application/x-subrip","text/vtt"].contains(r.mime),
                                let token=r.source_token,let digest=r.source_sha256 {
                                 CaptionRevisions(api:api,workspace:workspace,actor:job.actor_id,job:job.id,
-                                    generatedDigest:r.sha256,sourceToken:token,sourceDigest:digest,export:export)
+                                    generatedDigest:r.sha256,sourceToken:token,sourceDigest:digest,streaming:job.streaming_captions==true,export:export)
                                     .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString)
                             }
                         }

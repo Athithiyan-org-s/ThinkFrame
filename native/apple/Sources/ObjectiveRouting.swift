@@ -208,6 +208,7 @@ struct ObjectiveRouting: View {
     @State private var ceiling = ""
     @State private var output = 256
     @State private var seconds = 300
+    @State private var mediaCompletionSeconds = 3060
     @State private var delay = 0
     @State private var busy = false
     @State private var report: RouteReport?
@@ -356,6 +357,9 @@ struct ObjectiveRouting: View {
                             Text("Caption sidecar: "+(selection.caption?.title ?? "None"))
                             Text("Artifact: "+selection.route.digest+" · Memory ceiling: "+String(selection.route.memory_mib)+" MiB").textSelection(.enabled)
                             Text("Prompt: "+selection.prompt+" · Seed: "+String(selection.seed)).textSelection(.enabled)
+                            if node.prompt=="captions-stream",let window=reviewedBody?["media_completion_seconds"] as? Int {
+                                Text("Reviewed streaming completion window: \(window) seconds. The exact execution contract binds the source ranges and separate resource ceilings.")
+                            }
                             Text("Objective: "+root.uuidString+" · Node: "+graphNode+" · Graph: "+proof).textSelection(.enabled)
                             if let source=selection.source {
                                 Text("Source identity/version: "+source.object.uuidString+" · "+source.token+" · SHA-256: "+(selection.source_sha256 ?? "unavailable")).textSelection(.enabled)
@@ -375,6 +379,10 @@ struct ObjectiveRouting: View {
                                 Task { await send("preview",graphRoot:root,node:graphNode,planDigest:proof,requestID:snapshot.id) }
                             }
                         } else {
+                            if node.prompt=="captions-stream" {
+                                Stepper("Streaming completion window \(mediaCompletionSeconds) seconds",value:$mediaCompletionSeconds,in:60...3060,step:60)
+                                Text("This separate window applies only to the reviewed PCM stream. The backend requires enough time for every bounded source range and final publication; existing model and media deadlines keep their own limits.")
+                            }
                             Picker("Registered deployment",selection:$selectedMediaRoute) {
                                 Text("Choose a registered deployment").tag("")
                                 ForEach(snapshot.media_routes ?? []) { route in
@@ -702,6 +710,11 @@ struct ObjectiveRouting: View {
             } else if let graphRoot,let node,let planDigest {
                 body=["operation":"preview","id":id.uuidString.lowercased(),
                     "graph_root":graphRoot.uuidString.lowercased(),"graph_node":node,"graph_digest":planDigest]
+                let target=previous?.node ?? previous?.nodes?.first(where:{$0.id==node})
+                if target?.action=="media",target?.prompt=="captions-stream" {
+                    guard (60...3060).contains(mediaCompletionSeconds) else{throw APIError.configuration}
+                    body["media_completion_seconds"]=mediaCompletionSeconds
+                }
                 if let mediaRoute {
                     let encoded=try JSONEncoder().encode(mediaRoute)
                     body["media_route"]=try JSONSerialization.jsonObject(with:encoded)

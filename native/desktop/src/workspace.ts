@@ -1,6 +1,7 @@
 import {Channel,invoke} from "@tauri-apps/api/core";
 import {workspaceEntitlements} from "./workspace-entitlements";
 import {longformMedia} from "./longform-media";
+import {streamingCaptionMedia} from "./streaming-caption-media";
 import {videoIntervalMedia} from "./video-interval-media";
 import {captionMedia} from "./caption-media";
 import {workspaceMarketplace} from "./workspace-marketplace";
@@ -170,11 +171,12 @@ function routes(){
     status.textContent="Exact authorization confirmed: "+graphLabel(result.authorization_state)+". Current graph activity is refreshed.";
   }
 
-  async function preview(history:boolean,graph?:{root:string;node:string;digest:string},requestId?:string,
+  async function preview(history:boolean,graph?:{root:string;node:string;digest:string;streaming?:boolean;completion?:number},requestId?:string,
                         media?:{route:Row;source?:string;caption?:string}){
     const endpoint=graph?"routes":source.value.trim()&&choice.selectedIndex===0?"routes":["localRoutes","routes","routes","hostedRoutes"][choice.selectedIndex];
     const request:Row={id:requestId??uuid(),preference:["local","auto","gemini","gemini"][choice.selectedIndex],
-      ...(history?{}:graph?{graph_root:graph.root,graph_node:graph.node,graph_digest:graph.digest}:{objective:prompt.value,
+      ...(history?{}:graph?{graph_root:graph.root,graph_node:graph.node,graph_digest:graph.digest,
+        ...(graph.streaming?{media_completion_seconds:graph.completion??3060}:{})}:{objective:prompt.value,
         graph_outline:graphMode.selectedIndex===1,join_released:join.selectedIndex===1,source_id:source.value.trim()||undefined,
         max_output:Number(max.value),seconds:Number(seconds.value),delay:Number(delay.value),
         aggregate_total_limit:cap.value?Number(cap.value):undefined}),
@@ -202,6 +204,7 @@ function routes(){
     }
     if(report.strategy==="graph"&&report.operation_kind==="media"&&report.node){
       const n=report.node;
+      if((n.prompt==="captions-stream")!==Boolean(graph?.streaming))throw Error();
       const panel=card("Review registered media operation · "+(n.family??""));
       text(panel,n.objective);
       text(panel,"Operation · "+(n.prompt??"")+" · seed "+String(n.seed??0));
@@ -210,6 +213,13 @@ function routes(){
       const sources:Row[]=report.media_sources??[];
       const captions:Row[]=report.caption_sources??[];
       if(routes.length){
+        let completion:HTMLInputElement|undefined;
+        if(n.prompt==="captions-stream"&&report.state!=="eligible"){
+          completion=document.createElement("input");completion.type="number";completion.min="60";completion.max="3060";completion.step="1";
+          completion.value=String(graph?.completion??3060);
+          text(panel,"Streaming completion window in seconds (60–3060)","label").append(completion);
+          text(panel,"This separate window applies only to the reviewed PCM stream. The backend requires enough time for every bounded range and final publication; existing model and media deadlines keep their own limits.");
+        }
         const routeSelect=menu(panel,"Registered deployment",[
           {value:"",label:"Choose a registered deployment"},
           ...routes.map((route,index)=>({value:String(index),label:route.model+" · "+route.revision+" · "+route.device+" · "+route.memory_mib+" MiB"}))
@@ -232,6 +242,7 @@ function routes(){
           text(panel,"Exact selection · "+media.route.model+" · "+media.route.revision);
           text(panel,"Source · "+(sources.find(x=>x.token===media.source)?.title??"No source (generation)"));
           text(panel,"Caption sidecar · "+(captions.find(x=>x.token===media.caption)?.title??"None"));
+          if(n.prompt==="captions-stream")text(panel,"Reviewed streaming completion window: "+request.media_completion_seconds+" seconds. The exact execution contract binds the source ranges and separate resource ceilings.");
           details(panel,"Exact model, artifact, device, source versions, parameters and resource contract",report.selection);
           details(panel,"Reviewed graph identity",{root:request.graph_root,node:request.graph_node,digest:request.graph_digest,request:request.id});
           button(panel,"Authorize this exact media operation",async()=>{
@@ -247,7 +258,10 @@ function routes(){
             if(!routeSelect.value||!route)throw Error();
             const selectedSource=sourceSelect?.value||undefined;
             if(report.requires_source&&!selectedSource)throw Error();
-            await preview(false,graph,request.id,{route,source:selectedSource,caption:captionSelect?.value||undefined});
+            const completionWindow=completion?Number(completion.value):undefined;
+            if(completion&&(completionWindow===undefined||!Number.isInteger(completionWindow)||completionWindow<60||completionWindow>3060))throw Error();
+            const reviewedGraph=graph&&completion?{...graph,completion:completionWindow}:graph;
+            await preview(false,reviewedGraph,request.id,{route,source:selectedSource,caption:captionSelect?.value||undefined});
           });
         }
       }else{
@@ -680,7 +694,7 @@ function routes(){
         button(panel,"Cancel branch",()=>graphAction(root,report,n,"cancel_branch"));
       }
       if(n.job_id)text(panel,n.job_id);
-      if(n.ready&&!cancelled)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
+      if(n.ready&&!cancelled)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest,streaming:n.action==="media"&&n.prompt==="captions-stream"}));
     }
     button(output,"Refresh graph",()=>openGraph(root));
   }
@@ -786,6 +800,14 @@ function media(){
           progress?.remove();progress=document.createElement("section");node.append(progress);
           const region=progress;
           await longformMedia(region,reviewedWorkspace,reviewedActor,job.id,mediaRequest,()=>current()&&region.isConnected);
+        });
+      }
+      if(job.streaming_captions===true){
+        let progress:HTMLElement|undefined;
+        button(node,"Streaming PCM progress and private partial exports",async()=>{
+          progress?.remove();progress=document.createElement("section");node.append(progress);
+          const region=progress;
+          await streamingCaptionMedia(region,reviewedWorkspace,reviewedActor,job.id,mediaRequest,()=>current()&&region.isConnected);
         });
       }
       if(job.video_intervals===true){

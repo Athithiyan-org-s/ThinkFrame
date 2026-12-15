@@ -24,7 +24,9 @@ class NeuralRPC(WorkerRPC):
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
-        "publish_neural_video_interval","interrupt_neural_video_interval"}
+        "publish_neural_video_interval","interrupt_neural_video_interval",
+        "read_neural_streaming_checkpoint","begin_neural_streaming_chunk",
+        "publish_neural_streaming_chunk","interrupt_neural_streaming_chunk"}
 
 
 async def healthy_routes(*, operation_report=False):
@@ -53,6 +55,8 @@ async def healthy_routes(*, operation_report=False):
                 (speech.get("model"),speech.get("revision"),speech.get("digest"),speech.get("device"),speech.get("workspace"))!=
                 (route.model,route.revision,route.digest,"cpu",route.workspace)):
                 continue
+            operations.append({"route":route.model_dump(exclude_none=True),"operation":"pcm_stream_ctc_v2",
+                               "ready":status.get("pcm_stream_ctc_v2") is True})
         if route.family=="video-understanding":
             if not isinstance(speech,dict) or (
                     speech.get("model"),speech.get("revision"),speech.get("digest"),speech.get("device"),speech.get("workspace")) != (
@@ -156,7 +160,8 @@ def handler(rpc,worker,client):
                 if media is not None:
                     if not isinstance(media,dict):
                         raise ValueError("Invalid source")
-                    media=source_snapshot(media,job.workspace_id,job.actor_id,media.get("token"))
+                    media=source_snapshot(media,job.workspace_id,job.actor_id,media.get("token"),
+                                          streaming=source.get("prompt")=="captions-stream")
                 if captions is not None:
                     if not isinstance(captions,dict):
                         raise ValueError("Invalid captions")
@@ -173,7 +178,12 @@ def handler(rpc,worker,client):
         try:
             cmd,media,captions,authorization=await current()
             payload=cmd.model_dump(include={"prompt","seed","route"},exclude_none=True)
-            if media:
+            streaming=authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-pcm-streaming.v2"
+            if streaming:
+                # Full-source bytes are streamed to an anonymous private spool;
+                # only each bounded normalized range crosses the model socket.
+                payload["vision"]={"sha256":authorization["source_sha256"]}
+            elif media:
                 payload["vision"]=await vision_input(client,job,media)
             if captions:
                 payload["captions"]=await caption_input(client,job,captions)
@@ -193,7 +203,10 @@ def handler(rpc,worker,client):
             if (cmd,media,captions,authorization)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
             seconds=min(seconds,(execution_deadline-datetime.now(timezone.utc)).total_seconds())
-            if authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-video-intervals.v1":
+            if streaming:
+                from streaming_caption_worker import generate_streaming
+                raw=await generate_streaming(job,worker,rpc,generate,current,(cmd,media,captions,authorization),client)
+            elif authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-video-intervals.v1":
                 from video_interval_worker import generate_video_intervals
                 raw=await generate_video_intervals(job,worker,rpc,generate,current,(cmd,media,captions,authorization),payload)
             elif authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-longform-execution.v1":

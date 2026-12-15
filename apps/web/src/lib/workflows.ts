@@ -287,6 +287,7 @@ export const neuralView = z
             actor_id: id,
             route: neuralRoute,
             longform: z.boolean().default(false),
+            streaming_captions: z.boolean().default(false),
             video_intervals: z.boolean().default(false),
             seed: z.number().int(),
             state: z.enum([
@@ -338,7 +339,9 @@ export const neuralView = z
               .strict()
               .nullable(),
           })
-          .strict(),
+          .strict().refine((job) => Number(job.longform) + Number(job.streaming_captions) + Number(job.video_intervals) <= 1 &&
+            (!(job.longform || job.streaming_captions) || ['speech-caption-srt', 'speech-caption-vtt'].includes(job.route.family)) &&
+            (!job.video_intervals || job.route.family === 'video-understanding')),
       )
       .max(20),
   })
@@ -393,6 +396,9 @@ export const rootResourceView = z.object({
   view.records.length === Math.min(512, view.records_total) && view.records_truncated === (view.records_total > view.records.length));
 export type RootResourceView = z.infer<typeof rootResourceView>;
 export const workflowCommand = z.discriminatedUnion('operation', [
+  z.object({ ...scope, operation: z.literal('streaming_captions'), action: z.enum(['read', 'export']), job_id: id,
+    chunk: z.number().int().min(1).max(30).optional(), format: z.enum(['srt', 'vtt']).optional(),
+    consent: z.literal(false).default(false) }).strict(),
   captionRegenerationCommand,
   z.object({ ...scope, operation: z.literal('video_intervals'), action: z.enum(['read', 'export']), job_id: id,
     interval: z.number().int().min(1).max(6).optional(), consent: z.literal(false).default(false) }).strict(),
@@ -419,9 +425,9 @@ export const workflowCommand = z.discriminatedUnion('operation', [
     expected_timing_revision: z.number().int().min(0).max(63).optional(),
     format: z.enum(['srt', 'vtt']).optional(),
     edits: z.array(z.object({
-      ordinal: z.number().int().min(1).max(128),
+      ordinal: z.number().int().min(1).max(2048),
       text: z.string().min(1).max(384),
-    }).strict()).min(1).max(128).optional(),
+    }).strict()).min(1).max(2048).optional(),
     language: captionLanguage.nullable().optional(),
     consent: z.boolean().optional(),
   }).strict(),
