@@ -804,57 +804,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
           +' interrupted · '+str(x['lease_ms'])+' ms reserved') for x in rows(report['compute'],6)])
         return ui(request,'Compute allocations',content+link(workspace_path(workspace_id,'usage'),'Usage'),row=row)
 
-    @app.get('/app/workspaces/{workspace_id}/billing')
-    async def billing_page(request:Request,workspace_id:UUID):
-        session,row=await access(request,workspace_id,admin=True)
-        workspace=str(workspace_id)
-        path=workspace_path(workspace,'billing')
-        result=record(await invoke(session,'POST','/v1/billing',{'workspace_id':workspace}))
-        if (result.get('workspace_id')!=workspace or result.get('actor_id')!=str(session.user_id)
-                or result.get('payments_enabled') is not False):
-            bad_core()
-        content=('<p>Internal reporting only. No payment is due. Use approved seat estimates and closed statements.</p>'
-                 +link(path+'/entitlements','Workspace feature entitlements and subscription lifecycle')
-                 +link(path,'Refresh billing')+'<p>Active members '+e(result['members'])+' · Revision '+e(result['revision'])+'</p>')
-        content+='<pre>'+e(json.dumps(result['current_plan'],indent=2))+'</pre>'
-        content+='<p>Invoicing '+('enabled' if result['entitled'] else 'inactive')+'</p>'
-        for invoice in rows(result['invoices'],120):
-            if invoice.get('workspace_id')!=workspace:
-                bad_core()
-            content+='<details><summary>'+e(invoice['snapshot']['month'])+' · '+e(invoice['state'])+'</summary><pre>'+e(json.dumps(invoice,indent=2))+'</pre></details>'
-        if result['can_edit']:
-            for offer in rows(result['actions'],900):
-                change=offer['change']
-                fields=hidden('action',json.dumps(change))+hidden('revision',str(result['revision']))+hidden('id',str(uuid4()))
-                if change['action']=='subscribe':
-                    fields+=input_box('Tax label','tax_label',limit=80)
-                    fields+=input_box('Tax basis points','tax_bps',kind='number',min_value=0,max_value=10000)
-                    fields+=input_box('Minor units per million verified tokens','rate_minor',kind='number',min_value=0,max_value=100000000)
-                content+='<details><summary>'+e(offer['label'])+'</summary>'+action(request,path,fields+confirm(offer['label']),'Record decision')+'</details>'
-        content+='<h2>Administrative history</h2><pre>'+e(json.dumps(result['history'],indent=2))+'</pre>'
-        return ui(request,'Internal plans and invoices',content,row=row)
-
-    @app.post('/app/workspaces/{workspace_id}/billing')
-    async def billing_change(request:Request,workspace_id:UUID):
-        session,row=await access(request,workspace_id,admin=True)
-        values=await read_form(request)
-        if row['role']!='owner' or values.get('confirm')!='yes':
-            raise HTTPException(403,'Owner confirmation required')
-        try:
-            change=json.loads(values['action'])
-            if not isinstance(change,dict):
-                invalid()
-            change.update(id=uid(values['id']),revision=int(values['revision']),consent=True)
-            if change.get('action')=='subscribe':
-                change.update(tax_label=values['tax_label'],tax_bps=int(values['tax_bps']),rate_minor=int(values['rate_minor']))
-        except (ValueError,KeyError,RecursionError):
-            invalid()
-        result=record(await invoke(session,'POST','/v1/billing',{'workspace_id':str(workspace_id),'change':change}))
-        if result.get('workspace_id')!=str(workspace_id) or result.get('actor_id')!=str(session.user_id):
-            bad_core()
-        return redirect(workspace_path(workspace_id,'billing'))
-
-
+    from web_billing import install_billing_forms
+    install_billing_forms(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,
+                          read_form=read_form,redirect=redirect)
 
     from web_entitlements import install_entitlements
     install_entitlements(app,invoke=invoke,access=access,ui=ui,action=action,hidden=hidden,

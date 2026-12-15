@@ -2444,3 +2444,15 @@ The existing Python local research/citation lifecycle is unchanged. The native b
 - [MANAGED_TRAINING.md](MANAGED_TRAINING.md)
 
 Preceding native research delivery is confirmed at remote `6549f3f9fddb11c0ab33120a8aa00c2f9432e78c`, equivalent to local `cf053f8e3d6d04ac4581858692411e972b5a458f`. The existing branch/checkpoint refs preserve both. Prepared022 does not activate profiles, artifacts, services or training jobs.
+
+## Internal invoice adjustments and complete bounded audit access · 2026-12-15
+
+- `supabase/migrations/20261215002300_internal_invoice_adjustments.sql`
+- `apps/core-api/billing_contracts.py`, `billing.py`, `web_billing.py`
+- Existing authenticated RPC allowlist, retained compatibility installer and image/context source closures
+- Next `lib/billing.ts`, billing BFF and billing panel
+- Tauri `workspace-billing.ts` and focused administration entry
+- SwiftUI `BillingView.swift` and Compose `BillingPanel.kt`
+- [INTERNAL_INVOICE_LIFECYCLE.md](INTERNAL_INVOICE_LIFECYCLE.md)
+
+The existing billing endpoint and shared013 entitlement revision remain authoritative.022 delivery is confirmed at remote `776069ae96c71d77982818b9f3eb745d50c98c2f` with equivalent local `b7a70749cdd495535d5bbab93f51cb94f17454c8`. No external payment or infrastructure operation is performed.

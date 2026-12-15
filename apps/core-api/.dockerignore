@@ -167,3 +167,5 @@
 !training_contracts.py
 !training_worker.py
 !web_training.py
+!billing_contracts.py
+!web_billing.py

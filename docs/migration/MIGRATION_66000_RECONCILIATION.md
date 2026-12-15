@@ -119,3 +119,6 @@ Prepared15002100 extends010 caption revisions, existing006/014/017 neural receip
 
 
 Prepared15002200 integrates independently registered training with the existing durable job kind, current workspace/role/entitlement policy, compute allocation intervals, exact dispatch preparation and fenced private receipts. It depends on the preserved012/013/018/020 contracts and existing durable queue/compute ledgers. Neither66000 original, reserved15000100 nor any earlier SQL is changed.023 is separately assigned to internal invoice adjustments;024 is reserved for knowledge continuation only if required after source reconciliation. No staging, replay, target history query or migration application occurred.
+
+
+Prepared15002300 extends the existing internal billing records after013 entitlements and the006 canonical JSON digest helper. It adds immutable invoice/source protection, append-only adjustment/reversal events, exact review-bound lifecycle actions and complete bounded administrative/invoice reads. Existing snapshots and event history remain preserved; missing old approval evidence is not synthesized. Neither66000 original, reserved15000100 nor any earlier migration is changed.024 remains a distinct subsequent knowledge source unit. No staging, replay, target-history query or database application occurred.

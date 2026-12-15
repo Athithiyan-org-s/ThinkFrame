@@ -2,6 +2,7 @@ import { createSupabaseServerClient } from '@/server/supabase/server';
 import { configuredSameOrigin } from '@/server/request-origin';
 import { boundedText } from '@/server/ai/python-offline';
 import { privateCoreOrigin } from '@/server/python-core';
+import { billingCommand, confirmedBilling } from '@/lib/billing';
 const headers = { 'Cache-Control': 'no-store' };
 const fail = (status: number) =>
   Response.json(
@@ -18,7 +19,9 @@ export async function POST(request: Request) {
   )
     return fail(400);
   try {
-    const cmd = JSON.parse(await boundedText(request, 4096));
+    const parsed = billingCommand.safeParse(JSON.parse(await boundedText(request, 4096)));
+    if (!parsed.success) return fail(400);
+    const cmd = parsed.data;
     if (process.env.PYTHON_USAGE_READS_ENABLED !== 'true') return fail(404);
     const client = await createSupabaseServerClient();
     const {
@@ -26,6 +29,8 @@ export async function POST(request: Request) {
       error,
     } = await client.auth.getUser();
     if (error || !user?.email_confirmed_at) return fail(401);
+    const expectedActor = request.headers.get('X-ThinkFrame-Actor');
+    if ((expectedActor !== null && expectedActor !== user.id) || (cmd.change && expectedActor !== user.id)) return fail(409);
     const {
       data: { session },
       error: sessionError,
@@ -44,6 +49,7 @@ export async function POST(request: Request) {
         headers: {
           Authorization: 'Bearer ' + session.access_token,
           'Content-Type': 'application/json',
+          'X-ThinkFrame-Actor': user.id,
         },
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
       },
@@ -56,18 +62,7 @@ export async function POST(request: Request) {
           : 503,
       );
     }
-    const data = JSON.parse(await boundedText(response, 1048576));
-    if (
-      data.workspace_id !== cmd.workspace_id.toLowerCase() ||
-      data.actor_id !== user.id ||
-      data.payments_enabled !== false ||
-      !Array.isArray(data.invoices) ||
-      data.invoices.some(
-        (row: { workspace_id: string }) =>
-          row.workspace_id !== data.workspace_id,
-      )
-    )
-      return fail(502);
+    const data = await confirmedBilling(JSON.parse(await boundedText(response, 2097152)), cmd.workspace_id, user.id, cmd);
     return Response.json({ data }, { headers });
   } catch {
     return fail(503);

@@ -7,6 +7,7 @@ import {workspaceMarketplace} from "./workspace-marketplace";
 import {workspaceConnectors} from "./workspace-connectors";
 import {workspaceTraining} from "./workspace-training";
 import {workspaceResearch} from "./workspace-research";
+import {workspaceBilling} from "./workspace-billing";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -1106,29 +1107,11 @@ function administration(){
     });
   });
   button(page,"Subscriptions and internal invoices",async()=>{
-    const report=await call("billing");
-    if(report.payments_enabled!==false)throw Error();
-    show(report);
-    for(const decision of report.actions){
-      const node=card(decision.label);
-      const terms:Row={};
-      if(decision.change.action==="subscribe"){
-        for(const [key,title] of [["tax_label","Tax label"],["tax_bps","Tax in basis points"],["rate_minor","Minor units per million tokens"]]){
-          const entry=document.createElement("input");
-          text(node,title,"label").append(entry);
-          if(key!=="tax_label"){entry.type="number";entry.min="0";}
-          terms[key]=entry;
-        }
-      }
-      button(node,"Confirm internal record",async()=>{
-        const change={...decision.change,id:uuid(),revision:report.revision,consent:true};
-        for(const key of Object.keys(terms)){
-          if(!terms[key].value.trim())throw Error();
-          change[key]=key==="tax_label"?terms[key].value:Number(terms[key].value);
-        }
-        if(window.confirm(decision.label+"? No real payment will be processed."))show(await call("billing",{change}));
-      });
-    }
+    const workspace=space.value,user=actor;
+    output.replaceChildren();
+    const container=card("Internal invoices and adjustments");
+    await workspaceBilling(container,workspace,user,payload=>call("billing",payload),
+      ()=>container.isConnected && workspace===space.value && user===actor);
   });
   button(page,"Workspace entitlements and subscription lifecycle",async()=>{
     const workspace=space.value,user=actor;
