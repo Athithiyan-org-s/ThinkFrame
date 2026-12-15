@@ -255,3 +255,9 @@ Still incomplete: a general durable graph-advance controller for already-authori
 Migration collision evidence is target-specific. The connected hosted project has no recorded 66000 migration; the originals remain unchanged and local/other target histories remain unknown. See `docs/migration/MIGRATION_66000_RECONCILIATION.md`.
 
 Source implementation only. Runtime acceptance, migration application and external activation remain pending. No tests, builds, type checks, lint, formatting, browser/database validation, migration replay or manual CI inspection were performed.
+
+## Graph cancellation source continuation · 2026-12-15
+
+Graph-level node and specialist-branch cancellation now reuse the existing durable job cancellation RPC. The API binds cancellation to the current graph digest and actor/workspace, traverses dependent descendants in reverse topological order, and preserves the final synthesis node for eligible partial-result synthesis when a specialist branch is cancelled. Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose expose explicit cancellation confirmation and receipts. Running effects retain the existing fence and reconciliation rules; no automatic replay is permitted.
+
+Remaining AAI-07 work includes broader cross-engine uncertain-effect reconciliation, replacement-worker recovery, automatic advancement of already-authorized nodes, immutable adaptive plan revisions and outcome-driven specialist reassignment. This increment does not mark AAI-07 or AAI-09 complete.
