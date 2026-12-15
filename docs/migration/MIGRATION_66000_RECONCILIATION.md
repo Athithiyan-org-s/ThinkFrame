@@ -104,3 +104,6 @@ Reserved15000100 continues to be solely the history-selected66000 remap. Forward
 ## Prepared forward inventory through017 · 2026-12-15
 
 The distinct subsequent source identities are15001300 workspace execution entitlements,15001400 long-form media chunks,15001500 private graph observability,15001600 marketplace governance and15001700 bounded video intervals. They depend on the preserved earlier operation/grant/revision/resource contracts;017 reuses014 chunk storage and013 admission restrictions. These files are prepared source, not applied target history. Reserved15000100 and both original66000 identities remain untouched.018–020 working continuations are separate later versions. No staging command, migration replay or database history query was run.
+
+
+Prepared15001800 adds entitlement-aware compute/adaptation/video capability projection after013 and017. It does not rename or rewrite any earlier SQL, reserved15000100 or either66000 source.019–022 are independent subsequent working units; no target history or migration execution is asserted.

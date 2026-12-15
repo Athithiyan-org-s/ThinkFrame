@@ -157,3 +157,4 @@
 !video_interval_contracts.py
 !video_interval_media.py
 !video_interval_worker.py
+!capability_policy.py

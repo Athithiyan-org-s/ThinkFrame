@@ -2377,3 +2377,13 @@ See [MARKETPLACE_GOVERNANCE.md](MARKETPLACE_GOVERNANCE.md) for exact review, rec
 - Python `web_media.py`; Tauri `video-interval-media.ts`; SwiftUI `VideoIntervalMedia.swift`; Compose `VideoIntervalMedia.kt`, each integrated into the existing neural media panel
 
 Exact operation/readiness/receipt boundaries and remaining source are in [VIDEO_INTERVAL_CONTINUATION.md](VIDEO_INTERVAL_CONTINUATION.md). No validation or CI safeguards were modified.
+
+
+## Capability policy visibility · 2026-12-15
+
+- `supabase/migrations/20261215001800_capability_policy_visibility.sql`
+- `apps/core-api/capability_policy.py`, `hybrid_routes.py`, `neural_media.py`
+- Core `Dockerfile` and `.dockerignore` inclusion
+- [CAPABILITY_POLICY_VISIBILITY.md](CAPABILITY_POLICY_VISIBILITY.md)
+
+The existing retained application contracts consume these policy-aware rows. No second authorization or entitlement service was created.

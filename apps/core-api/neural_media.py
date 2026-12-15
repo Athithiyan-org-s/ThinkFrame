@@ -314,15 +314,18 @@ class NeuralView(BaseModel):
 
 async def capacity_view(upstream,headers,workspace,actor):
     status=await rpc(upstream,headers,"compute_availability",{"p_workspace":str(workspace)},dict)
-    if status.get("workspace_id")!=str(workspace) or status.get("actor_id")!=str(actor):
-        raise HTTPException(502,"Invalid compute scope")
-    return status
+    from capability_policy import capacity_policy
+    try:
+        return capacity_policy(status,workspace,actor)
+    except (KeyError,TypeError,ValueError):
+        raise HTTPException(502,"Current workspace compute policy is unavailable") from None
 
 
 def ready_deployments(workspace,status,*,require_capacity=True):
     if "neural_media" in status["denied"]:
         return []
     return [r for r in deployments(workspace) if any(listener["route"]==r.model_dump(exclude_none=True)
+            and listener.get("policy_allowed") is True
             and (not require_capacity or listener["available"] is True) for listener in status["listeners"])]
 
 

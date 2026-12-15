@@ -1032,3 +1032,12 @@ Marketplace016 is confirmed at remote `fe61daf9870123405c1a8a90b9fae5c5c6b47163`
 The017 source unit adds exact bounded video interval processing and all retained client progress/private export controls. It reuses the current media job, registered deployment, private source and chunk ledger. One interval attempt is consumed before dispatch; unknown effects retain reservations. Real frame presentation timestamps and measured audio ranges are retained, with no full-duration or continuous-understanding claim. Source packaging also restores explicit Docker inclusion of required existing modules. Details: [VIDEO_INTERVAL_CONTINUATION.md](VIDEO_INTERVAL_CONTINUATION.md).
 
 018 entitlement-aware discovery,019 concrete connector lifecycle and020 older-unsettled graph observations remain separate working units. The next media unit is source-linked caption regeneration with immutable generated provenance, if a completed independently authorized receipt can be accepted safely. Runtime acceptance, external activation and production deployment remain pending. No tests/builds/lint/format/type/browser/database validation, migration replay or manual CI operations were performed.
+
+
+## Confirmed video delivery and policy-aware discovery · 2026-12-15
+
+017 is confirmed remotely at `68d2694156377bf1df33e2fb9b3eadd67205c5d0`, source tree `2ff565d605f81ae07aa0ce2a732f214676067adc`, identical to preserved local checkpoint `cf86edd3f6dc04bc49bec4aa4158f9432cf1fd4d`. The subsequent Git fetch established delivery to the existing PR branch. No CI was inspected.
+
+018 integrates current subscription/feature/role restrictions into the existing capability and adaptive-alternative projections. Physical availability, loaded context and cooperative occupancy remain independent facts. Restricted local routes skip new tokenizer work, media/video readiness honors device policy, and graph planning observes the agents feature for both local and Gemini routes. Independent authorization and admission remain necessary. Details: [CAPABILITY_POLICY_VISIBILITY.md](CAPABILITY_POLICY_VISIBILITY.md).
+
+019 concrete connector lifecycle/native controls and020 retained graph monitoring remain separate working source.021 caption regeneration and022 training/model lifecycle reconciliation continue next. Source implemented is distinct from runtime acceptance, external dependencies/activation and production deployment. No tests/builds/lint/format/type/browser/database validation, migration replay or manual CI operations were performed.

@@ -13,6 +13,7 @@ from fastapi import HTTPException, Request, Response
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from capability_policy import restriction_reason
 from gemini_agent import bounded_prompt, share_prompt
 from gemini_chat_contracts import caller_allowed, profile_for
 from gemini_objective import GRAPH_CALL, root_request
@@ -107,24 +108,40 @@ def media_capabilities(workspace, local, capacity):
               and os.getenv("THINKFRAME_SPEECH_WORKSPACE") == str(workspace)
               and bool(re.fullmatch("[a-f0-9]{64}", os.getenv("THINKFRAME_SPEECH_DIGEST", ""))))
     features = [
-        ("Procedural graphic", "design", "BMP", procedural),
-        ("Procedural melody", "score", "WAV", procedural),
-        ("Speech recognition", "WAV or AIFF", "text", speech),
-        ("Semantic search", "text", "embedding", local and semantic_enabled()),
-        ("Sandbox tools", "typed input", "receipt", local and tools_enabled()),
+        ("Procedural graphic", "design", "BMP", procedural, ("media", "workflows", "tools"), "workflow_run"),
+        ("Procedural melody", "score", "WAV", procedural, ("media", "workflows", "tools"), "workflow_run"),
+        ("Speech recognition", "WAV or AIFF", "text", speech, ("speech",), "local_speech"),
+        ("Semantic search", "text", "embedding", local and semantic_enabled(), ("knowledge",), None),
+        ("Sandbox tools", "typed input", "receipt", local and tools_enabled(), ("tools",), None),
     ]
-    from neural_media import ready_deployments, MIME, SOURCES
-    neural = ready_deployments(workspace, capacity) if storage else []
+    result=[]
+    for name,input_type,output_type,configured,requirements,kind in features:
+        restricted=restriction_reason(capacity,*requirements)
+        if kind in capacity["denied"]:
+            restricted=restricted or "Workspace role or execution policy restricts this operation"
+        result.append(dict(name=name,input=input_type,output=output_type,
+            state="blocked" if restricted else "configured" if configured else "unavailable",
+            reason=restricted or ("Separate job and permission required" if configured else "Required local service disabled")))
+    from neural_media import deployments, MIME, SOURCES
+    neural = deployments(workspace) if storage else []
     for family, mime in MIME.items():
         matches = [r for r in neural if r.family == family]
-        features.extend((family + " - " + r.model + " " + r.revision + " on " + r.device,
-                         ", ".join(SOURCES.get(family, ["text"])), mime, True) for r in matches)
-        if not matches:
-            features.append((family, ", ".join(SOURCES.get(family, ["text"])), mime, False))
-    return [dict(name=name, input=i, output=o, state="configured" if ready else "unavailable",
-                 reason="Separate job and permission required" if ready else "Required local service disabled")
-            for name, i, o, ready in features] + [
-        dict(name="Gemini media", state="blocked", reason="No authorized modality and independent free receipt contract")]
+        for route in matches or [None]:
+            restricted=restriction_reason(capacity,"media",*(
+                ("cpu_compute",) if route and route.device=="cpu" else ("gpu_compute",) if route else ()))
+            if "neural_media" in capacity["denied"]:
+                restricted=restricted or "Workspace role or execution policy restricts media"
+            listener=next((item for item in capacity["listeners"]
+                           if route and item["route"]==route.model_dump(exclude_none=True)),None)
+            if listener and listener["policy_allowed"] is not True:
+                restricted=restricted or "Workspace execution policy restricts this device or processor"
+            configured=listener is not None and listener["available"] is True
+            result.append(dict(name=family+(" - "+route.model+" "+route.revision+" on "+route.device if route else ""),
+                input=", ".join(SOURCES.get(family,["text"])),output=mime,
+                state="blocked" if restricted else "configured" if configured else "unavailable",
+                reason=restricted or ("Separate exact operation approval required" if configured else
+                    "Registered processor is busy" if listener else "No current registered processor")))
+    return result+[dict(name="Gemini media",state="blocked",reason="No authorized modality and independent free receipt contract")]
 
 
 def objective(body, source, peers):
@@ -247,7 +264,9 @@ async def local_candidates(body, actor, task, inventory, local):
                     context_state = "incompatible"
             if context_state == "eligible" and context_profile is None:
                 context_state = "unavailable"
-            if context_state == "eligible" and route is not None:
+            if (context_state == "eligible" and route is not None and listener.get("policy_allowed") is True
+                    and "local_chat" not in inventory["denied"]
+                    and not (body.graph_outline and restriction_reason(inventory,"agents"))):
                 from local_inference import LocalChatRequest, LocalInference, LocalUnavailable
                 try:
                     measured = await LocalInference().measure_prompt(
@@ -260,6 +279,10 @@ async def local_candidates(body, actor, task, inventory, local):
                     context_state = "unavailable"
             if not enabled() or "local_chat" in inventory["denied"]:
                 reason = "Local execution disabled for this workspace or role"
+            elif body.graph_outline and restriction_reason(inventory,"agents"):
+                reason = restriction_reason(inventory,"agents")
+            elif listener and listener.get("policy_allowed") is not True:
+                reason = "Workspace execution policy restricts this device or processor"
             elif not listener:
                 reason = "No fresh registered worker for this approved artifact"
             elif context_state != "eligible":
@@ -317,7 +340,9 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
             details.update(context=profile.context_window, input_bound=profile.input_tokens_upper_bound,
                            evidence=profile.evidence_sha256, expires=profile.expires_at.isoformat())
             if "gemini_chat" in inventory["denied"]:
-                reason = "Gemini disabled for this workspace role"
+                reason = "Gemini disabled by workspace role or execution policy"
+            elif body.graph_outline and restriction_reason(inventory,"agents"):
+                reason = restriction_reason(inventory,"agents")
             elif not entry["primary_model"] or model != os.getenv("AI_GEMINI_MODEL_ID"):
                 reason = "Separate comparison or reroute consent required"
             elif inventory["source"] and inventory["source"]["kind"] not in ("local_chat", "workflow_run"):
@@ -654,7 +679,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     raise HTTPException(502, "Route scope mismatch")
                 from neural_media import capacity_view, ready_deployments
                 capacity = await capacity_view(upstream, headers, body.workspace_id, actor)
-                snapshot.update(denied=capacity["denied"], listeners=capacity["listeners"])
+                snapshot.update(denied=capacity["denied"], listeners=capacity["listeners"],
+                                execution_policy=capacity["execution_policy"])
                 view = {**scope, "id": str(body.id), "capabilities": media_capabilities(body.workspace_id, local, capacity),
                         "history": [r for r in snapshot["history"] if
                             (r["kind"] in ("local_chat", "workflow_run", "neural_media") and local)
