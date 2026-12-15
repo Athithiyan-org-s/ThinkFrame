@@ -93,6 +93,8 @@ def validate_context(value, workspace, actor, root):
     for node in observation["nodes"]:
         if any(type(node.get(key)) is not bool for key in ("retained", "released", "unresolved", "pre_dispatch_failure")):
             raise ValueError("Invalid failure evidence")
+        if "cancellation_requested" in node and type(node["cancellation_requested"]) is not bool:
+            raise ValueError("Invalid cancellation evidence")
         if node.get("job_id") is not None and str(UUID(node["job_id"])) != node["job_id"]:
             raise ValueError("Invalid attempt identity")
     budget = observation.get("budget")
@@ -190,7 +192,10 @@ def propose_alternative(context, *, target=None):
     observed = {node["id"]: node for node in context["observation"]["nodes"]}
     if target is not None and target not in observed:
         raise ValueError("Unknown adaptation target")
-    if observed["finish"].get("job_id") or not context["observation"]["budget"]["remaining_attempts"]:
+    if (observed["finish"].get("job_id")
+            or "FINAL_ATTEMPT_ALREADY_BOUND" in context["observation"]["activation_blockers"]
+            or "UNCERTAIN_EFFECT_REQUIRES_RECONCILIATION" in context["observation"]["activation_blockers"]
+            or not context["observation"]["budget"]["remaining_attempts"]):
         return None
     definitions = context["plan"]["tasks"]
     for original in definitions[:-1]:
@@ -198,7 +203,8 @@ def propose_alternative(context, *, target=None):
         if target is not None and identity != target:
             continue
         status = observed[identity]
-        if status["released"] or status["unresolved"] or status.get("execution_state") in {"queued", "running"}:
+        if (status["released"] or status["unresolved"] or status.get("cancellation_requested") is True
+                or status.get("execution_state") in {"queued", "running"}):
             continue
         reason_code = status.get("resource_wait_reason") or status.get("blocked_reason") or status.get("error_code") or ""
         failure = status.get("state") in {"failed", "cancelled"}

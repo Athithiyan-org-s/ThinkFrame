@@ -1330,3 +1330,44 @@ their continuation records are retained. Graph/media fields and the Rust
 caption-append exception merge with the concurrent policy/audit changes.
 Uncommitted027 and Tauri project-board files remain outside this026 snapshot.
 This is source reconciliation; no runtime acceptance or CI operation occurred.
+
+
+## Graph outcome and retained attempt continuation · 2026-12-15
+
+Prepared migration027 corrects the existing graph dependency projection, root
+outcomes and fair controller scan. Current fenced work remains running;
+uncertain local, Gemini and media effects remain blocked for reconciliation,
+including after cancellation or expiry. Cancellation markers participate in
+partial fan-in readiness. Content-free, append-only attempt tombstones prevent
+erased jobs from appearing unadmitted and being replayed under an old grant.
+Retained independent provider receipts can still resolve their exact requests;
+missing local/media proof does not become a refund or manufactured success.
+
+Bound roots without operation grants may receive the existing bounded advisory
+observation. This confers no execution consent. Per-root subtransactions isolate
+projection errors while advancing the existing fairness cursor. The018 outer
+capability-policy observation filter is preserved. Existing workers, ledgers,
+quotas, dispatch fences and human authorization remain authoritative.
+
+Contract, affected files and remaining erased-proof limits: [GRAPH_OUTCOME_RECOVERY.md](GRAPH_OUTCOME_RECOVERY.md).
+Source implementation of this unit does not establish runtime acceptance.
+Project task dependencies028 and immutable final-synthesis successors029 remain
+separate source increments, along with remaining native/data and long-form
+compressed-media work. External model/provider dependencies, acceptance,
+activation and production deployment stay separate. No tests, verification
+builds, lint/type/format checks, browser/database validation, migration replay,
+manual CI operations, service activation or deployment were performed.
+
+The026 source delivery is confirmed by actual Git fetch at remote
+`e36bfeca365cfd33f3b68684a315992321d7c125`, tree
+`39e4207b78c17c86cda0accb642bd73be775a618`, identical to preserved local merge
+checkpoint `1a2e80099d7e7c1c8c08ab2c16caf4f0e1d2db98`. Its original local source
+checkpoint is `11e86ad9b9dbe5664bb2f9f302e9a4cfc038c892`. The delivery descends
+from actual remote `c7b91bcc30e70c4d4f6cbb3e529aca660e42c008` and preserves all
+seven concurrent policy, semantic, planner, audit and recovery-source commits.
+The current027 snapshot is separate from028/029 and Tauri project/data edits.
+
+Exact next unit: deliver the already written Tauri project board; finish028
+backend task dependencies with every retained board client, and029 final-synthesis
+successor identity with independent exact model authorization. No whole phase,
+AAI follow-up or technology sprint is marked accepted by this source commit.

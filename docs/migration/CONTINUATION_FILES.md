@@ -2624,3 +2624,36 @@ caption/route/session controls. Docker, Compose and local Terraform carry the
 same code and temporary-storage bounds. `docs/DATABASE_MIGRATIONS.md` records the
 prepared017–026 inventory omitted by older checkpoints. No historical migration
 or applied identifier was rewritten.
+
+
+## Graph outcome and retained attempt continuation · 2026-12-15
+
+Prepared migration027 corrects the existing graph dependency projection, root
+outcomes and fair controller scan. Current fenced work remains running;
+uncertain local, Gemini and media effects remain blocked for reconciliation,
+including after cancellation or expiry. Cancellation markers participate in
+partial fan-in readiness. Content-free, append-only attempt tombstones prevent
+erased jobs from appearing unadmitted and being replayed under an old grant.
+Retained independent provider receipts can still resolve their exact requests;
+missing local/media proof does not become a refund or manufactured success.
+
+Bound roots without operation grants may receive the existing bounded advisory
+observation. This confers no execution consent. Per-root subtransactions isolate
+projection errors while advancing the existing fairness cursor. The018 outer
+capability-policy observation filter is preserved. Existing workers, ledgers,
+quotas, dispatch fences and human authorization remain authoritative.
+
+Contract, affected files and remaining erased-proof limits: [GRAPH_OUTCOME_RECOVERY.md](GRAPH_OUTCOME_RECOVERY.md).
+Source implementation of this unit does not establish runtime acceptance.
+Project task dependencies028 and immutable final-synthesis successors029 remain
+separate source increments, along with remaining native/data and long-form
+compressed-media work. External model/provider dependencies, acceptance,
+activation and production deployment stay separate. No tests, verification
+builds, lint/type/format checks, browser/database validation, migration replay,
+manual CI operations, service activation or deployment were performed.
+
+027 files: `supabase/migrations/20261215002700_graph_outcome_recovery.sql`,
+`apps/core-api/graph_adaptation.py` and
+`docs/migration/GRAPH_OUTCOME_RECOVERY.md`, plus synchronized continuation and
+migration inventory records. Existing canonical client statuses remain valid;
+optional root reconciliation and erased-attempt metadata supply retained facts.

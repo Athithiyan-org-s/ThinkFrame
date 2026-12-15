@@ -174,3 +174,19 @@ contracts are documented in
 [migration/STREAMING_PCM_CAPTIONS.md](migration/STREAMING_PCM_CAPTIONS.md).
 027 is reserved for the concurrent graph outcome/recovery source increment;
 its presence in a working checkout does not establish delivery or application.
+
+
+### 20261215002700 — graph outcome and retained attempt recovery
+
+`20261215002700_graph_outcome_recovery.sql` replaces the existing dependency,
+uncertainty and fair-scan projections, extends existing route roots with bounded
+append-only content-free attempt tombstones, and preserves missing-proof
+uncertainty through retention. It depends on the005/006/009/011/012/013/014/017
+contracts and preserves018's outer capability-policy observation wrapper;
+026 uses the same media chunk process-release evidence. No replacement queue or
+resource ledger is introduced. Source prepared only; not replayed or applied.
+See [graph outcome recovery](migration/GRAPH_OUTCOME_RECOVERY.md).
+
+028 project task dependencies and029 final-synthesis successor identity are
+reserved for separately owned source increments. Neither reservation means the
+source has been delivered, accepted at runtime or applied to a database.
