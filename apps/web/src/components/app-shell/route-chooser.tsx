@@ -108,6 +108,7 @@ type Report = {
   selection?: { route: MediaRoute; source?: MediaSource | null; caption?: MediaSource | null; prompt: string; seed: number; source_sha256?: string | null; caption_sha256?: string | null; execution_contract?: unknown };
   cancellations?: { node: string; job_id: string; state: string }[];
   objective_state?: string;
+  objective_waits?: string[];
   reconciliation_reason?: string | null;
   execution_history_erased?: boolean;
   omitted_work?: boolean;
@@ -571,6 +572,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
             State: {report.state} · Objective: {report.objective_state ?? 'not reported'}.
             Planning never authorizes a provider transfer. Fixed-input pure-tool and knowledge nodes can be separately pre-authorized for automatic advancement. Other nodes require exact route approval.
           </p>
+          {!!report.objective_waits?.length && <p>Current branch waits (may overlap): {report.objective_waits.map(wait => wait.replaceAll('_', ' ')).join('; ')}.</p>}
           {report.reconciliation_reason && <p role="status">Reconciliation: {report.reconciliation_reason.replaceAll('_', ' ')}. Uncertain attempts cannot be replayed.</p>}
           {report.execution_history_erased && <p>Some retained attempts were erased. Their historical states do not establish current execution or released evidence.</p>}
           {report.omitted_work && <p>Some original work was omitted or unavailable.</p>}

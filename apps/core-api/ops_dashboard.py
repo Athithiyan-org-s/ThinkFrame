@@ -28,6 +28,7 @@ MAX_BYTES = 512 * 1024
 GRAPH_DISPLAY_GROUPS = (
     ("graph execution", ("node_queued", "node_running", "node_released", "node_failed", "node_cancelled", "node_reconciliation_required", "node_attempt_erased")),
     ("graph waiting", ("node_waiting_for_dependencies", "node_waiting_for_resources", "node_awaiting_additional_approval", "node_awaiting_release", "node_blocked")),
+    ("graph root waits (overlapping)", ("root_wait_waiting_for_dependencies", "root_wait_waiting_for_authorization", "root_wait_waiting_for_resources", "root_wait_awaiting_release")),
     ("graph reservations", ("local_unsettled", "gemini_unsettled", "media_unsettled", "media_history_uncertain")),
     ("graph adaptation", ("proposals_pending", "grants_revoked", "root_partially_completed", "root_expired")),
 )

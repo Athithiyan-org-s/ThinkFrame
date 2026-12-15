@@ -388,6 +388,9 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 }
                 Text("Reviewed graph · "+view.getString("state")+" · objective "+view.optString("objective_state","not reported"))
                 Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
+                view.optJSONArray("objective_waits")?.let { waits ->
+                    if(waits.length()>0)Text("Current branch waits (may overlap): "+(0 until waits.length()).joinToString("; ") { graphStateLabel(waits.getString(it)) }+".")
+                }
                 if(!view.isNull("reconciliation_reason"))Text("Reconciliation: "+graphStateLabel(view.getString("reconciliation_reason"))+". Uncertain attempts cannot be replayed.")
                 if(view.optBoolean("execution_history_erased"))Text("Some retained attempts were erased. Historical states do not establish current execution or released evidence.")
                 if(view.optBoolean("omitted_work"))Text("Some original work was omitted or unavailable.")

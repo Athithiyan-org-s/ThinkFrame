@@ -139,6 +139,29 @@ def execution_projection(node, *, bound):
             "status_label": EXECUTION_LABELS[status], "status_reason": reason}
 
 
+OBJECTIVE_WAIT_STATES = (
+    "waiting_for_dependencies", "waiting_for_authorization",
+    "waiting_for_resources", "awaiting_release",
+)
+
+
+def objective_waits(outcome, nodes):
+    """Present overlapping current branch waits without changing root settlement."""
+    if outcome not in {"running", "queued", "ready", "blocked", "awaiting_authorization",
+                       "review_required", "reconciliation_required"}:
+        return []
+    waits = set()
+    if outcome == "review_required":
+        waits.add("waiting_for_authorization")
+    for node in nodes:
+        status = node["execution_status"]
+        if status == "awaiting_additional_approval":
+            waits.add("waiting_for_authorization")
+        elif status in OBJECTIVE_WAIT_STATES:
+            waits.add(status)
+    return [state for state in OBJECTIVE_WAIT_STATES if state in waits]
+
+
 def validate_snapshot(result, workspace, actor, root):
     if (result.get("workspace_id"), result.get("actor_id"), result.get("id")) != (
             str(workspace), str(actor), str(root)):
@@ -163,7 +186,8 @@ def validate_snapshot(result, workspace, actor, root):
             graph_status(node)
             if node["ready"]:
                 dependency_sources(node)
-        return {**result, "nodes": [execution_projection(node, bound=result["state"] == "bound") for node in nodes]}
+        projected = [execution_projection(node, bound=result["state"] == "bound") for node in nodes]
+        return {**result, "nodes": projected, "objective_waits": objective_waits(result.get("objective_state"), projected)}
     except (KeyError, ValueError, TypeError, RecursionError):
         raise HTTPException(502, "Invalid retained graph") from None
 

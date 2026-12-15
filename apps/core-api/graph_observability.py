@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from graph_routing import EXECUTION_LABELS, execution_projection
+from graph_routing import EXECUTION_LABELS, execution_projection, OBJECTIVE_WAIT_STATES, objective_waits
 
 
 ROOT_STATES = frozenset({"completed", "partially_completed", "blocked", "failed", "cancelled",
@@ -15,7 +15,8 @@ GRAPH_KEYS = frozenset({"window_hours", "roots_total", "sampled", "unavailable",
                        "media_history_uncertain", "grants_revoked", "reconciliation_required_total",
                        "older_reconciliation_required", "history_unresolved_total", "node_attempt_erased"}
                       | {"root_" + state for state in ROOT_STATES}
-                      | {"node_" + state for state in EXECUTION_LABELS})
+                      | {"node_" + state for state in EXECUTION_LABELS}
+                      | {"root_wait_" + state for state in OBJECTIVE_WAIT_STATES})
 
 
 class Record(BaseModel):
@@ -102,6 +103,7 @@ def graph_gauges(raw):
         gauges["media_history_uncertain"] += int(root.media_history_uncertain)
         for key in ("local_unsettled", "gemini_unsettled", "media_unsettled", "proposals_pending"):
             gauges[key] += getattr(root, key)
+        projected = []
         for node in root.nodes:
             facts = node.model_dump(exclude={"resource_wait", "entitlement_blocked", "uncertain_execution", "dependencies_pending"})
             facts["resource_wait_reason"] = "RESOURCE_CAPACITY" if node.resource_wait else None
@@ -111,6 +113,9 @@ def graph_gauges(raw):
             if node.attempt_erased:
                 gauges["node_attempt_erased"] += 1
             projection = execution_projection(facts, bound=True)
+            projected.append(projection)
             gauges["node_" + projection["execution_status"]] += 1
             gauges["grants_revoked"] += int(node.auto_authorization_state == "revoked")
+        for state in objective_waits(root.outcome, projected):
+            gauges["root_wait_" + state] += 1
     return gauges

@@ -125,6 +125,7 @@ private struct RouteReport: Decodable {
     let cancellations: [Cancellation]?
     let cancelled_nodes: [String]?
     let objective_state, reconciliation_reason: String?
+    let objective_waits: [String]?
     let execution_history_erased, omitted_work: Bool?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
@@ -257,6 +258,9 @@ struct ObjectiveRouting: View {
                     }
                     Section("Reviewed graph · "+(snapshot.state ?? "")+" · objective "+(snapshot.objective_state ?? "not reported")) {
                         Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
+                        if let waits=snapshot.objective_waits, !waits.isEmpty {
+                            Text("Current branch waits (may overlap): "+waits.map { routeStateLabel($0) }.joined(separator: "; ")+".")
+                        }
                         if let reason=snapshot.reconciliation_reason {
                             Text("Reconciliation: "+routeStateLabel(reason)+". Uncertain attempts cannot be replayed.")
                         }

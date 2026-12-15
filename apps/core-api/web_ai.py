@@ -2184,6 +2184,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+=adaptation_content(request,path,result)
         elif body['operation'] in ('graph','bind_graph','authorize_nodes','revoke_node_authorization'):
             content+='<h2>Reviewed graph · '+e(result['state'])+' · objective '+e(result.get('objective_state','not reported'))+'</h2><p>Binding the plan authorizes no inference. Fixed-input pure-tool and knowledge operations can be separately authorized to advance when their reviewed dependencies are released. Model and media operations need their own exact review.</p>'
+            if result.get('objective_waits'):
+                content+='<p>Current branch waits (may overlap): '+e('; '.join(wait.replace('_',' ') for wait in result['objective_waits']))+'.</p>'
             if result.get('reconciliation_reason'):
                 content+='<p role="status">Reconciliation: '+e(result['reconciliation_reason'].replace('_',' '))+'. Uncertain attempts cannot be replayed.</p>'
             if result.get('execution_history_erased'):
