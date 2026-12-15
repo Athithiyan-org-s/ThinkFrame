@@ -12,7 +12,8 @@ ROOT_STATES = frozenset({"completed", "partially_completed", "blocked", "failed"
 GRAPH_KEYS = frozenset({"window_hours", "roots_total", "sampled", "unavailable", "truncated",
                        "recent_roots", "older_unsettled", "unsettled_total", "sampled_unsettled", "sampled_older",
                        "local_unsettled", "gemini_unsettled", "media_unsettled", "proposals_pending",
-                       "media_history_uncertain", "grants_revoked"}
+                       "media_history_uncertain", "grants_revoked", "reconciliation_required_total",
+                       "older_reconciliation_required", "history_unresolved_total", "node_attempt_erased"}
                       | {"root_" + state for state in ROOT_STATES}
                       | {"node_" + state for state in EXECUTION_LABELS})
 
@@ -23,7 +24,8 @@ class Record(BaseModel):
 
 class NodeObservation(Record):
     state: Literal["ready", "waiting", "blocked", "released", "failed", "cancelled", "skipped", "unavailable", "queued", "running"]
-    execution_state: Literal["not_dispatched", "queued", "running", "succeeded", "failed", "cancelled", "reconciliation_required"] | None
+    execution_state: Literal["not_dispatched", "queued", "running", "succeeded", "failed", "cancelled", "reconciliation_required", "history_erased"] | None
+    attempt_erased: bool
     auto_authorization_state: Literal["none", "authorized", "revoked"]
     auto_authorized: bool
     ready: bool
@@ -53,12 +55,15 @@ class RootObservation(Record):
 
 
 class Observation(Record):
-    schema_version: Literal["thinkframe.operator-graph-observation.v2"] = Field(alias="schema")
+    schema_version: Literal["thinkframe.operator-graph-observation.v3"] = Field(alias="schema")
     window_hours: Literal[24]
     roots_total: int = Field(ge=0, le=2**53 - 1)
     recent_roots: int = Field(ge=0, le=2**53 - 1)
     older_unsettled: int = Field(ge=0, le=2**53 - 1)
     unsettled_total: int = Field(ge=0, le=2**53 - 1)
+    reconciliation_required_total: int = Field(ge=0, le=2**53 - 1)
+    older_reconciliation_required: int = Field(ge=0, le=2**53 - 1)
+    history_unresolved_total: int = Field(ge=0, le=2**53 - 1)
     sampled: int = Field(ge=0, le=16)
     sampled_unsettled: int = Field(ge=0, le=16)
     sampled_older: int = Field(ge=0, le=16)
@@ -71,6 +76,9 @@ class Observation(Record):
         if (self.sampled != len(self.observations) + self.unavailable
                 or self.roots_total != self.recent_roots + self.older_unsettled
                 or not self.older_unsettled <= self.unsettled_total <= self.roots_total
+                or not self.history_unresolved_total <= self.reconciliation_required_total <= self.unsettled_total
+                or not self.older_reconciliation_required <= min(self.older_unsettled, self.reconciliation_required_total)
+                or self.reconciliation_required_total - self.older_reconciliation_required > self.recent_roots
                 or self.sampled != min(16, self.roots_total)
                 or self.sampled_unsettled != min(self.sampled, self.unsettled_total)
                 or self.sampled_older != min(self.sampled, self.older_unsettled)
@@ -85,7 +93,8 @@ def graph_gauges(raw):
     observed = Observation.model_validate_json(raw)
     gauges = dict.fromkeys(GRAPH_KEYS, 0)
     for key in ("window_hours", "roots_total", "recent_roots", "older_unsettled", "unsettled_total",
-                "sampled", "sampled_unsettled", "sampled_older", "unavailable"):
+                "sampled", "sampled_unsettled", "sampled_older", "unavailable",
+                "reconciliation_required_total", "older_reconciliation_required", "history_unresolved_total"):
         gauges[key] = getattr(observed, key)
     gauges["truncated"] = int(observed.truncated)
     for root in observed.observations:
@@ -99,6 +108,11 @@ def graph_gauges(raw):
             facts["entitlement_blocked_reason"] = "WORKSPACE_ENTITLEMENT" if node.entitlement_blocked else None
             facts["blocked_reason"] = ("UNCERTAIN_EXECUTION_REQUIRES_RECONCILIATION" if node.uncertain_execution
                                        else "DEPENDENCIES_PENDING" if node.dependencies_pending else None)
+            if node.attempt_erased:
+                gauges["node_attempt_erased"] += 1
+                # Retained historical states are not current running work or released bytes.
+                facts["execution_state"] = "history_erased"
+                facts["state"] = "unavailable" if not node.uncertain_execution else "blocked"
             projection = execution_projection(facts, bound=True)
             gauges["node_" + projection["execution_status"]] += 1
             gauges["grants_revoked"] += int(node.auto_authorization_state == "revoked")

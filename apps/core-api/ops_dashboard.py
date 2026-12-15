@@ -26,7 +26,7 @@ STATUS = re.compile(r'(?:^|,)status="([1-5]xx)"(?:,|$)')
 OUTCOME = re.compile(r'(?:^|,)outcome="([A-Za-z_]+)"(?:,|$)')
 MAX_BYTES = 512 * 1024
 GRAPH_DISPLAY_GROUPS = (
-    ("graph execution", ("node_queued", "node_running", "node_released", "node_failed", "node_cancelled", "node_reconciliation_required")),
+    ("graph execution", ("node_queued", "node_running", "node_released", "node_failed", "node_cancelled", "node_reconciliation_required", "node_attempt_erased")),
     ("graph waiting", ("node_waiting_for_dependencies", "node_waiting_for_resources", "node_awaiting_additional_approval", "node_awaiting_release", "node_blocked")),
     ("graph reservations", ("local_unsettled", "gemini_unsettled", "media_unsettled", "media_history_uncertain")),
     ("graph adaptation", ("proposals_pending", "grants_revoked", "root_partially_completed", "root_expired")),
@@ -210,19 +210,23 @@ def provider_rows(current):
 def graph_rows(current):
     values=current.get("graph",{})
     required={"window_hours","sampled","roots_total","unavailable","truncated",
-              "recent_roots","older_unsettled","unsettled_total","sampled_unsettled","sampled_older"}
+              "recent_roots","older_unsettled","unsettled_total","sampled_unsettled","sampled_older",
+              "reconciliation_required_total","older_reconciliation_required","history_unresolved_total"}
     required.update(key for _,keys in GRAPH_DISPLAY_GROUPS for key in keys)
     if (values.get("available")!=1 or not required.issubset(values)
             or values.get("window_hours")!=24
             or not 0<=values.get("unavailable",-1)<=values.get("sampled",-1)<=min(16,values.get("roots_total",-1))
             or values.get("roots_total")!=values.get("recent_roots",-1)+values.get("older_unsettled",-1)
             or not 0<=values.get("older_unsettled",-1)<=values.get("unsettled_total",-1)<=values.get("roots_total",-1)
+            or not 0<=values["history_unresolved_total"]<=values["reconciliation_required_total"]<=values["unsettled_total"]
+            or not 0<=values["older_reconciliation_required"]<=min(values["older_unsettled"],values["reconciliation_required_total"])
+            or values["reconciliation_required_total"]-values["older_reconciliation_required"]>values["recent_roots"]
             or values.get("sampled")!=min(16,values.get("roots_total",-1))
             or values.get("sampled_unsettled")!=min(values.get("sampled",-1),values.get("unsettled_total",-1))
             or values.get("sampled_older")!=min(values.get("sampled",-1),values.get("older_unsettled",-1))
             or values.get("truncated")!=int(values.get("roots_total",0)>values.get("sampled",0))):
         yield ("workflows graph","Unavailable","No fresh bounded graph observation",
-               "Check the workflow observer and migrations 15001500/15002000; missing retained-work coverage is not zero work")
+               "Check the workflow observer and forward migrations 15002700/15003100; missing retained-work coverage is not zero work")
         return
     coverage=(f"{values['roots_total']} retained candidate roots: {values['recent_roots']} from the last "
               f"{values['window_hours']} hours and {values['older_unsettled']} older with unsettled work. "
@@ -231,10 +235,16 @@ def graph_rows(current):
               +("Detailed figures cover a bounded sample" if values["truncated"] else "All candidate roots selected"))
     incomplete=bool(values.get("truncated") or values.get("unavailable"))
     yield ("workflows graph coverage","Incomplete" if incomplete else "Current",coverage,"")
-    retained=(f"{values['unsettled_total']} candidate roots retain active attempts, unsettled reservations or media uncertainty; "
+    retained=(f"{values['unsettled_total']} candidate roots retain active attempts, unsettled reservations or unresolved execution evidence; "
               f"{values['older_unsettled']} are older than 24 hours. These are complete root counts, not hardware or token usage.")
     yield ("workflows graph retained work","Attention" if values["older_unsettled"] else "Current",retained,
            "Older objectives retain unsettled work; review their leases, reservations and receipts" if values["older_unsettled"] else "")
+    reconciliation=(f"{values['reconciliation_required_total']} retained roots require reconciliation; "
+                    f"{values['older_reconciliation_required']} are older than 24 hours; "
+                    f"{values['history_unresolved_total']} have explicitly unresolved historical proof. "
+                    "These are complete candidate counts, not sampled node figures.")
+    yield ("workflows graph reconciliation","Attention" if values["reconciliation_required_total"] else "Current",reconciliation,
+           "Review uncertain outcomes before any further dispatch" if values["reconciliation_required_total"] else "")
     for title,keys in GRAPH_DISPLAY_GROUPS:
         detail="Sampled projections: "+", ".join(key.replace("_"," ")+" "+str(values.get(key,0)) for key in keys)
         warnings=[]
