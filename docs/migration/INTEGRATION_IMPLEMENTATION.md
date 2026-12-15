@@ -1422,3 +1422,40 @@ The preceding Tauri board source is confirmed by actual Git fetch at remote
 `0baa4996ab2b1bd75585e2414bf81785077fc9b1`. The current Data Studio snapshot is
 separate from028 dependency clients and029 graph changes. Board operation count
 is15 existing actions;028 adds the sixteenth action `set_dependencies`.
+
+
+## Project task dependency continuation · 2026-12-15
+
+Prepared migration `20261215002800_project_task_dependencies.sql` adds bounded
+prerequisite sets to the existing project tasks and board revision contract.
+The authenticated backend derives readiness, unavailable prerequisites, allowed
+transitions, dependency-edit permission and discard permission. Exact command
+UUIDs bind actor, workspace, board, task, revision, complete prerequisite set and
+explicit consent in existing immutable audit history. Changed sets advance the
+board once; exact no-ops and idempotent replays have distinct confirmed receipts.
+No task edge authorizes agent execution or an external effect.
+
+Next.js, retained Python compatibility forms, Tauri, SwiftUI and Compose now
+present those authoritative facts and exact prerequisite reviews. The response
+receipt is kept separate from a potentially newer board snapshot. Scope changes
+clear private state; native and browser clients fence or cancel stale requests.
+Python forms retain CSRF and current-user binding. Source contracts, affected
+files and retained limits: [PROJECT_TASK_DEPENDENCIES.md](PROJECT_TASK_DEPENDENCIES.md).
+
+This unit is source implemented; overall source requirements remain incomplete.
+Runtime acceptance, external activation, native signing/distribution and
+production deployment remain pending. Approved model artifacts and live provider
+eligibility remain external dependencies. No tests, builds, checks, browser or
+database validation, migration replay, manual CI inspection or runtime activation
+were performed. Historical migrations and both66000 originals are unchanged.
+Next units: immutable final-synthesis successor029 clients, graph governance
+audit030, and bounded neural process supervision with conservative resource release.
+
+The preceding Tauri Data Studio source is confirmed by actual Git fetch at remote
+`c82938c32b58de3211e72c52d2391221a3ca3b97`, tree
+`99e3c480744d6cee2f59f38ff9ccb2a194145e1e`, identical to preserved local checkpoint
+`65f44084cc4e0d8789f48d26e18addaf0d8a7b84`. The current028 commit uses frozen
+backend and client snapshots; concurrent029/030 and neural process edits are
+separate. The exact next coherent source unit is029 final-synthesis successor
+presentation, proposal acceptance, terminal identity and independent fresh model
+review across all retained graph clients.

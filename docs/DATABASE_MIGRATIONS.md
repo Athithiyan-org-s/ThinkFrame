@@ -190,3 +190,17 @@ See [graph outcome recovery](migration/GRAPH_OUTCOME_RECOVERY.md).
 028 project task dependencies and029 final-synthesis successor identity are
 reserved for separately owned source increments. Neither reservation means the
 source has been delivered, accepted at runtime or applied to a database.
+
+
+### 20261215002800 — project task prerequisites
+
+`20261215002800_project_task_dependencies.sql` extends existing project tasks,
+board revision and immutable audit command receipts. It enforces bounded,
+same-board, acyclic prerequisite sets, transitive readiness, safe reopening and
+discard, exact current actor/revision/consent and idempotent command identity.
+No execution authority or scheduler is added. Existing retention can leave
+unavailable prerequisite IDs visible; authorized repair must be explicit.
+[Source and client contract](migration/PROJECT_TASK_DEPENDENCIES.md).
+The forward migration depends on existing board and artifact-proposal contracts;
+it is prepared only. No migration was applied or replayed. All prior identities,
+including both66000 originals and reserved15000100 staging, remain unchanged.

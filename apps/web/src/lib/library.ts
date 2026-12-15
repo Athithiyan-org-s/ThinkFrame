@@ -170,95 +170,93 @@ export function confirmedInstallationCatalog(raw: unknown, workspace: string, ac
   return view;
 }
 
-export const boardAction = z
-  .object({
-    workspace_id: uuid,
-    kind: z.literal('artifact'),
-    operation: z.literal('board'),
-    action: z.enum([
-      'list',
-      'create',
-      'read',
-      'rename',
-      'add',
-      'remove',
-      'task',
-      'move',
-      'discard',
-      'share',
-      'withdraw',
-      'delete',
-      'propose',
-      'accept',
-      'dismiss',
-    ]),
-    replacement: z.string().min(1).max(12000).optional(),
-    board: uuid.optional(),
-    revision: z.number().int().positive().optional(),
-    person: uuid.optional(),
-    title: z.string().trim().min(1).max(200).optional(),
-    item: uuid.optional(),
-    version: z.number().int().min(1).max(100).optional(),
-    consent: z.literal(true).optional(),
-    state: z.enum(['planned', 'active', 'done']).optional(),
-    due: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .optional(),
-  })
-  .strict();
-export const boardView = z
-  .object({
-    workspace_id: uuid,
-    actor_id: uuid,
-    boards: z
-      .array(
-        z
-          .object({
-            id: uuid,
-            name: z.string().max(80),
-            owner_id: uuid,
-            revision: z.number().int().positive(),
-          })
-          .strict(),
-      )
-      .max(100),
-    edits: z
-      .array(
-        z
-          .object({
-            id: uuid,
-            author: uuid,
-            artifact: uuid,
-            version: z.number().int().positive(),
-            proposer: uuid,
-            replacement: z.string().min(1).max(24000),
-            created_at: z.string(),
-          })
-          .strict(),
-      )
-      .max(12)
-      .optional(),
-    members: z.array(uuid).max(25).optional(),
-    artifacts: versions.optional(),
-    tasks: z
-      .array(
-        z
-          .object({
-            id: uuid,
-            title: z.string().max(200),
-            assigned: uuid,
-            due: z.string().nullish(),
-            state: z.enum(['planned', 'active', 'done']),
-          })
-          .strict(),
-      )
-      .max(100)
-      .optional(),
-  })
-  .strict();
+const boardStates = z.enum(['planned', 'active', 'done']);
+const dependencyIDs = (maximum: number) => z.array(uuid).max(maximum).refine((values) =>
+  values.every((value, index) => index === 0 || values[index - 1] < value));
+export const boardAction = z.object({
+  workspace_id: uuid, kind: z.literal('artifact'), operation: z.literal('board'),
+  action: z.enum(['list', 'create', 'read', 'rename', 'add', 'remove', 'task', 'move',
+    'discard', 'share', 'withdraw', 'delete', 'propose', 'accept', 'dismiss', 'set_dependencies']),
+  replacement: z.string().min(1).max(12000).optional(), board: uuid.optional(),
+  revision: z.number().int().min(1).max(2147483647).optional(), person: uuid.optional(),
+  title: z.string().trim().min(1).max(200).optional(), item: uuid.optional(),
+  version: z.number().int().min(1).max(100).optional(), consent: z.literal(true).optional(),
+  state: boardStates.optional(), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  command_id: uuid.optional(), dependencies: z.array(uuid).max(16).transform((values) =>
+    values.map((value) => value.toLowerCase()).sort()).optional(),
+}).strict().refine((value) => value.action === 'set_dependencies'
+  ? !!value.board && !!value.item && !!value.revision && !!value.command_id && value.consent === true &&
+    value.dependencies !== undefined && new Set(value.dependencies).size === value.dependencies.length &&
+    !value.dependencies.includes(value.item.toLowerCase()) && [value.person, value.title, value.version,
+      value.replacement, value.state, value.due].every((item) => item === undefined)
+  : value.command_id === undefined && value.dependencies === undefined);
+export const boardTask = z.object({
+  id: uuid, title: z.string().max(200), assigned: uuid, due: z.string().nullish(), state: boardStates,
+  dependencies: dependencyIDs(16), blocked_by: dependencyIDs(16), missing_dependencies: dependencyIDs(16),
+  dependents: dependencyIDs(100), reopen_blocked_by: dependencyIDs(100),
+  readiness: z.enum(['ready', 'blocked']),
+  dependency_reason: z.enum(['dependencies_incomplete', 'dependency_unavailable', 'dependency_cycle']).nullish(),
+  allowed_states: z.array(boardStates).max(3), can_edit_dependencies: z.boolean(), can_discard: z.boolean(),
+}).strict().refine((task) => !task.dependencies.includes(task.id) &&
+  task.blocked_by.every((id) => task.dependencies.includes(id)) &&
+  task.missing_dependencies.every((id) => task.blocked_by.includes(id)) &&
+  (task.readiness === 'ready') === (task.blocked_by.length === 0) &&
+  (task.dependency_reason == null) === (task.readiness === 'ready') &&
+  new Set(task.allowed_states).size === task.allowed_states.length && !task.allowed_states.includes(task.state));
+export const boardDependencyReceipt = z.object({
+  id: uuid, board: uuid, task: uuid, previous_revision: z.number().int().min(1).max(2147483647),
+  revision: z.number().int().min(1).max(2147483647), dependencies: dependencyIDs(16),
+  changed: z.boolean(), created_at: z.string().datetime({ offset: true }),
+}).strict().refine((receipt) => receipt.revision === receipt.previous_revision + Number(receipt.changed));
+export const boardView = z.object({
+  workspace_id: uuid, actor_id: uuid,
+  boards: z.array(z.object({ id: uuid, name: z.string().max(80), owner_id: uuid,
+    revision: z.number().int().min(1).max(2147483647) }).strict()).max(100),
+  edits: z.array(z.object({ id: uuid, author: uuid, artifact: uuid,
+    version: z.number().int().min(1).max(100), proposer: uuid,
+    replacement: z.string().min(1).max(24000), created_at: z.string() }).strict()).max(12).optional(),
+  members: z.array(uuid).max(25).optional(), artifacts: versions.optional(),
+  tasks: z.array(boardTask).max(100).optional(), dependency_limit: z.literal(16), execution_authorized: z.literal(false),
+  command_id: uuid.optional(), dependency_receipt: boardDependencyReceipt.optional(), reused: z.boolean().optional(),
+}).strict().refine((view) => {
+  const tasks = view.tasks ?? [], ids = new Set(tasks.map((task) => task.id));
+  return ids.size === tasks.length && new Set(view.boards.map((board) => board.id)).size === view.boards.length &&
+    new Set(view.members ?? []).size === (view.members?.length ?? 0) && tasks.every((task) =>
+      task.missing_dependencies.length === task.dependencies.filter((id) => !ids.has(id)).length &&
+      task.missing_dependencies.every((id) => !ids.has(id)) &&
+      task.dependents.every((id) => ids.has(id)) && task.reopen_blocked_by.every((id) => ids.has(id)));
+});
 export type BoardAction = z.infer<typeof boardAction>;
 export type BoardView = z.infer<typeof boardView>;
+export type BoardTask = z.infer<typeof boardTask>;
+
+export function confirmedBoardView(raw: unknown, command: BoardAction, actor: string): BoardView {
+  const view = boardView.parse(raw), workspace = command.workspace_id.toLowerCase();
+  if (view.workspace_id !== workspace || view.actor_id !== actor ||
+      view.edits?.some((edit) => ![edit.author, edit.proposer].includes(actor) ||
+        !view.members?.includes(edit.author) || !view.members?.includes(edit.proposer)) ||
+      view.artifacts?.some((row) => row.workspace_id !== workspace || row.kind !== 'artifact' ||
+        !view.members?.includes(row.actor_id)) ||
+      (!['list', 'delete'].includes(command.action) && (view.boards.length !== 1 ||
+        view.boards[0].id !== command.board?.toLowerCase() || !view.members?.includes(actor))) ||
+      command.action === 'delete' && view.boards.length !== 0) throw Error('Project scope changed');
+  if (command.action === 'set_dependencies') {
+    const receipt = view.dependency_receipt, expected = command.dependencies!;
+    if (!receipt || view.command_id !== command.command_id?.toLowerCase() || view.reused === undefined ||
+        receipt.id !== command.command_id?.toLowerCase() || receipt.board !== command.board?.toLowerCase() ||
+        receipt.task !== command.item?.toLowerCase() || receipt.previous_revision !== command.revision ||
+        receipt.dependencies.length !== expected.length || receipt.dependencies.some((id, index) => id !== expected[index]) ||
+        view.boards[0].revision < receipt.revision) throw Error('Dependency change receipt differs from review');
+    if (!view.reused) {
+      const task = view.tasks?.find((item) => item.id === receipt.task);
+      if (!task || view.boards[0].revision !== receipt.revision || task.dependencies.length !== expected.length ||
+          task.dependencies.some((id, index) => id !== expected[index])) throw Error('Dependency change is unconfirmed');
+    }
+  } else if (view.command_id !== undefined || view.dependency_receipt !== undefined || view.reused !== undefined) {
+    throw Error('Unexpected project dependency receipt');
+  }
+  return view;
+}
 
 const host = z
   .string()

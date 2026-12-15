@@ -1448,12 +1448,22 @@ actor NativeAPI {
     }
 
     func artifactRequest(workspace: UUID, actor: UUID, values: [String:Any]) async throws -> Data {
-        guard try await approvalIdentity() == actor else { throw APIError.denied }
+        let epoch=generation
+        let bearer=try await access()
+        guard generation==epoch else {throw APIError.denied}
+        struct Identity:Decodable {let id:UUID}
+        let identity=try JSONDecoder().decode(Identity.self,from:await request(
+            endpoint("ThinkFrameSupabaseOrigin",path:"/auth/v1/user"),bearer:bearer,key:publicKey()))
+        try Task.checkCancellation()
+        guard identity.id==actor,generation==epoch,current?.access==bearer else {throw APIError.denied}
         var body = values
         body["kind"] = "artifact"
         body["workspace_id"] = workspace.uuidString.lowercased()
-        return try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/library"),
-                                 method:"POST",bearer:access(),body:body)
+        let result=try await request(endpoint("ThinkFrameAPIOrigin",path:"/v1/library"),
+                                     method:"POST",bearer:bearer,body:body)
+        try Task.checkCancellation()
+        guard generation==epoch,current?.access==bearer else {throw APIError.denied}
+        return result
     }
 
     private func approvalRequest(workspace: UUID, values: [String: Any]) async throws -> Data {

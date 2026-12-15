@@ -6,6 +6,8 @@ from datetime import date
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, Request, Response
+from pydantic import TypeAdapter, ValidationError
+from project_dependency_contracts import BoardTask, DependencyReceipt
 
 from web_ai import (area, bad_core, bound, choice, confirm, e, enabled, exact, input_box,
                     integer, invalid, link, listing, query, record, rows, select, text, uid)
@@ -281,7 +283,7 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
                 if delivery_enabled():
                     content += " "+link(query(path+"/delivery",artifact=key,version=revision),"Review external delivery request")
                 content += "<p>Artifact ID "+e(key)+"</p>"
-                content += action(request,path+"/boards/share",binding+
+                content += action(request,path+"/boards/share",binding+hidden("actor",str(session.user_id))+
                     input_box("Board ID","board",limit=36)+input_box("Current board revision","board_revision",kind="number",min_value=1,max_value=2147483647)
                     +confirm("Share this exact text revision with the board"),"Share revision")
             content += action(request,path+"/delete",binding+confirm("Delete all private versions and remove their shared links"),"Delete permanently")+"</article>"
@@ -350,6 +352,41 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             bad_core()
         return redirect(root(workspace)+"/"+kind)
 
+    def dependency_snapshot(view,op,params):
+        if view.get("dependency_limit") != 16 or view.get("execution_authorized") is not False:
+            bad_core()
+        try:
+            tasks = TypeAdapter(list[BoardTask]).validate_python(rows(view.get("tasks",[]),100))
+            task_ids = {task.id for task in tasks}
+            if len(task_ids) != len(tasks):
+                bad_core()
+            for task in tasks:
+                if (set(task.missing_dependencies) != set(task.dependencies)-task_ids
+                        or not set(task.dependents) <= task_ids or not set(task.reopen_blocked_by) <= task_ids):
+                    bad_core()
+            if op == "set_dependencies":
+                receipt = DependencyReceipt.model_validate(view.get("dependency_receipt"))
+                expected = params["dependencies"]
+                if (view.get("command_id") != params["command_id"] or type(view.get("reused")) is not bool
+                        or (str(receipt.id),str(receipt.board),str(receipt.task),receipt.previous_revision,
+                            [str(value) for value in receipt.dependencies]) !=
+                           (params["command_id"],params["board"],params["item"],params["revision"],expected)
+                        or view["boards"][0]["revision"] < receipt.revision):
+                    bad_core()
+                if not view["reused"]:
+                    target = next((task for task in tasks if str(task.id)==params["item"]),None)
+                    if (target is None or [str(value) for value in target.dependencies] != expected
+                            or view["boards"][0]["revision"] != receipt.revision):
+                        bad_core()
+                view["dependency_receipt"] = receipt.model_dump(mode="json")
+            elif any(view.get(key) is not None for key in ("command_id","dependency_receipt","reused")):
+                bad_core()
+            if "tasks" in view:
+                view["tasks"] = [task.model_dump(mode="json",exclude_none=True) for task in tasks]
+        except (ValidationError,KeyError,TypeError,ValueError):
+            bad_core()
+        return view
+
     async def board(session,workspace,op,**params):
         view = record(await invoke(session,"POST","/v1/library",{
             "workspace_id":workspace,"operation":"board","kind":"artifact","action":op,**params}))
@@ -359,7 +396,7 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         if op not in ("list","delete") and (len(boards)!=1 or boards[0].get("id")!=params["board"]
                 or str(session.user_id) not in (view.get("members") or [])):
             bad_core()
-        return view
+        return dependency_snapshot(view,op,params)
 
     @app.get("/app/workspaces/{workspace_id}/library/artifact/boards")
     async def projects(request:Request,workspace_id:UUID,board_id:UUID|None=None):
@@ -370,7 +407,7 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         if not board_id:
             view = await board(session,workspace,"list")
             content += listing([link(query(path,board_id=uid(b["id"],upstream=True)),b["name"]) for b in view["boards"]])
-            content += action(request,path+"/create",hidden("board",str(uuid4()))+
+            content += action(request,path+"/create",hidden("board",str(uuid4()))+hidden("actor",str(session.user_id))+
                 input_box("New board","title",limit=80),"Create project board")
             return ui(request,"Project boards",content,row=row)
         view = await board(session,workspace,"read",board=str(board_id))
@@ -379,7 +416,7 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         owner = current["owner_id"]==actor
         members = [uid(member,upstream=True) for member in view["members"]]
         revision = str(current["revision"])
-        control = hidden("board",str(board_id))+hidden("board_revision",revision)
+        control = hidden("board",str(board_id))+hidden("board_revision",revision)+hidden("actor",actor)
         def submit(op,fields,label):
             return action(request,path+"/"+op,control+fields,label)
         content += " · "+link(path,"All boards")+"<p>Board "+str(board_id)+" · revision "+e(revision)+"</p>"
@@ -393,11 +430,29 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         content += "<h2>Tasks</h2>"
         content += submit("task",input_box("Task","title",limit=200)+select("Assigned to","person",members,actor)
                           +'<label>Optional due date<input type="date" name="due"></label>',"Assign task")
-        for task in rows(view.get("tasks"),100):
+        tasks = rows(view.get("tasks"),100)
+        by_id = {task["id"]:task for task in tasks}
+        def task_label(identity):
+            target = by_id.get(identity)
+            return (target["title"]+" · "+target["state"]+" · "+identity) if target else "Unavailable task · "+identity
+        for task in tasks:
             content += "<article><h3>"+e(task["title"])+"</h3><p>"+e(task["assigned"])+" · "+e(task["state"])+" · "+e(task.get("due","No due date"))+"</p>"
-            if owner or actor==task["assigned"]:
-                key = hidden("item",uid(task["id"],upstream=True))
-                content += submit("move",key+select("Progress","state",STATES,task["state"]),"Change state")
+            content += "<p>Prerequisites: "+e(task["readiness"])+" · "+e(task.get("dependency_reason","All current prerequisites are complete").replace("_"," "))+"</p>"
+            content += listing([e(task_label(identity))+(" · blocking this task" if identity in task["blocked_by"] else "") for identity in task["dependencies"]])
+            if task["dependents"]:
+                content += "<details><summary>Dependent tasks</summary>"+listing([e(task_label(identity)) for identity in task["dependents"]])+"</details>"
+            if task["reopen_blocked_by"]:
+                content += "<p>Reopening is blocked by active or completed descendant work.</p>"+listing([e(task_label(identity)) for identity in task["reopen_blocked_by"]])
+            key = hidden("item",uid(task["id"],upstream=True))
+            if task["can_edit_dependencies"]:
+                content += "<details><summary>Edit exact prerequisites</summary><p>Task IDs available in this board:</p>"
+                content += listing([e(task_label(other["id"])) for other in tasks if other["id"]!=task["id"]])
+                fields = key+hidden("command_id",str(uuid4()))+'<label>Prerequisite task IDs, one per line; at most 16. Leave empty to remove all prerequisites.<textarea name="dependencies" maxlength="1024" rows="5">'+e("\n".join(task["dependencies"]))+'</textarea></label>'
+                fields += confirm("Save exactly these prerequisites for this task at board revision "+revision+". This does not authorize AI execution.")
+                content += submit("set_dependencies",fields,"Save reviewed prerequisites")+"</details>"
+            if task["allowed_states"]:
+                content += submit("move",key+select("Allowed next state","state",task["allowed_states"]),"Change state")
+            if task["can_discard"]:
                 content += submit("discard",key+confirm("Permanently remove this task"),"Discard")
             content += "</article>"
         content += "<h2>Shared revisions</h2><p>Use the board ID and revision above in your private library to share an artifact.</p>"
@@ -429,14 +484,16 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
 
     @app.post("/app/workspaces/{workspace_id}/library/artifact/boards/{operation}")
     async def mutate_board(request:Request,workspace_id:UUID,operation:str):
-        session,_ = await scope(request,workspace_id,"artifact")
+        session,row = await scope(request,workspace_id,"artifact")
         workspace = str(workspace_id)
         path = root(workspace)+"/artifact/boards"
         fields = await read_form(request,max_bytes=110000)
+        if uid(fields.pop("actor",None)) != str(session.user_id):
+            raise HTTPException(403,"Project session changed; review this board again")
         command = {"board":uid(fields.pop("board",None))}
         if operation!="create":
             command["revision"]=integer(fields.pop("board_revision",""),1,2147483647)
-        if operation in ("share","add","remove","delete","discard","withdraw","propose","accept","dismiss"):
+        if operation in ("share","add","remove","delete","discard","withdraw","propose","accept","dismiss","set_dependencies"):
             if fields.pop("confirm",None)!="yes":
                 invalid()
             command["consent"]=True
@@ -444,8 +501,17 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
             command["title"] = text(fields.pop("title",None),800)
         if operation in ("add","remove","task","withdraw","propose"):
             command["person"] = uid(fields.pop("person",None))
-        if operation in ("move","discard","withdraw","propose","accept","dismiss"):
+        if operation in ("move","discard","withdraw","propose","accept","dismiss","set_dependencies"):
             command["item"] = uid(fields.pop("item",None))
+        if operation=="set_dependencies":
+            raw = fields.pop("dependencies","")
+            if not isinstance(raw,str) or len(raw.encode("utf-8"))>1024:
+                invalid()
+            values = [uid(value.strip()) for value in raw.splitlines() if value.strip()]
+            if len(values)>16 or len(set(values))!=len(values) or command["item"] in values:
+                invalid()
+            command["dependencies"] = sorted(values)
+            command["command_id"] = uid(fields.pop("command_id",None))
         if operation=="task":
             due = fields.pop("due","")
             if due:
@@ -461,9 +527,18 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
         if operation=="share":
             command["version"]=integer(fields.pop("revision",""),1,100)
             command["item"]=uid(fields.pop("id",None))
-        choice(operation,("create","rename","task","add","remove","delete","discard","move","withdraw","propose","accept","dismiss","share"))
+        choice(operation,("create","rename","task","add","remove","delete","discard","move","withdraw","propose","accept","dismiss","share","set_dependencies"))
         exact(fields)
-        await board(session,workspace,operation,**command)
+        result = await board(session,workspace,operation,**command)
+        if operation=="set_dependencies":
+            receipt = result["dependency_receipt"]
+            content = "<p>The exact prerequisite command is confirmed. The returned board snapshot is revision "+e(result["boards"][0]["revision"])+".</p>"
+            content += "<p>Confirmed command "+e(receipt["id"])+" · Task "+e(receipt["task"])+" · Receipt revision "+e(receipt["revision"])+"</p>"
+            content += listing([e(identity) for identity in receipt["dependencies"]]) if receipt["dependencies"] else "<p>No prerequisites.</p>"
+            if result["reused"]:
+                content += "<p>This is the retained receipt for the same exact command. The current board may have changed since that receipt.</p>"
+            content += link(query(path,board_id=command["board"]),"Review current board")
+            return ui(request,"Prerequisite change confirmed",content,row=row)
         return redirect(path if operation=="delete" else query(path,board_id=command["board"]))
 
     def delivery_enabled():

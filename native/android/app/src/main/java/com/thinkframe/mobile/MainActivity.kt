@@ -147,7 +147,7 @@ fun ThinkFrame(api: NativeApi,foreground:Boolean) {
         } else if (training) {
             TrainingPanel(api,checkNotNull(selected),foreground){training=false}
         } else if (boards) {
-            Boards(api,checkNotNull(selected).id) { boards=false }
+            Boards(api,checkNotNull(selected).id,foreground) { boards=false }
         } else if (approvals) {
             ApprovalPanel(api,checkNotNull(selected)) { approvals=false }
         } else if (gemini) {

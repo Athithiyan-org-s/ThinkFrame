@@ -397,3 +397,31 @@ availability, runtime acceptance, native build/distribution, activation and
 production deployment remain pending. Task dependency028, synthesis successor029,
 governance audit030 and remaining source reconciliation continue independently.
 No prohibited validation, CI activity, model request or operational action ran.
+
+
+## Project task dependency continuation · 2026-12-15
+
+Prepared migration `20261215002800_project_task_dependencies.sql` adds bounded
+prerequisite sets to the existing project tasks and board revision contract.
+The authenticated backend derives readiness, unavailable prerequisites, allowed
+transitions, dependency-edit permission and discard permission. Exact command
+UUIDs bind actor, workspace, board, task, revision, complete prerequisite set and
+explicit consent in existing immutable audit history. Changed sets advance the
+board once; exact no-ops and idempotent replays have distinct confirmed receipts.
+No task edge authorizes agent execution or an external effect.
+
+Next.js, retained Python compatibility forms, Tauri, SwiftUI and Compose now
+present those authoritative facts and exact prerequisite reviews. The response
+receipt is kept separate from a potentially newer board snapshot. Scope changes
+clear private state; native and browser clients fence or cancel stale requests.
+Python forms retain CSRF and current-user binding. Source contracts, affected
+files and retained limits: [PROJECT_TASK_DEPENDENCIES.md](PROJECT_TASK_DEPENDENCIES.md).
+
+This unit is source implemented; overall source requirements remain incomplete.
+Runtime acceptance, external activation, native signing/distribution and
+production deployment remain pending. Approved model artifacts and live provider
+eligibility remain external dependencies. No tests, builds, checks, browser or
+database validation, migration replay, manual CI inspection or runtime activation
+were performed. Historical migrations and both66000 originals are unchanged.
+Next units: immutable final-synthesis successor029 clients, graph governance
+audit030, and bounded neural process supervision with conservative resource release.

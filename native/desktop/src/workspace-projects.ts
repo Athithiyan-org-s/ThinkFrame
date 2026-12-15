@@ -1,11 +1,10 @@
 import {confirmedProjectBoard,confirmedProjectLibrary,projectDate,projectText,projectUUID,
   type ProjectArtifact,type ProjectBoardAction,type ProjectBoardCommand,type ProjectBoardPage,type ProjectEdit,
-  type ProjectInfo,type ProjectLibraryCommand,type ProjectTask,type ProjectTaskState} from './project-board-contracts';
+  type ProjectInfo,type ProjectLibraryCommand,type ProjectTask} from './project-board-contracts';
 
 type Review={command:ProjectBoardCommand;before?:ProjectBoardPage;source?:ProjectArtifact;title:string;explanation:string;facts:[string,string][]};
-type Unconfirmed={board:string;action:ProjectBoardAction;revision?:number};
+type Unconfirmed={board:string;action:ProjectBoardAction;revision?:number;command_id?:string};
 type Flight={epoch:number;change?:Unconfirmed};
-const states:ProjectTaskState[]=['planned','active','done'];
 function text(parent:HTMLElement,value:string,tag='p'){const element=document.createElement(tag);element.textContent=value;parent.append(element);return element;}
 function disclosure(parent:HTMLElement,title:string){const element=document.createElement('details');parent.append(element);text(element,title,'summary');return element;}
 
@@ -13,6 +12,7 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
   bridge:(command:ProjectBoardCommand|ProjectLibraryCommand)=>Promise<unknown>,isCurrent:()=>boolean){
   let page:ProjectBoardPage|undefined,library:ProjectArtifact[]=[];
   let libraryQuery:ProjectLibraryCommand|undefined,review:Review|undefined,unconfirmed:Unconfirmed|undefined;
+  let editingTask:string|undefined,chosenDependencies=new Set<string>();
   let busy=false,disposed=false,epoch=0,flight:Flight|undefined;
   const panel=document.createElement('fieldset');parent.append(panel);
   const notice=text(parent,'');notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
@@ -46,6 +46,7 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
     return {operation:'board',kind:'artifact',action,board:board.id,revision:board.revision,consent:true,...fields};
   }
   function changedNotice(command:ProjectBoardCommand,result:ProjectBoardPage){
+    if(command.action==='set_dependencies')return 'Exact dependency command receipt confirmed'+(result.reused?' from its retained history':'')+'. The displayed board is current server state and may differ from the historical receipt.';
     if(command.action==='delete')return 'The backend confirmed board deletion. Private artifact versions remain in their authors’ libraries.';
     if(command.action==='create')return 'The backend confirmed the new board at revision 1.';
     if(command.action==='accept')return 'The backend confirmed the author’s new private artifact version and updated board link. The displayed board is the returned server snapshot.';
@@ -55,7 +56,7 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
     if(!current()||busy)return;
     const mutation=command.operation==='board'&&!['list','read'].includes(command.action);
     if(command.operation==='board'&&mutation&&(!exact||review!==exact||exact.command!==command||command.action!=='create'&&!matchingBoard(exact.before)))return;
-    const request:Flight={epoch:++epoch,...(mutation&&command.operation==='board'?{change:{board:command.board!,action:command.action,revision:command.revision}}:{})};
+    const request:Flight={epoch:++epoch,...(mutation&&command.operation==='board'?{change:{board:command.board!,action:command.action,revision:command.revision,command_id:command.command_id}}:{})};
     flight=request;busy=true;panel.disabled=true;reviewPanel.querySelectorAll('button,input').forEach(node=>(node as HTMLButtonElement|HTMLInputElement).disabled=true);
     notice.textContent=mutation?'Submitting the exact reviewed change once…':'Reading current project data…';
     discardReview();
@@ -64,7 +65,7 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
       if(!current()||epoch!==request.epoch)return;
       if(command.operation==='board'){
         const result=confirmedProjectBoard(raw,workspace,actor,command,exact?.before,exact?.source);
-        page=result;library=[];libraryQuery=undefined;
+        page=result;library=[];libraryQuery=undefined;editingTask=undefined;chosenDependencies.clear();
         render();notice.textContent=mutation?changedNotice(command,result):
           command.action==='list'?'Current visible projects loaded. Open a board to inspect tasks, participants and shared versions.':
           'Current board revision loaded. Reading it does not confirm the outcome of an earlier unconfirmed request.';
@@ -75,7 +76,7 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
     }catch{
       if(inScope()&&epoch===request.epoch){
         if(request.change)unconfirmed=request.change;
-        page=undefined;library=[];libraryQuery=undefined;discardReview();render();
+        page=undefined;library=[];libraryQuery=undefined;editingTask=undefined;chosenDependencies.clear();discardReview();render();
         notice.textContent=mutation?'Change outcome unconfirmed. Read the affected board or all projects before another decision. No mutation was retried.':
           'Project data is unavailable or access changed. Reload current projects. Private data and pending confirmations were cleared.';
       }
@@ -90,11 +91,12 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
   function prepare(command:ProjectBoardCommand,title:string,explanation:string,facts:[string,string][],source?:ProjectArtifact){
     if(!current()||busy)return;
     const before=command.action==='create'?undefined:page;
-    if(command.action!=='create'&&(!before?.members||before.boards.length!==1||before.boards[0].id!==command.board||before.boards[0].revision!==command.revision||command.action!=='delete'&&!writable(before.boards[0])))return;
+    if(command.action!=='create'&&(!before?.members||before.boards.length!==1||before.boards[0].id!==command.board||before.boards[0].revision!==command.revision||!['delete','set_dependencies'].includes(command.action)&&!writable(before.boards[0])))return;
     const exact:Review={command:Object.freeze({...command}),before,source,title,explanation,facts};
     review=exact;reviewPanel.replaceChildren();
     const heading=text(reviewPanel,title,'h3');heading.tabIndex=-1;
     text(reviewPanel,'Actor '+actor+' · Workspace '+workspace);text(reviewPanel,'Board '+command.board+(command.revision===undefined?' · New identity':' · Reviewed revision '+command.revision));
+    if(command.command_id)text(reviewPanel,'Dependency command '+command.command_id);
     if(before?.boards[0])text(reviewPanel,before.boards[0].name+' · Owner '+before.boards[0].owner_id);
     text(reviewPanel,explanation);
     for(const [label,value] of facts){text(reviewPanel,label,'h4');text(reviewPanel,value,'pre');}
@@ -167,16 +169,61 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
     for(const task of snapshot.tasks!){
       const entry=document.createElement('article');section.append(entry);text(entry,task.title,'h5');
       text(entry,task.state+' · Assigned '+(task.assigned===actor?'to you':task.assigned)+' · Due '+(task.due??'none'));text(entry,'Task '+task.id);
-      if(task.assigned===actor||board.owner_id===actor)taskActions(entry,board,task);
+      dependencyState(entry,board,task,snapshot);taskActions(entry,board,task);
     }
   }
   function taskActions(entry:HTMLElement,board:ProjectInfo,task:ProjectTask){
-    for(const state of states.filter(value=>value!==task.state))button(entry,'Review move to '+state,()=>{
+    for(const state of task.allowed_states)button(entry,'Review move to '+state,()=>{
       prepare(change(board,'move',{item:task.id,state}),'Move this task','The backend checks current assignee or board ownership before changing the task.',
         [['Task',task.title+' · '+task.id],['Assigned member',task.assigned],['State',task.state+' → '+state],['Due date',task.due??'None']]);
     },writable(board));
-    button(entry,'Review task discard',()=>prepare(change(board,'discard',{item:task.id}),'Discard this task','Remove this task from the board.',
+    if(task.can_discard)button(entry,'Review task discard',()=>prepare(change(board,'discard',{item:task.id}),'Discard this task','Remove this task from the board.',
       [['Task',task.title+' · '+task.id],['Assigned member',task.assigned],['Current state',task.state]]),writable(board));
+  }
+  function taskLabel(snapshot:ProjectBoardPage,id:string){
+    const row=snapshot.tasks!.find(value=>value.id===id);
+    return row?row.title+' · '+row.state+' · '+id:'Unavailable prerequisite · '+id;
+  }
+  function dependencyState(entry:HTMLElement,board:ProjectInfo,task:ProjectTask,snapshot:ProjectBoardPage){
+    const reason={dependencies_incomplete:'Prerequisites are incomplete',dependency_unavailable:'A prerequisite or ancestor is unavailable',dependency_cycle:'The backend reported a dependency cycle'};
+    text(entry,'Dependency readiness: '+task.readiness+(task.dependency_reason?' · '+reason[task.dependency_reason]:''));
+    if(task.dependencies.length)text(entry,'Direct prerequisites\n'+task.dependencies.map(id=>taskLabel(snapshot,id)).join('\n'),'pre');
+    else text(entry,'No direct prerequisites.');
+    if(task.blocked_by.length)text(entry,'Blocking direct prerequisites\n'+task.blocked_by.map(id=>taskLabel(snapshot,id)).join('\n'),'pre');
+    if(task.missing_dependencies.length)text(entry,'Missing prerequisite identities are retained as blockers until explicitly reviewed and removed.');
+    if(task.dependents.length)text(entry,'Direct dependent tasks\n'+task.dependents.map(id=>taskLabel(snapshot,id)).join('\n'),'pre');
+    if(task.reopen_blocked_by.length)text(entry,'Active or completed descendants blocking reopening or dependency edits\n'+task.reopen_blocked_by.map(id=>taskLabel(snapshot,id)).join('\n'),'pre');
+    if(!task.allowed_states.length)text(entry,'No state transition is currently permitted by the backend.');
+    if(task.can_edit_dependencies){
+      button(entry,editingTask===task.id?'Close prerequisite editor':'Edit prerequisites',()=>{
+        editingTask=editingTask===task.id?undefined:task.id;chosenDependencies=new Set(editingTask?task.dependencies:[]);render();
+      });
+      if(editingTask===task.id){
+        const editor=document.createElement('section');entry.append(editor);text(editor,'Review up to '+snapshot.dependency_limit+' direct prerequisites','h5');
+        text(editor,'Select existing tasks in this board. The backend checks cycles, current assignee or owner authority, task state and active descendants before accepting the exact set.');
+        const candidates=[...new Set([...snapshot.tasks!.map(row=>row.id),...task.dependencies])].filter(id=>id!==task.id).sort();
+        const count=text(editor,''),choices:{id:string;available:boolean;input:HTMLInputElement}[]=[];
+        const update=()=>{count.textContent=chosenDependencies.size+' of '+snapshot.dependency_limit+' selected';
+          for(const choice of choices)choice.input.disabled=!chosenDependencies.has(choice.id)&&(!choice.available||chosenDependencies.size>=snapshot.dependency_limit);};
+        for(const id of candidates){
+          const check=document.createElement('input');check.type='checkbox';check.checked=chosenDependencies.has(id);
+          const available=snapshot.tasks!.some(row=>row.id===id);choices.push({id,available,input:check});
+          text(editor,taskLabel(snapshot,id),'label').prepend(check);
+          check.onchange=()=>{discardReview();if(check.checked)chosenDependencies.add(id);else chosenDependencies.delete(id);update();};
+        }
+        update();
+        button(editor,'Review this exact prerequisite set',()=>{
+          const dependencies=[...chosenDependencies].sort();
+          if(dependencies.length>snapshot.dependency_limit||dependencies.some(id=>!snapshot.tasks!.some(row=>row.id===id))){
+            notice.textContent='Remove unavailable prerequisite identities explicitly before submitting a new set. No missing dependency was removed automatically.';return;
+          }
+          prepare(change(board,'set_dependencies',{item:task.id,command_id:crypto.randomUUID(),dependencies}),
+            'Set these exact task prerequisites','This records planning dependencies only. It does not start tasks, execute a workflow or authorize any model, tool or external action.',
+            [['Task',task.title+' · '+task.id],['Current prerequisites',task.dependencies.map(id=>taskLabel(snapshot,id)).join('\n')||'None'],
+             ['Reviewed replacement set',dependencies.map(id=>taskLabel(snapshot,id)).join('\n')||'None']]);
+        });
+      }
+    }
   }
 
   function privateVersions(board:ProjectInfo,snapshot:ProjectBoardPage){
@@ -248,7 +295,9 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
     if(unconfirmed){
       const pending=unconfirmed,section=document.createElement('section');panel.append(section);text(section,'Earlier change remains unconfirmed','h4');
       text(section,pending.action+' · Board '+pending.board+(pending.revision===undefined?'':' · Reviewed revision '+pending.revision));
-      text(section,'This API returns an atomic board snapshot, not a separate historical command receipt. Read current state before deciding whether to make another change. The original mutation is never retried automatically.');
+      text(section,pending.command_id?'Dependency command '+pending.command_id+'. Its exact historical receipt has not been confirmed in this view. Read current board state before another decision.':
+        'This operation returns an atomic board snapshot, not a separate historical command receipt. Read current state before deciding whether to make another change.');
+      text(section,'The original mutation is never retried automatically.');
       button(section,'Read the affected board',()=>loadBoard(pending.board));
       if(page)button(section,'Dismiss this local unconfirmed-action notice',()=>{unconfirmed=undefined;render();});
     }
@@ -256,8 +305,15 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
     if(!page){text(panel,'Reload projects to read current membership and board revisions.');}
     else if(board){
       text(panel,board.name,'h3');text(panel,'Board '+board.id+' · Revision '+board.revision);
+      text(panel,'Dependency limit '+page.dependency_limit+' per task. Execution is not authorized by project planning.');
+      if(page.dependency_receipt){const receipt=page.dependency_receipt,section=disclosure(panel,'Confirmed dependency command receipt');
+        text(section,'Command '+receipt.id+' · Task '+receipt.task+' · '+receipt.created_at);
+        text(section,'Accepted revision '+receipt.previous_revision+' → '+receipt.revision+' · '+(receipt.changed?'Dependencies changed':'Exact no-op'));
+        text(section,'Accepted prerequisites\n'+(receipt.dependencies.join('\n')||'None'),'pre');
+        text(section,page.reused?'This is a retained historical receipt. The current board below may have changed, and the task may have been deleted.':'The exact dependency command was accepted. Current task readiness and allowed transitions are shown below.');
+      }
       button(panel,'Refresh this board',()=>loadBoard(board.id));
-      if(!writable(board))text(panel,'This board has reached the backend revision ceiling. Inspection and owner-reviewed deletion remain available.');
+      if(!writable(board))text(panel,'This board has reached the backend revision ceiling. Inspection, exact dependency no-ops and owner-reviewed deletion remain available; other changes require revision capacity.');
       administration(board,page.members!);tasks(board,page);privateVersions(board,page);sharedVersions(board,page);
     }else projectList();
     panel.disabled=busy||document.visibilityState!=='visible';
@@ -266,13 +322,13 @@ export function workspaceProjects(parent:HTMLElement,workspace:string,actor:stri
     if(!inScope())return;
     if(document.visibilityState!=='visible'){
       if(flight?.change)unconfirmed=flight.change;
-      ++epoch;page=undefined;library=[];libraryQuery=undefined;discardReview();render();
+      ++epoch;page=undefined;library=[];libraryQuery=undefined;editingTask=undefined;chosenDependencies.clear();discardReview();render();
       notice.textContent='Private board content and pending confirmations were cleared while the window was inactive. Reload current state when you return.';
     }else{render();notice.textContent=busy?'Waiting for the previous request to finish. It will not restore an inactive snapshot.':'Reload projects before reviewing another change.';}
   }
   function dispose(){
     if(disposed)return;disposed=true;++epoch;document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',dispose);observer.disconnect();
-    page=undefined;library=[];libraryQuery=undefined;review=undefined;unconfirmed=undefined;panel.replaceChildren();reviewPanel.replaceChildren();notice.textContent='';
+    page=undefined;library=[];libraryQuery=undefined;review=undefined;unconfirmed=undefined;editingTask=undefined;chosenDependencies.clear();panel.replaceChildren();reviewPanel.replaceChildren();notice.textContent='';
   }
   const observer=new MutationObserver(()=>{if(!panel.isConnected||!isCurrent())dispose();});
   document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',dispose);observer.observe(document.body,{childList:true,subtree:true});

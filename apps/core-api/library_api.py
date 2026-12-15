@@ -18,6 +18,7 @@ from marketplace_governance import (
     TemplateReview, TemplateReviewCommand, govern_templates, review_template,
 )
 from offline_api import Bearer, rpc
+from project_dependency_contracts import BoardTask, DependencyReceipt
 from workflow_runtime import WorkflowPlan
 
 
@@ -90,10 +91,10 @@ class Version(Asset):
 class Board(Scope):
     operation: Literal["board"]
     kind: Literal["artifact"]
-    action: Literal["list","create","read","rename","add","remove","task","move","discard","share","withdraw","delete","propose","accept","dismiss"]
+    action: Literal["list","create","read","rename","add","remove","task","move","discard","share","withdraw","delete","propose","accept","dismiss","set_dependencies"]
     replacement: str | None = Field(default=None, max_length=12000, repr=False)
     board: UUID | None = None
-    revision: int | None = Field(default=None, ge=1)
+    revision: int | None = Field(default=None, strict=True, ge=1, le=2147483647)
     person: UUID | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     item: UUID | None = None
@@ -101,6 +102,22 @@ class Board(Scope):
     consent: bool = Field(default=False, strict=True)
     state: Literal["planned","active","done"] | None = None
     due: date | None = None
+    command_id: UUID | None = None
+    dependencies: list[UUID] | None = Field(default=None, max_length=16)
+
+    @model_validator(mode="after")
+    def dependency_command(self):
+        if self.action == "set_dependencies":
+            if (self.board is None or self.item is None or self.revision is None
+                    or self.command_id is None or self.dependencies is None or not self.consent
+                    or any(value is not None for value in (
+                        self.person, self.title, self.version, self.replacement, self.state, self.due))
+                    or len(set(self.dependencies)) != len(self.dependencies) or self.item in self.dependencies):
+                raise ValueError("Exact project dependency command and consent required")
+            self.dependencies = sorted(self.dependencies, key=str)
+        elif self.command_id is not None or self.dependencies is not None:
+            raise ValueError("Unexpected project dependency fields")
+        return self
 
 
 class BoardInfo(Record):
@@ -108,14 +125,6 @@ class BoardInfo(Record):
     name: str
     owner_id: UUID
     revision: int
-
-
-class BoardTask(Record):
-    id: UUID
-    title: str
-    assigned: UUID
-    state: Literal["planned","active","done"]
-    due: date | None = None
 
 
 class EditProposal(Record):
@@ -136,6 +145,40 @@ class BoardView(Record):
     members: list[UUID] | None = Field(default=None, max_length=25)
     tasks: list[BoardTask] | None = Field(default=None, max_length=100)
     artifacts: list[Version] | None = Field(default=None, max_length=20)
+    dependency_limit: Literal[16]
+    execution_authorized: Literal[False]
+    command_id: UUID | None = None
+    dependency_receipt: DependencyReceipt | None = None
+    reused: bool | None = Field(default=None, strict=True)
+
+
+def checked_board_dependencies(view: BoardView, body: Board):
+    """Validate bounded response identities and exact receipts, not task policy."""
+    tasks = view.tasks or []
+    task_ids = {task.id for task in tasks}
+    if len(task_ids) != len(tasks):
+        raise HTTPException(502, "Duplicate project task identity")
+    for task in tasks:
+        if (set(task.missing_dependencies) != set(task.dependencies) - task_ids
+                or not set(task.dependents) <= task_ids or not set(task.reopen_blocked_by) <= task_ids):
+            raise HTTPException(502, "Invalid project dependency projection")
+    if body.action == "set_dependencies":
+        receipt = view.dependency_receipt
+        if (receipt is None or view.command_id != body.command_id or view.reused is None
+                or (receipt.id, receipt.board, receipt.task, receipt.previous_revision, receipt.dependencies)
+                != (body.command_id, body.board, body.item, body.revision, body.dependencies)
+                or receipt.revision != receipt.previous_revision + int(receipt.changed)
+                or len(view.boards) != 1 or view.boards[0].revision < receipt.revision
+                or receipt.created_at.tzinfo is None):
+            raise HTTPException(502, "Exact project dependency receipt changed")
+        if not view.reused:
+            target = next((task for task in tasks if task.id == body.item), None)
+            if (target is None or target.dependencies != body.dependencies
+                    or view.boards[0].revision != receipt.revision):
+                raise HTTPException(502, "Project dependency mutation was not confirmed")
+    elif view.command_id is not None or view.dependency_receipt is not None or view.reused is not None:
+        raise HTTPException(502, "Unexpected project dependency receipt")
+    return view
 
 
 class InstallationChange(Record):
@@ -297,7 +340,7 @@ def install_library_routes(app, credentials, authenticated_user, client):
                             or any(row.workspace_id!=body.workspace_id or row.kind!="artifact"
                                    or row.actor_id not in (view.members or []) for row in view.artifacts or [])):
                         raise HTTPException(502, "Invalid project scope")
-                    return view
+                    return checked_board_dependencies(view, body)
                 rows = await rpc(upstream, headers, "workspace_library", {
                     "p_workspace": str(body.workspace_id),
                     "p_command": body.model_dump(mode="json", exclude={"workspace_id"}, exclude_none=True),

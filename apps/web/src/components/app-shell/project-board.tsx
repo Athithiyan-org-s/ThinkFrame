@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import ProjectTaskDependencies from './project-task-dependencies';
 import {
   boardAction,
   boardView,
+  confirmedBoardView,
   type BoardAction,
   type BoardView,
   type Version,
@@ -26,62 +28,58 @@ export default function ProjectBoard({
   const [title, setTitle] = useState('');
   const [due, setDue] = useState('');
   const [assigned, setAssigned] = useState('');
+  const active = useRef(false), request = useRef<AbortController | undefined>(undefined);
+  const workspaceBinding = useRef(workspaceId); workspaceBinding.current = workspaceId;
+  useEffect(() => {
+    active.current = true; setData(null); setBusy(false); setNotice(''); setName(''); setMember(''); setTitle(''); setDue(''); setAssigned('');
+    const hidden = () => { if (document.visibilityState !== 'visible') {
+      request.current?.abort(); request.current = undefined; setData(null); setBusy(false); setNotice('');
+      setName(''); setMember(''); setTitle(''); setDue(''); setAssigned('');
+    } };
+    document.addEventListener('visibilitychange', hidden);
+    return () => { document.removeEventListener('visibilitychange', hidden); active.current = false; request.current?.abort(); request.current = undefined; };
+  }, [workspaceId]);
   const current = data?.members ? data.boards[0] : undefined;
   const owner = current && current.owner_id === data?.actor_id;
 
-  async function send(
-    action: BoardAction['action'],
-    fields: Partial<BoardAction> = {},
-  ) {
-    if (busy) return;
-    setBusy(true);
-    setNotice('');
+  async function send(action: BoardAction['action'], fields: Partial<BoardAction> = {}) {
+    if (busy || request.current || !active.current || document.visibilityState !== 'visible') return;
+    const actor = data?.actor_id, mutation = !['list', 'read'].includes(action);
+    if (mutation && !actor) { setNotice('Load your current projects before preparing a change.'); return; }
+    const controller = new AbortController(); request.current = controller;
+    const timer = setTimeout(() => controller.abort(), 18000);
+    const responseCurrent = () => active.current && workspaceBinding.current === workspaceId &&
+      request.current === controller && !controller.signal.aborted && document.visibilityState === 'visible';
+    setBusy(true); setNotice('');
     try {
-      const command = boardAction.parse({
-        board: current?.id,
-        revision: current?.revision,
-        ...fields,
-        action,
-        workspace_id: workspaceId,
-        kind: 'artifact',
-        operation: 'board',
-      });
-      const response = await fetch('/api/ai/library', {
-        method: 'POST',
-        cache: 'no-store',
-        redirect: 'error',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(command),
-        signal: AbortSignal.timeout(18000),
-      });
+      const command = boardAction.parse({ board: current?.id, revision: current?.revision, ...fields, action,
+        workspace_id: workspaceId, kind: 'artifact', operation: 'board' });
+      const response = await fetch('/api/ai/library', { method: 'POST', cache: 'no-store', redirect: 'error',
+        headers: { 'Content-Type': 'application/json', ...(actor ? { 'X-ThinkFrame-Actor': actor } : {}) },
+        body: JSON.stringify(command), signal: controller.signal });
       if (!response.ok) throw Error();
-      const value = boardView.parse((await response.json()).data);
+      const snapshot = boardView.parse((await response.json()).data);
+      const value = confirmedBoardView(snapshot, command, actor ?? snapshot.actor_id);
+      if (!responseCurrent()) return;
       setData(value);
-      if (action === 'task') {
-        setTitle('');
-        setDue('');
-      }
-      if (action === 'read' || action === 'create')
-        setName(value.boards[0].name);
-      if (!value.members) {
-        setAssigned('');
-        setName('');
-      }
+      if (action === 'task') { setTitle(''); setDue(''); }
+      if (action === 'read' || action === 'create') setName(value.boards[0].name);
+      if (!value.members) { setAssigned(''); setName(''); }
       if (action === 'add') setMember('');
-      setNotice(
-        action === 'list' && !value.boards.length
-          ? 'No projects yet.'
-          : action === 'delete'
-            ? 'Project removed.'
-            : '',
-      );
+      setNotice(action === 'set_dependencies' && value.dependency_receipt
+        ? 'Exact prerequisite change confirmed at board revision ' + value.dependency_receipt.revision +
+          (value.reused ? '. This retained receipt is shown with the current board snapshot.' : '. Current task readiness is refreshed.')
+        : action === 'list' && !value.boards.length ? 'No projects yet.' : action === 'delete' ? 'Project removed.' : 'Current server snapshot loaded.');
     } catch {
-      setData(null);
-      setNotice(
-        'Project action unavailable. Reopen the board to refresh access and changes.',
-      );
+      if (active.current && workspaceBinding.current === workspaceId && request.current === controller && document.visibilityState === 'visible') { setData(null); setNotice(mutation
+        ? 'Project change unconfirmed. Reload the board before another decision; no mutation was retried.'
+        : 'Project data unavailable or access changed. Reload your current projects.'); }
     } finally {
-      setBusy(false);
+      clearTimeout(timer);
+      if (request.current === controller) {
+        if (active.current && workspaceBinding.current === workspaceId) setBusy(false);
+        request.current = undefined;
+      }
     }
   }
   return (
@@ -108,7 +106,7 @@ export default function ProjectBoard({
         {!current && (
           <button
             type="button"
-            disabled={!name.trim()}
+            disabled={!name.trim() || !data?.actor_id}
             onClick={() =>
               void send('create', { board: crypto.randomUUID(), title: name })
             }
@@ -243,10 +241,13 @@ export default function ProjectBoard({
                         {t.assigned === data.actor_id ? 'Me' : t.assigned}{' '}
                         {t.due && '· ' + t.due}
                       </p>
+                      <ProjectTaskDependencies key={current.id + ':' + current.revision + ':' + t.id}
+                        workspace={workspaceId} actor={data.actor_id} board={current.id} revision={current.revision}
+                        task={t} tasks={data.tasks ?? []} limit={data.dependency_limit} busy={busy}
+                        send={(fields) => send('set_dependencies', fields)} />
                       {(owner || t.assigned === data.actor_id) && (
                         <>
-                          {(['planned', 'active', 'done'] as const)
-                            .filter((next) => next !== state)
+                          {t.allowed_states
                             .map((next) => (
                               <button
                                 key={next}
@@ -260,6 +261,7 @@ export default function ProjectBoard({
                             ))}
                           <button
                             type="button"
+                            disabled={!t.can_discard}
                             onClick={() => {
                               if (confirm('Remove this task?'))
                                 void send('discard', { item: t.id });
@@ -274,7 +276,7 @@ export default function ProjectBoard({
               </section>
             ))}
             <h4>Shared versions</h4>
-            {saved && (
+            {saved && saved.workspace_id === workspaceId && saved.actor_id === data.actor_id && (
               <details>
                 <summary>
                   Review saved version of {saved.title} · v{saved.revision}
