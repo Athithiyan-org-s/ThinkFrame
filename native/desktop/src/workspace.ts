@@ -9,6 +9,7 @@ import {workspaceTraining} from "./workspace-training";
 import {workspaceResearch} from "./workspace-research";
 import {workspaceBilling} from "./workspace-billing";
 import {workspaceKnowledgeLifecycle} from "./workspace-knowledge-lifecycle";
+import {workspaceAuditActivity} from "./workspace-audit-activity";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -904,6 +905,13 @@ function render(){
       break;
     }
     case "Activity":{
+      if(["owner","admin"].includes(space.selectedOptions[0]?.dataset.role??"")){
+        const container=document.createElement("section");page.append(container);
+        const workspace=space.value,user=actor,organization=space.selectedOptions[0]?.dataset.organization??null;
+        workspaceAuditActivity(container,workspace,user,organization,payload=>call("auditActivity",payload),
+          ()=>container.isConnected&&space.value===workspace&&actor===user&&tab.value==="Activity");
+      }
+      text(page,"Model execution activity","h3");
       for(const provider of ["local","gemini"])button(page,"Recent "+provider+" runs",async()=>{
         const rows=await call(provider,{operation:"list"});
         runs(rows,provider);
@@ -994,6 +1002,7 @@ async function memberships(){
   for(const row of reply.workspaces){
     const option=new Option((row.workspaces?.name??row.workspace_id)+" · "+row.role,row.workspace_id);
     option.dataset.role=row.role;space.add(option);
+    if(row.workspaces?.kind==="organization"&&typeof row.workspaces.organization_id==="string")option.dataset.organization=row.workspaces.organization_id;
   }
   if(reply.workspaces.some((r:Row)=>r.workspace_id===previous))space.value=previous;
   render();

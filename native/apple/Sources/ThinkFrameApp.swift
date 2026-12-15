@@ -101,6 +101,7 @@ struct WorkspaceView: View {
                 Text("Role: " + membership.role)
                 if ["owner","admin"].contains(membership.role){
                     NavigationLink("Usage and limits"){Administration(api:api,workspace:membership.id)}
+                    NavigationLink("Workspace and organization audit activity"){AuditActivityView(api:api,membership:membership)}
                 }
             }
             if membership.workspaces?.kind == "organization" {

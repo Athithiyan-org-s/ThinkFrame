@@ -28,7 +28,7 @@ val previewFormats=mapOf("image/png" to "png","application/pdf" to "pdf",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation" to "pptx",
     "application/vnd.oasis.opendocument.text" to "odt")
 
-data class Workspace(val id: String, val name: String, val role: String, val kind: String = "")
+data class Workspace(val id: String, val name: String, val role: String, val kind: String = "",val organizationId:String?=null)
 data class LocalCompletion(val text:String,val outputTokens:Int)
 
 data class LocalPolicy(
@@ -254,8 +254,28 @@ class NativeApi(context: Context) {
                 require(seen.add(id) && row.getString("status") == "active")
                 val workspace = row.optJSONObject("workspaces")
                 require(workspace == null || UUID.fromString(workspace.getString("id")).toString() == id)
-                Workspace(id, workspace?.getString("name") ?: "Workspace", row.getString("role"),workspace?.optString("kind") ?: "")
+                val organization=if(workspace==null||workspace.isNull("organization_id"))null else workspace.getString("organization_id").also{require(UUID.fromString(it).toString()==it)}
+                Workspace(id, workspace?.getString("name") ?: "Workspace", row.getString("role"),workspace?.optString("kind") ?: "",organization)
             }
+        }
+    }
+    internal suspend fun auditActivity(workspace:String,actor:String,query:AuditQuery):NativeAuditPage=withContext(Dispatchers.IO){
+        query.validate(workspace)
+        mutex.withLock{
+            val bearer=access()
+            require(JSONObject(request(endpoint(BuildConfig.SUPABASE_ORIGIN,"/auth/v1/user"),bearer=bearer,key=publicKey())).getString("id")==actor)
+            currentCoroutineContext().ensureActive()
+            val membershipURL=endpoint(BuildConfig.API_ORIGIN,"/v1/workspaces")
+            val scope=auditAuthorizedScope(request(membershipURL,bearer=bearer),workspace,query)
+            currentCoroutineContext().ensureActive()
+            val path=if(query.scope=="organization")"/v1/organizations/"+checkNotNull(query.organization)+"/activity" else "/v1/workspaces/$workspace/activity"
+            val parameters=query.parameters().entries.joinToString("&"){it.key+"="+java.net.URLEncoder.encode(it.value,"UTF-8")}
+            val url=URL(endpoint(BuildConfig.API_ORIGIN,path).toExternalForm()+"?"+parameters)
+            val page=confirmedAuditPage(request(url,bearer=bearer),scope,query)
+            currentCoroutineContext().ensureActive()
+            require(auditAuthorizedScope(request(membershipURL,bearer=bearer),workspace,query)==scope)
+            currentCoroutineContext().ensureActive()
+            NativeAuditPage(actor,workspace,query.organization,query,scope,page)
         }
     }
     suspend fun localChat(workspace: String, prompt: String): String = withContext(Dispatchers.IO) {

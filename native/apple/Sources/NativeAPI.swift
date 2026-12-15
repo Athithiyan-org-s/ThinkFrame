@@ -22,6 +22,8 @@ struct Workspace: Codable, Identifiable, Hashable {
     let id: UUID
     let name: String
     let kind: String
+    let organization_id:UUID?
+    init(id:UUID,name:String,kind:String,organization_id:UUID?=nil){self.id=id;self.name=name;self.kind=kind;self.organization_id=organization_id}
 }
 struct Membership: Codable, Identifiable, Hashable {
     let workspace_id: UUID
@@ -725,6 +727,30 @@ actor NativeAPI {
         guard rows.count <= 1000, Set(rows.map(\.id)).count == rows.count,
               rows.allSatisfy({ $0.status == "active" && ($0.workspaces == nil || $0.workspaces?.id == $0.id) }) else { throw APIError.invalidResponse }
         return rows
+    }
+    func auditActivity(workspace:UUID,actor:UUID,command:AuditCommand)async throws->NativeAuditPage {
+        try command.validate(workspace:workspace)
+        let bearer=try await access(),epoch=generation
+        struct Identity:Decodable {let id:UUID}
+        let identity=try JSONDecoder().decode(Identity.self,from:await request(endpoint("ThinkFrameSupabaseOrigin",path:"/auth/v1/user"),bearer:bearer,key:publicKey()))
+        guard identity.id==actor,generation==epoch else{throw APIError.denied}
+        let membershipURL=try endpoint("ThinkFrameAPIOrigin",path:"/v1/workspaces")
+        let before=try JSONDecoder().decode(WorkspaceReply.self,from:await request(membershipURL,bearer:bearer)).workspaces
+        let scope=try auditAuthorizedScope(before,workspace:workspace,command:command)
+        let path=command.scope=="organization" ? "/v1/organizations/"+(command.organization_id?.uuidString.lowercased() ?? "")+"/activity" : "/v1/workspaces/"+workspace.uuidString.lowercased()+"/activity"
+        try Task.checkCancellation()
+        let target=try endpoint("ThinkFrameAPIOrigin",path:path,query:command.query)
+        guard var queryURL=URLComponents(url:target,resolvingAgainstBaseURL:false) else{throw APIError.configuration}
+        // Preserve positive timezone offsets through form-style query parsing.
+        queryURL.percentEncodedQuery=queryURL.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
+        guard let activityURL=queryURL.url else{throw APIError.configuration}
+        let data=try await request(activityURL,bearer:bearer)
+        let page=try AuditPage.confirmed(data,scope:scope,command:command)
+        let after=try JSONDecoder().decode(WorkspaceReply.self,from:await request(membershipURL,bearer:bearer)).workspaces
+        guard generation==epoch,try auditAuthorizedScope(after,workspace:workspace,command:command)==scope else{throw APIError.denied}
+        try Task.checkCancellation()
+        return NativeAuditPage(schema:"thinkframe.native-audit-page.v1",actor_id:actor,workspace_id:workspace,
+            organization_id:command.organization_id,command:command,scope_workspaces:scope,page:page)
     }
     func localChat(workspace: UUID, prompt: String) async throws -> ChatReply {
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, prompt.utf8.count <= 4096 else { throw APIError.configuration }

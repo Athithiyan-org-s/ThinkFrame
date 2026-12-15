@@ -41,6 +41,104 @@ fn uuid(s:&str)->bool{
         else {b.is_ascii_hexdigit() && !b.is_ascii_uppercase()})
 }
 
+fn audit_fields(value:&Value,expected:&[&str])->bool{
+    value.as_object().is_some_and(|fields|fields.len()==expected.len()
+        && fields.keys().all(|key|expected.contains(&key.as_str())))
+}
+fn audit_timestamp(value:&Value)->bool{
+    let Some(text)=value.as_str().filter(|text|(20..=40).contains(&text.len()) && text.is_ascii()) else{return false;};
+    let bytes=text.as_bytes();
+    if !bytes[..19].iter().enumerate().all(|(index,byte)|match index{
+        4|7=>*byte==b'-',10=>*byte==b'T',13|16=>*byte==b':',_=>byte.is_ascii_digit()
+    }){return false;}
+    let mut zone=&text[19..];
+    if zone.starts_with('.'){
+        let digits=zone[1..].bytes().take_while(|byte|byte.is_ascii_digit()).count();
+        if !(1..=6).contains(&digits){return false;}zone=&zone[digits+1..];
+    }
+    zone=="Z" || zone.len()==6 && matches!(zone.as_bytes()[0],b'+'|b'-') && zone.as_bytes()[3]==b':'
+        && [1,2,4,5].iter().all(|index|zone.as_bytes()[*index].is_ascii_digit())
+}
+fn audit_query(payload:&Value,workspace:&str)->Result<(String,Vec<(String,String)>),String>{
+    let keys=["scope","organization_id","selected_workspace_id","from_created_at","to_created_at","category","limit","before_created_at","before_id"];
+    if !audit_fields(payload,&keys){return Err(INVALID.into());}
+    let limit=payload["limit"].as_u64().filter(|value|(1..=100).contains(value)).ok_or(INVALID)?;
+    let mut query=vec![("limit".into(),limit.to_string())];
+    if payload["before_id"].is_null()!=payload["before_created_at"].is_null(){return Err(INVALID.into());}
+    if !payload["before_id"].is_null(){
+        let id=payload["before_id"].as_str().filter(|id|uuid(id)).ok_or(INVALID)?;
+        if !audit_timestamp(&payload["before_created_at"]){return Err(INVALID.into());}
+        query.push(("before_id".into(),id.into()));query.push(("before_created_at".into(),payload["before_created_at"].as_str().ok_or(INVALID)?.into()));
+    }
+    match payload["scope"].as_str(){
+        Some("workspace")=>{
+            if keys[1..6].iter().any(|key|!payload[*key].is_null()){return Err(INVALID.into());}
+            Ok((format!("/v1/workspaces/{workspace}/activity"),query))
+        }
+        Some("organization")=>{
+            let organization=payload["organization_id"].as_str().filter(|id|uuid(id)).ok_or(INVALID)?;
+            if !audit_timestamp(&payload["from_created_at"]) || !audit_timestamp(&payload["to_created_at"]){return Err(INVALID.into());}
+            query.push(("from_created_at".into(),payload["from_created_at"].as_str().ok_or(INVALID)?.into()));
+            query.push(("to_created_at".into(),payload["to_created_at"].as_str().ok_or(INVALID)?.into()));
+            if !payload["selected_workspace_id"].is_null(){
+                if payload["selected_workspace_id"]!=workspace{return Err(INVALID.into());}
+                query.push(("workspace_id".into(),workspace.into()));
+            }
+            if !payload["category"].is_null(){
+                let category=payload["category"].as_str().filter(|value|!value.is_empty() && value.len()<=32
+                    && value.as_bytes()[0].is_ascii_lowercase()
+                    && value.bytes().all(|byte|byte.is_ascii_lowercase()||byte.is_ascii_digit())).ok_or(INVALID)?;
+                query.push(("category".into(),category.into()));
+            }
+            Ok((format!("/v1/organizations/{organization}/activity"),query))
+        }
+        _=>Err(INVALID.into())
+    }
+}
+fn audit_scope(value:&Value,workspace:&str,payload:&Value)->Result<Vec<String>,String>{
+    let rows=value["workspaces"].as_array().filter(|rows|rows.len()<=1000).ok_or(UNAVAILABLE)?;
+    let mut identities=std::collections::BTreeSet::new();let mut eligible=std::collections::BTreeSet::new();let mut anchor=false;
+    let organization=payload["organization_id"].as_str();
+    for row in rows{
+        let id=row["workspace_id"].as_str().filter(|id|uuid(id)).ok_or(UNAVAILABLE)?;
+        if !identities.insert(id) || row["status"]!="active" || !matches!(row["role"].as_str(),Some("owner"|"admin"|"manager"|"member"|"viewer")){
+            return Err(UNAVAILABLE.into());
+        }
+        let administrator=matches!(row["role"].as_str(),Some("owner"|"admin"));
+        if !row["workspaces"].is_null() && row["workspaces"]["id"]!=id{return Err(UNAVAILABLE.into());}
+        if id==workspace{
+            if !administrator{return Err(INVALID.into());}anchor=true;
+            if organization.is_some() && (row["workspaces"]["kind"]!="organization" || row["workspaces"]["organization_id"].as_str()!=organization){return Err(INVALID.into());}
+        }
+        if organization.is_some() && administrator && row["workspaces"]["kind"]=="organization"
+            && row["workspaces"]["organization_id"].as_str()==organization{eligible.insert(id.to_string());}
+    }
+    if !anchor{return Err(INVALID.into());}
+    if organization.is_none() || !payload["selected_workspace_id"].is_null(){return Ok(vec![workspace.to_string()]);}
+    if eligible.is_empty() || eligible.len()>100{return Err("Select one workspace to narrow organization activity".into());}
+    Ok(eligible.into_iter().collect())
+}
+fn audit_page(value:&Value,scope:&[String],limit:usize)->Result<(),String>{
+    if !audit_fields(value,&["events","next_cursor"]){return Err(UNAVAILABLE.into());}
+    let rows=value["events"].as_array().filter(|rows|rows.len()<=limit).ok_or(UNAVAILABLE)?;
+    let mut seen=std::collections::BTreeSet::new();
+    for row in rows{
+        if !audit_fields(row,&["id","actor_user_id","workspace_id","event_type","created_at"]){return Err(UNAVAILABLE.into());}
+        let id=row["id"].as_str().filter(|id|uuid(id)).ok_or(UNAVAILABLE)?;
+        let workspace=row["workspace_id"].as_str().ok_or(UNAVAILABLE)?;
+        let kind=row["event_type"].as_str().filter(|value|!value.is_empty() && value.len()<=128
+            && value.bytes().all(|byte|byte.is_ascii_alphanumeric()||b"_.:-".contains(&byte))).ok_or(UNAVAILABLE)?;
+        if !seen.insert(id) || !scope.iter().any(|id|id==workspace) || kind.is_empty() || !audit_timestamp(&row["created_at"])
+            || !row["actor_user_id"].is_null() && !row["actor_user_id"].as_str().is_some_and(uuid){return Err(UNAVAILABLE.into());}
+    }
+    if !value["next_cursor"].is_null(){
+        let cursor=&value["next_cursor"];
+        if !audit_fields(cursor,&["created_at","id"]) || rows.len()!=limit || !audit_timestamp(&cursor["created_at"])
+            || !cursor["id"].as_str().is_some_and(uuid) || rows.last().is_none_or(|row|row["id"]!=cursor["id"] || row["created_at"]!=cursor["created_at"]){return Err(UNAVAILABLE.into());}
+    }
+    Ok(())
+}
+
 async fn read(request:RequestBuilder,max:usize)->Result<Value,String>{
     let mut response=request.send().await.map_err(|_|UNAVAILABLE)?;
     if response.status().as_u16()==401 {return Err(INVALID.into());}
@@ -160,6 +258,19 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         return Ok(result);
     }
     let w=workspace.filter(|id|uuid(id)).ok_or(INVALID)?;
+    if resource=="auditActivity"{
+        let (path,query)=audit_query(&payload,&w)?;
+        let memberships=read(service.http.get(format!("{}/v1/workspaces",service.api)).bearer_auth(token),1048576).await?;
+        let scope=audit_scope(&memberships,&w,&payload)?;
+        let page=read(service.http.get(format!("{}{}",service.api,path)).query(&query).bearer_auth(token),262144).await?;
+        audit_page(&page,&scope,payload["limit"].as_u64().ok_or(INVALID)? as usize)?;
+        let latest=read(service.http.get(format!("{}/v1/workspaces",service.api)).bearer_auth(token),1048576).await?;
+        if audit_scope(&latest,&w,&payload)?!=scope{return Err("Audit scope changed. Read a new first page".into());}
+        // This wrapper records the authenticated native read context. It is not
+        // a new server event, execution receipt or authorization grant.
+        return Ok(json!({"schema":"thinkframe.native-audit-page.v1","actor_id":actor,"workspace_id":w,
+            "organization_id":payload["organization_id"],"command":payload,"scope_workspaces":scope,"page":page}));
+    }
     if resource=="researchContext"{
         let fields=payload.as_object().ok_or(INVALID)?;
         let allowed=["request_id","prompt","agent","tool","doi","max_output_tokens","consent"];

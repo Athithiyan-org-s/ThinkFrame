@@ -2497,3 +2497,21 @@ is a separate reserved forward migration, not part of024.
 local checkpoint `cdca0aa4f5ac1ac888475b8f2bb529413bc5e905`. No existing migration
 SQL or recorded identifier was rewritten. Actual artifact and runtime acceptance
 remain external gates; next source work includes hard compute cancellation.
+
+
+## Native audit activity continuation · 2026-12-15
+
+Tauri, SwiftUI and Compose now consume the existing authenticated workspace and
+organization audit reads with current owner/admin scope, precise timestamp/UUID
+pagination, bounded filters and explicit private page export. Scope is checked
+again before display/export; stale-session and foreground changes discard
+responses. The page is content-free event metadata and is not a complete audit
+archive or a new execution receipt. Details and source paths:
+[NATIVE_AUDIT_ACTIVITY.md](NATIVE_AUDIT_ACTIVITY.md).
+
+This unit adds no migration or native privilege. Hard semantic-process
+cancellation, operational backup/recovery and streamed PCM continuation remain
+separate implementation units. Runtime acceptance and external activation,
+native builds/distribution and production deployment remain pending. Broad
+phase/AAI/technology completion is not asserted; prohibited validation and CI
+operations were not performed.

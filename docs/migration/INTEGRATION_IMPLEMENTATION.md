@@ -1168,3 +1168,27 @@ The024 lifecycle source is confirmed by fresh Git fetch at remote
 `5dd3a3c54caf56a5188ecee314214461f5c2eddf`, identical to preserved local checkpoint
 `cdca0aa4f5ac1ac888475b8f2bb529413bc5e905`.025 and concurrent operational/native
 working source are separate from that delivery. No CI was inspected.
+
+
+## Native audit activity continuation · 2026-12-15
+
+Tauri, SwiftUI and Compose now consume the existing authenticated workspace and
+organization audit reads with current owner/admin scope, precise timestamp/UUID
+pagination, bounded filters and explicit private page export. Scope is checked
+again before display/export; stale-session and foreground changes discard
+responses. The page is content-free event metadata and is not a complete audit
+archive or a new execution receipt. Details and source paths:
+[NATIVE_AUDIT_ACTIVITY.md](NATIVE_AUDIT_ACTIVITY.md).
+
+This unit adds no migration or native privilege. Hard semantic-process
+cancellation, operational backup/recovery and streamed PCM continuation remain
+separate implementation units. Runtime acceptance and external activation,
+native builds/distribution and production deployment remain pending. Broad
+phase/AAI/technology completion is not asserted; prohibited validation and CI
+operations were not performed.
+
+The preceding025 semantic attestation unit is confirmed by fresh Git fetch at
+remote `d84342094619f84e3e490f7ced05af700bb18668`, tree
+`7a7b6813fecc555084d0b17ae8eb46b7e818eeb8`, identical to preserved local checkpoint
+`9ee59ad5e9fe63bf2f5524f89742c418f6560091`. The current native and operational
+working source was preserved outside that delivery. No CI was inspected.
