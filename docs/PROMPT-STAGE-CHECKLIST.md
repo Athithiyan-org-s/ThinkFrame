@@ -189,3 +189,11 @@ Prepared forward migration `20261214063000_adaptive_route_dependencies.sql` exte
 
 
 Graph refinement: migration `20261214063000_adaptive_route_dependencies.sql` now validates a topologically ordered bounded DAG in which each non-final node is independent or depends on one earlier node, and final synthesis depends on the graph's terminal nodes. This permits mixed sequential chains and independent branches while preserving exact released-source receipts. `route_siblings` resolves the actual terminal dependencies for fan-in rather than assuming all terminals share one parent. Intermediate multi-parent joins, conditional/tool/knowledge/media nodes and automatic uncertain-effect reassignment remain unsupported and must stay blocked rather than being silently dropped.
+
+## Source continuation · adaptive graph and client operation review · 2026-12-15
+
+Source updates extend the reviewed graph through the preserved bounded multi-parent DAG, conditional evaluation, partial synthesis, pure tool/knowledge operations, registered media operations and dispatch-time uncertain-ancestor guards. The existing route roots/legs/decisions, durable workflow queue, knowledge store and neural-media queue remain authoritative.
+
+All five client surfaces now provide exact registered media deployment/source/caption selection and explicit approval: Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose. The Python-rendered graph projection displays up to fifteen nodes. Rust tool availability is separated from knowledge/media workflow availability; a disabled pure-tool runtime still blocks tool dispatch.
+
+This does not mark Phases 13, 16, 17 or 20 complete. Automatic graph advancement after each release, immutable plan revisions, broader adaptive reassignment, branch cancellation, unified resource accounting, long-form media/caption editing, enterprise, marketplace, connector and infrastructure requirements remain open. Runtime acceptance and external activation are separate statuses. No tests, builds, formatting, lint, type checks, browser/database validation, migration replay or manual CI inspection were performed.
