@@ -38,6 +38,27 @@ def connection():
     return origin, key
 
 
+async def serve_interruptibly(worker, stop):
+    # A semantic worker shutdown must disconnect a live private embedding
+    # request, rather than wait out its full inference deadline. The durable
+    # worker's normal cancellation path leaves the lease for recovery and never
+    # retries an uncertain publication. The supervisor retains its execution
+    # slot until the isolated child is actually reaped.
+    if stop.is_set():
+        return
+    serving = asyncio.create_task(worker.serve(stop))
+    stopping = asyncio.create_task(stop.wait())
+    try:
+        done, _ = await asyncio.wait((serving, stopping), return_when=asyncio.FIRST_COMPLETED)
+        if serving in done:
+            await serving
+    finally:
+        for task in (serving, stopping):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(serving, stopping, return_exceptions=True)
+
+
 async def main():
     if not semantic_enabled():
         raise RuntimeError("Semantic knowledge worker is disabled")
@@ -57,7 +78,7 @@ async def main():
         worker_id = uuid4()
         worker = DurableWorker(store, {"knowledge_ingest": make_knowledge_handler(rpc, store, worker_id, semantic=True)},
                                lease_seconds=30, worker_id=worker_id)
-        await worker.serve(stop)
+        await serve_interruptibly(worker, stop)
 
 
 if __name__ == "__main__":
