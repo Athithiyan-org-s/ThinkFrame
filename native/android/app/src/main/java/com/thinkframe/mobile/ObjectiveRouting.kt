@@ -147,7 +147,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                         }
                         Button({send("cancel_branch",graphRoot=view.getString("id"),node=n.getString("id"),
                             planDigest=view.getString("graph_digest"),requestId=view.getString("id"))}){
-                            Text("Cancel branch")
+                            Text("Cancel specialist branch")
                         }
                     }
                     if(n.getBoolean("ready"))Button({
