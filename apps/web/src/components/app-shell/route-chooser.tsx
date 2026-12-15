@@ -433,7 +433,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                     type="button"
                     disabled={busy}
                     onClick={() => {
-                      if (window.confirm('Cancel this node and all dependent descendants? In-flight work may require reconciliation.')) {
+                      if (window.confirm('Cancel this specialist branch and its dependent work? Final synthesis may still use other released evidence; in-flight work may require reconciliation.')) {
                         void send({
                           workspace_id: workspace, id: report.id!, objective: '', preference: 'local',
                           max_output: 256, seconds: 300, graph_root: report.id,
