@@ -54,6 +54,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(root!=null){body.put("consent",action=="stop"||action=="bind_graph");if(planDigest!=null)body.put("graph_digest",planDigest)}
                 else if(graphRoot!=null&&node!=null&&planDigest!=null){
                     body.put("graph_root",graphRoot).put("graph_node",node).put("graph_digest",planDigest)
+                    if(action=="cancel_node"||action=="cancel_branch")body.put("consent",true)
                     if(mediaRoute!=null)body.put("media_route",mediaRoute)
                     if(mediaSource!=null)body.put("media_source_token",mediaSource)
                     if(mediaCaptionSource!=null)body.put("media_caption_source_token",mediaCaptionSource)
@@ -75,6 +76,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 require(result.getString("id")==id && result.getString("workspace_id")==workspace &&
                     result.getString("actor_id")==actor)
                 if(action=="stop")notice="Stop requested. Sent requests still require settlement."
+                else if(action=="cancel_node"||action=="cancel_branch")notice="Graph cancellation · "+result.optString("state")+". Refresh graph for current node states."
                 else if(digest==null){
                     if(action=="preview"){reviewedBody=body.toString();reviewedEndpoint=endpoint}
                     report=result
@@ -132,7 +134,19 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(!n.isNull("uncertain_dependencies"))Text("Uncertain · "+n.getJSONArray("uncertain_dependencies").toString())
                     if(!n.isNull("blocked_reason"))Text("Blocked · "+n.getString("blocked_reason"))
                     if(!n.isNull("execution_state"))Text("Execution · "+n.getString("execution_state"))
-                    if(!n.isNull("job_id"))Text(n.getString("job_id"))
+                    if(!n.isNull("job_id")){
+                        Text(n.getString("job_id"))
+                        if(n.optString("state")=="queued"||n.optString("state")=="running"){
+                            Button({send("cancel_node",graphRoot=view.getString("id"),node=n.getString("id"),
+                                planDigest=view.getString("graph_digest"),requestId=view.getString("id"))}){
+                                Text("Cancel node")
+                            }
+                        }
+                        Button({send("cancel_branch",graphRoot=view.getString("id"),node=n.getString("id"),
+                            planDigest=view.getString("graph_digest"),requestId=view.getString("id"))}){
+                            Text("Cancel branch")
+                        }
+                    }
                     if(n.getBoolean("ready"))Button({
                         selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
                         send("preview",graphRoot=view.getString("id"),node=n.getString("id"),planDigest=view.getString("graph_digest"))
@@ -150,6 +164,15 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(!node.isNull("input"))SelectionContainer { Text(node.getString("input")) }
                 Text("Dependencies · "+node.getJSONArray("after").toString())
                 Button({send("submit",view.getString("decision"))},enabled=!view.isNull("decision")){Text("Approve and run this exact node")}
+            }
+            if(view.has("cancellations")){
+                Text("Cancellation receipts")
+                val cancellations=view.optJSONArray("cancellations")?:org.json.JSONArray()
+                repeat(cancellations.length()){i->
+                    val item=cancellations.getJSONObject(i)
+                    Text(item.optString("node")+" · "+item.optString("state")+" · "+item.optString("job_id"))
+                }
+                OutlinedButton({send("graph",root=view.getString("id"))}){Text("Refresh graph after cancellation")}
             }
             if(view.optString("strategy")=="graph" && view.optString("operation_kind")=="media" && !view.isNull("node")){
                 val node=view.getJSONObject("node")
