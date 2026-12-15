@@ -446,11 +446,10 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         raise HTTPException(403, "Gemini evidence access required")
                     snapshot["peers"] = [{"id": item["id"], "digest": item["digest"]} for item in peers]
                 if body.graph_outline:
-                    media_available = (local and workflows_enabled() and tools_enabled()
-                        and os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") == "true"
+                    media_available = (local and os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") == "true"
                         and bool(ready_deployments(body.workspace_id, capacity)))
                     task = graph_prompt(body.objective, hosted and body.preference != "local",
-                        tools_enabled() and workflows_enabled(), tools_enabled() and workflows_enabled(), media_available)
+                        tools_enabled() and workflows_enabled(), workflows_enabled(), media_available)
                 elif graph_node:
                     task = model_prompt(body, graph_node)
                 else:
