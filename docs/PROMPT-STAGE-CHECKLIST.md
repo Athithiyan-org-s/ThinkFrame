@@ -197,3 +197,9 @@ Source updates extend the reviewed graph through the preserved bounded multi-par
 All five client surfaces now provide exact registered media deployment/source/caption selection and explicit approval: Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose. The Python-rendered graph projection displays up to fifteen nodes. Rust tool availability is separated from knowledge/media workflow availability; a disabled pure-tool runtime still blocks tool dispatch.
 
 This does not mark Phases 13, 16, 17 or 20 complete. Automatic graph advancement after each release, immutable plan revisions, broader adaptive reassignment, branch cancellation, unified resource accounting, long-form media/caption editing, enterprise, marketplace, connector and infrastructure requirements remain open. Runtime acceptance and external activation are separate statuses. No tests, builds, formatting, lint, type checks, browser/database validation, migration replay or manual CI inspection were performed.
+
+## Graph cancellation continuation · 2026-12-15
+
+The backend now supports exact graph-node cancellation and specialist-branch cancellation using the existing durable-job lifecycle. Branch descendants are cancelled in reverse topological order; final synthesis is preserved for eligible partial evidence unless explicitly selected. All five application surfaces expose confirmation and cancellation receipts. In-flight work remains subject to worker fencing and uncertain-effect reconciliation.
+
+This does not complete Phase 13 or AAI-07. Full adaptive plan revision, automatic dispatch of already-authorized nodes, replacement-worker reconciliation and cross-engine settlement remain open. No runtime acceptance was performed.
