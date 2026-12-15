@@ -307,7 +307,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
         </fieldset>
       </form>
       <p role="status">{status}</p>
-      {report?.routes?.map((item, i) => (
+      {report?.routes?.filter((item) => item.provider !== 'local_tool').map((item, i) => (
         <article key={i}>
           <h3 style={{ overflowWrap: 'anywhere' }}>
             {item.provider} · {item.model}
