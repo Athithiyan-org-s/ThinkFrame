@@ -103,6 +103,7 @@ struct ObjectiveRouting: View {
     @State private var selectedMediaRoute = ""
     @State private var selectedMediaSource = ""
     @State private var selectedCaptionSource = ""
+    @State private var pendingGraphCancellation: (operation:String,root:UUID,node:String,digest:String)?
 
     var body: some View {
         Form {
@@ -132,13 +133,11 @@ struct ObjectiveRouting: View {
                                 if let proof=snapshot.graph_digest {
                                     if node.state=="queued" || node.state=="running" {
                                         Button("Cancel node",role:.destructive) {
-                                            Task { await send("cancel_node",graphRoot:snapshot.id,node:node.id,
-                                                planDigest:proof,requestID:snapshot.id,graphOperation:"cancel_node") }
+                                            pendingGraphCancellation=("cancel_node",snapshot.id,node.id,proof)
                                         }
                                     }
                                     Button("Cancel specialist branch",role:.destructive) {
-                                        Task { await send("cancel_branch",graphRoot:snapshot.id,node:node.id,
-                                            planDigest:proof,requestID:snapshot.id,graphOperation:"cancel_branch") }
+                                        pendingGraphCancellation=("cancel_branch",snapshot.id,node.id,proof)
                                     }
                                 }
                             }
@@ -320,6 +319,22 @@ struct ObjectiveRouting: View {
             Button("Refresh history and capabilities") { Task { await send("history") } }
             Text(notice)
         }.disabled(busy).navigationTitle("Objective routing")
+        .confirmationDialog("Confirm graph cancellation",isPresented:Binding(
+            get:{pendingGraphCancellation != nil},
+            set:{if !$0 { pendingGraphCancellation=nil }}
+        ),titleVisibility:.visible){
+            Button(pendingGraphCancellation?.operation=="cancel_branch" ? "Cancel specialist branch" : "Cancel node",role:.destructive){
+                guard let pending=pendingGraphCancellation else{return}
+                pendingGraphCancellation=nil
+                Task {
+                    await send(pending.operation,graphRoot:pending.root,node:pending.node,
+                        planDigest:pending.digest,requestID:pending.root,graphOperation:pending.operation)
+                }
+            }
+            Button("Keep running",role:.cancel){pendingGraphCancellation=nil}
+        }message:{
+            Text("In-flight work may still settle or require reconciliation. Cancelling a specialist branch preserves final synthesis where released partial evidence remains eligible.")
+        }
     }
 
     @MainActor private func send(_ operation: String, _ digest: String? = nil, root: UUID? = nil,
