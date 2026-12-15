@@ -379,6 +379,7 @@ struct ObjectiveRouting: View {
             }
             if operation=="stop" {notice="Stop requested. Sent requests still require settlement."}
             else if operation=="cancel_node" || operation=="cancel_branch" {
+                report=result
                 notice="Graph cancellation · "+(result.state ?? "requested")+". Refresh the graph for current node states."
             }
             else if digest == nil {
