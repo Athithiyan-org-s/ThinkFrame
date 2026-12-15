@@ -82,6 +82,7 @@ type Report = {
   caption_sources?: MediaSource[];
   requires_source?: boolean;
   selection?: { route: MediaRoute; source?: MediaSource | null; caption?: MediaSource | null; prompt: string; seed: number };
+  cancellations?: { node: string; job_id: string; state: string }[];
   objective_state?: string;
   nodes?: GraphNode[];
   routes?: Item[];
@@ -145,7 +146,8 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           operation,
           decision,
           consent:
-            !!decision || operation === 'stop' || operation === 'bind_graph',
+            !!decision || operation === 'stop' || operation === 'bind_graph' ||
+            operation === 'cancel_node' || operation === 'cancel_branch',
         }),
       });
       if (!response.ok) throw Error();
@@ -170,11 +172,13 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
         setInput(payload);
         setReport(value);
         setStatus(
-          value.nodes
-            ? 'Graph · ' + value.state
-            : value.strategy
-              ? 'Proposed strategy · ' + value.strategy + ' · ' + value.reason
-              : 'Current workspace history',
+          operation === 'cancel_node' || operation === 'cancel_branch'
+            ? 'Cancellation · ' + value.state + ' · ' + (value.cancellations?.length ?? 0) + ' active jobs addressed'
+            : value.nodes
+              ? 'Graph · ' + value.state
+              : value.strategy
+                ? 'Proposed strategy · ' + value.strategy + ' · ' + (value.reason ?? value.signal ?? '')
+                : 'Current workspace history',
         );
       }
     } catch {
@@ -406,6 +410,42 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.pending_dependencies?.length ? <p>Pending dependencies: {node.pending_dependencies.join(', ')}</p> : null}
               {node.uncertain_dependencies?.length ? <p>Uncertain dependencies: {node.uncertain_dependencies.join(', ')}</p> : null}
               {node.job_id && <p>{node.job_id}</p>}
+              {node.job_id && report.id && report.graph_digest && (
+                <>
+                  {['queued', 'running'].includes(node.state) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        if (window.confirm('Cancel this exact graph node? In-flight work may require reconciliation.')) {
+                          void send({
+                            workspace_id: workspace, id: report.id!, objective: '', preference: 'local',
+                            max_output: 256, seconds: 300, graph_root: report.id,
+                            graph_node: node.id, graph_digest: report.graph_digest,
+                          }, 'cancel_node');
+                        }
+                      }}
+                    >
+                      Cancel node
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm('Cancel this node and all dependent descendants? In-flight work may require reconciliation.')) {
+                        void send({
+                          workspace_id: workspace, id: report.id!, objective: '', preference: 'local',
+                          max_output: 256, seconds: 300, graph_root: report.id,
+                          graph_node: node.id, graph_digest: report.graph_digest,
+                        }, 'cancel_branch');
+                      }
+                    }}
+                  >
+                    Cancel branch
+                  </button>
+                </>
+              )}
               {node.ready && report.id && report.graph_digest && (
                 <button
                   type="button"
@@ -612,6 +652,26 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           >
             Approve and run this exact node
           </button>
+        </section>
+      )}
+      {report?.cancellations && (
+        <section>
+          <h3>Cancellation receipts</h3>
+          {report.cancellations.map((item) => (
+            <p key={item.job_id}>{item.node} · {item.state} · {item.job_id}</p>
+          ))}
+          {report.id && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void send({
+                workspace_id: workspace, id: report.id!, objective: '', preference: 'local',
+                max_output: 256, seconds: 300,
+              }, 'graph')}
+            >
+              Refresh graph after cancellation
+            </button>
+          )}
         </section>
       )}
       {report && !report.nodes && !(report.strategy === 'graph' && report.operation_kind === 'tool') && !(report.strategy === 'graph' && report.operation_kind === 'media') && (
