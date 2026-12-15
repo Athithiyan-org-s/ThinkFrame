@@ -82,6 +82,13 @@ private struct RouteReport: Decodable {
     let history: [Entry]?
 }
 
+private struct PendingGraphCancellation: Equatable {
+    let operation:String
+    let root:UUID
+    let node:String
+    let digest:String
+}
+
 struct ObjectiveRouting: View {
     let api: NativeAPI
     let workspace: UUID
@@ -103,7 +110,7 @@ struct ObjectiveRouting: View {
     @State private var selectedMediaRoute = ""
     @State private var selectedMediaSource = ""
     @State private var selectedCaptionSource = ""
-    @State private var pendingGraphCancellation: (operation:String,root:UUID,node:String,digest:String)?
+    @State private var pendingGraphCancellation: PendingGraphCancellation?
 
     var body: some View {
         Form {
@@ -133,11 +140,11 @@ struct ObjectiveRouting: View {
                                 if let proof=snapshot.graph_digest {
                                     if node.state=="queued" || node.state=="running" {
                                         Button("Cancel node",role:.destructive) {
-                                            pendingGraphCancellation=("cancel_node",snapshot.id,node.id,proof)
+                                            pendingGraphCancellation=PendingGraphCancellation(operation:"cancel_node",root:snapshot.id,node:node.id,digest:proof)
                                         }
                                     }
                                     Button("Cancel specialist branch",role:.destructive) {
-                                        pendingGraphCancellation=("cancel_branch",snapshot.id,node.id,proof)
+                                        pendingGraphCancellation=PendingGraphCancellation(operation:"cancel_branch",root:snapshot.id,node:node.id,digest:proof)
                                     }
                                 }
                             }
