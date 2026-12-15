@@ -142,13 +142,22 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
         "state": "blocked", "reason": "Required workflow service unavailable",
         "media_routes": [], "media_sources": [], "caption_sources": [],
     }
-    if not local or not workflows_enabled() or not tools_enabled():
+    if not local:
+        report["reason"] = "Private execution requires the local workspace database"
         report["signal"] = report["reason"]
         return report
-    status = await capacity_view(upstream, headers, body.workspace_id, actor)
     if node["action"] in ("tool", "knowledge"):
+        if not workflows_enabled():
+            report["reason"] = "Durable workflow execution is disabled"
+            report["signal"] = report["reason"]
+            return report
+        if node["action"] == "tool" and not tools_enabled():
+            report["reason"] = "The isolated Rust tool runtime is disabled"
+            report["signal"] = report["reason"]
+            return report
         if any(value is not None for value in (body.media_route, body.media_source_token, body.media_caption_source_token)):
             raise HTTPException(400, "Unexpected media selection for a tool node")
+        status = await capacity_view(upstream, headers, body.workspace_id, actor)
         if "workflow_run" in status["denied"]:
             report["reason"] = "Workflow execution is restricted for this workspace role"
         else:
@@ -173,7 +182,10 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
                 "prompt": canonical({"action": node["action"], "tool": tool, "input": node.get("input"),
                     "dependencies": dependency_sources(node), "status": graph_status(node)})}]
     elif node["action"] == "media":
-        if os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") != "true":
+        status = await capacity_view(upstream, headers, body.workspace_id, actor)
+        if "neural_media" in status["denied"]:
+            report["reason"] = "Neural media execution is restricted for this workspace role"
+        elif os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") != "true":
             report["reason"] = "Private media storage is disabled"
         else:
             family = node.get("family")
