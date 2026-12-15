@@ -626,3 +626,11 @@ Prepared migration `20261214063000_adaptive_route_dependencies.sql` extends the 
 
 
 Graph refinement: the prepared `20261214063000_adaptive_route_dependencies.sql` migration supports a topologically ordered bounded DAG with independent or single-predecessor model nodes and fan-in over terminal dependencies. Mixed sequential chains and independent branches are supported in the existing route ledger; arbitrary intermediate multi-parent joins and conditional/tool/knowledge/media nodes remain incomplete. Not applied or runtime-verified.
+
+## Source continuation — adaptive graph operation parity · 2026-12-15
+
+Python core now separates workflow/knowledge execution availability from the isolated Rust pure-tool runtime. Knowledge graph jobs reuse the existing fenced workflow worker and SQL retrieval; pure Rust tools check runtime availability immediately before execution. Registered neural media operations retain the existing neural worker and private artifact lifecycle.
+
+Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose now implement the reviewed media route/source/caption selection and exact approval flow. Existing Rust/Tauri, SwiftUI and Compose architecture is retained; no web-only substitute was introduced.
+
+Sprint 5 (AI intelligence engine) and Sprint 7 (native applications) receive additional source implementation but remain incomplete. General autonomous advancement of already-authorized graph nodes, immutable adaptive revisions, replan/reassignment, long-form media, compute accounting, enterprise, marketplace/integrations and infrastructure remain open. No sprint is marked complete by this increment. No tests, builds, lint, formatting, type checks, database replay, CI inspection or runtime acceptance were performed.
