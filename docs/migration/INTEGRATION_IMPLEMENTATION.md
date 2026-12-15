@@ -843,3 +843,40 @@ builds, lint, formatting, type checks, manual CI inspection, deployment or
 activation was performed. Credential verification and project-level
 free-tier evidence remain unverified until the local migration is applied and
 the owner invokes the new Verify API key action.
+
+
+## Continuation · adaptive graph operation parity and migration evidence · 2026-12-15
+
+PR #90 was fetched at `00ed828255b1f152cc2bd2c5dcd507a43c04b181` before this continuation. The branch now includes the preserved 32-commit continuation from the earlier checkpoint plus the newer remote work. The latest confirmed delivery SHA is recorded in the PR and the migration collision record; PR #90 remains open on the same branch and base. PR #92 is merged and its migration reconciliation/staging work remains intact.
+
+### Target-specific 66000 migration evidence
+
+The connected Supabase project `AI Agent Project` reported `ACTIVE_HEALTHY`. Its read-only migration history contained 16 entries, ending at `20261202162929`, and contained neither recorded version/name for `20261214066000` nor `20261215000100`. The complete version/name listing and the target-specific safe mapping are in `MIGRATION_66000_RECONCILIATION.md`.
+
+For this hosted target only, retain graph media at its original 66000 source identity and stage the unmodified Gemini credential-verification SQL at reserved 15000100 before graph operation migrations 15000200 and 15000300. Do not rename either original in the shared source directory: local/other database histories remain unknown. The offline staging utility is the authority for target-specific copies. No staging command, migration replay, schema validation or hosted migration was executed.
+
+### Graph operation and worker capability integration
+
+Source commits `5e597c87dc8a25941b37c135dc1f304352a4e1f1`, `4dd9a5737e82db2e57066287a6313e2e83c298b3`, `161a5b489819e4f0ccf55f09b2cda976c80bb317` and `0be5f5c060b3b41a7bad4c5ffa2704c0ccec9af7` decouple private neural-media and knowledge graph operation readiness from the Rust pure-tool feature flag. The durable workflow worker starts under the workflow feature flag. Knowledge nodes use the existing fenced SQL retrieval path; pure Rust tools check their own runtime immediately before execution and fail closed without retrying when disabled. No additional queue or retrieval engine was added.
+
+The existing graph operation migrations `20261215000200_graph_operation_admission.sql` and `20261215000300_graph_dispatch_projection.sql` remain authoritative for exact review, source receipt binding, delayed admission, worker fencing, pending/uncertain projection and dispatch-time authorization.
+
+### Five-surface graph media approval
+
+The following source commits add the missing exact media-selection and approval flow:
+
+- Next.js: `437f264ad5c9349dd8316ca802b541cb98961818`, `39f5993de6696d52d1f960506721d7a57847cda2`, `f1888d80f0ca9c082696fd9e2a6e4db70fa9e870`.
+- Tauri: `d2aa472f736a6ed4c737ff6b2e90dac9a2dff9bf`.
+- SwiftUI: `45045514dc68437748d8bf58097f09ee4d604f44`, `ab04c03717f876e956976dada8948867247aea96`.
+- Jetpack Compose: `9a20e1add9ed96581dcab8d4161345b1c0dab095`, `8421952e954245bd9a323abae6d56448f35662a9`, `f4ecdfbb611c06adadbc2d008aef57bc70b1a172`.
+- Python-rendered web: `6ae7493d3c127ed27d83ab5ac28515254b282d52`, `15ba842eed472b3e3f712529f2a26561ccbd6712`, `2ff141298d0b2e63c9cbe6cb112a9701886c89b7`.
+
+Each surface now exposes current registered media deployments, eligible private source versions and optional caption sidecars, reuses the same request identity for selection re-preview, and requires explicit approval of the exact registered route, source/caption versions, parameters and graph dependencies. The Python web graph view now renders the complete bounded 15-node plan. Tool/knowledge graph review uses the current `strategy=graph` plus `operation_kind` response contract, and duplicate generic local-tool approvals are suppressed.
+
+### Documentation and remaining scope
+
+Source files changed include `apps/core-api/graph_routing.py`, `workflow_worker.py`, `workflow_runtime.py`, `web_ai.py`, `apps/web/src/components/app-shell/route-chooser.tsx`, `native/desktop/src/workspace.ts`, `native/apple/Sources/ObjectiveRouting.swift`, `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`, and the graph continuation/migration reconciliation documents. The full changed-file register is updated in `CONTINUATION_FILES.md`.
+
+This closes the graph media selection/approval source gap across all five surfaces; it does not close the broader autonomous platform. Immutable adaptive plan revisions, automatic advancement of already-authorized graph nodes, alternative plan proposals and specialist reassignment, branch-level cancellation, complete cross-engine resource-unit accounting, long-form media chunking, caption revision lifecycle, enterprise entitlements, connector/marketplace breadth and remaining native parity are still incomplete. Every hosted inference, tool, knowledge or media node retains its own exact authorization boundary.
+
+No tests, builds, lint, formatting, type checks, browser validation, database validation, migration replay, manual CI inspection or CI triggering were performed. Existing automatic CI and safeguards were left intact. No hosted migration, production data change, model activation, paid inference, deployment, infrastructure provisioning or merge occurred. Runtime acceptance remains pending.
