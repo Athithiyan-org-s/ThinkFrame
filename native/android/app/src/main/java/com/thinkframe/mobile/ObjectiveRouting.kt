@@ -207,8 +207,8 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                             (!view.optBoolean("requires_source") || selectedMediaSource.isNotEmpty())){
                             send("preview",graphRoot=view.getString("graph_root"),node=view.getString("graph_node"),
                                 planDigest=view.getString("graph_digest"),requestId=view.getString("id"),
-                                mediaRoute=routes.getJSONObject(index),mediaSource=selectedMediaSource.ifEmpty{null},
-                                mediaCaptionSource=selectedCaptionSource.ifEmpty{null})
+                                mediaRoute=routes.getJSONObject(index),mediaSource=selectedMediaSource.takeIf{it.isNotEmpty()},
+                                mediaCaptionSource=selectedCaptionSource.takeIf{it.isNotEmpty()})
                         }
                     },enabled=selectedMediaRoute.isNotEmpty() && (!view.optBoolean("requires_source") || selectedMediaSource.isNotEmpty())){
                         Text("Preview exact media selection")
