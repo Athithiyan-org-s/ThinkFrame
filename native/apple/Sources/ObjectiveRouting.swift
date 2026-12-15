@@ -26,6 +26,26 @@ private struct RouteReport: Decodable {
         struct Budget:Decodable { let stopped_at:String?; let graph_requested:Bool? }
         let budget:Budget?
     }
+    struct MediaRoute: Codable, Hashable, Identifiable {
+        var id: String { digest }
+        let workspace,model,revision,digest,family,device: String
+        let memory_mib: Int
+        let speech_model,speech_revision,speech_digest,speech_device: String?
+    }
+    struct MediaSource: Decodable, Identifiable {
+        var id: String { token }
+        let title,mime: String
+        let size: Int
+        let token: String
+        let object: UUID
+    }
+    struct MediaSelection: Decodable {
+        let route: MediaRoute
+        let source: MediaSource?
+        let caption: MediaSource?
+        let prompt: String
+        let seed: Int
+    }
     struct GraphNode: Decodable, Identifiable {
         struct Condition:Decodable { let node,field,op:String; let value:String? }
         let id, action, objective, state: String
@@ -33,15 +53,25 @@ private struct RouteReport: Decodable {
         let max_output: Int
         let ready: Bool
         let job_id: UUID?
-        let tool, input: String?
+        let tool, input, family, prompt: String?
+        let seed: Int?
         let when: Condition?
         let skipped_dependencies, unavailable_dependencies: [String]?
+        let pending_dependencies, uncertain_dependencies: [String]?
+        let blocked_reason, execution_state: String?
     }
     let graph_digest: String?
     let graph_root: UUID?
     let graph_node: String?
     let node: GraphNode?
     let signal: String?
+    let operation_kind: String?
+    let media_routes: [MediaRoute]?
+    let media_sources: [MediaSource]?
+    let caption_sources: [MediaSource]?
+    let requires_source: Bool?
+    let selection: MediaSelection?
+    let objective_state: String?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
     let decision, state, strategy, reason: String?
@@ -68,6 +98,9 @@ struct ObjectiveRouting: View {
     @State private var busy = false
     @State private var report: RouteReport?
     @State private var notice = ""
+    @State private var selectedMediaRoute = ""
+    @State private var selectedMediaSource = ""
+    @State private var selectedCaptionSource = ""
 
     var body: some View {
         Form {
@@ -75,7 +108,7 @@ struct ObjectiveRouting: View {
                 Button("Change objective or route") { report = nil; notice = "" }
                 if let strategy = snapshot.strategy { Text(strategy + " · " + (snapshot.reason ?? "")) }
                 if let nodes=snapshot.nodes {
-                    Section("Reviewed graph · "+(snapshot.state ?? "")) {
+                    Section("Reviewed graph · "+(snapshot.state ?? "")+" · objective "+(snapshot.objective_state ?? "not reported")) {
                         Text("Binding a plan grants no inference permission. Each node needs separate review.")
                         ForEach(nodes) { node in
                             Text(node.id+" · "+node.action+" · "+node.state)
@@ -88,9 +121,16 @@ struct ObjectiveRouting: View {
                             if let input=node.input { Text(input).textSelection(.enabled) }
                             if let skipped=node.skipped_dependencies,!skipped.isEmpty { Text("Skipped: "+skipped.joined(separator:", ")) }
                             if let unavailable=node.unavailable_dependencies,!unavailable.isEmpty { Text("Unavailable: "+unavailable.joined(separator:", ")) }
+                            if let skipped=node.skipped_dependencies,!skipped.isEmpty { Text("Skipped: "+skipped.joined(separator:", ")) }
+                            if let unavailable=node.unavailable_dependencies,!unavailable.isEmpty { Text("Unavailable: "+unavailable.joined(separator:", ")) }
+                            if let pending=node.pending_dependencies,!pending.isEmpty { Text("Pending: "+pending.joined(separator:", ")) }
+                            if let uncertain=node.uncertain_dependencies,!uncertain.isEmpty { Text("Uncertain: "+uncertain.joined(separator:", ")) }
+                            if let reason=node.blocked_reason { Text("Blocked: "+reason) }
+                            if let state=node.execution_state { Text("Execution: "+state) }
                             if let job=node.job_id { Text(job.uuidString).textSelection(.enabled) }
                             if node.ready, let proof=snapshot.graph_digest {
                                 Button(node.action=="tool" || node.action=="knowledge" ? "Review exact tool node" : "Preview exact node route") {
+                                    selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
                                     Task { await send("preview", graphRoot:snapshot.id, node:node.id, planDigest:proof) }
                                 }
                             }
@@ -114,6 +154,60 @@ struct ObjectiveRouting: View {
                         Text("Dependencies: "+node.after.joined(separator:", "))
                         Button("Approve and run this exact node") {
                             Task { await send("submit",proof) }
+                        }
+                    }
+                }
+                if snapshot.strategy=="graph",snapshot.operation_kind=="media",
+                   let node=snapshot.node,let root=snapshot.graph_root,
+                   let graphNode=snapshot.graph_node,let proof=snapshot.graph_digest {
+                    Section("Review registered media operation") {
+                        Text(snapshot.signal ?? "Select an approved deployment and private source.")
+                        Text(node.objective).textSelection(.enabled)
+                        Text("Family: "+(node.family ?? "")+" · Operation: "+(node.prompt ?? "")+" · Seed: "+String(node.seed ?? 0))
+                        Text("Dependencies: "+node.after.joined(separator:", "))
+                        if snapshot.state=="eligible",let decision=snapshot.decision,let selection=snapshot.selection {
+                            Text("Deployment: "+selection.route.model+" · "+selection.route.revision+" · "+selection.route.device)
+                            Text("Source: "+(selection.source?.title ?? "No source (generation)"))
+                            Text("Caption sidecar: "+(selection.caption?.title ?? "None"))
+                            Button("Approve and queue this exact media operation") {
+                                Task { await send("submit",decision) }
+                            }
+                            Button("Change media selection") {
+                                Task { await send("preview",graphRoot:root,node:graphNode,planDigest:proof,requestID:snapshot.id) }
+                            }
+                        } else {
+                            Picker("Registered deployment",selection:$selectedMediaRoute) {
+                                Text("Choose a registered deployment").tag("")
+                                ForEach(snapshot.media_routes ?? []) { route in
+                                    Text(route.model+" · "+route.revision+" · "+route.device+" · "+String(route.memory_mib)+" MiB").tag(route.id)
+                                }
+                            }
+                            if snapshot.requires_source==true {
+                                Picker("Private source version",selection:$selectedMediaSource) {
+                                    Text("Choose a private source").tag("")
+                                    ForEach(snapshot.media_sources ?? []) { source in
+                                        Text(source.title+" · "+source.mime+" · "+String(source.size)+" bytes").tag(source.token)
+                                    }
+                                }
+                            }
+                            if !(snapshot.caption_sources ?? []).isEmpty {
+                                Picker("Optional caption sidecar",selection:$selectedCaptionSource) {
+                                    Text("No caption sidecar").tag("")
+                                    ForEach(snapshot.caption_sources ?? []) { source in
+                                        Text(source.title+" · "+source.mime+" · "+String(source.size)+" bytes").tag(source.token)
+                                    }
+                                }
+                            }
+                            Button("Preview exact media selection") {
+                                guard let route=(snapshot.media_routes ?? []).first(where:{$0.id==selectedMediaRoute}) else { return }
+                                if snapshot.requires_source==true && selectedMediaSource.isEmpty { return }
+                                Task {
+                                    await send("preview",graphRoot:root,node:graphNode,planDigest:proof,
+                                        requestID:snapshot.id,mediaRoute:route,
+                                        mediaSource:selectedMediaSource.isEmpty ? nil : selectedMediaSource,
+                                        mediaCaptionSource:selectedCaptionSource.isEmpty ? nil : selectedCaptionSource)
+                                }
+                            }.disabled(selectedMediaRoute.isEmpty || (snapshot.requires_source==true && selectedMediaSource.isEmpty))
                         }
                     }
                 }
@@ -202,7 +296,10 @@ struct ObjectiveRouting: View {
         }.disabled(busy).navigationTitle("Objective routing")
     }
 
-    @MainActor private func send(_ operation: String, _ digest: String? = nil, root: UUID? = nil, graphRoot: UUID? = nil, node: String? = nil, planDigest: String? = nil) async {
+    @MainActor private func send(_ operation: String, _ digest: String? = nil, root: UUID? = nil,
+        graphRoot: UUID? = nil, node: String? = nil, planDigest: String? = nil,
+        requestID: UUID? = nil, mediaRoute: RouteReport.MediaRoute? = nil,
+        mediaSource: String? = nil, mediaCaptionSource: String? = nil) async {
         guard !busy else { return }
         busy = true
         stopping = nil
@@ -211,7 +308,7 @@ struct ObjectiveRouting: View {
         report = nil
         do {
             let actor = try await api.approvalIdentity()
-            let id = root ?? (digest == nil ? UUID() : previous?.id)
+            let id = root ?? requestID ?? (digest == nil ? UUID() : previous?.id)
             guard let id, (root == nil && digest == nil) || previous?.actor_id == actor else { throw APIError.denied }
             var body: [String:Any] = ["operation":operation,"id":id.uuidString.lowercased(),
                "objective":objective,"preference":preference == "hosted" ? "gemini" : preference,
@@ -232,6 +329,12 @@ struct ObjectiveRouting: View {
                 channel="routes"
             } else if let graphRoot,let node,let planDigest {
                 body=["operation":"preview","id":id.uuidString.lowercased(),"graph_root":graphRoot.uuidString.lowercased(),"graph_node":node,"graph_digest":planDigest]
+                if let mediaRoute {
+                    let encoded=try JSONEncoder().encode(mediaRoute)
+                    body["media_route"]=try JSONSerialization.jsonObject(with:encoded)
+                }
+                if let mediaSource { body["media_source_token"]=mediaSource }
+                if let mediaCaptionSource { body["media_caption_source_token"]=mediaCaptionSource }
                 channel="routes"
             }
             if let digest {
