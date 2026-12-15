@@ -588,3 +588,45 @@ Extend the delivered026 source without changing any reviewed operation, range, r
 ## Graph recovery observability · 2026-12-15
 
 Forward migration `20261215003100_graph_recovery_observability.sql` extends the existing 020 service-only observer using 027's authoritative root uncertainty predicate and retained attempt tombstones. Counts are derived in one statement snapshot. Older roots with unresolved historical proof, receipt uncertainty or retained provider holds remain in the complete candidate population. The v3 identity-free response adds complete reconciliation-required, older reconciliation-required and explicit history-unresolved counts; detailed node states and erased-attempt counts remain bounded samples. Erased historical execution is not treated as current execution or released evidence. The workflow exporter validates the v3 contract and the private operations dashboard shows a separate complete reconciliation alert. Older observer schemas fail closed rather than report missing coverage as zero. Source files: `apps/core-api/graph_observability.py`, `apps/core-api/ops_dashboard.py`. Applies to Phases 13/21, AAI-07/09 and S5/S8. No new execution ledger, scheduler, privilege, data disclosure, or authorization. Preserve 029 and 030 as independently recorded concurrent continuations; 031 follows 027 and does not replace those changes. Runtime acceptance and deployment pending; no verification commands, tests, builds, CI inspection or migration application performed.
+
+## Confirmed source continuation checkpoint · 2026-12-15
+
+The current continuation started after the already delivered 026 streamed PCM,
+027 graph outcome recovery and 028 project-dependency source at
+`49fe04f91849388c7b25c3960b84ab1df322f47d`. Those migrations, the prior
+entitlement, semantic, native audit and backup/recovery source, and concurrent
+Tauri project/data work are retained.
+
+Independently confirmed on PR #90:
+
+| Commit | Increment |
+| --- | --- |
+| `f163450315cec09bce556d6e3bf841d0a1411892` | In-flight private PCM transfer and consumed chunk authority fencing, original deadlines and conservative reconciliation. |
+| `e4c8d561a8c7e343e0ceb32b273b3426220edc94` | Migration 031, complete retained reconciliation counts, historical uncertainty and identity-free observer v3 with bounded samples. |
+| `e5bee59c7cc6c8981914d566e46a1f2c680d0c06` | Retained erased-attempt and root reconciliation presentation across the official Next.js, compatibility Python, Tauri, Apple, Android and operator clients. |
+| `74cba88b401ed9a49f6c3d18693cff9a34bc30da` | Shared overlapping current objective waits and sampled per-reason operator counts across those same clients; canonical durable outcomes unchanged. |
+
+The confirmed functional-source head before this documentation checkpoint is
+`74cba88b401ed9a49f6c3d18693cff9a34bc30da`, tree
+`e4c56c71d4c62f4dd5a05034f0a5e11dc401d5dc`. This checkpoint changes
+documentation only. Verify its resulting remote head separately. No historical
+acceptance boxes or derived verified-task counts are changed.
+
+029 final-synthesis successor and 030 graph governance audit were already
+recorded as separate concurrent working units. Their prepared working source
+was not available in this execution, and their delivery was not established.
+Do not allocate their identities to another migration or infer their completion.
+Reconcile those exact units against the live branch before publication, including
+independent final model review, graph authorization/revision audit producers,
+and retained native presentation. The 031 observer extends 027, not either
+reserved migration. Maintain numerical migration ordering and do not apply or
+replay migrations as part of this source continuation.
+
+The overall Phase 04–21, AAI-01–09 and mandatory technology-stack source program
+remains incomplete. Continue from the actual branch head with outstanding
+neural process supervision/release and remaining phase/AAI/stack requirements
+after reconciling the concurrent units. No new testing phase or runtime
+acceptance claim is introduced. No tests, builds, lint, formatting or type
+checks, browser/database verification, migration application/replay, CI
+inspection or triggering, deployment, operations or external activation were
+performed. PR #90 remains open, draft, and unmerged.
