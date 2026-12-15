@@ -371,7 +371,9 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               >
                 {item.provider === 'gemini'
                   ? 'Authorize this exact transfer to Gemini'
-                  : 'Run this objective locally'}
+                  : item.provider === 'local_tool'
+                    ? 'Approve this exact tool or knowledge operation'
+                    : 'Run this objective locally'}
               </button>
             </>
           )}
@@ -581,7 +583,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           )}
         </section>
       )}
-      {report?.strategy === 'tool' && report.node && report.graph_root && report.graph_node && report.graph_digest && (
+      {report?.strategy === 'graph' && report.operation_kind === 'tool' && report.node && report.graph_root && report.graph_node && report.graph_digest && (
         <section>
           <h3>Review graph tool or knowledge node</h3>
           <p>{report.signal}</p>
@@ -612,7 +614,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           </button>
         </section>
       )}
-      {report && !report.nodes && report.strategy !== 'tool' && (
+      {report && !report.nodes && !(report.strategy === 'graph' && report.operation_kind === 'tool') && !(report.strategy === 'graph' && report.operation_kind === 'media') && (
         <>
           <h3>Specialized services</h3>
           <ul>
