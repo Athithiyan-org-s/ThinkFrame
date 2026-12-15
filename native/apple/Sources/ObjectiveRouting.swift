@@ -121,8 +121,6 @@ struct ObjectiveRouting: View {
                             if let input=node.input { Text(input).textSelection(.enabled) }
                             if let skipped=node.skipped_dependencies,!skipped.isEmpty { Text("Skipped: "+skipped.joined(separator:", ")) }
                             if let unavailable=node.unavailable_dependencies,!unavailable.isEmpty { Text("Unavailable: "+unavailable.joined(separator:", ")) }
-                            if let skipped=node.skipped_dependencies,!skipped.isEmpty { Text("Skipped: "+skipped.joined(separator:", ")) }
-                            if let unavailable=node.unavailable_dependencies,!unavailable.isEmpty { Text("Unavailable: "+unavailable.joined(separator:", ")) }
                             if let pending=node.pending_dependencies,!pending.isEmpty { Text("Pending: "+pending.joined(separator:", ")) }
                             if let uncertain=node.uncertain_dependencies,!uncertain.isEmpty { Text("Uncertain: "+uncertain.joined(separator:", ")) }
                             if let reason=node.blocked_reason { Text("Blocked: "+reason) }
@@ -143,7 +141,7 @@ struct ObjectiveRouting: View {
                         Button("Refresh graph") { Task { await send("graph",root:snapshot.id) } }
                     }
                 }
-                if snapshot.strategy=="tool",let node=snapshot.node,
+                if snapshot.strategy=="graph",snapshot.operation_kind=="tool",let node=snapshot.node,
                    let graphRoot=snapshot.graph_root,let graphNode=snapshot.graph_node,
                    let proof=snapshot.graph_digest {
                     Section("Review exact graph tool or knowledge node") {
@@ -211,7 +209,7 @@ struct ObjectiveRouting: View {
                         }
                     }
                 }
-                ForEach(Array((snapshot.routes ?? []).enumerated()), id: \.offset) { _, route in
+                ForEach(Array((snapshot.routes ?? []).filter{$0.provider != "local_tool"}.enumerated()), id: \.offset) { _, route in
                     Section(route.model) {
                         Text(route.state + " · " + route.reason)
                         if let allocation = route.allocation { Text(allocation) }
