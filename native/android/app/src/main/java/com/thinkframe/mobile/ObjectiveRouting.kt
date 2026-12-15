@@ -218,6 +218,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
             view.optJSONArray("routes")?.let { routes->
                 repeat(routes.length()){ i->
                     val r=routes.getJSONObject(i)
+                    if(r.optString("provider")!="local_tool"){
                     Text(r.getString("model")+" · "+r.getString("state"))
                     Text(r.getString("reason"))
                     if(r.getString("provider")=="local"){
@@ -237,6 +238,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                         Button({send("submit",r.getString("decision"))},enabled=!busy){
                             Text(if(r.getString("provider")=="gemini")"Authorize this transfer to Gemini" else "Confirm local execution")
                         }
+                    }
                     }
                 }
             }
