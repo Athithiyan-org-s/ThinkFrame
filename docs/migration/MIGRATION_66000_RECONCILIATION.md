@@ -2,7 +2,7 @@
 
 ## Source baseline and evidence
 
-Baseline: PR #90, branch `feat/thinkframe-autonomous-integration`, actual remote head `695dac608a6344d6262cf0f9e2c79fa05420a6bf` (2026-12-15). This is 52 commits ahead of `bf280224b434f05db0568f661a42fd1647701acb` and 20 commits ahead of `e82383acc7eaaba6ed1a12d354d519f2846a06b9`. PR #92 is closed and merged at `7b135f82a11b66df4db2aa5b91ea18ebf68cac0e`; preserve its migration staging and repair work.
+Baseline: PR #90, branch `feat/thinkframe-autonomous-integration`, actual remote head `0924289d199eea9c4126a828bc6e1331e5d6bf86` (2026-12-15). This is 93 commits ahead of `bf280224b434f05db0568f661a42fd1647701acb` and 61 commits ahead of `e82383acc7eaaba6ed1a12d354d519f2846a06b9`. PR #92 is closed and merged at `7b135f82a11b66df4db2aa5b91ea18ebf68cac0e`; preserve its migration staging and repair work.
 
 Two distinct implementations have the historical version `20261214066000`:
 
