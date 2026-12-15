@@ -1,21 +1,38 @@
-"""Isolated, serial, offline speech recognition. No database or network access."""
+"""Isolated, serial, offline speech recognition. No database or network access.
+
+CPU inference runs in a bounded child and releases its slot only after that
+process group has been reaped. The separately configured resident CUDA path
+keeps its existing device lease and never becomes an implicit CPU fallback.
+"""
+import asyncio
+import contextlib
+import ctypes
 import io
 import json
 import os
 import re
+import resource
 from pathlib import Path
+import signal
 import socket
 import stat
 import subprocess
+import sys
 import wave
 
-from provenance import approved_model
+from provenance import approved_model, object_pairs
 
 SOCKET = Path("/run/thinkframe/speech/recognizer.sock")
 LIMIT = 4 * 1024 * 1024
 STATUS = b"STATUS".ljust(64,b"\0")
 TIMED = 1<<31
 CAPTION_LIMIT = 16384
+STATUS_LIMIT = 2048
+CPU_CHILD_SECONDS = 160
+CPU_CHILD_WALL_SECONDS = 80
+CPU_CODEC_SECONDS = 60
+CPU_MEMORY_MIB = 4096
+CHILD_OUTPUT_LIMIT = CAPTION_LIMIT+STATUS_LIMIT+8
 
 
 class NoAudioError(ValueError):
@@ -47,6 +64,10 @@ def compressed_pcm(raw,timing=None):
         command.extend(["-af","aformat=sample_fmts=s16:sample_rates=16000:channel_layouts=mono,atrim=duration=20,asettb=1/16000,ashowinfo"])
     command.extend(["-t","20","-ac","1","-ar","16000","-f","s16le","pipe:1"])
     try:
+        if os.getenv("THINKFRAME_SPEECH_DEVICE","cpu")=="cpu":
+            # An exec wrapper sets a distinct codec CPU ceiling. A Python
+            # preexec_fn would run after forking a loaded, threaded Torch model.
+            command=[sys.executable,__file__,"codec",str(os.getpid()),*command[1:]]
         result=subprocess.run(command,input=raw,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                               check=True,timeout=20)
     except subprocess.CalledProcessError as error:
@@ -246,7 +267,7 @@ def recognizer():
     return digest.encode("ascii"), decode, manifest["model_id"], manifest["revision"], device, timed_supported
 
 
-def main():
+def resident_main():
     digest, decode, model_id, revision, device, timed_supported = recognizer()
     workspace=os.getenv("THINKFRAME_SPEECH_WORKSPACE","")
     if SOCKET.exists():
@@ -289,5 +310,323 @@ def main():
                     continue
 
 
+def _parent_death(parent):
+    """Linux child containment without inheriting a loaded Torch runtime."""
+    if type(parent) is not int or parent<1 or os.getppid()!=parent:
+        raise RuntimeError("Speech supervisor is unavailable")
+    library=ctypes.CDLL(None,use_errno=True)
+    if library.prctl(1,signal.SIGKILL,0,0,0)!=0 or os.getppid()!=parent:
+        raise RuntimeError("Speech parent-death protection unavailable")
+
+
+def _cpu_limits(parent):
+    _parent_death(parent)
+    if os.getenv("THINKFRAME_SPEECH_DEVICE","cpu")!="cpu":
+        raise RuntimeError("The supervised caption path is CPU-only")
+    raw=os.getenv("THINKFRAME_SPEECH_CPU_MEMORY_MIB",str(CPU_MEMORY_MIB))
+    if not re.fullmatch(r"[0-9]{3,4}",raw) or not 512<=int(raw)<=CPU_MEMORY_MIB:
+        raise RuntimeError("Invalid speech process memory ceiling")
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    resource.setrlimit(resource.RLIMIT_FSIZE,(LIMIT,LIMIT))
+    resource.setrlimit(resource.RLIMIT_NOFILE,(64,64))
+    resource.setrlimit(resource.RLIMIT_CPU,(CPU_CHILD_SECONDS-10,CPU_CHILD_SECONDS))
+    resource.setrlimit(resource.RLIMIT_AS,(int(raw)*1024**2,int(raw)*1024**2))
+    # Set before importing Torch/NumPy. Parent and child never share a loaded
+    # model or an inherited native thread pool.
+    for name in ("OMP_NUM_THREADS","OPENBLAS_NUM_THREADS","MKL_NUM_THREADS","NUMEXPR_NUM_THREADS"):
+        os.environ[name]="2"
+
+
+def _status(digest,model_id,revision,device,timed_supported):
+    return {"model":model_id,"revision":revision,"digest":digest.decode("ascii"),
+            "device":device,"workspace":os.environ["THINKFRAME_SPEECH_WORKSPACE"],
+            "caption_offsets":timed_supported}
+
+
+def _validate_status(value):
+    if (not isinstance(value,dict)
+            or set(value)!={"model","revision","digest","device","workspace","caption_offsets"}
+            or value["digest"]!=os.getenv("THINKFRAME_SPEECH_DIGEST") or value["device"]!="cpu"
+            or value["workspace"]!=os.getenv("THINKFRAME_SPEECH_WORKSPACE")
+            or type(value["caption_offsets"]) is not bool
+            or any(not isinstance(value[key],str) or not 1<=len(value[key])<=200
+                   or not value[key].isprintable() for key in ("model","revision"))):
+        raise ValueError("Speech child identity changed")
+    return value
+
+
+def cpu_child(mode,parent):
+    _cpu_limits(parent)
+    timed=False
+    raw=None
+    if mode=="recognize":
+        message=sys.stdin.buffer.read(LIMIT+5)
+        if len(message)<4:
+            raise ValueError("Missing bounded speech input")
+        flags=int.from_bytes(message[:4],"big")
+        timed=bool(flags&TIMED)
+        size=flags&~TIMED
+        if not 44<=size<=LIMIT or len(message)!=size+4:
+            raise ValueError("Invalid bounded speech input")
+        raw=message[4:]
+    elif mode!="probe":
+        raise ValueError("Unknown supervised speech operation")
+    digest,decode,model_id,revision,device,timed_supported=recognizer()
+    status=_validate_status(_status(digest,model_id,revision,device,timed_supported))
+    header=json.dumps(status,separators=(",",":"),ensure_ascii=False).encode("utf-8")
+    if len(header)>STATUS_LIMIT or timed and not timed_supported:
+        raise ValueError("Speech capability unavailable")
+    result=b""
+    if raw is not None:
+        try:
+            result=decode(raw,timed=timed)
+        except NoAudioError:
+            result=b""
+    if not isinstance(result,bytes) or len(result)>(CAPTION_LIMIT if timed else 4096):
+        raise ValueError("Speech output limit")
+    # This private pipe frame is independently checked by the supervisor. The
+    # existing public Unix-socket transcript/caption wire format is unchanged.
+    sys.stdout.buffer.write(len(header).to_bytes(4,"big")+header+len(result).to_bytes(4,"big")+result)
+    sys.stdout.buffer.flush()
+
+
+def cpu_codec(parent,arguments):
+    _parent_death(parent)
+    if os.getenv("THINKFRAME_SPEECH_DEVICE","cpu")!="cpu" or not arguments or len(arguments)>64:
+        raise ValueError("Invalid bounded codec invocation")
+    resource.setrlimit(resource.RLIMIT_CPU,(CPU_CODEC_SECONDS-10,CPU_CODEC_SECONDS))
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    # Only the pinned imageio FFmpeg binary can be executed. Arguments originate
+    # in compressed_pcm, not model output, file metadata or a client command.
+    import imageio_ffmpeg
+    executable=imageio_ffmpeg.get_ffmpeg_exe()
+    os.execv(executable,[executable,*arguments])
+
+
+async def _read_child_output(stream):
+    result=bytearray()
+    while part:=await stream.read(4096):
+        if len(result)+len(part)>CHILD_OUTPUT_LIMIT:
+            raise ValueError("Speech child output exceeded its IPC bound")
+        result.extend(part)
+    return bytes(result)
+
+
+async def _release_child(proc):
+    # Every descendant inherits this new process group. The supervisor is a
+    # Linux subreaper, so an interrupted FFmpeg descendant is also collected.
+    try:
+        os.killpg(proc.pid,signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        return False
+    try:
+        async with asyncio.timeout(5):
+            await proc.wait()
+            while True:
+                try:
+                    while os.waitpid(-proc.pid,os.WNOHANG)[0]:
+                        pass
+                except ChildProcessError:
+                    pass
+                try:
+                    os.killpg(proc.pid,0)
+                except ProcessLookupError:
+                    return True
+                await asyncio.sleep(0.02)
+    except (TimeoutError,OSError):
+        return False
+
+
+class CPURecognizer:
+    def __init__(self):
+        self.slot=asyncio.Lock()
+        self.status=None
+        self.poisoned=False
+        self.connections=set()
+        self.pending_cleanup=set()
+
+    def uncertain_spawn(self,spawning):
+        # A cancelled subprocess creation may already have crossed exec. Keep
+        # the service unavailable and collect that exact process when creation
+        # resolves; never issue a replacement inference from this supervisor.
+        self.poisoned=True
+
+        async def collect():
+            try:
+                proc=await asyncio.shield(spawning)
+            except (OSError,ValueError,RuntimeError,asyncio.CancelledError):
+                return
+            await _release_child(proc)
+
+        cleanup=asyncio.create_task(collect())
+        self.pending_cleanup.add(cleanup)
+        cleanup.add_done_callback(self.pending_cleanup.discard)
+
+    async def child(self,mode,message=b"",closed=None):
+        proc=None
+        exchange=None
+        try:
+            spawning=asyncio.create_task(asyncio.create_subprocess_exec(sys.executable,__file__,mode,str(os.getpid()),
+                stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,start_new_session=True,limit=4096))
+            try:
+                async with asyncio.timeout(5):
+                    proc=await asyncio.shield(spawning)
+            except (TimeoutError,asyncio.CancelledError):
+                self.uncertain_spawn(spawning)
+                raise
+
+            async def transfer():
+                proc.stdin.write(message)
+                await proc.stdin.drain()
+                proc.stdin.close()
+                await proc.stdin.wait_closed()
+                output=await _read_child_output(proc.stdout)
+                await proc.wait()
+                return output
+
+            exchange=asyncio.create_task(transfer())
+            waiting={exchange} if closed is None else {exchange,closed}
+            done,_=await asyncio.wait(waiting,timeout=CPU_CHILD_WALL_SECONDS,return_when=asyncio.FIRST_COMPLETED)
+            if closed in done or exchange not in done:
+                raise TimeoutError("Speech request interrupted")
+            output=exchange.result()
+            if proc.returncode!=0 or len(output)<8:
+                raise ValueError("Speech child did not produce a receipt")
+            header_size=int.from_bytes(output[:4],"big")
+            if not 1<=header_size<=STATUS_LIMIT or len(output)<8+header_size:
+                raise ValueError("Invalid child status frame")
+            status=_validate_status(json.loads(output[4:4+header_size],object_pairs_hook=object_pairs))
+            size=int.from_bytes(output[4+header_size:8+header_size],"big")
+            result=output[8+header_size:]
+            if size!=len(result) or size>CAPTION_LIMIT or mode=="probe" and size:
+                raise ValueError("Invalid child payload frame")
+            if self.status is not None and status!=self.status:
+                raise ValueError("Speech artifact identity changed")
+            return status,result
+        finally:
+            try:
+                if proc is not None:
+                    cleanup=asyncio.create_task(_release_child(proc))
+                    try:
+                        released=await asyncio.shield(cleanup)
+                    except asyncio.CancelledError:
+                        released=await cleanup
+                        if not released:
+                            self.poisoned=True
+                        raise
+                    if not released:
+                        # No new readiness or execution is advertised when a
+                        # killed process group has not disappeared and reaped.
+                        self.poisoned=True
+                        raise RuntimeError("Speech process release is unresolved")
+            finally:
+                if exchange is not None:
+                    exchange.cancel()
+                    await asyncio.gather(exchange,return_exceptions=True)
+
+    async def connection(self,reader,writer):
+        task=asyncio.current_task()
+        if len(self.connections)>=3:
+            writer.close()
+            return
+        self.connections.add(task)
+        closed=None
+        try:
+            async with asyncio.timeout(5):
+                identity=await reader.readexactly(64)
+                flags=int.from_bytes(await reader.readexactly(4),"big")
+            if self.poisoned or self.slot.locked():
+                raise ValueError("Speech worker is unavailable")
+            if identity==STATUS and flags==0:
+                status=json.dumps(self.status,separators=(",",":"),ensure_ascii=False).encode()
+                writer.write((0xffffffff).to_bytes(4,"big")+len(status).to_bytes(4,"big")+status)
+                async with asyncio.timeout(5):
+                    await writer.drain()
+                return
+            timed=bool(flags&TIMED)
+            size=flags&~TIMED
+            if (identity!=self.status["digest"].encode("ascii") or not 44<=size<=LIMIT
+                    or timed and self.status["caption_offsets"] is not True):
+                raise ValueError("Speech request identity changed")
+            async with self.slot:
+                async with asyncio.timeout(5):
+                    raw=await reader.readexactly(size)
+                closed=asyncio.create_task(reader.read(1))
+                _,result=await self.child("recognize",flags.to_bytes(4,"big")+raw,closed)
+                if self.poisoned or len(result)>(CAPTION_LIMIT if timed else 4096):
+                    raise ValueError("Speech output unavailable")
+                # child() returns only after the child and its descendants have
+                # been reaped. The broker can now trust a complete response as
+                # process-release evidence; disconnects still prove nothing.
+                writer.write(len(result).to_bytes(4,"big")+result)
+                async with asyncio.timeout(5):
+                    await writer.drain()
+        except (OSError,TimeoutError,ValueError,RuntimeError,asyncio.IncompleteReadError):
+            with contextlib.suppress(OSError,TimeoutError):
+                writer.write((0xffffffff).to_bytes(4,"big"))
+                async with asyncio.timeout(2):
+                    await writer.drain()
+        finally:
+            if closed is not None:
+                closed.cancel()
+                await asyncio.gather(closed,return_exceptions=True)
+            writer.close()
+            self.connections.discard(task)
+
+
+async def supervised_cpu():
+    if (not re.fullmatch(r"[a-f0-9]{64}",os.getenv("THINKFRAME_SPEECH_DIGEST",""))
+            or not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",
+                                os.getenv("THINKFRAME_SPEECH_WORKSPACE",""))):
+        raise RuntimeError("Exact speech artifact and workspace are required")
+    library=ctypes.CDLL(None,use_errno=True)
+    if library.prctl(36,1,0,0,0)!=0:
+        raise RuntimeError("Speech child reaping is unavailable")
+    engine=CPURecognizer()
+    # Full artifact/model loading is probed in the same bounded child profile.
+    # The supervisor never retains model weights or forks a loaded Torch runtime.
+    engine.status,_=await engine.child("probe")
+    if SOCKET.exists():
+        if not stat.S_ISSOCK(SOCKET.lstat().st_mode):
+            raise RuntimeError("Unexpected socket path")
+        SOCKET.unlink()
+    os.umask(0o077)
+    server=await asyncio.start_unix_server(engine.connection,str(SOCKET),backlog=1,limit=4096)
+    stop=asyncio.Event()
+    loop=asyncio.get_running_loop()
+    for number in (signal.SIGTERM,signal.SIGINT):
+        loop.add_signal_handler(number,stop.set)
+    try:
+        async with server:
+            await stop.wait()
+    finally:
+        server.close()
+        await server.wait_closed()
+        active=list(engine.connections)
+        for task in active:
+            task.cancel()
+        await asyncio.gather(*active,return_exceptions=True)
+        if engine.pending_cleanup:
+            # Parent-death fencing remains active if the kernel has not
+            # completed process creation/reaping within shutdown's grace.
+            await asyncio.wait(engine.pending_cleanup,timeout=5)
+
+
 if __name__=="__main__":
-    main()
+    if len(sys.argv)>=3 and sys.argv[1] in {"probe","recognize","codec"}:
+        parent=int(sys.argv[2])
+        if sys.argv[1]=="codec":
+            cpu_codec(parent,sys.argv[3:])
+        elif len(sys.argv)==3:
+            cpu_child(sys.argv[1],parent)
+        else:
+            raise SystemExit("Invalid supervised operation")
+    elif len(sys.argv)==1 and os.getenv("THINKFRAME_SPEECH_DEVICE","cpu")=="cpu":
+        asyncio.run(supervised_cpu())
+    elif len(sys.argv)==1:
+        resident_main()
+    else:
+        raise SystemExit("Invalid speech service arguments")

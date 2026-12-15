@@ -459,6 +459,10 @@ def compute():
     if family in CAPTION_FAMILIES:
         if device!="cpu" or prompt!="captions" or seed!=0:
             raise ValueError("Invalid caption operation")
+        # The independently supervised CPU recognizer admits 160 CPU seconds
+        # and its optional decoder 60. Keep this generation child at 220 so the
+        # existing 440-second computation ceiling is not expanded by delegation.
+        resource.setrlimit(resource.RLIMIT_CPU,(210,220))
         sys.stdout.buffer.write(caption_artifact(transcribe_video(route,payload["vision"],timed=True),family))
         return
     if family in media_codec.FAMILIES:

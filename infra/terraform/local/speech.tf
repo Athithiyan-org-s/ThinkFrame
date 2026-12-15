@@ -26,6 +26,7 @@ locals {
       env = {
         THINKFRAME_SPEECH_DIGEST = var.speech.sha256
         THINKFRAME_SPEECH_WORKSPACE = var.speech.workspace
+        THINKFRAME_SPEECH_CPU_MEMORY_MIB = "4096"
       }
       mounts = [
         { source = var.speech.socket_dir, target = "/run/thinkframe/speech", ro = false },

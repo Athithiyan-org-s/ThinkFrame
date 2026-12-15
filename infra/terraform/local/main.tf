@@ -333,6 +333,7 @@ resource "docker_container" "service" {
   env          = [for name, value in merge(each.value.env,try(local.gpu_environment[each.key],{})) : "${name}=${value}"]
   read_only    = true
   privileged   = false
+  init         = each.key == "speech-recognizer" || each.key == "neural-generator"
   security_opts = ["no-new-privileges:true"]
   memory        = each.value.memory
   pids_limit    = 128

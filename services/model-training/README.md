@@ -214,3 +214,8 @@ The reviewed JSON must contain exactly `operation`, `inventory_sha256`, `artifac
 Omit the bundle for `restrict` and `retire`. Restrictions keep model identity and reduce at least one grant or the output ceiling. Retirement requires a null profile and removes one artifact. Retiring the last artifact produces an empty inventory. Keep the registry configured so the listener fails closed. An empty inventory does not authorize a legacy deployment.
 
 Use a new output directory. Only a final inventory-receipt.json alongside inventory.json constitutes a handoff. Secure these files as workspace access records. Compare the prior digest with the current independently pinned inventory before operator rollout. Drain affected work, revoke old worker access and distribute the new pinned inventory and digest together. Never infer rollout from creation of a handoff. Historical artifacts and billing records remain untouched.
+
+
+### Supervised CPU speech continuation
+
+The CPU recognizer uses an isolated approved-model probe and one bounded inference process per request. Complete replies require confirmed process-group reaping; ambiguous release suppresses readiness. The existing caption contract retains its total440-second CPU envelope across generator, recognizer and optional codec. See [CPU speech lifecycle](../../docs/operations/SPEECH_PROCESS_LIFECYCLE.md) for exact limits and pending runtime acceptance. No model or service activation is implied.

@@ -2343,3 +2343,12 @@ Exact source and acceptance boundaries: [LONGFORM_MEDIA_CONTINUATION.md](LONGFOR
 - `docs/operations/GRAPH_OBSERVABILITY.md`, `POLYGLOT_RUNTIME_RUNBOOK.md`
 
 Only the service worker RPC includes the new observation. User allowlists, permissions, metrics secrets, network access and model activation remain unchanged. Source implementation is separate from runtime acceptance.
+
+
+## CPU speech process containment · 2026-12-15
+
+- `services/model-training/speech.py`, `neural.py`
+- `compose.speech.yaml`, `infra/terraform/local/speech.tf`, `main.tf`
+- `docs/operations/SPEECH_PROCESS_LIFECYCLE.md`
+
+Existing socket and registered model identities are preserved. No SQL migration, activation, test or CI change.

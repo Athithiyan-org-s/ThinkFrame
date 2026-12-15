@@ -1005,3 +1005,12 @@ The014 audio unit is confirmed on the existing PR branch at remote `cdff97a6eab6
 The subsequent015 source unit adds service-only bounded graph observations, current enum-state projection, private workflow gauges and existing operator alerts. Samples are capped at16 roots from24 hours and identify unavailable/truncated coverage. The database removes all private identifiers/content before returning facts. Missing or incomplete observations retain outstanding alerts. Existing graph receipt-derived media reconciliation remains authoritative; metrics cannot authorize operations or infer resource release. Details: [GRAPH_OBSERVABILITY.md](../operations/GRAPH_OBSERVABILITY.md).
 
 Source implementation of this monitoring path is complete; broader phases, AAI and technology checklist remain incomplete. Runtime acceptance, external activation and deployment remain pending. Marketplace016 source and bounded speech-process containment continue independently. No tests, builds, lint/format/type checks, browser/database validation, migration replay or manual CI operations were performed.
+
+
+## Confirmed graph monitoring and CPU speech containment · 2026-12-15
+
+Graph monitoring015 is confirmed remotely at `5f3c25ec853ac4e3f8c9b6230b53f64f69bcc2e9`, tree `43edd3162fc93ffea7513cf9ca5f3c4a16755346`, identical to preserved local checkpoint `155145509f310b06d34959f8e84e88b0ba92dcf8`. A fresh Git fetch established delivery to the existing PR90 branch; no CI was inspected.
+
+The next source unit addresses the concrete CPU speech timeout gap: isolated probe and inference children, exact approved artifact receipts, bounded IPC/wall/CPU/memory, disconnect cancellation, parent-death protection, process-group kill/reaping and readiness suppression after unconfirmed release. Caption generator/recognizer/codec ceilings retain the existing440-second delegated CPU contract. Existing socket frames, durable queue, grants and conservative uncertain reservations remain. Compose/Terraform source supplies init/reaping configuration without provisioning or activation. Details: [SPEECH_PROCESS_LIFECYCLE.md](../operations/SPEECH_PROCESS_LIFECYCLE.md).
+
+No migration is added by this unit.016 marketplace governance remains in progress;017 is reserved for the next independently reviewed bounded video interval continuation only if needed. Runtime acceptance, external activation and deployment remain pending. No tests/builds/lint/format/type/browser/database validation, migration replay or manual CI operations were performed.
