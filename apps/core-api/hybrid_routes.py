@@ -229,6 +229,7 @@ def candidate(body, actor, provider, model, prompt, maximum, reason, **facts):
 
 async def local_candidates(body, actor, task, inventory, local):
     rows = []
+    graph_restriction = restriction_reason(inventory, "agents") if (body.graph_outline or body.graph_node) else None
     try:
         profiles = local_registry.inventory(body.workspace_id) if local else []
     except (KeyError, ValueError, OSError, RecursionError):
@@ -265,8 +266,8 @@ async def local_candidates(body, actor, task, inventory, local):
             if context_state == "eligible" and context_profile is None:
                 context_state = "unavailable"
             if (context_state == "eligible" and route is not None and listener.get("policy_allowed") is True
-                    and "local_chat" not in inventory["denied"]
-                    and not (body.graph_outline and restriction_reason(inventory,"agents"))):
+                    and enabled() and "local_chat" not in inventory["denied"]
+                    and not graph_restriction):
                 from local_inference import LocalChatRequest, LocalInference, LocalUnavailable
                 try:
                     measured = await LocalInference().measure_prompt(
@@ -279,8 +280,8 @@ async def local_candidates(body, actor, task, inventory, local):
                     context_state = "unavailable"
             if not enabled() or "local_chat" in inventory["denied"]:
                 reason = "Local execution disabled for this workspace or role"
-            elif body.graph_outline and restriction_reason(inventory,"agents"):
-                reason = restriction_reason(inventory,"agents")
+            elif graph_restriction:
+                reason = graph_restriction
             elif listener and listener.get("policy_allowed") is not True:
                 reason = "Workspace execution policy restricts this device or processor"
             elif not listener:
@@ -319,6 +320,7 @@ async def local_candidates(body, actor, task, inventory, local):
 
 async def hosted_candidates(body, actor, task, inventory, allowed, upstream, headers):
     rows = []
+    graph_restriction = restriction_reason(inventory, "agents") if (body.graph_outline or body.graph_node) else None
     for entry in inventory["models"] if allowed else []:
         model = entry["model_id"]
         prompt, limit, reason = None, body.max_output, None
@@ -341,8 +343,8 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
                            evidence=profile.evidence_sha256, expires=profile.expires_at.isoformat())
             if "gemini_chat" in inventory["denied"]:
                 reason = "Gemini disabled by workspace role or execution policy"
-            elif body.graph_outline and restriction_reason(inventory,"agents"):
-                reason = restriction_reason(inventory,"agents")
+            elif graph_restriction:
+                reason = graph_restriction
             elif not entry["primary_model"] or model != os.getenv("AI_GEMINI_MODEL_ID"):
                 reason = "Separate comparison or reroute consent required"
             elif inventory["source"] and inventory["source"]["kind"] not in ("local_chat", "workflow_run"):
@@ -718,10 +720,22 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         raise HTTPException(403, "Gemini evidence access required")
                     snapshot["peers"] = [{"id": item["id"], "digest": item["digest"]} for item in peers]
                 if body.graph_outline:
+                    # Draft capability hints are advisory, but must respect current
+                    # workspace policy. Busy eligible media may wait for resources;
+                    # a policy-restricted route must not be offered as a capability.
+                    workflow_allowed = ("workflow_run" not in capacity["denied"]
+                        and workflows_enabled() and not restriction_reason(capacity, "agents", "workflows"))
+                    tool_allowed = (workflow_allowed and tools_enabled()
+                        and not restriction_reason(capacity, "tools"))
+                    knowledge_allowed = (workflow_allowed and not restriction_reason(capacity, "knowledge"))
                     media_available = (local and os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") == "true"
-                        and bool(ready_deployments(body.workspace_id, capacity)))
-                    task = graph_prompt(body.objective, hosted and body.preference != "local",
-                        tools_enabled() and workflows_enabled(), workflows_enabled(), media_available)
+                        and not restriction_reason(capacity, "agents", "media")
+                        and bool(ready_deployments(body.workspace_id, capacity, require_capacity=False)))
+                    cloud_allowed = (hosted and body.preference != "local"
+                        and "gemini_chat" not in capacity["denied"]
+                        and not restriction_reason(capacity, "agents", "gemini_inference"))
+                    task = graph_prompt(body.objective, cloud_allowed, tool_allowed,
+                        knowledge_allowed, media_available)
                 elif graph_node:
                     task = model_prompt(body, graph_node)
                 else:

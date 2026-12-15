@@ -12,6 +12,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from agent_plan import Plan
+from capability_policy import restriction_reason
 from graph_media_authorization import reviewed_media_selection
 from neural_media import (
     CAPTION_FAMILIES, Deployment, NeuralCommand, PRESETS, SOURCES, SUBTITLES, VisionSource,
@@ -218,7 +219,11 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
         if any(value is not None for value in (body.media_route, body.media_source_token, body.media_caption_source_token)):
             raise HTTPException(400, "Unexpected media selection for a tool node")
         status = await capacity_view(upstream, headers, body.workspace_id, actor)
-        if "workflow_run" in status["denied"]:
+        restriction = restriction_reason(status, "agents", "workflows",
+                                         "knowledge" if node["action"] == "knowledge" else "tools")
+        if restriction:
+            report["reason"] = restriction
+        elif "workflow_run" in status["denied"]:
             report["reason"] = "Workflow execution is restricted for this workspace role"
         else:
             tool = node.get("tool")
@@ -243,7 +248,10 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
                     "dependencies": dependency_sources(node), "status": graph_status(node)})}]
     elif node["action"] == "media":
         status = await capacity_view(upstream, headers, body.workspace_id, actor)
-        if "neural_media" in status["denied"]:
+        restriction = restriction_reason(status, "agents", "media")
+        if restriction:
+            report["reason"] = restriction
+        elif "neural_media" in status["denied"]:
             report["reason"] = "Neural media execution is restricted for this workspace role"
         elif os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED") != "true":
             report["reason"] = "Private media storage is disabled"
