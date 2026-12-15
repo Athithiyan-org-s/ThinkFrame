@@ -5,21 +5,10 @@ import { BrandLink } from '@/components/brand/brand-link';
 import { brand } from '@/lib/brand';
 import { useEffect, useState } from 'react';
 import { safeNextPath } from '@/server/auth-redirect';
-import { createSupabaseBrowserClient } from '@/server/supabase/browser';
+import { submitAuth } from '@/lib/browser-auth';
 
 function getContinuation() {
   return safeNextPath(new URLSearchParams(window.location.search).get('next'));
-}
-
-function getVerificationRedirectUrl() {
-  const verifiedUrl = new URL('/auth/verified', window.location.origin);
-  verifiedUrl.searchParams.set('next', getContinuation());
-  const callbackUrl = new URL('/auth/callback', window.location.origin);
-  callbackUrl.searchParams.set(
-    'next',
-    `${verifiedUrl.pathname}${verifiedUrl.search}`,
-  );
-  return callbackUrl.toString();
 }
 
 export default function Signup() {
@@ -52,17 +41,10 @@ export default function Signup() {
     }
     setBusy(true);
     try {
-      const supabase = createSupabaseBrowserClient();
-      const { data, error: signupError } = await supabase.auth.signUp({
-        email: email.trim().toLowerCase(),
-        password,
-        options: {
-          data: { display_name: name.trim() },
-          emailRedirectTo: getVerificationRedirectUrl(),
-        },
+      const result = await submitAuth({
+        action: 'signup', name, email, password, next: getContinuation(),
       });
-      if (signupError) throw signupError;
-      if (data.session) {
+      if (result.signedIn) {
         window.location.assign(getContinuation());
         return;
       }
@@ -79,13 +61,7 @@ export default function Signup() {
   async function resend() {
     setError('');
     try {
-      const supabase = createSupabaseBrowserClient();
-      const { error: resendError } = await supabase.auth.resend({
-        type: 'signup',
-        email: email.trim().toLowerCase(),
-        options: { emailRedirectTo: getVerificationRedirectUrl() },
-      });
-      if (resendError) throw resendError;
+      await submitAuth({ action: 'resend', email, next: getContinuation() });
       setMessage(
         'If verification is available for this address, a new email was sent.',
       );

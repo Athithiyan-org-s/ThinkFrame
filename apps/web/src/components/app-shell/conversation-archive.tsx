@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import { createSupabaseBrowserClient } from '@/server/supabase/browser';
 import {
   geminiHistory,
   historyIndex,
@@ -137,15 +136,15 @@ export default function ConversationArchive({
     setMessage('');
     const timer = setTimeout(() => job.abort(), 45000);
     try {
-      const auth = createSupabaseBrowserClient().auth;
-      const {
-        data: { user },
-      } = await auth.getUser();
-      if (!user) throw Error();
+      const identity = await fetch('/api/auth/session', { cache: 'no-store', signal: job.signal });
+      if (!identity.ok) throw Error();
+      const user = await identity.json();
+      if (typeof user?.id !== 'string') throw Error();
       job.signal.throwIfAborted();
       if (action === 'copy') {
         if (
-          data?.actor !== user.id ||
+          !data ||
+          data.actor !== user.id ||
           data.workspace !== workspace ||
           !append(excerpt)
         )

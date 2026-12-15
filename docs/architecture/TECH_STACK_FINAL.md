@@ -6,7 +6,7 @@ Status: Accepted by owner, 2026-12-06. Binding final target; implementation is s
 
 ## Required technology by layer
 
-- Web frontend: Python/FastAPI server-rendered HTML/CSS where practical; React/Next.js, TypeScript and browser-native JavaScript where needed for interactive UI, browser integrations and existing feature continuity.
+- Web frontend: Next.js App Router, React and TypeScript in `apps/web`. Python-rendered screens are limited to migration compatibility.
 - Desktop application: Rust, Tauri, with a practical native or web frontend bridge.
 - Apple native applications: Swift, SwiftUI.
 - Android native application: Kotlin, Jetpack Compose.

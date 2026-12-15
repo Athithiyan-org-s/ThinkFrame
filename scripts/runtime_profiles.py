@@ -259,6 +259,20 @@ def hosted_gemini_profiles(args, source):
     return {"core": core, "web": web, "gemini-worker": worker}
 
 
+def next_origin(source, port):
+    local = f"http://127.0.0.1:{port}"
+    # Bind locally even when the browser uses a private Codespaces forward.
+    name = source.get("CODESPACE_NAME", "")
+    domain = source.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "")
+    forwarded = None
+    if source.get("CODESPACES") == "true" and re.fullmatch(r"[a-z0-9-]+", name) and domain:
+        forwarded = https_origin(f"https://{name}-{port}.{domain}")
+    configured = (source.get("NEXT_PUBLIC_APP_URL") or forwarded or local).rstrip("/")
+    if configured not in (local, f"http://localhost:{port}", forwarded):
+        raise RuntimeError("Use the selected loopback frontend port or its Codespaces HTTPS origin for NEXT_PUBLIC_APP_URL")
+    return configured
+
+
 def profiles(args, source=None):
     source = dict(os.environ if source is None else source)
     if getattr(args, "hosted_gemini", False):
@@ -298,12 +312,13 @@ def profiles(args, source=None):
             raise RuntimeError("Invitation mutations require --enable-workspace-writes")
         core.update(PYTHON_INVITATION_EMAIL_MODE="preview",
                     PYTHON_INVITATION_APP_URL=f"http://127.0.0.1:{args.next_port}" if args.client == "next" else web_origin)
-    path, session_key = source.get("PYTHON_WEB_SESSION_DB"), source.get("PYTHON_WEB_SESSION_KEY")
-    if bool(path) != bool(session_key):
-        raise RuntimeError("Configure both session storage variables or neither")
-    if path:
-        web.update(PYTHON_WEB_SESSION_DB=str(Path(path).expanduser().resolve()),
-                   PYTHON_WEB_SESSION_KEY=session_key)
+    if args.client == "python":
+        path, session_key = source.get("PYTHON_WEB_SESSION_DB"), source.get("PYTHON_WEB_SESSION_KEY")
+        if bool(path) != bool(session_key):
+            raise RuntimeError("Configure both session storage variables or neither")
+        if path:
+            web.update(PYTHON_WEB_SESSION_DB=str(Path(path).expanduser().resolve()),
+                       PYTHON_WEB_SESSION_KEY=session_key)
     # New Python-only modules use explicit, matching core/web flags.
     feature_flags = {
         "THINKFRAME_LOCAL_INFERENCE_ENABLED": getattr(args, "local_model", False),
@@ -311,11 +326,14 @@ def profiles(args, source=None):
         "THINKFRAME_WORKFLOWS_ENABLED": getattr(args, "workflows", False),
         "THINKFRAME_WORKFLOW_SCHEDULES_ENABLED": getattr(args, "workflow_schedules", False),
         "THINKFRAME_RUST_TOOLS_ENABLED": getattr(args, "workflows", False),
+        "THINKFRAME_MEDIA_STORAGE_ENABLED": bool(getattr(args, "workflows", False) and source.get("THINKFRAME_MEDIA_STORAGE_ENABLED") == "true"),
         "THINKFRAME_APPROVALS_ENABLED": getattr(args, "approvals", False),
     }
     for flag, enabled in feature_flags.items():
         core[flag] = web[flag] = "true" if enabled else "false"
-    result = {"core": core, "web": web}
+    result = {"core": core}
+    if args.client == "python":
+        result["web"] = web
     if getattr(args, "local_model", False):
         # The model listener is deliberately not launched or downloaded here.
         # Supply a file path, not the token itself. Only the Python caller and
@@ -354,6 +372,7 @@ def profiles(args, source=None):
             "THINKFRAME_WORKFLOW_WORKER_SUPABASE_URL": worker_origin,
             "THINKFRAME_WORKFLOW_WORKER_SERVICE_ROLE_KEY": service_key(source.get("THINKFRAME_WORKFLOW_WORKER_SERVICE_ROLE_KEY", "")),
         }
+        result["workflow-worker"]["THINKFRAME_MEDIA_STORAGE_ENABLED"] = core["THINKFRAME_MEDIA_STORAGE_ENABLED"]
     if args.semantic:
         revision = source.get("AI_EMBEDDING_MODEL_REVISION", "")
         if not re.fullmatch(r"[0-9a-f]{40}", revision):
@@ -416,10 +435,10 @@ def profiles(args, source=None):
                     maintenance[prerequisite] = "true"
         result["maintenance"] = maintenance
     if args.client == "next":
-        # A retained client receives only public Supabase configuration and
+        # The Next.js BFF receives only public Supabase configuration and
         # server adapter switches. Do not put broker or worker secrets here.
         client = base | {name: common[name] for name in READ_FLAGS + WRITE_FLAGS + DISABLED_FLAGS}
-        client.update(THINKFRAME_PYTHON_PRIMARY="true", NODE_ENV="development", NEXT_PUBLIC_APP_URL=f"http://127.0.0.1:{args.next_port}",
+        client.update(THINKFRAME_PYTHON_PRIMARY="true", NODE_ENV="development", NEXT_PUBLIC_APP_URL=next_origin(source, args.next_port),
                       NEXT_PUBLIC_SUPABASE_URL=origin, NEXT_PUBLIC_SUPABASE_ANON_KEY=key,
                       PYTHON_CORE_URL=core_origin, PYTHON_SEMANTIC_KNOWLEDGE_ENABLED=common["PYTHON_SEMANTIC_KNOWLEDGE_ENABLED"],
                       PYTHON_INVITATIONS_ENABLED=common["PYTHON_INVITATIONS_ENABLED"])
@@ -434,5 +453,7 @@ def profiles(args, source=None):
                     client[name] = maintenance[name]
         for name in ("THINKFRAME_WORKFLOWS_ENABLED", "THINKFRAME_WORKFLOW_SCHEDULES_ENABLED", "THINKFRAME_RUST_TOOLS_ENABLED"):
             client[name] = core.get(name, "false")
+        if args.enable_invitations and client["NEXT_PUBLIC_APP_URL"].startswith("http://"):
+            core["PYTHON_INVITATION_APP_URL"] = client["NEXT_PUBLIC_APP_URL"]
         result["next"] = client
     return result

@@ -121,3 +121,22 @@
 
 !artifact_dispatch.py
 !local_registry.py
+!billing.py
+!graph_routing.py
+!hybrid_routes.py
+!local_token_stream.py
+!media_render_contracts.py
+!media_storage.py
+!neural_media.py
+!neural_worker.py
+!ops_dashboard.py
+!orcid_profile.py
+!private_media.py
+!public_citation.py
+!speech_worker.py
+!worker_observability.py
+!web_library.py
+!web_media.py
+!public_web_assets/import-document.js
+!public_web_assets/media-upload.js
+!public_web_assets/local-token-stream.js

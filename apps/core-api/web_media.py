@@ -17,12 +17,7 @@ from web_ai import (bad_core, choice, confirm, e, enabled, exact, invalid, link,
                     rows, text, uid, STATES, TERMINAL)
 from web_auth import CSRF_COOKIE, valid_id, web_origin
 
-TYPES = {"image/png":"png","image/jpeg":"jpg","image/webp":"webp",
-         "video/mp4":"mp4","video/webm":"webm","video/quicktime":"mov","video/x-matroska":"mkv","image/bmp":"bmp",
-         "audio/wav":"wav","audio/mpeg":"mp3","audio/aiff":"aiff","audio/flac":"flac","audio/ogg":"ogg","audio/mp4":"m4a",
-         "text/vtt":"vtt","application/x-subrip":"srt"}
-MAX_FILE = 32 * 1024 * 1024
-BUCKET = "thinkframe-media"
+from media_storage import TYPES, read_file, put_file, remove_file, get_file
 
 
 def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirect,
@@ -326,21 +321,12 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         if transfers.locked():
             raise HTTPException(429,"Transfer capacity reached")
         async with transfers, asyncio.timeout(55):
-            data = bytearray()
-            async for chunk in request.stream():
-                if len(data)+len(chunk)>MAX_FILE:
-                    raise HTTPException(413,"File exceeds 32 MiB")
-                data.extend(chunk)
-            if not data:
-                invalid()
+            data = await read_file(request)
             reserved = await call(session,workspace,"media_reserve",title=title,mime=mime)
             if len(reserved)!=1 or not reserved[0]["path"].endswith("."+TYPES[mime]):
                 bad_core()
             path = reserved[0]["path"]
-            result = await storage.call(session,"POST","/storage/v1/object/"+BUCKET+"/"+path,
-                content=bytes(data),extra_headers={"Content-Type":mime,"x-upsert":"false","Cache-Control":"max-age=0"})
-            if not isinstance(result,dict) or result.get("Key")!=BUCKET+"/"+path:
-                bad_core()
+            await put_file(storage, session, path, mime, data)
         return Response(status_code=204, headers={"Cache-Control":"no-store"})
 
     @app.post("/app/workspaces/{workspace_id}/media/{operation}")
@@ -366,15 +352,12 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             await call(session,workspace,"speech",action="submit",id=uid(values["id"]),path=key,consent=True)
             return redirect(path+"/speech")
         if operation=="delete":
-            result = await storage.call(session,"DELETE","/storage/v1/object/"+BUCKET,body={"prefixes":[key]})
-            if len(rows(result,1))!=1 or result[0].get("name")!=key:
-                bad_core()
+            await remove_file(storage, session, key)
             return redirect(path)
         if transfers.locked():
             raise HTTPException(429,"Transfer capacity reached")
         async with transfers, asyncio.timeout(55):
-            data = await storage.call(session,"GET","/storage/v1/object/authenticated/"+BUCKET+"/"+key,
-                binary=True,limit=MAX_FILE,extra_headers={"Accept-Encoding":"identity"})
+            data = await get_file(storage, session, key)
         return Response(data,media_type="application/octet-stream",headers={
             "X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store",
             "Content-Security-Policy":"default-src 'none'; sandbox",

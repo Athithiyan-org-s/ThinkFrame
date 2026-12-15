@@ -1,5 +1,12 @@
 # ThinkFrame — Technology stack completion checklist
 
+S2-01, S2-02 and S3-04 source update (2026-12-15): the official launcher selects
+one web frontend. The [client inventory](../architecture/CLIENT_ARCHITECTURE.md)
+maps the Python compatibility screens to the existing Next.js dashboard, session
+BFF and fixed private core operations, including caller-scoped media transfer.
+Runtime parity and phase acceptance remain pending verification.
+
+
 Status: In progress. Baseline inspected 2026-12-06. This is the cross-sprint tracker for the owner's exact proposed Python-first polyglot stack, not a replacement for the phase roadmap or migration evidence.
 
 - Target integration branch: `develop-python-first-polyglot`.

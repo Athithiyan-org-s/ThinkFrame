@@ -1,6 +1,5 @@
 'use client';
 
-import { createSupabaseBrowserClient } from '@/server/supabase/browser';
 import MediaComposer from './media-composer';
 import SpeechJobs from './speech-jobs';
 import MediaRenderPanel from './media-render-panel';
@@ -336,19 +335,12 @@ function MediaLibrary({
   const [items, setItems] = useState<ReturnType<typeof mediaItems.parse>>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  async function metadata(file?: File) {
-    const command = file
-      ? {
-          operation: 'media_reserve',
-          title: file.name.slice(0, 120),
-          mime: file.type,
-        }
-      : { operation: 'media_list' };
+  async function metadata() {
     const response = await fetch('/api/ai/workflows', {
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...command, workspace_id: workspaceId }),
+      body: JSON.stringify({ operation: 'media_list', workspace_id: workspaceId }),
       signal: AbortSignal.timeout(17000),
     });
     if (!response.ok) throw Error();
@@ -370,8 +362,9 @@ function MediaLibrary({
     setBusy(true);
     setStatus('');
     try {
-      const bucket =
-        createSupabaseBrowserClient().storage.from('thinkframe-media');
+      const target = new URL('/api/ai/media-file', window.location.origin);
+      target.searchParams.set('workspace', workspaceId);
+      if (path) target.searchParams.set('name', path.split('/').at(-1) ?? '');
       if (
         operation === 'movie' ||
         operation === 'save' ||
@@ -397,20 +390,19 @@ function MediaLibrary({
             { type: 'image/png' },
           );
         if (!file || file.size > 32 * 1024 * 1024 || !file.size) throw Error();
-        const [reservation] = await metadata(file);
-        if (!reservation) throw Error();
-        const result = await bucket.upload(reservation.path, file, {
-          contentType: file.type,
-          upsert: false,
-          cacheControl: '0',
+        const title = new TextEncoder().encode(file.name.slice(0, 120));
+        const result = await fetch(target, {
+          method: 'POST',
+          headers: { 'Content-Type': file.type, 'x-media-title': btoa(String.fromCharCode(...title)) },
+          body: file,
         });
-        if (result.error || result.data.path !== reservation.path)
-          throw Error();
+        if (result.status !== 204) throw Error();
       } else if ((operation === 'download' || operation === 'edit') && path) {
-        const result = await bucket.download(path);
-        if (result.error) throw Error();
+        const result = await fetch(target, { cache: 'no-store' });
+        if (!result.ok) throw Error();
+        const blob = await result.blob();
         if (operation === 'edit') {
-          const mime = result.data.type;
+          const mime = blob.type;
           if (
             ![
               'audio/wav',
@@ -423,22 +415,22 @@ function MediaLibrary({
               'video/webm',
               'video/quicktime',
             ].includes(mime) ||
-            result.data.size > 33554432
+            blob.size > 33554432
           )
             throw Error();
-          edit(new File([result.data], 'source', { type: mime }));
+          edit(new File([blob], 'source', { type: mime }));
           setStatus('Opened a private copy for local editing.');
           return;
         }
         const link = document.createElement('a');
-        const url = URL.createObjectURL(result.data);
+        const url = URL.createObjectURL(blob);
         link.href = url;
         link.download = 'thinkframe.' + path.split('.').at(-1);
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       } else if (operation === 'delete' && path) {
-        const result = await bucket.remove([path]);
-        if (result.error || result.data.length !== 1) throw Error();
+        const result = await fetch(target, { method: 'DELETE' });
+        if (result.status !== 204) throw Error();
       }
       const rows = await metadata();
       setItems(rows);

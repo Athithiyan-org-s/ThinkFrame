@@ -7,29 +7,10 @@ const nextConfig: NextConfig = {
         outputFileTracingRoot: path.resolve(process.cwd(), '../..'),
       }
     : {}),
+  ...(process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_APP_URL?.startsWith('https://')
+    ? { allowedDevOrigins: [new URL(process.env.NEXT_PUBLIC_APP_URL).hostname] }
+    : {}),
   poweredByHeader: false,
   reactStrictMode: true,
-  async rewrites() {
-    if (
-      process.env.NODE_ENV !== 'development' ||
-      process.env.PYTHON_WEB_PREVIEW !== '1'
-    ) {
-      return [];
-    }
-    return {
-      beforeFiles: [
-        {
-          source: '/',
-          destination: 'http://127.0.0.1:8010/',
-        },
-        {
-          source: '/assets/thinkframe-landing.css',
-          destination: 'http://127.0.0.1:8010/assets/thinkframe-landing.css',
-        },
-      ],
-      afterFiles: [],
-      fallback: [],
-    };
-  },
 };
 export default nextConfig;

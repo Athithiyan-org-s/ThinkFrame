@@ -1,4 +1,4 @@
-"""Start the independent ThinkFrame Python runtime on loopback, without pnpm."""
+"""Start the ThinkFrame Next.js frontend and private Python Core API on loopback."""
 
 import argparse
 import ipaddress
@@ -41,11 +41,11 @@ def web_bind(value):
 def arguments(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--landing-only", action="store_true", help="Public landing and assets only; no Auth or core")
-    parser.add_argument("--web-port", type=port, default=8010)
+    parser.add_argument("--web-port", type=port, default=8010, help="Port for the Python compatibility client only")
     parser.add_argument("--core-port", type=port, default=8000)
     parser.add_argument("--enable-workspace-writes", action="store_true", help="Enable profile/workspace mutations (hosted web additionally requires existing explicit write switches)")
-    parser.add_argument("--client", choices=("python", "next"), default="python",
-                        help="Python-rendered UI or retained interactive Next.js client")
+    parser.add_argument("--client", choices=("python", "next"),
+                        help="Official Next.js frontend (default) or Python compatibility client")
     parser.add_argument("--next-port", type=port, default=3000)
     parser.add_argument("--semantic", action="store_true", help="Start the local embedding model and durable knowledge worker")
     parser.add_argument("--maintenance", action="store_true", help="Start the isolated maintenance API; does not invoke jobs")
@@ -69,6 +69,9 @@ def arguments(argv=None):
     parser.add_argument("--approvals", action="store_true", help="Enable exact-content knowledge sharing approvals")
     parser.add_argument("--redis-wakeup", action="store_true", help="Use the existing local Unix Redis wakeup socket")
     args = parser.parse_args(argv)
+    if args.client is None:
+        # Preserve existing standalone landing and hosted TLS entry points.
+        args.client = "python" if args.landing_only or args.hosted_web or args.hosted_gemini else "next"
     if args.hosted_invitations:
         if not args.hosted_web or not args.enable_workspace_writes or args.web_bind == "127.0.0.1":
             parser.error("--hosted-invitations requires --hosted-web, explicit workspace writes and a non-loopback --web-bind")
@@ -102,11 +105,9 @@ def arguments(argv=None):
                               or args.local_durable or args.langgraph or args.workflows or args.approvals
                               or args.redis_wakeup or args.client != "python"):
         parser.error("Optional services require the authenticated local runtime")
-    ports = [args.web_port]
+    ports = [args.next_port if args.client == "next" else args.web_port]
     if not args.landing_only:
         ports.append(args.core_port)
-    if args.client == "next":
-        ports.append(args.next_port)
     if args.semantic:
         ports.append(8030)
     if args.maintenance:
@@ -119,7 +120,9 @@ def arguments(argv=None):
 
 def environment(args, source=None):
     """Compatibility helper for the standalone Python frontend environment."""
-    return profiles(args, source)["web"]
+    compatibility = argparse.Namespace(**vars(args))
+    compatibility.client = "python"
+    return profiles(compatibility, source)["web"]
 
 
 def require_port(number, *, host="127.0.0.1"):
@@ -145,7 +148,7 @@ def ready(process, number, path, check, *, seconds=30, origin=None, verify=True)
     with httpx.Client(timeout=2, trust_env=False, follow_redirects=False, verify=verify) as client:
         while time.monotonic() < deadline:
             if process.poll() is not None:
-                raise RuntimeError(f"Python service on port {number} stopped during startup")
+                raise RuntimeError(f"Service on port {number} stopped during startup")
             try:
                 response = client.get(origin + path)
                 if response.status_code == 200 and check(response):
@@ -153,7 +156,7 @@ def ready(process, number, path, check, *, seconds=30, origin=None, verify=True)
             except (httpx.HTTPError, ValueError):
                 pass
             time.sleep(0.25)
-    raise RuntimeError(f"Python service on port {number} did not become ready; verify local configuration")
+    raise RuntimeError(f"Service on port {number} did not become ready; verify local configuration")
 
 
 def start_worker(module, env):
@@ -166,11 +169,11 @@ def start_next(number, env):
     web = CORE.parent / "web"
     cli = web / "node_modules" / "next" / "dist" / "bin" / "next"
     if not node or not cli.is_file():
-        raise RuntimeError("Install the retained frontend dependencies before using --client next")
+        raise RuntimeError("Install the apps/web frontend dependencies before using --client next")
     # Next.js loads local dotenv files itself. Do not claim process isolation
     # if those files can reintroduce the parent application's secrets.
     if any((web / name).exists() for name in (".env", ".env.local", ".env.development", ".env.development.local")):
-        raise RuntimeError("Move retained web dotenv settings to the parent environment for the isolated launcher")
+        raise RuntimeError("Move web dotenv settings to the parent environment for the isolated launcher")
     return subprocess.Popen([node, str(cli), "dev", "--hostname", "127.0.0.1",
                              "--port", str(number)], cwd=web, env=env)
 
@@ -198,7 +201,7 @@ def main(argv=None):
     try:
         environments = profiles(args)
         for number in args.ports:
-            require_port(number, host=args.web_bind if number == args.web_port else "127.0.0.1")
+            require_port(number, host=args.web_bind if args.client == "python" and number == args.web_port else "127.0.0.1")
         if not args.landing_only:
             core = start("main:app", args.core_port, environments["core"])
             processes.append(core)
@@ -216,28 +219,31 @@ def main(argv=None):
             maintenance = start("maintenance_api:app", args.maintenance_port, environments["maintenance"])
             processes.append(maintenance)
             ready(maintenance, args.maintenance_port, "/health", lambda response: response.json().get("status") == "ready")
-        tls = (args.tls_cert, args.tls_key) if args.hosted_gemini or args.hosted_web else None
-        trust = ssl.create_default_context(cafile=str(args.tls_ca)) if tls else True
-        web = start("public_web:app" if args.landing_only else "python_web:app", args.web_port, environments["web"],
-                    workers=args.web_workers, tls=tls, host=args.web_bind)
-        processes.append(web)
-        ready(web, args.web_port, "/" if args.landing_only else "/health",
-              lambda response: "ThinkFrame" in response.text if args.landing_only else response.json().get("service") == "python-web-preview",
-              origin=environments["web"].get("PYTHON_WEB_ORIGIN"), verify=trust)
-        if args.hosted_gemini:
-            # Start dispatch only after both caller-facing services are ready.
-            # The worker still enforces the existing scope, quota, lease,
-            # credential claim, evidence and independent receipt boundaries.
-            processes.append(start_worker("gemini_chat_worker", environments["gemini-worker"]))
         if args.client == "next":
             frontend = start_next(args.next_port, environments["next"])
             processes.append(frontend)
-            ready(frontend, args.next_port, "/", lambda response: response.status_code == 200, seconds=120)
-            print(f"ThinkFrame retained frontend, Python backend: http://127.0.0.1:{args.next_port}", flush=True)
-        print("ThinkFrame Python runtime: " + environments["web"]["PYTHON_WEB_ORIGIN"], flush=True)
+            ready(frontend, args.next_port, "/api/health", lambda response: response.json().get("data", {}).get("service") == "web", seconds=120)
+            print(f"Official ThinkFrame Next.js frontend: {environments['next']['NEXT_PUBLIC_APP_URL']}", flush=True)
+        else:
+            tls = (args.tls_cert, args.tls_key) if args.hosted_gemini or args.hosted_web else None
+            trust = ssl.create_default_context(cafile=str(args.tls_ca)) if tls else True
+            web = start("public_web:app" if args.landing_only else "python_web:app", args.web_port, environments["web"],
+                        workers=args.web_workers, tls=tls, host=args.web_bind)
+            processes.append(web)
+            ready(web, args.web_port, "/" if args.landing_only else "/health",
+                  lambda response: "ThinkFrame" in response.text if args.landing_only else response.json().get("service") == "python-web-preview",
+                  origin=environments["web"].get("PYTHON_WEB_ORIGIN"), verify=trust)
+            if args.hosted_gemini:
+                # Start dispatch only after both caller-facing services are ready.
+                # The worker still enforces the existing scope, quota, lease,
+                # credential claim, evidence and independent receipt boundaries.
+                processes.append(start_worker("gemini_chat_worker", environments["gemini-worker"]))
+            print("ThinkFrame Python compatibility frontend: " + environments["web"]["PYTHON_WEB_ORIGIN"], flush=True)
+        if not args.landing_only:
+            print(f"Private Python Core API: http://127.0.0.1:{args.core_port}", flush=True)
         while all(process.poll() is None for process in processes):
             time.sleep(0.5)
-        raise RuntimeError("A Python service stopped unexpectedly")
+        raise RuntimeError("A ThinkFrame service stopped unexpectedly")
     except KeyboardInterrupt:
         return 0
     except (RuntimeError, OSError) as exc:

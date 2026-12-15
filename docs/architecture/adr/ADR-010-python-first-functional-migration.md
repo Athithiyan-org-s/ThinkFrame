@@ -15,10 +15,10 @@ and earlier implementation history are unchanged.
 
 Python/FastAPI/Pydantic is the primary backend and owns domain logic,
 authorization orchestration, data operations, AI execution, workers and
-backend contracts. Use Python server-rendered screens where practical.
-Retain TypeScript, React and Next.js for existing interactive clients,
-browser SDK integration, generated client types and thin adapters where
-needed. Keep existing feature behavior, database authorization,
+backend contracts. The 2026-12-15 frontend consolidation designates `apps/web`
+(Next.js, React, TypeScript) as the only product web frontend. Use its
+session-aware server routes for browser requests. Retain Python-rendered
+screens for explicit compatibility pending parity acceptance. Keep existing feature behavior, database authorization,
 Gemini-only BYOK policy, and rollback paths. No artificial language
 percentage or zero-file requirement remains.
 

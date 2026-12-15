@@ -348,44 +348,45 @@ Flag-off behavior remains unchanged.
 Implementation only under ADR-010. No model files downloaded, worker
 started, database operation invoked or manual checks/tests run.
 
-## Python-first local application startup (ADR-010)
+## Local startup
 
-The native launcher is the recommended Python backend development entry
-point. From the repository root, use the Python environment containing
-`apps/core-api/requirements-web.txt`. Supply the existing local Supabase
-public connection variables in the shell; do not supply a service-role key
-as the public key. No hosted resources are modified.
+From the repository root, activate the Python environment containing
+`apps/core-api/requirements-web.txt`, install the pinned frontend dependencies
+with `pnpm install --frozen-lockfile`, and start local Supabase. Export its API
+URL and anon/publishable key in the parent shell as `SUPABASE_URL` and
+`SUPABASE_PUBLIC_KEY`. The launcher also accepts their existing
+`NEXT_PUBLIC_SUPABASE_*` aliases.
 
-- `python scripts/start_thinkframe.py`: Python core and Python web.
-- `python scripts/start_thinkframe.py --client next`: retain the interactive
-  Next.js client while routing migrated reads to the Python core. Install the
-  existing frontend dependencies first. Put configuration in the parent
-  environment, not in Next.js local dotenv files.
-- Add `--enable-workspace-writes` to explicitly opt into Python-backed
-  profile, workspace, membership and avatar mutations on local data.
-- Add `--enable-invitations` with writes to use local manual links only.
-- Add `--semantic` with the existing locally provisioned model revision,
-  model directory and separate knowledge-worker credential. The embedding
-  service and durable worker are started and supervised by the launcher.
-- Add `--maintenance` to start a private maintenance listener with its own
-  credential and explicitly configured operator operations. Starting it
-  does not execute a maintenance job.
+```bash
+pnpm dev
+```
 
-The launcher constructs separate allowlisted process environments and
-never forwards the entire parent environment. Worker/service-role
-credentials are not provided to the regular web or core. Existing
-encrypted session persistence variables are forwarded only to Python web.
-Model downloads are disabled. Synthetic execution, live Gemini inference,
-and legacy multi-provider discovery remain disabled in this local launcher.
-The old `pnpm dev` command is retained for rollback and existing clients;
-`pnpm dev:python` and `pnpm dev:python:client` are additive aliases (use the
-activated Python environment).
+Open the **Official ThinkFrame Next.js frontend** address printed by the
+launcher (port 3000). The sidebar dashboard and all browser pages are in
+`apps/web`. FastAPI listens on loopback port 8000 for the Next.js server.
+Port 8010 can already be occupied. Only explicitly selected backend services
+or workers are started alongside this pair.
 
-This is an implementation checkpoint, not production or feature-parity
-acceptance. Runtime startup probes are application lifecycle behavior;
-none were executed while making this migration change. No tests, builds,
-manual CI checks, hosted calls, model downloads or job invocations were
-performed.
+`pnpm dev` enables local workspace writes and manual invitations. To also
+manage a Gemini connection, supply the existing dedicated
+`AI_GEMINI_BYOK_DSN` and `AI_GEMINI_MODEL_ID` to the parent shell and run:
+
+```bash
+python scripts/start_thinkframe.py --client next --enable-workspace-writes --enable-invitations --gemini-connection
+```
+
+The BYOK writer DSN reaches only the private core. Credential management and
+inference have separate gates. Keep local dotenv files out of `apps/web`.
+Use `--semantic`, `--local-model`, `--local-durable`, `--workflows`,
+`--workflow-schedules`, `--approvals` and `--maintenance` only with their
+existing prerequisites. Private media requires the workflow profile and the
+explicit `THINKFRAME_MEDIA_STORAGE_ENABLED=true` setting.
+
+For the temporary Python UI, select `--client python` or `pnpm dev:python`.
+It uses its own sessions and port 8010. Local Compose also starts Next.js by default. To select the Python client
+use `docker compose -f compose.yaml -f compose.python-compat.yaml up web`. Existing hosted TLS and
+landing-only profiles retain their separate compatibility entry points.
+`pnpm dev:legacy` selects the historical backend rollback before startup.
 
 ## Retained-client data-access consolidation
 
@@ -403,37 +404,6 @@ Synthetic agent submission and cancellation now enforce the returned
 resource and version binding in Python. These changes do not enable
 live agent execution or relax the free-only policy. Implementation only;
 no tests, validation builds or manual CI checks were executed.
-
-## Default local runtime: Python-first
-
-The root `pnpm dev` command now starts the retained interactive client
-on port 3000 and Python/FastAPI backend on port 8000. The standalone
-Python web remains available on port 8010. Activate the Python
-environment containing `apps/core-api/requirements-web.txt`, install the
-existing frontend dependencies, and provide the local Supabase public
-URL and anon/publishable key in the parent environment. The launcher
-rejects Next.js local dotenv files that could reintroduce privileged
-secrets; do not commit secrets.
-
-The default local profile enables the migrated workspace, profile,
-avatar, activity, usage and invitation adapters, including local
-mutations with manual invitation links. Readiness and the one-hour
-signed avatar preview now delegate to Python when a core is configured.
-Existing browser response shapes are preserved. No failed mutation
-automatically retries through legacy code.
-
-Gemini-only mode is selected; no additional providers or live inference
-are enabled. To use the existing Gemini credential management broker,
-pass `--gemini-connection` with the dedicated server-only
-`AI_GEMINI_BYOK_DSN` and `AI_GEMINI_MODEL_ID` configuration. The broker
-must be provisioned for the selected Auth/database environment.
-`--semantic` and `--maintenance` remain explicitly configured services.
-
-The former root development command is retained as `pnpm dev:legacy`.
-`pnpm dev:python` still starts the standalone Python frontend.
-The default cutover concerns local development, not hosted deployment.
-No services, tests, builds, manual CI checks, database mutations or
-provider requests were executed while implementing this change.
 
 ## Governed worker health and local knowledge context
 
@@ -490,9 +460,8 @@ apply schema migrations, download models or start hosted inference.
 - `--maintenance`: supports the existing local retention operator flag
   and dedicated secret, without invoking cleanup.
 
-The Python web at port 8010 exposes these modules, including when the
-retained React client is launched on port 3000. The two web clients
-maintain separate sessions; no cross-client token transfer is introduced.
+The compatibility client exposes these modules on port 8010 only when explicitly selected.
+The Next.js launcher runs the dashboard with its own Supabase session.
 Local chat and workflow detail pages now subscribe to bounded durable
 state snapshots with caller authorization on every poll. They never
 replay submissions. Optional document/memory context in direct local chat

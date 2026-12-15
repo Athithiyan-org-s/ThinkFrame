@@ -79,7 +79,7 @@ For routine reversible development decisions within the approved architecture, p
 
 ## Python-first migration
 
-Use apps/core-api as the primary backend and the Python web runtime for practical server-rendered features. Under ADR-010, retain TypeScript/Next.js for existing UI, browser SDK integrations, client contracts, and compatibility adapters where needed to preserve functionality. Move business policy, data access, AI execution and workers into Python; avoid duplicate authoritative implementations. Keep rollback switches and never retry mutations through another backend after an uncertain outcome. Supabase Auth, caller-scoped RLS and SQL migrations remain authoritative. Do not run tests or verification checks during migration.
+Use apps/core-api as the primary backend and apps/web (Next.js, React and TypeScript) as the only product web frontend. Add product UI to the existing dashboard. Keep Python-rendered modules available for explicitly selected compatibility profiles until parity is accepted. Move business policy, data access, AI execution and workers into Python; avoid duplicate authoritative implementations. Keep rollback switches and never retry mutations through another backend after an uncertain outcome. Supabase Auth, caller-scoped RLS and SQL migrations remain authoritative. Do not run tests or verification checks during migration.
 Use docs/PROMPT-STAGE-CHECKLIST.md for phase numbers and docs/migration for
 migration evidence. Adopt each mandatory technology in its assigned phase; do not substitute the final stack without explicit approval.
 

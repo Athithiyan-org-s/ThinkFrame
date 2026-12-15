@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { BrandLink } from '@/components/brand/brand-link';
 import { useEffect, useState } from 'react';
-import { createSupabaseBrowserClient } from '@/server/supabase/browser';
+import { submitAuth } from '@/lib/browser-auth';
 export default function Reset() {
   const [pw, setPw] = useState(''),
     [confirm, setConfirm] = useState(''),
@@ -25,16 +25,7 @@ export default function Reset() {
     }
     setBusy(true);
     try {
-      const s = createSupabaseBrowserClient();
-      const {
-        data: { session },
-      } = await s.auth.getSession();
-      if (!session) {
-        setErr('Recovery session expired. Request a new link.');
-        return;
-      }
-      const { error } = await s.auth.updateUser({ password: pw });
-      if (error) throw error;
+      await submitAuth({ action: 'reset', password: pw });
       setMsg('Password changed successfully.');
     } catch (x) {
       setErr(x instanceof Error ? x.message : 'Reset failed.');

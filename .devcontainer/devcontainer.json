@@ -25,8 +25,6 @@
   },
   "forwardPorts": [
     3000,
-    8000,
-    8010,
     8020,
     8030,
     8080,
@@ -44,13 +42,13 @@
       "visibility": "private"
     },
     "8000": {
-      "label": "Python core API",
-      "onAutoForward": "silent",
+      "label": "Private Python Core API",
+      "onAutoForward": "ignore",
       "visibility": "private"
     },
     "8010": {
-      "label": "Python web preview",
-      "onAutoForward": "openBrowser",
+      "label": "Python compatibility client",
+      "onAutoForward": "ignore",
       "visibility": "private"
     },
     "8020": {

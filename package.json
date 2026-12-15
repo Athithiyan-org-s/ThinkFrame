@@ -22,7 +22,7 @@
     "db:reset": "supabase db reset --local",
     "db:test": "supabase test db",
     "db:lint": "supabase db lint --local --schema public,private",
-    "dev:python": "python scripts/start_thinkframe.py",
+    "dev:python": "python scripts/start_thinkframe.py --client python",
     "dev:python:client": "python scripts/start_thinkframe.py --client next",
     "dev:legacy": "python scripts/start_legacy_client.py"
   },

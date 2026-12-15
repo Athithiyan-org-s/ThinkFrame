@@ -33,6 +33,24 @@ class LocalChatResult(BaseModel):
     cost_status: Literal["local_no_provider_charge"] = "local_no_provider_charge"
 
 
+class ContextProfile(BaseModel):
+    """Local runtime facts, not catalog estimates or a caller-selected limit."""
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    engine: Literal["llama.cpp", "transformers"]
+    advertised: int = Field(ge=128, le=2147483647)
+    configured: int = Field(ge=128, le=4096)
+    loaded: int = Field(ge=128, le=2147483647)
+    effective: int = Field(ge=128, le=4096)
+    slots: int = Field(ge=1, le=2)
+
+    @model_validator(mode="after")
+    def limits(self):
+        if (self.effective != min(self.advertised, self.configured, self.loaded)
+                or self.engine == "transformers" and self.slots != 1):
+            raise ValueError("Invalid loaded context")
+        return self
+
+
 class PromptMeasurement(BaseModel):
     """Exact, non-generative token count bound to one immutable local route."""
 
@@ -96,24 +114,6 @@ def model_token():
         return key
     except (OSError,KeyError,ValueError):
         raise LocalUnavailable("LOCAL_CONFIGURATION_UNAVAILABLE") from None
-
-
-class ContextProfile(BaseModel):
-    """Local runtime facts, not catalog estimates or a caller-selected limit."""
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    engine: Literal["llama.cpp", "transformers"]
-    advertised: int = Field(ge=128, le=2147483647)
-    configured: int = Field(ge=128, le=4096)
-    loaded: int = Field(ge=128, le=2147483647)
-    effective: int = Field(ge=128, le=4096)
-    slots: int = Field(ge=1, le=2)
-
-    @model_validator(mode="after")
-    def limits(self):
-        if (self.effective != min(self.advertised, self.configured, self.loaded)
-                or self.engine == "transformers" and self.slots != 1):
-            raise ValueError("Invalid loaded context")
-        return self
 
 
 async def listener_json(client, method, path, key, payload=None):

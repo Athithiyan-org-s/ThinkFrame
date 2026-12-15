@@ -61,7 +61,7 @@ The local ports follow `supabase/config.toml`:
 | Mailpit         | 55435 |
 | Local SMTP      | 55436 |
 
-Only local Supabase ports are forwarded, and they are configured as private.
+The Next.js browser port and local Supabase ports are forwarded privately.
 Do not change them to public visibility.
 
 The Python-first launcher reads configuration from its parent process
@@ -86,10 +86,19 @@ environment dumps into issues, pull requests, logs, or chat.
 
 Application and local runtime:
 
-- `pnpm dev` — Python-first backend with the retained Next.js client.
-- `pnpm dev:python` — standalone Python web runtime.
-- `pnpm dev:python:client` — Python backend with the retained Next.js client.
+- `pnpm dev` — official Next.js dashboard on port 3000 and private FastAPI on port 8000, with workspace writes and local invitations.
+- `pnpm dev:python` — explicitly select the standalone compatibility client on port 8010.
+- `pnpm dev:python:client` — official Next.js dashboard and private core with workspace writes disabled.
 - `pnpm dev:legacy` — retained compatibility launcher.
+
+Open the frontend address printed by the launcher. In Codespaces, this is the
+private forwarded HTTPS origin unless you explicitly select the loopback
+address in `NEXT_PUBLIC_APP_URL`. Leave port 8000 inside the Codespace.
+For email confirmation and recovery over HTTPS, allow the exact Codespace
+callback URL and its query parameters in your **local** Supabase Auth redirect
+configuration. Manual invitation previews and loopback-only modules can be
+used with VS Code desktop port forwarding and `NEXT_PUBLIC_APP_URL=http://localhost:3000`.
+For local email links, forward the local Supabase API to your desktop as well.
 
 Local database only:
 
