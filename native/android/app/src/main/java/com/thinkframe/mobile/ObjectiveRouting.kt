@@ -76,7 +76,10 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 require(result.getString("id")==id && result.getString("workspace_id")==workspace &&
                     result.getString("actor_id")==actor)
                 if(action=="stop")notice="Stop requested. Sent requests still require settlement."
-                else if(action=="cancel_node"||action=="cancel_branch")notice="Graph cancellation · "+result.optString("state")+". Refresh graph for current node states."
+                else if(action=="cancel_node"||action=="cancel_branch"){
+                    report=result
+                    notice="Graph cancellation · "+result.optString("state")+". Refresh graph for current node states."
+                }
                 else if(digest==null){
                     if(action=="preview"){reviewedBody=body.toString();reviewedEndpoint=endpoint}
                     report=result
