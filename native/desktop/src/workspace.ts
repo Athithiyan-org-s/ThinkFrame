@@ -260,16 +260,16 @@ function routes(){
           const result=await call("routes",{id:root,operation:"cancel_node",consent:true,
             graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
           if(result.id!==root||result.graph_node!==n.id)throw Error();
-          text(panel,"Cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
           await openGraph(root);
+          text(output,"Cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
         });
         button(panel,"Cancel branch",async()=>{
           if(!window.confirm("Cancel this node and every dependent descendant? In-flight work may require reconciliation."))return;
           const result=await call("routes",{id:root,operation:"cancel_branch",consent:true,
             graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
           if(result.id!==root||result.graph_node!==n.id)throw Error();
-          text(panel,"Branch cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
           await openGraph(root);
+          text(output,"Branch cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
         });
       }
       if(n.ready)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
