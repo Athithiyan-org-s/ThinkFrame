@@ -13,7 +13,6 @@ from worker_secret import worker_secret
 from durable_worker import DurableWorker, WorkerRPC, WorkerStore
 from workflow_runtime import enabled, make_workflow_handler
 from local_run_contracts import local_database
-from tool_registry import enabled as tools_enabled
 
 
 class WorkflowRPC(WorkerRPC):
