@@ -650,6 +650,115 @@ def retention_apply(args):
         print(json.dumps({"completed": True, "plan_sha256": key, "sets": len(removed)}))
 
 
+def recovery_status(args):
+    """Inspect local recovery evidence without decrypting or contacting an archive."""
+    integer(args.limit, 1, 128)
+    requested = args.approved_sha256
+    require(requested is None or DIGEST.fullmatch(requested))
+    directory = args.directory
+    problems = (ValueError, OSError, KeyError, TypeError, OverflowError, RecursionError)
+    with locked(directory, resume=True) as pending:
+        names = set(entries(directory))
+        catalog_names = sorted(name for name in names
+                               if name.endswith(".catalog.json") and SET_ID.fullmatch(name[:-13]))
+        require(len(catalog_names) <= MAX_SETS)
+        rows = []
+        invalid = []
+        referenced = set()
+        local_complete = 0
+        historical_receipts = 0
+        selected = "not_found" if requested else "not_requested"
+        for name in catalog_names:
+            try:
+                value = catalog(load_json(directory / name))
+                expected = digest(value)
+                require(name == value["id"] + ".catalog.json")
+                require(file_record(directory / name, MAX_JSON)["sha256"] == expected)
+            except problems:
+                invalid.append(name)
+                continue
+            items = []
+            for item in value["artifacts"]:
+                filename = item["filename"]
+                referenced.add(filename)
+                path = directory / filename
+                state = "missing"
+                if filename in names:
+                    try:
+                        with private_file(path, MAX_DUMP if item["kind"] == "database" else MAX_STORAGE) as (_, info):
+                            state = "size_matches" if info.st_size == item["bytes"] else "size_mismatch"
+                    except problems:
+                        state = "unsafe_or_unavailable"
+                items.append({"kind": item["kind"], "expected_bytes": item["bytes"], "state": state})
+            available = all(item["state"] == "size_matches" for item in items)
+            local_complete += int(available)
+            local_check = "not_requested"
+            if requested == expected:
+                try:
+                    verify_local(directory, value)
+                    selected = local_check = "verified"
+                except problems:
+                    selected = local_check = "verification_failed"
+            receipt_name = value["id"] + ".archive.json"
+            receipt_state = "not_recorded"
+            receipt_time = None
+            if receipt_name in names:
+                referenced.add(receipt_name)
+                try:
+                    receipt = load_json(directory / receipt_name)
+                    object_keys(receipt, {"schema", "id", "catalog_sha256", "destination_sha256",
+                                          "verified_at", "verification"})
+                    require(receipt["schema"] == "thinkframe.archive-readback.v1"
+                            and receipt["id"] == value["id"] and receipt["catalog_sha256"] == expected
+                            and DIGEST.fullmatch(receipt["destination_sha256"])
+                            and receipt["verification"] == "complete_ciphertext_readback")
+                    require(timestamp(receipt["verified_at"]) <= now() + timedelta(minutes=5))
+                    receipt_state = "historical_readback"
+                    receipt_time = receipt["verified_at"]
+                    historical_receipts += 1
+                except problems:
+                    receipt_state = "invalid_or_unavailable"
+            context = value["context"]
+            rows.append({"id": value["id"], "catalog_sha256": expected, "created_at": value["created_at"],
+                         "environment": context["environment"], "recovery_point": context["recovery_point"],
+                         "schema_revision": context["schema_revision"],
+                         "migration_inventory_sha256": context["migration_inventory_sha256"],
+                         "context_evidence": "operator_declared",
+                         "storage_buckets": value["storage_buckets"], "members": items,
+                         "local_ciphertext_check": local_check, "archive_receipt": receipt_state,
+                         "archive_receipt_at": receipt_time})
+        unsealed = sorted(name for name in names - referenced
+                          if ((name.endswith(".dump.age") and SET_ID.fullmatch(name[:-9]))
+                              or (name.endswith(".media.age") and SET_ID.fullmatch(name[:-10]))))
+        temporary = sum(name.startswith((".backup-", ".retrieving-", ".catalog-"))
+                        or (name.startswith(".thinkframe-") and name.endswith(".storage-receipt.json"))
+                        for name in names)
+        rows.sort(key=lambda row: (row["created_at"], row["id"]), reverse=True)
+        page = rows[:args.limit]
+        # A requested exact digest must remain visible even if it is older than
+        # the bounded recent-set list. No other set's hash is read for this check.
+        matched = next((row for row in rows if row["catalog_sha256"] == requested), None)
+        if matched is not None and matched not in page:
+            page = page[:-1] + [matched]
+        report = {"schema": "thinkframe.recovery-status.v1", "observed_at": iso(now()),
+                  "catalog_count": len(rows), "invalid_catalog_count": len(invalid),
+                  "invalid_catalogs": invalid[:128],
+                  "local_members_size_matched_count": local_complete,
+                  "historical_archive_receipt_count": historical_receipts,
+                  "unsealed_ciphertext_count": len(unsealed), "unsealed_ciphertext": unsealed[:128],
+                  "temporary_entry_count": temporary,
+                  "interrupted_retention_count": len(pending), "interrupted_retention_intents": sorted(pending)[:128],
+                  "catalogs": page, "omitted_catalog_count": len(rows) - len(page),
+                  "requested_catalog_sha256": requested, "requested_local_verification": selected,
+                  "continuous_remote_durability_verified": False, "managed_platform_complete": False,
+                  "restore_authorized": False, "services_activated": False}
+        data = encoded(report)
+        require(len(data) <= MAX_JSON)
+        sys.stdout.write(data.decode("ascii"))
+        require(requested is None or selected == "verified",
+                "Selected catalog was not locally verified; preserve the current evidence")
+
+
 def restore(args):
     require(DIGEST.fullmatch(args.expected) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", args.user))
     require(re.fullmatch(r"thinkframe_restore_[a-z0-9_]{8,40}", args.database) and 1024 <= args.port <= 65535)
@@ -738,6 +847,10 @@ def main():
     apply_parser.add_argument("directory", type=Path)
     apply_parser.add_argument("--plan", type=Path, required=True)
     apply_parser.add_argument("--approved-sha256", required=True)
+    status_parser = commands.add_parser("recovery-status")
+    status_parser.add_argument("directory", type=Path)
+    status_parser.add_argument("--limit", type=int, default=25)
+    status_parser.add_argument("--approved-sha256")
     restore_parser = commands.add_parser("restore-disposable")
     for name in ("archive", "expected", "identity", "root", "port", "user", "database", "confirmation"):
         restore_parser.add_argument(name, type=Path if name in ("archive", "identity", "root") else int if name == "port" else str)
@@ -751,7 +864,8 @@ def main():
     signal.alarm(6600)
     try:
         {"create": create, "replicate": replicate, "retrieve": retrieve, "retention-plan": retention_plan,
-         "retention-apply": retention_apply, "restore-disposable": restore}[args.command](args)
+         "retention-apply": retention_apply, "recovery-status": recovery_status,
+         "restore-disposable": restore}[args.command](args)
     finally:
         signal.alarm(0)
 
