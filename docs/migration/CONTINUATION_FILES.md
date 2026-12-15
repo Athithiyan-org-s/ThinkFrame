@@ -2219,3 +2219,25 @@ Each client now selects a currently registered media deployment, an eligible pri
 - `docs/migration/INTEGRATION_IMPLEMENTATION.md`
 
 No new database migration was added in this increment. Existing migrations `20261214064000` through `20261214066000` and `20261215000200`–`20261215000300` are preserved. Runtime acceptance, builds, tests, migration replay, manual CI inspection, deployment and activation were not performed.
+
+
+## Graph node and specialist-branch cancellation · 2026-12-15
+
+Backend:
+- `apps/core-api/hybrid_routes.py`
+- Uses existing `public.cancel_durable_job(uuid,uuid)` RPC; no new queue, migration or cancellation ledger.
+- Exact root, graph revision, node and actor/workspace are checked before cancellation.
+- Branch descendants are traversed and cancellation is requested in reverse topological order.
+- Final `finish` synthesis is preserved for specialist-branch cancellation unless `finish` itself is selected, allowing released partial evidence to remain usable.
+- Running jobs remain cancellation-requested until their worker settles; the existing effect barrier/reconciliation policy remains authoritative.
+
+Client integration:
+- Next.js: `apps/web/src/components/app-shell/route-chooser.tsx` — explicit node/branch confirmation, cancellation receipts and graph refresh.
+- Python-rendered web: `apps/core-api/web_ai.py` — confirmation forms, receipts and graph refresh.
+- Tauri: `native/desktop/src/workspace.ts` — native confirmation and refreshed graph.
+- SwiftUI: `native/apple/Sources/ObjectiveRouting.swift` — confirmation dialog and cancellation receipts.
+- Jetpack Compose: `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt` — AlertDialog confirmation and receipts.
+
+Commits: `c77d9936772f1cbd0fcd17e44289d58b4dc10a15`, `cf07ae3de3122f67e7a2dd0879946b9da41d9b24`, `e27c02efa81b8b8aea00a039db1041162dc971ee`, `0bbec41649d4794030307dfda99ab7de97f64a3f`, `47504170e0b6e4a2395807860099b885ab85e7a7`, `1327c50c2f803be6aac512d94d57f4d3a7c0738e`, `3ef558a4ea6b3efa504e0e638103d6addafe045e`, `bf46c4979569f39fcdf70a953506d711e247765d`, `85346cd58f45cc763ceeda225a8535e1c41e069c`, `f09ed119f2b44619efe44bbd2ea22fb337ba09fb`, `1ee1c18848bccd9c9a208d405ce6e8d3c56c6eaf`, `749a0891f6b171a73a0ee1e6f3679625bf291abe`, `ffd4914c4b7cb7d13308cd161ba9c7052d727a2a`, `a4cb2eea628eac2d7817ba78297a8648cd6db5cf`, `1f1e328f441cadfaf441d45db53374859e07e982`, `d208434994fe34735aa3a5c907059e95f187a9b7`, `c8f17894bb5ad0c99f617bda0e6045d018c3338b`, `ebbc4458abec207cfe591d1b2a33d326c975512c`, `17925821b3acaf628569258d93d43389cb646c2d`.
+
+No migration was added. Runtime acceptance, builds, tests, browser/database validation, migration replay and manual CI inspection remain unperformed.
