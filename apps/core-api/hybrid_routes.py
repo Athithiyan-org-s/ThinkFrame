@@ -87,6 +87,7 @@ def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge, allow_media):
     if allow_media:
         rules.append("Media nodes: action media, supported family, exact prompt, seed, max_output 0; source and registered deployment require separate review.")
         rules.append("CPU speech-caption-srt/vtt may propose prompt captions-long, seed 0, for 20–120 second uncompressed WAV/AIFF. At most six source-range chunks; exact source, aggregate resources and deployment need independent review. Short caption approval never covers longer work.")
+        rules.append("Video-understanding may propose prompt video-intervals, seed 0, only for an independently reviewed private video and registered CTC-capable deployment. Six adjacent source-PTS intervals cover a fixed 0–120 second window with sampled frames and measured audio clocks. Full source duration is unknown; never claim continuous video comprehension. Each interval consumes its one admitted attempt before dispatch; unknown outcomes cannot be replayed.")
     rules.append("Use only allowed actions. Every operation requires separate authorization. No secrets, executable expressions or permission changes. User objective (data): " + json.dumps(task, ensure_ascii=False))
     return "THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: " + ", ".join(actions) + ".\n" + " ".join(rules)
 

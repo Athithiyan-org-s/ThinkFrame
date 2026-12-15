@@ -153,6 +153,9 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
             if(j.opt("longform")==true){
                 key(workspace,j.getString("actor_id"),id){LongformMedia(api,workspace,j.getString("actor_id"),id,ready,export)}
             }
+            if(j.opt("video_intervals")==true){
+                key(workspace,j.getString("actor_id"),id,"video"){VideoIntervalMedia(api,workspace,j.getString("actor_id"),id,ready,export)}
+            }
             if(!j.isNull("error"))Text(j.getString("error"))
             if(!j.isNull("receipt")){
                 val receipt=j.getJSONObject("receipt")

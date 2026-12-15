@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const attempt = z.object({ id: z.string().uuid(), attempt: z.number().int().min(1).max(2),
+export const mediaChunkAttempt = z.object({ id: z.string().uuid(), attempt: z.number().int().min(1).max(2),
   fence: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), state: z.enum(['started', 'published', 'interrupted']),
   started_at: z.string().datetime({ offset: true }), finished_at: z.string().datetime({ offset: true }).nullable(),
   elapsed_ms: z.number().int().min(0).max(300000).nullable(), sha256: digest.nullable(), bytes: z.number().int().min(44).max(16384).nullable(),
@@ -11,7 +11,7 @@ const attempt = z.object({ id: z.string().uuid(), attempt: z.number().int().min(
     (item.finished_at !== null && item.elapsed_ms !== null && item.process_release === 'confirmed')));
 const chunk = z.object({ ordinal: z.number().int().min(1).max(6), start_sample: z.number().int().min(0).max(5760000),
   end_sample: z.number().int().min(1).max(5760000), input_sha256: digest,
-  state: z.enum(['pending', 'running', 'completed', 'interrupted', 'exhausted']), attempts: z.array(attempt).max(2),
+  state: z.enum(['pending', 'running', 'completed', 'interrupted', 'exhausted']), attempts: z.array(mediaChunkAttempt).max(2),
 }).strict().refine((item) => item.start_sample < item.end_sample && item.attempts.every((entry, index) => entry.attempt === index + 1) &&
   item.attempts.filter((entry) => entry.state === 'published').length <= 1 &&
   (item.state === 'completed') === item.attempts.some((entry) => entry.state === 'published'));

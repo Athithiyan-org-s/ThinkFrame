@@ -20,6 +20,7 @@ from workflow_runtime import WorkflowPlan, enabled
 from neural_media import NeuralCommand, NeuralView, execute_neural
 from caption_revisions import CaptionCommand, CaptionView, execute_caption
 from longform_media import LongformCommand, LongformView, execute_longform
+from video_interval_media import VideoIntervalCommand, VideoIntervalView, execute_video_intervals
 from root_resources import RootResourceCommand, RootResourceView, read_root_resources
 from private_media import MediaItem, MediaList, MediaReserve, media_library
 from media_render_contracts import RenderCommand, RenderRow
@@ -126,14 +127,14 @@ class CancelStatus(BaseModel):
     status: Literal["CANCEL_REQUESTED","CANCELLED","SUCCEEDED","FAILED","RECONCILIATION_REQUIRED"]
 
 
-Command = Annotated[RootResourceCommand | ProgressRequest | CaptionCommand | LongformCommand | NeuralCommand | RenderCommand | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
+Command = Annotated[RootResourceCommand | ProgressRequest | CaptionCommand | LongformCommand | VideoIntervalCommand | NeuralCommand | RenderCommand | SpeechCommand | Submit | ReadCancel | ListRuns | CatalogRequest | MediaList | MediaReserve, Field(discriminator="operation")]
 
 
 def install_workflow_routes(app,credentials,authenticated_user,client):
-    @app.post("/v1/workflows",response_model=RootResourceView | CaptionView | LongformView | NeuralView | Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob] | list[RenderRow],
+    @app.post("/v1/workflows",response_model=RootResourceView | CaptionView | LongformView | VideoIntervalView | NeuralView | Progress | DurableJob | list[DurableJob] | CancelStatus | CapabilityCatalog | list[MediaItem] | list[SpeechJob] | list[RenderRow],
               response_model_exclude_none=False)
     async def workflow(body: Command,authorization: Bearer):
-        if not isinstance(body, (RootResourceCommand, CaptionCommand, LongformCommand, NeuralCommand, SpeechCommand, MediaList, MediaReserve)) and (not enabled() or not tools_enabled()):
+        if not isinstance(body, (RootResourceCommand, CaptionCommand, LongformCommand, VideoIntervalCommand, NeuralCommand, SpeechCommand, MediaList, MediaReserve)) and (not enabled() or not tools_enabled()):
             raise HTTPException(404,"NOT_FOUND")
         origin,headers=credentials(authorization)
         params={"p_workspace":str(body.workspace_id)}
@@ -155,6 +156,11 @@ def install_workflow_routes(app,credentials,authenticated_user,client):
                         raise HTTPException(404,"Private long-form storage unavailable")
                     await authorize_workspace(upstream,headers,body.workspace_id,actor)
                     return await execute_longform(body,upstream,headers,actor)
+                if isinstance(body, VideoIntervalCommand):
+                    if not local_database(origin) or os.getenv("THINKFRAME_MEDIA_STORAGE_ENABLED")!="true":
+                        raise HTTPException(404,"Private video interval storage unavailable")
+                    await authorize_workspace(upstream,headers,body.workspace_id,actor)
+                    return await execute_video_intervals(body,upstream,headers,actor)
                 if isinstance(body, ProgressRequest):
                     await authorize_workspace(upstream, headers, body.workspace_id, actor)
                     activity = await rpc(upstream,headers,"workflow_activity",

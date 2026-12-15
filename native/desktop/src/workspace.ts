@@ -1,6 +1,7 @@
 import {Channel,invoke} from "@tauri-apps/api/core";
 import {workspaceEntitlements} from "./workspace-entitlements";
 import {longformMedia} from "./longform-media";
+import {videoIntervalMedia} from "./video-interval-media";
 import {workspaceMarketplace} from "./workspace-marketplace";
 
 type Row = Record<string,any>;
@@ -897,6 +898,14 @@ function media(){
           progress?.remove();progress=document.createElement("section");node.append(progress);
           const region=progress;
           await longformMedia(region,reviewedWorkspace,reviewedActor,job.id,mediaRequest,()=>current()&&region.isConnected);
+        });
+      }
+      if(job.video_intervals===true){
+        let progress:HTMLElement|undefined;
+        button(node,"Sampled video interval progress and private exports",async()=>{
+          progress?.remove();progress=document.createElement("section");node.append(progress);
+          const region=progress;
+          await videoIntervalMedia(region,reviewedWorkspace,reviewedActor,job.id,mediaRequest,()=>current()&&region.isConnected);
         });
       }
       if(job.receipt)button(node,"Open verified private result",async()=>{

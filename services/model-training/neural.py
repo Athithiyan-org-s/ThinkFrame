@@ -438,7 +438,13 @@ def compute():
             or type(seed) is not int or not 0<=seed<=2147483647 or not bounded_text(prompt,512)
             or len(prompt.encode())>512):
         raise ValueError()
-    contract=execution_contract(route,prompt)
+    if route["family"]=="video-understanding" and prompt=="video-intervals":
+        from video_intervals import execution_contract as interval_contract
+        if seed!=0 or "captions" in payload or not isinstance(payload.get("execution_contract"),dict):
+            raise ValueError("Independent video interval review required")
+        contract=interval_contract(route,payload["vision"],payload["execution_contract"].get("interval"))
+    else:
+        contract=execution_contract(route,prompt)
     if "execution_contract" in payload and json.dumps(payload["execution_contract"],sort_keys=True,
             separators=(",",":"),allow_nan=False)!=json.dumps(contract,sort_keys=True,separators=(",",":"),allow_nan=False):
         raise ValueError("Reviewed media execution contract changed")
@@ -453,6 +459,10 @@ def compute():
         bound=memory*1024**2
         resource.setrlimit(resource.RLIMIT_AS,(bound,bound))
     family=route["family"]
+    if family=="video-understanding":
+        # Keep the earlier 440-second media computation envelope when work is
+        # delegated to the independently bounded CPU recognizer/decoder.
+        resource.setrlimit(resource.RLIMIT_CPU,(210,220))
     model=route["digest"]
     if len(model)!=64 or any(c not in "0123456789abcdef" for c in model):
         raise ValueError()
@@ -496,10 +506,14 @@ def compute():
             data=understand(root,device,prompt,payload["vision"])
         elif family=="video-understanding":
             status=speech_status()
-            if not speech_matches(route,status):
+            if not speech_matches(route,status,timed=prompt=="video-intervals"):
                 raise ValueError("Speech identity changed")
-            transcript=transcribe_video(route,payload["vision"],timed=status["caption_offsets"])
-            data=understand(root,device,prompt,payload["vision"],payload.get("captions"),transcript,route["speech_digest"])
+            if prompt=="video-intervals":
+                from video_intervals import understand_interval
+                data=understand_interval(root,device,route,payload["vision"],contract,transcribe_video,caption_cues)
+            else:
+                transcript=transcribe_video(route,payload["vision"],timed=status["caption_offsets"])
+                data=understand(root,device,prompt,payload["vision"],payload.get("captions"),transcript,route["speech_digest"])
         elif family in ("vits","musicgen"):
             data=synthesize(torch,root,family,device,prompt)
         else:
@@ -545,7 +559,8 @@ async def serve():
                             and (Path("/models")/key).is_dir()
                             and (Path("/manifests")/(key+".json")).is_file()):
                             mounted.append(key)
-                    writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted,speech=speech)).encode()+b"\n")
+                    writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted,speech=speech,
+                        video_intervals_ctc_v1=isinstance(speech,dict) and speech.get("caption_offsets") is True)).encode()+b"\n")
                     await writer.drain()
                     return
                 if not 1<=length<=5700000:

@@ -15,6 +15,7 @@ from web_account import CallerAPI
 from media_render_contracts import DESIGN, RenderRow
 from caption_revisions import CaptionView
 from longform_media import LongformView
+from video_interval_media import VideoIntervalView
 from pydantic import ValidationError
 from web_ai import (bad_core, choice, confirm, e, enabled, exact, invalid, link,
                     rows, text, uid, STATES, TERMINAL)
@@ -165,6 +166,8 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"
             if job.get("longform") is True:
                 content+=link(path+"/"+job["id"]+"/longform","Long-form chunk progress and private partial exports")
+            if job.get("video_intervals") is True:
+                content+=link(path+"/"+job["id"]+"/intervals","Sampled video interval progress and private exports")
             if job["state"] in ("queued","running"):
                 content+=action(request,path+"/cancel",ref+confirm(),"Cancel generation")
             else:
@@ -283,6 +286,81 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         if len(data)!=artifact["bytes"] or hashlib.sha256(data).hexdigest()!=artifact["sha256"]:
             bad_core()
         return Response(data,media_type=artifact["mime"],headers={"X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store",
+            "Content-Security-Policy":"default-src 'none'; sandbox","Content-Disposition":'attachment; filename="'+artifact["filename"]+'"'})
+
+    async def interval_call(session,workspace,job,operation,**params):
+        result=await invoke(session,"POST","/v1/workflows",{"workspace_id":workspace,"job_id":job,
+            "operation":"video_intervals","action":operation,"consent":False,**params})
+        try:
+            view=VideoIntervalView.model_validate(result).model_dump(mode="json")
+        except (ValueError,TypeError,ValidationError):
+            bad_core()
+        if view["workspace_id"]!=workspace or view["actor_id"]!=str(session.user_id) or view["job_id"]!=job:
+            bad_core()
+        return view
+
+    @app.get("/app/workspaces/{workspace_id}/media/neural/{job_id}/intervals")
+    async def intervals_page(request:Request,workspace_id:UUID,job_id:UUID):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private video intervals unavailable")
+        workspace,job=str(workspace_id),str(job_id)
+        path=f"/app/workspaces/{workspace}/media/neural/{job}/intervals"
+        view=await interval_call(session,workspace,job,"read")
+        if view["export"] is not None:
+            bad_core()
+        content=link(path,"Read durable interval progress")+" · "+link(f"/app/workspaces/{workspace}/media/neural","Parent job controls")
+        content+='<p>This independently reviewed operation covers a fixed source presentation-time window from 0–120 seconds in six adjacent intervals. It samples up to six frames per interval and retains measured extracted audio clocks with generated CTC evidence. Full-file duration is unknown. These observations do not establish continuous video comprehension.</p>'
+        content+='<p>Parent state: '+e(view["state"])+'. Published intervals '+e(view["completed_count"])+"/6. Expires "+e(view["expires_at"])+'. Published partials do not establish parent success.</p>'
+        if not view["source_current"]:
+            content+='<p>Source access is no longer current. Retained checkpoint metadata remains visible; private exports are unavailable.</p>'
+        bindings=("actor_id","root_id","graph_node","graph_digest","source_token","source_sha256","expires_at")
+        content+='<details><summary>Exact source and graph identity</summary><pre>'+e(json.dumps({key:view[key] for key in ("job_id",)+bindings},indent=2))+'</pre></details>'
+        for interval in view["intervals"]:
+            content+='<h2>Interval '+e(interval["ordinal"])+" · "+e(interval["state"])+'</h2><p>Immutable source PTS range ['+e(interval["start_ms"])+', '+e(interval["end_ms"])+') ms.</p>'
+            evidence=interval["evidence"]
+            if evidence:
+                content+='<p>Observed frames: '+e(evidence["frame_count"])+'. First PTS: '+e(evidence["first_pts_ms"] if evidence["first_pts_ms"] is not None else "not observed")+'; last PTS: '+e(evidence["last_pts_ms"] if evidence["last_pts_ms"] is not None else "not observed")+' (milliseconds when observed).</p>'
+                content+='<p>Audio state: '+e(evidence["audio_state"])+'. Decoded samples: '+e(evidence["audio_sample_count"])+" at 16000 Hz. Source sample range: "+e("unavailable" if evidence["audio_start_sample"] is None else f'[{evidence["audio_start_sample"]}, {evidence["audio_end_sample"]})')+'. Generated cues: '+e(evidence["cue_count"])+'.</p>'
+                content+='<p>'+('This interval satisfies its bounded evidence contract.' if evidence["complete"] else 'This checkpoint remains partial. Short or untranscribed audio cannot establish complete parent success.')+' CTC timing is relative to measured extracted PCM; subtitle alignment is not independently verified.</p>'
+            else:
+                content+='<p>No interval evidence has been published.</p>'
+            if not interval["attempts"]:
+                content+='<p>No interval attempt has been admitted.</p>'
+            for attempt in interval["attempts"]:
+                content+='<details><summary>Attempt '+e(attempt["attempt"])+" · "+e(attempt["state"])+" · fence "+e(attempt["fence"])+'</summary><p>Elapsed time is observed wall time and does not measure CPU utilization.</p>'
+                if attempt["process_release"]=="unconfirmed":
+                    content+='<p>Process release is unconfirmed. Processing resource holds remain unresolved.</p>'
+                content+='<pre>'+e(json.dumps(attempt,indent=2))+'</pre></details>'
+            checkpoint=next((attempt for attempt in interval["attempts"] if attempt["state"]=="published"),None)
+            if view["source_current"] and interval["state"]=="completed" and checkpoint:
+                fields=''.join(hidden(key,view[key]) for key in bindings)
+                fields+=hidden("interval",str(interval["ordinal"]))+hidden("start_ms",str(interval["start_ms"]))+hidden("end_ms",str(interval["end_ms"]))+hidden("checkpoint_sha256",checkpoint["sha256"])
+                content+=action(request,path+"/export",fields,"Export exact private interval "+str(interval["ordinal"])+" text")
+        content+='<p>Use the parent job controls to cancel remaining work or erase retained outputs. Final private text requires parent success. Video interval evidence is not an editable caption track.</p>'
+        return ui(request,"Sampled video interval progress",content,row=row)
+
+    @app.post("/app/workspaces/{workspace_id}/media/neural/{job_id}/intervals/export")
+    async def interval_export(request:Request,workspace_id:UUID,job_id:UUID):
+        session,row=await access(request,workspace_id)
+        if not available() or row["role"]=="viewer":
+            raise HTTPException(404,"Private video intervals unavailable")
+        values=await read_form(request)
+        bindings=("actor_id","root_id","graph_node","graph_digest","source_token","source_sha256","expires_at")
+        exact(values,*bindings,"interval","start_ms","end_ms","checkpoint_sha256")
+        if values["actor_id"]!=str(session.user_id) or not re.fullmatch(r"[1-6]",values["interval"]):
+            invalid()
+        ordinal=int(values["interval"])
+        view=await interval_call(session,str(workspace_id),str(job_id),"export",interval=ordinal)
+        artifact=view["export"];interval=view["intervals"][ordinal-1]
+        if (any(view[key]!=values[key] for key in bindings) or str(interval["start_ms"])!=values["start_ms"]
+                or str(interval["end_ms"])!=values["end_ms"] or not artifact or artifact["ordinal"]!=ordinal
+                or artifact["checkpoint_sha256"]!=values["checkpoint_sha256"] or artifact["sha256"]!=artifact["checkpoint_sha256"]):
+            bad_core()
+        data=base64.b64decode(artifact["data"],validate=True)
+        if len(data)!=artifact["bytes"] or hashlib.sha256(data).hexdigest()!=artifact["sha256"]:
+            bad_core()
+        return Response(data,media_type="text/plain",headers={"X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store",
             "Content-Security-Policy":"default-src 'none'; sandbox","Content-Disposition":'attachment; filename="'+artifact["filename"]+'"'})
 
     async def caption_call(session,workspace,job,op,**params):

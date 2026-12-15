@@ -250,8 +250,21 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
         else:
             family = node.get("family")
             longform = family in CAPTION_FAMILIES and node.get("prompt") == "captions-long"
+            video_intervals = family == "video-understanding" and node.get("prompt") == "video-intervals"
             routes = [item for item in ready_deployments(body.workspace_id, status, require_capacity=False)
                       if item.family == family]
+            if video_intervals:
+                readiness = await rpc(upstream, headers, "read_neural_operation_capabilities",
+                    {"p_workspace": str(body.workspace_id)}, dict)
+                if ((readiness.get("workspace_id"), readiness.get("actor_id")) != (str(body.workspace_id), str(actor))
+                        or not isinstance(readiness.get("routes"), list) or len(readiness["routes"]) > 64):
+                    raise HTTPException(502, "Invalid video operation readiness")
+                known = readiness["routes"]
+                if any(not isinstance(item, dict) or set(item) != {"route", "operation", "ready", "observed"}
+                       or item["operation"] != "video_intervals_ctc_v1" or type(item["ready"]) is not bool for item in known):
+                    raise HTTPException(502, "Invalid video operation capability")
+                routes = [route for route in routes if any(item["ready"] is True
+                    and item["route"] == route.model_dump(mode="json", exclude_none=True) for item in known)]
             if family in PRESETS and ((node.get("prompt") not in PRESETS[family] and not longform) or node.get("seed") != 0):
                 report["reason"] = "The proposed media settings are not supported by the registered processor"
                 routes = []
@@ -265,7 +278,7 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
             allowed = [item for item in sources if item.mime in SOURCES.get(family, [])
                        and (not longform or item.mime in {"audio/wav", "audio/aiff"})
                        and (family != "audio-filter" or (node.get("prompt") == "extract-soundtrack") == item.mime.startswith("video/"))]
-            captions = [item for item in sources if family == "video-understanding" and item.mime in SUBTITLES]
+            captions = [item for item in sources if family == "video-understanding" and not video_intervals and item.mime in SUBTITLES]
             report["media_sources"] = [item.model_dump(mode="json") for item in allowed]
             report["caption_sources"] = [item.model_dump(mode="json") for item in captions]
             if not routes:
@@ -299,6 +312,11 @@ async def operation_preview(body, actor, node, upstream, headers, *, local):
                     report["reason"] = ("Authorize the measured PCM source, every ordered sample range and the aggregate "
                         "processing/storage ceilings. Partial captions retain real CTC offsets; the existing neural worker "
                         "may use at most two attempts per chunk within the original objective deadline.")
+                elif video_intervals:
+                    report["reason"] = ("Authorize this exact private source and the fixed source-PTS window from 0 to 120 seconds. "
+                        "Six adjacent intervals retain sampled frame timestamps and measured audio clocks, with one execution "
+                        "per interval and separately reviewed aggregate resource ceilings. This does not establish full-file "
+                        "duration or continuous video comprehension; incomplete audio keeps the parent result incomplete.")
     else:
         raise HTTPException(400, "This node requires a model-route review")
     report["signal"] = report["reason"]

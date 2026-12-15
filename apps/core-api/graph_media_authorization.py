@@ -138,7 +138,18 @@ async def reviewed_media_selection(body, actor, node, upstream, headers):
         return source, captions
 
     before = await resolve()
-    if command.prompt == "captions-long":
+    if command.prompt == "video-intervals" and route.family == "video-understanding":
+        from video_interval_contracts import video_execution_contract, video_manifest
+        if before[0] is None or before[1] is not None:
+            raise HTTPException(409, "Bounded video intervals require one exact private source and no sidecar")
+        digest = await _source_sha256(upstream, headers, before[0])
+        try:
+            manifest = video_manifest(before[0], digest)
+            execution = video_execution_contract(route, manifest, body.seconds, body.delay)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+        hashes = [digest, None]
+    elif command.prompt == "captions-long" and route.family in {"speech-caption-srt", "speech-caption-vtt"}:
         from longform_pcm import longform_execution_contract, pcm_manifest
         if before[0] is None or before[0]["mime"] not in {"audio/wav", "audio/aiff"} or before[1] is not None:
             raise HTTPException(409, "Long-form captions require a private PCM WAV or AIFF source")

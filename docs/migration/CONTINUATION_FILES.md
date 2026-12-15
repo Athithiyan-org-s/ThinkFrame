@@ -2365,3 +2365,15 @@ Existing socket and registered model identities are preserved. No SQL migration,
 - `native/android/app/src/main/java/com/thinkframe/mobile/MarketplaceGovernance.kt`, `Installations.kt`, `Templates.kt`
 
 See [MARKETPLACE_GOVERNANCE.md](MARKETPLACE_GOVERNANCE.md) for exact review, receipts, supported definitions and pending acceptance.
+
+
+## Bounded sampled video intervals · 2026-12-15
+
+- `supabase/migrations/20261215001700_video_intervals.sql`
+- `apps/core-api/video_interval_contracts.py`, `video_interval_media.py`, `video_interval_worker.py`
+- Existing graph media review/routing/planner, neural job/worker, workflow and authenticated RPC modules; core/compatibility Docker source lists and explicit context allowlist
+- `services/model-training/video_intervals.py`, `neural.py`, `Dockerfile.neural`, `.dockerignore`
+- Next `video-intervals.ts`, `video-interval-panel.tsx`, neural/workflow bridges and shared attempt contract
+- Python `web_media.py`; Tauri `video-interval-media.ts`; SwiftUI `VideoIntervalMedia.swift`; Compose `VideoIntervalMedia.kt`, each integrated into the existing neural media panel
+
+Exact operation/readiness/receipt boundaries and remaining source are in [VIDEO_INTERVAL_CONTINUATION.md](VIDEO_INTERVAL_CONTINUATION.md). No validation or CI safeguards were modified.

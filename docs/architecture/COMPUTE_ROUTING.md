@@ -107,3 +107,8 @@ The owned-root resource interface reports token reservations, independently reta
 ### CPU speech process release · 2026-12-15
 
 The registered CPU recognizer now uses isolated bounded per-request children with parent-death protection and process-group reaping. Only a complete reply after confirmed release supports a finished caption call; socket loss retains uncertainty. Generator/recognizer/codec CPU ceilings remain inside the independently reviewed440-second caption contract. This changes execution containment source, not artifact eligibility, automatic activation, reservation authority or measured hardware utilization. See [the operational contract](../operations/SPEECH_PROCESS_LIFECYCLE.md).
+
+
+### Registered video interval accounting
+
+The017 continuation admits `video-intervals` only with its exact independently reviewed registered visual/speech route and operation-specific CTC readiness. Six fixed source-PTS intervals each consume one invocation with330 reserved wall seconds and660 reserved CPU seconds. The larger wall ceiling accounts for bounded delegated speech work after the generator wait ends; it is not hardware utilization. Unknown process release retains existing holds. Prior short/video grants and their440-second delegated CPU ceiling are preserved. See [the video source contract](../migration/VIDEO_INTERVAL_CONTINUATION.md). Runtime acceptance remains pending.

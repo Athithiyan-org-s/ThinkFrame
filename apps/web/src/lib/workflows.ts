@@ -283,6 +283,7 @@ export const neuralView = z
             actor_id: id,
             route: neuralRoute,
             longform: z.boolean().default(false),
+            video_intervals: z.boolean().default(false),
             seed: z.number().int(),
             state: z.enum([
               'queued',
@@ -445,6 +446,8 @@ export const rootResourceView = z.object({
   view.records.length === Math.min(512, view.records_total) && view.records_truncated === (view.records_total > view.records.length));
 export type RootResourceView = z.infer<typeof rootResourceView>;
 export const workflowCommand = z.discriminatedUnion('operation', [
+  z.object({ ...scope, operation: z.literal('video_intervals'), action: z.enum(['read', 'export']), job_id: id,
+    interval: z.number().int().min(1).max(6).optional(), consent: z.literal(false).default(false) }).strict(),
   z.object({ ...scope, operation: z.literal('root_resources'), root_id: id,
     action: z.enum(['read', 'configure']).default('read'),
     expected_revision: z.number().int().min(0).max(63).optional(), expected_digest: captionDigest.optional(),

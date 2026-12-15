@@ -23,6 +23,7 @@ private struct NeuralSnapshot:Decodable {
         let data,error:String?
         let receipt:Receipt?
         let longform:Bool?
+        let video_intervals:Bool?
     }
     let workspace_id,actor_id:UUID
     let deployments:[Route]
@@ -101,6 +102,10 @@ struct NeuralMedia:View {
                         if job.longform==true {
                             LongformMedia(api:api,workspace:workspace,actor:job.actor_id,job:job.id,export:export)
                                 .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString)
+                        }
+                        if job.video_intervals==true {
+                            VideoIntervalMedia(api:api,workspace:workspace,actor:job.actor_id,job:job.id,export:export)
+                                .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString+":video")
                         }
                         if let error=job.error { Text(error) }
                         if let r=job.receipt {

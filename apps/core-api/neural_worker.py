@@ -22,10 +22,12 @@ SOCKET="/run/thinkframe/neural/generator.sock"
 class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","publish_neural",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
-        "publish_neural_longform_chunk","interrupt_neural_longform_chunk"}
+        "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
+        "read_neural_video_checkpoint","begin_neural_video_interval",
+        "publish_neural_video_interval","interrupt_neural_video_interval"}
 
 
-async def healthy_routes():
+async def healthy_routes(*, operation_report=False):
     # The disconnected generator must independently acknowledge its pinned
     # device and inventory before the broker advertises any availability.
     routes=registry()
@@ -39,9 +41,10 @@ async def healthy_routes():
             writer.close()
     import os
     if status["registry"]!=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]:
-        return []
+        return ([],[]) if operation_report else []
     speech=status.get("speech")
     available=[]
+    operations=[]
     for route in routes:
         if route.device!=status["device"] or route.digest not in status["mounted"]:
             continue
@@ -55,20 +58,22 @@ async def healthy_routes():
                     speech.get("model"),speech.get("revision"),speech.get("digest"),speech.get("device"),speech.get("workspace")) != (
                     route.speech_model,route.speech_revision,route.speech_digest,route.speech_device,route.workspace):
                 continue
+            operations.append({"route":route.model_dump(exclude_none=True),
+                               "ready":speech.get("caption_offsets") is True and status.get("video_intervals_ctc_v1") is True})
         available.append(route)
-    return available
+    return (available,operations) if operation_report else available
 
 
 class Store(WorkerStore):
     async def claim(self,worker,lease_seconds,kinds):
         try:
-            routes=await healthy_routes()
+            routes,operations=await healthy_routes(operation_report=True)
             if not routes or kinds!=("neural_media",):
                 raise ValueError()
         except (ValueError,OSError,RecursionError,KeyError,TypeError):
             raise WorkerUnavailable("No authorized deployments") from None
         job=await self._job("claim_neural_job",{"p_worker":str(worker),"p_lease_seconds":lease_seconds,
-                                                "p_routes":[r.model_dump(exclude_none=True) for r in routes]})
+            "p_routes":[r.model_dump(exclude_none=True) for r in routes],"p_operations":operations})
         if job and (job.kind!="neural_media" or job.state!="running" or job.id!=job.resource_id
                 or job.fence<1 or job.cancel_requested or job.effect_started or not job.lease_until
                 or job.lease_until>job.deadline or job.result is not None or not 1<=job.attempt<=job.max_attempts
@@ -188,7 +193,10 @@ def handler(rpc,worker,client):
             if (cmd,media,captions,authorization)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
             seconds=min(seconds,(execution_deadline-datetime.now(timezone.utc)).total_seconds())
-            if authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-longform-execution.v1":
+            if authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-video-intervals.v1":
+                from video_interval_worker import generate_video_intervals
+                raw=await generate_video_intervals(job,worker,rpc,generate,current,(cmd,media,captions,authorization),payload)
+            elif authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-longform-execution.v1":
                 from longform_worker import generate_longform
                 raw=await generate_longform(job,worker,rpc,generate,current,(cmd,media,captions,authorization),payload)
             else:

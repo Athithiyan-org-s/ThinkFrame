@@ -1023,3 +1023,12 @@ CPU speech source is confirmed at remote `3a6466363f753b45195281e09fb9acdc62faa1
 Prepared016 marketplace source closes exact-review, compatibility, author publication/private sharing, administrator restriction and command-receipt gaps using the existing private library/install/event ledgers. All retained applications expose reviewed, server-confirmed operations through the same endpoint. Next/Python inert library access no longer depends on worker availability; actual execution remains separately authorized. Details and paths: [MARKETPLACE_GOVERNANCE.md](MARKETPLACE_GOVERNANCE.md).
 
 017 bounded video intervals and018 entitlement-aware capability discovery continue as separate working source. Shared connector scope/lifecycle gaps are under implementation. No entire phase or stack is declared finished. Runtime acceptance, external activation and production deployment remain pending; no tests/builds/lint/format/type/browser/database validation, migration replay or manual CI operations were performed.
+
+
+## Confirmed marketplace delivery and bounded video source · 2026-12-15
+
+Marketplace016 is confirmed at remote `fe61daf9870123405c1a8a90b9fae5c5c6b47163`, source tree `1952206b034adbb6403960b6d377ab301ba3bc1c`, identical to preserved local checkpoint `1e5610f45e0e73190ad61c970ae60949d49ac874`. A fresh Git fetch established delivery to PR90; local/remote identities remain distinct and no CI was inspected.
+
+The017 source unit adds exact bounded video interval processing and all retained client progress/private export controls. It reuses the current media job, registered deployment, private source and chunk ledger. One interval attempt is consumed before dispatch; unknown effects retain reservations. Real frame presentation timestamps and measured audio ranges are retained, with no full-duration or continuous-understanding claim. Source packaging also restores explicit Docker inclusion of required existing modules. Details: [VIDEO_INTERVAL_CONTINUATION.md](VIDEO_INTERVAL_CONTINUATION.md).
+
+018 entitlement-aware discovery,019 concrete connector lifecycle and020 older-unsettled graph observations remain separate working units. The next media unit is source-linked caption regeneration with immutable generated provenance, if a completed independently authorized receipt can be accepted safely. Runtime acceptance, external activation and production deployment remain pending. No tests/builds/lint/format/type/browser/database validation, migration replay or manual CI operations were performed.
