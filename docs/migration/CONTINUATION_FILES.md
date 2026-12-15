@@ -2170,3 +2170,52 @@ Prepared forward migration `20261214063000_adaptive_route_dependencies.sql` exte
 
 
 Graph refinement: migration `20261214063000_adaptive_route_dependencies.sql` now validates a topologically ordered bounded DAG in which each non-final node is independent or depends on one earlier node, and final synthesis depends on the graph's terminal nodes. This permits mixed sequential chains and independent branches while preserving exact released-source receipts. `route_siblings` resolves the actual terminal dependencies for fan-in rather than assuming all terminals share one parent. Intermediate multi-parent joins, conditional/tool/knowledge/media nodes and automatic uncertain-effect reassignment remain unsupported and must stay blocked rather than being silently dropped.
+
+
+## Adaptive graph operation and five-client media review · 2026-12-15
+
+Latest source continuation follows the remote graph-operation implementation and PR #92 migration reconciliation. The exact 66000 evidence and target-specific staging map are documented in `MIGRATION_66000_RECONCILIATION.md`.
+
+### Capability-gate and workflow-worker source
+
+Commits:
+- `5e597c87dc8a25941b37c135dc1f304352a4e1f1`
+- `4dd9a5737e82db2e57066287a6313e2e83c298b3`
+- `161a5b489819e4f0ccf55f09b2cda976c80bb317`
+- `0be5f5c060b3b41a7bad4c5ffa2704c0ccec9af7`
+
+Files:
+- `apps/core-api/graph_routing.py`
+- `apps/core-api/workflow_worker.py`
+- `apps/core-api/workflow_runtime.py`
+
+The workflow worker is no longer disabled solely because Rust tools are disabled. Knowledge graph nodes continue through the existing fenced retrieval RPC. Pure tool nodes fail closed when the Rust tool runtime is disabled, without consuming retry attempts.
+
+### Cross-client exact media operation review
+
+Next.js commits: `437f264ad5c9349dd8316ca802b541cb98961818`, `39f5993de6696d52d1f960506721d7a57847cda2`, `f1888d80f0ca9c082696fd9e2a6e4db70fa9e870`.
+
+Tauri commit: `d2aa472f736a6ed4c737ff6b2e90dac9a2dff9bf`.
+
+SwiftUI commits: `45045514dc68437748d8bf58097f09ee4d604f44`, `ab04c03717f876e956976dada8948867247aea96`.
+
+Jetpack Compose commits: `9a20e1add9ed96581dcab8d4161345b1c0dab095`, `8421952e954245bd9a323abae6d56448f35662a9`, `f4ecdfbb611c06adadbc2d008aef57bc70b1a172`.
+
+Python-rendered web commits: `6ae7493d3c127ed27d83ab5ac28515254b282d52`, `15ba842eed472b3e3f712529f2a26561ccbd6712`, `2ff141298d0b2e63c9cbe6cb112a9701886c89b7`.
+
+Files:
+- `apps/web/src/components/app-shell/route-chooser.tsx`
+- `native/desktop/src/workspace.ts`
+- `native/apple/Sources/ObjectiveRouting.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
+- `apps/core-api/web_ai.py`
+
+Each client now selects a currently registered media deployment, an eligible private source where required, and an optional caption sidecar; re-previews using the same request ID; and requires explicit approval for the exact media route and source versions. Graph node projections display condition and dependency states. The Python web view renders up to the server-enforced fifteen-node ceiling.
+
+### Documentation
+
+- `docs/migration/GRAPH_OPERATION_CONTINUATION.md`
+- `docs/migration/MIGRATION_66000_RECONCILIATION.md`
+- `docs/migration/INTEGRATION_IMPLEMENTATION.md`
+
+No new database migration was added in this increment. Existing migrations `20261214064000` through `20261214066000` and `20261215000200`–`20261215000300` are preserved. Runtime acceptance, builds, tests, migration replay, manual CI inspection, deployment and activation were not performed.
