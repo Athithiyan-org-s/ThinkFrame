@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type Item = {
   provider: string;
@@ -46,6 +46,10 @@ type MediaRoute = {
 };
 type MediaSource = { title: string; mime: string; size: number; token: string; object: string };
 type GraphNode = {
+  authorization_status?: string;
+  execution_status?: string;
+  status_label?: string;
+  status_reason?: string | null;
   auto_authorized?: boolean;
   auto_authorization_state?: string;
   id: string;
@@ -71,6 +75,10 @@ type GraphNode = {
   unavailable_dependencies?: string[];
 };
 type Report = {
+  workspace_id?: string;
+  actor_id?: string;
+  operation?: string;
+  graph_nodes?: string[];
   decision?: string;
   id?: string;
   state?: string;
@@ -136,7 +144,27 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
   const [mediaRoute, setMediaRoute] = useState('');
   const [mediaSource, setMediaSource] = useState('');
   const [mediaCaptionSource, setMediaCaptionSource] = useState('');
+  const activeWorkspace = useRef(workspace);
+  const requestSequence = useRef(0);
+  const pending = useRef(false);
+  activeWorkspace.current = workspace;
+  useEffect(() => {
+    requestSequence.current += 1;
+    pending.current = false;
+    setBusy(false);
+    setInput(undefined);
+    setReport(undefined);
+    setStatus('');
+    setMediaRoute('');
+    setMediaSource('');
+    setMediaCaptionSource('');
+    return () => { requestSequence.current += 1; };
+  }, [workspace]);
   async function send(payload: Input, operation: string, decision?: string) {
+    if (pending.current || payload.workspace_id !== activeWorkspace.current) return;
+    const sequence = ++requestSequence.current;
+    const expectedActor = report?.workspace_id === payload.workspace_id ? report.actor_id : undefined;
+    pending.current = true;
     setBusy(true);
     setStatus('Contacting workspace…');
     setReport(undefined);
@@ -157,6 +185,18 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
       });
       if (!response.ok) throw Error();
       const value = await response.json();
+      if (sequence !== requestSequence.current || activeWorkspace.current !== payload.workspace_id) return;
+      if (value.id !== payload.id || value.workspace_id !== payload.workspace_id ||
+          typeof value.actor_id !== 'string' || (expectedActor && value.actor_id !== expectedActor) ||
+          (decision && value.decision !== decision)) throw Error();
+      if (operation === 'authorize_nodes' || operation === 'revoke_node_authorization') {
+        const selected = operation === 'authorize_nodes' ? payload.graph_nodes : [payload.graph_node];
+        if (value.operation !== operation || value.graph_digest !== payload.graph_digest ||
+            !Array.isArray(value.nodes) || !selected?.length ||
+            !selected.every((id) => value.nodes.some((node: GraphNode) => node.id === id)) ||
+            (operation === 'authorize_nodes' && JSON.stringify(value.graph_nodes) !== JSON.stringify(selected)) ||
+            (operation === 'revoke_node_authorization' && value.graph_node !== payload.graph_node)) throw Error();
+      }
       if (operation === 'stop') {
         setStatus(
           'Stop requested for ' +
@@ -187,11 +227,14 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
         );
       }
     } catch {
-      setStatus(
+      if (sequence === requestSequence.current && activeWorkspace.current === payload.workspace_id) setStatus(
         'Route unavailable or changed. Read history before submitting another request.',
       );
     } finally {
-      setBusy(false);
+      if (sequence === requestSequence.current) {
+        pending.current = false;
+        setBusy(false);
+      }
     }
   }
   return (
@@ -398,7 +441,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           {report.nodes.map((node) => (
             <article key={node.id}>
               <h4>
-                {node.id} · {node.action} · {node.state}
+                {node.id} · {node.action} · {node.status_label ?? node.state}
               </h4>
               <p>{node.objective}</p>
               <p>
@@ -414,7 +457,8 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.blocked_reason && <p>Blocked: {node.blocked_reason}</p>}
               {node.pending_dependencies?.length ? <p>Pending dependencies: {node.pending_dependencies.join(', ')}</p> : null}
               {node.uncertain_dependencies?.length ? <p>Uncertain dependencies: {node.uncertain_dependencies.join(', ')}</p> : null}
-              {node.auto_authorization_state && <p>Automatic authorization: {node.auto_authorization_state}</p>}
+              <p>Authorization: {(node.authorization_status ?? node.auto_authorization_state ?? 'not_authorized').replaceAll('_', ' ')}</p>
+              {node.status_reason && <p>{node.status_reason}</p>}
               {report.state === 'bound' && report.id && report.graph_digest && (
                 <>
                   {!node.job_id && !node.auto_authorized &&

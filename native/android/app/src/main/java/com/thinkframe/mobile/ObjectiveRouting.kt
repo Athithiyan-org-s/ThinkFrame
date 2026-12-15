@@ -9,45 +9,142 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
 data class PendingGraphCancellation(val operation:String,val root:String,val node:String,val digest:String)
 
+private data class PendingGraphAuthorization(
+    val operation:String,val workspace:String,val actor:String,val root:String,val node:String,val digest:String,
+    val action:String,val objective:String,val tool:String,val input:String,val after:String
+)
+
+private fun graphStateLabel(state:String):String=when(state){
+    "none","not_authorized"->"Not authorized"
+    "authorized"->"Authorized"
+    "revoked"->"Revoked"
+    "waiting_for_dependencies"->"Waiting for dependencies"
+    "waiting_for_resources"->"Waiting for resources"
+    "awaiting_additional_approval","awaiting_authorization","awaiting_approval"->"Awaiting additional approval"
+    "queued"->"Queued"
+    "running"->"Running"
+    "released"->"Released"
+    "failed"->"Failed"
+    "cancelled"->"Cancelled"
+    "reconciliation_required","awaiting_reconciliation"->"Reconciliation required"
+    else->state.replace('_',' ').replaceFirstChar{it.uppercase()}
+}
+
 @Composable
 fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     val scope=rememberCoroutineScope()
-    var objective by remember(workspace){mutableStateOf("")}
-    var stopping by remember(workspace){mutableStateOf<String?>(null)}
-    var joinReleased by remember(workspace){mutableStateOf(false)}
-    var graphOutline by remember(workspace){mutableStateOf(false)}
-    var reviewedBody by remember(workspace){mutableStateOf<String?>(null)}
-    var reviewedEndpoint by remember(workspace){mutableStateOf("routes")}
-    var source by remember(workspace){mutableStateOf("")}
-    var preference by remember(workspace){mutableStateOf("local")}
-    var delay by remember(workspace){mutableStateOf("0")}
-    var seconds by remember(workspace){mutableStateOf("300")}
-    var maximum by remember(workspace){mutableStateOf("256")}
-    var total by remember(workspace){mutableStateOf("")}
-    var report by remember(workspace){mutableStateOf<JSONObject?>(null)}
-    var notice by remember(workspace){mutableStateOf("")}
-    var busy by remember(workspace){mutableStateOf(false)}
-    var selectedMediaRoute by remember(workspace){mutableStateOf("")}
-    var selectedMediaSource by remember(workspace){mutableStateOf("")}
-    var selectedCaptionSource by remember(workspace){mutableStateOf("")}
-    var pendingGraphCancellation by remember(workspace){mutableStateOf<PendingGraphCancellation?>(null)}
+    var objective by remember(workspace,api){mutableStateOf("")}
+    var stopping by remember(workspace,api){mutableStateOf<String?>(null)}
+    var joinReleased by remember(workspace,api){mutableStateOf(false)}
+    var graphOutline by remember(workspace,api){mutableStateOf(false)}
+    var reviewedBody by remember(workspace,api){mutableStateOf<String?>(null)}
+    var reviewedEndpoint by remember(workspace,api){mutableStateOf("routes")}
+    var source by remember(workspace,api){mutableStateOf("")}
+    var preference by remember(workspace,api){mutableStateOf("local")}
+    var delay by remember(workspace,api){mutableStateOf("0")}
+    var seconds by remember(workspace,api){mutableStateOf("300")}
+    var maximum by remember(workspace,api){mutableStateOf("256")}
+    var total by remember(workspace,api){mutableStateOf("")}
+    var report by remember(workspace,api){mutableStateOf<JSONObject?>(null)}
+    var notice by remember(workspace,api){mutableStateOf("")}
+    var busy by remember(workspace,api){mutableStateOf(false)}
+    var selectedMediaRoute by remember(workspace,api){mutableStateOf("")}
+    var selectedMediaSource by remember(workspace,api){mutableStateOf("")}
+    var selectedCaptionSource by remember(workspace,api){mutableStateOf("")}
+    var pendingGraphCancellation by remember(workspace,api){mutableStateOf<PendingGraphCancellation?>(null)}
+    var pendingGraphAuthorization by remember(workspace,api){mutableStateOf<PendingGraphAuthorization?>(null)}
+    val requestOwner=remember(workspace,api){Any()}
+    val currentRequestOwner by rememberUpdatedState(requestOwner)
+    var activeRequest by remember(workspace,api){mutableStateOf<Job?>(null)}
+    DisposableEffect(requestOwner){onDispose{activeRequest?.cancel()}}
+
+    fun changeAuthorization(pending:PendingGraphAuthorization){
+        if(busy)return
+        val snapshot=report
+        val nodes=snapshot?.optJSONArray("nodes")?:JSONArray()
+        val node=(0 until nodes.length()).map{nodes.getJSONObject(it)}.firstOrNull{it.optString("id")==pending.node}
+        if(snapshot==null || node==null || pending.workspace!=workspace || snapshot.optString("workspace_id")!=pending.workspace ||
+            snapshot.optString("actor_id")!=pending.actor || snapshot.optString("id")!=pending.root ||
+            snapshot.optString("graph_digest")!=pending.digest || snapshot.optString("state")!="bound" ||
+            node.optString("action")!=pending.action || pending.action !in setOf("tool","knowledge") ||
+            node.optString("objective")!=pending.objective || node.optString("tool")!=pending.tool ||
+            node.optString("input")!=pending.input || node.optJSONArray("after")?.toString()!=pending.after ||
+            pending.operation !in setOf("authorize_nodes","revoke_node_authorization")){
+            notice="The reviewed graph changed. Refresh it before authorizing this node."
+            return
+        }
+        busy=true;report=null;reviewedBody=null;stopping=null
+        notice="Updating graph authorization…"
+        activeRequest=scope.launch{
+            try{
+                require(api.approvalIdentity()==pending.actor)
+                currentCoroutineContext().ensureActive()
+                if(currentRequestOwner!==requestOwner)return@launch
+                val body=JSONObject().put("operation",pending.operation).put("id",pending.root)
+                    .put("graph_root",pending.root).put("graph_digest",pending.digest).put("consent",true)
+                if(pending.operation=="authorize_nodes")body.put("graph_nodes",JSONArray().put(pending.node))
+                else body.put("graph_node",pending.node)
+                val result=JSONObject(api.templateCommand(pending.workspace,pending.actor,"routes",body))
+                currentCoroutineContext().ensureActive()
+                if(currentRequestOwner!==requestOwner)return@launch
+                require(result.getString("workspace_id")==pending.workspace && result.getString("actor_id")==pending.actor &&
+                    result.getString("id")==pending.root && result.getString("graph_digest")==pending.digest &&
+                    result.getString("operation")==pending.operation)
+                if(pending.operation=="authorize_nodes"){
+                    val granted=result.getJSONArray("graph_nodes")
+                    require(granted.length()==1 && granted.getString(0)==pending.node)
+                }else require(result.getString("graph_node")==pending.node)
+                val refreshed=result.getJSONArray("nodes")
+                require((0 until refreshed.length()).any{refreshed.getJSONObject(it).getString("id")==pending.node})
+                require(api.approvalIdentity()==pending.actor)
+                currentCoroutineContext().ensureActive()
+                if(currentRequestOwner!==requestOwner)return@launch
+                report=result
+                notice="Graph authorization state refreshed from the server."
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){
+                if(currentRequestOwner===requestOwner)notice="Authorization outcome is not confirmed. Refresh history and reopen the graph before another action."
+            }finally{if(currentRequestOwner===requestOwner)busy=false}
+        }
+    }
+
     fun send(action:String,digest:String?=null,root:String?=null,graphRoot:String?=null,node:String?=null,planDigest:String?=null,
         requestId:String?=null,mediaRoute:JSONObject?=null,mediaSource:String?=null,mediaCaptionSource:String?=null){
         stopping=null
         if(busy)return
         busy=true
         val previous=report
+        val savedReview=reviewedBody
+        val savedEndpoint=reviewedEndpoint
+        reviewedBody=null
         report=null
         notice="Contacting workspace…"
-        scope.launch {
+        activeRequest=scope.launch {
             try {
                 val actor=api.approvalIdentity()
+                currentCoroutineContext().ensureActive()
+                if(currentRequestOwner!==requestOwner)return@launch
+                if(root!=null || graphRoot!=null || digest!=null){
+                    val snapshot=checkNotNull(previous)
+                    require(snapshot.getString("actor_id")==actor && snapshot.getString("workspace_id")==workspace)
+                }
+                if(graphRoot!=null && node!=null && planDigest!=null){
+                    val snapshot=checkNotNull(previous)
+                    val nodes=snapshot.optJSONArray("nodes")?:JSONArray()
+                    require(snapshot.getString("graph_digest")==planDigest &&
+                        ((snapshot.optString("id")==graphRoot && (0 until nodes.length()).any{nodes.getJSONObject(it).getString("id")==node}) ||
+                        (snapshot.optString("graph_root")==graphRoot && snapshot.optString("graph_node")==node)))
+                }
                 val id=if(root!=null){require(previous?.getString("actor_id")==actor);root}else if(requestId!=null){requestId}else if(digest==null) UUID.randomUUID().toString() else {
                     val preview=checkNotNull(previous)
                     require(preview.getString("actor_id")==actor)
@@ -74,10 +171,29 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     preference=="hosted" && source.isBlank()->"hostedRoutes"
                     else->"routes"
                 }
-                if(digest!=null){body=JSONObject(checkNotNull(reviewedBody)).put("operation","submit").put("decision",digest).put("consent",true);endpoint=reviewedEndpoint}
+                if(digest!=null){
+                    val snapshot=checkNotNull(previous)
+                    val candidates=snapshot.optJSONArray("routes")?:JSONArray()
+                    require(snapshot.optString("decision")==digest ||
+                        (0 until candidates.length()).any{candidates.getJSONObject(it).optString("decision")==digest})
+                    body=JSONObject(checkNotNull(savedReview))
+                    require(body.getString("id")==id && (!body.has("workspace_id") || body.getString("workspace_id")==workspace))
+                    body.put("operation","submit").put("decision",digest).put("consent",true)
+                    endpoint=savedEndpoint
+                }
                 val result=JSONObject(api.templateCommand(workspace,actor,endpoint,body))
+                currentCoroutineContext().ensureActive()
+                if(currentRequestOwner!==requestOwner)return@launch
                 require(result.getString("id")==id && result.getString("workspace_id")==workspace &&
                     result.getString("actor_id")==actor)
+                require(api.approvalIdentity()==actor)
+                currentCoroutineContext().ensureActive()
+                if(currentRequestOwner!==requestOwner)return@launch
+                if(graphRoot!=null && node!=null && planDigest!=null){
+                    require(result.getString("graph_digest")==planDigest && result.getString("graph_node")==node &&
+                        (action=="cancel_node" || action=="cancel_branch" || result.getString("graph_root")==graphRoot))
+                }
+                if(action=="bind_graph")require(result.getString("graph_digest")==planDigest)
                 if(action=="stop")notice="Stop requested. Sent requests still require settlement."
                 else if(action=="cancel_node"||action=="cancel_branch"){
                     report=result
@@ -88,12 +204,12 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     report=result
                     notice=result.optString("strategy")+" "+result.optString("reason")
                 } else {
-                    require(result.optString("decision")==digest || result.optString("strategy")=="tool")
+                    require(result.optString("decision")==digest)
                     notice=id+" · "+result.optString("state")+". Open run history for activity and cancellation."
                 }
             }catch(e:CancellationException){throw e}
-            catch(_:Exception){notice="Route unavailable or changed. Read history before resubmitting."}
-            finally{busy=false}
+            catch(_:Exception){if(currentRequestOwner===requestOwner)notice="Route unavailable or changed. Read history before resubmitting."}
+            finally{if(currentRequestOwner===requestOwner)busy=false}
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -125,10 +241,12 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
             OutlinedButton({report=null;notice=""}){Text("Change objective or route")}
             view.optJSONArray("nodes")?.let { nodes->
                 Text("Reviewed graph · "+view.getString("state")+" · objective "+view.optString("objective_state","not reported"))
-                Text("Binding the plan grants no inference permission. Review each exact node route.")
+                Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
                 repeat(nodes.length()){i->
                     val n=nodes.getJSONObject(i)
-                    Text(n.getString("id")+" · "+n.getString("action")+" · "+n.getString("state"))
+                    Text(n.getString("id")+" · "+n.getString("action")+" · "+
+                        (if(!n.isNull("status_label"))n.getString("status_label") else graphStateLabel(n.optString("execution_status",n.getString("state")))))
+                    Text("Authorization: "+graphStateLabel(n.optString("authorization_status",n.optString("auto_authorization_state","not_authorized"))))
                     SelectionContainer { Text(n.getString("objective")) }
                     Text("Dependencies: "+n.getJSONArray("after").toString()+" · output cap "+n.getInt("max_output"))
                     if(!n.isNull("when"))Text("Condition · "+n.getJSONObject("when").toString())
@@ -140,6 +258,20 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(!n.isNull("uncertain_dependencies"))Text("Uncertain · "+n.getJSONArray("uncertain_dependencies").toString())
                     if(!n.isNull("blocked_reason"))Text("Blocked · "+n.getString("blocked_reason"))
                     if(!n.isNull("execution_state"))Text("Execution · "+n.getString("execution_state"))
+                    if(!n.isNull("status_reason"))Text(n.getString("status_reason"))
+                    if(view.optString("state")=="bound" && n.optString("action") in setOf("tool","knowledge") &&
+                        !n.isNull("tool") && !n.isNull("input")){
+                        val authorized=n.optBoolean("auto_authorized")
+                        if(authorized || n.isNull("job_id")){
+                            Button({
+                                pendingGraphAuthorization=PendingGraphAuthorization(
+                                    if(authorized)"revoke_node_authorization" else "authorize_nodes",
+                                    view.getString("workspace_id"),view.getString("actor_id"),view.getString("id"),
+                                    n.getString("id"),view.getString("graph_digest"),n.getString("action"),
+                                    n.getString("objective"),n.getString("tool"),n.getString("input"),n.getJSONArray("after").toString())
+                            },enabled=!busy){Text(if(authorized)"Revoke node authorization" else "Authorize this exact fixed input")}
+                        }
+                    }
                     if(!n.isNull("job_id")){
                         Text(n.getString("job_id"))
                         if(n.optString("state")=="queued"||n.optString("state")=="running"){
@@ -312,6 +444,32 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 }){Text("Confirm cancellation")}
             },
             dismissButton={TextButton(onClick={pendingGraphCancellation=null}){Text("Keep running")}}
+        )
+    }
+    pendingGraphAuthorization?.let { pending ->
+        AlertDialog(
+            onDismissRequest={pendingGraphAuthorization=null},
+            title={Text(if(pending.operation=="authorize_nodes")"Authorize exact node?" else "Revoke node authorization?")},
+            text={
+                Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text(pending.node+" · "+pending.action+" · "+pending.tool)
+                    SelectionContainer { Text(pending.objective) }
+                    Text("Dependencies: "+pending.after)
+                    Text(if(pending.operation=="authorize_nodes")
+                        "Allow this fixed input to run when its approved dependencies and resources are ready. This grants no model, media or external-action permission."
+                        else "Revoke this graph node's authorization. Work already in flight may still settle or require reconciliation.")
+                    Text("Exact fixed input")
+                    SelectionContainer { Text(pending.input) }
+                    SelectionContainer { Text("Workspace: "+pending.workspace+"\nObjective: "+pending.root+"\nGraph digest: "+pending.digest) }
+                }
+            },
+            confirmButton={
+                TextButton(onClick={
+                    pendingGraphAuthorization=null
+                    changeAuthorization(pending)
+                },enabled=!busy){Text(if(pending.operation=="authorize_nodes")"Confirm authorization" else "Confirm revocation")}
+            },
+            dismissButton={TextButton(onClick={pendingGraphAuthorization=null}){Text("Cancel")}}
         )
     }
 }

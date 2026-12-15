@@ -2241,3 +2241,24 @@ Client integration:
 Commits: `c77d9936772f1cbd0fcd17e44289d58b4dc10a15`, `cf07ae3de3122f67e7a2dd0879946b9da41d9b24`, `e27c02efa81b8b8aea00a039db1041162dc971ee`, `0bbec41649d4794030307dfda99ab7de97f64a3f`, `47504170e0b6e4a2395807860099b885ab85e7a7`, `1327c50c2f803be6aac512d94d57f4d3a7c0738e`, `3ef558a4ea6b3efa504e0e638103d6addafe045e`, `bf46c4979569f39fcdf70a953506d711e247765d`, `85346cd58f45cc763ceeda225a8535e1c41e069c`, `f09ed119f2b44619efe44bbd2ea22fb337ba09fb`, `1ee1c18848bccd9c9a208d405ce6e8d3c56c6eaf`, `749a0891f6b171a73a0ee1e6f3679625bf291abe`, `ffd4914c4b7cb7d13308cd161ba9c7052d727a2a`, `a4cb2eea628eac2d7817ba78297a8648cd6db5cf`, `1f1e328f441cadfaf441d45db53374859e07e982`, `d208434994fe34735aa3a5c907059e95f187a9b7`, `c8f17894bb5ad0c99f617bda0e6045d018c3338b`, `ebbc4458abec207cfe591d1b2a33d326c975512c`, `17925821b3acaf628569258d93d43389cb646c2d`.
 
 No migration was added. Runtime acceptance, builds, tests, browser/database validation, migration replay and manual CI inspection remain unperformed.
+
+
+## Retained graph authorization clients · 2026-12-15
+
+Source implementation continues from confirmed PR #90 head `611196c0732a79f7cd5a8dbc2c1abf015b3cd4e4`; that commit's Next.js controls, exact manual decision binding and Redis worker wakeup are preserved. Python compatibility forms, the Rust-owned Tauri API bridge, SwiftUI and Jetpack Compose now expose explicit per-node fixed-input pure-tool/knowledge authorization and revocation. Requests retain caller, workspace, root, node, exact graph digest and explicit consent. The API checks node-specific RPC receipts and returns a freshly read graph. Clients display server authorization/execution states and reject stale workspace/session responses. Manual tool/media approval keeps the original reviewed payload and operation decision.
+
+Applicable scope: AAI-06/08/09, Phases 11/13/20; S5-02/S5-05 and S7-01/S7-02/S7-03/S7-04. Next.js remains the only product web frontend; Python-rendered forms remain an explicitly selected compatibility surface. The existing SQL authorization functions and durable controller are reused. No migration is added by this client unit.
+
+Source behavior and remaining boundaries are recorded in [graph continuation](GRAPH_OPERATION_CONTINUATION.md). Automatic operation-specific media/local/Gemini advancement, cancellation of unadmitted authorized descendants, fair bounded controller scans, immutable adaptive revisions, resource accounting and broader phase/stack work remain incomplete. No phase or sprint is marked complete. Runtime acceptance, external activation and production deployment remain separate pending activities. No tests, validation builds, lint, formatting checks, type checks, browser/database validation, migration replay or manual CI inspection/triggering were performed.
+
+Changed source:
+
+- `apps/core-api/graph_routing.py`
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/route-chooser.tsx`
+- `native/desktop/src/workspace.ts`
+- `native/apple/Sources/ObjectiveRouting.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
+
+Next exact implementation unit: root-bound cancellation that closes unadmitted grants and fair controller polling; then independently typed media grants with source-byte integrity, registered runtime constraints and existing-worker admission. Preserve all historical SQL including both 66000 files, reserved staging version15000100 and migrations15000200–15000400.

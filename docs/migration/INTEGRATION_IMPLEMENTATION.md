@@ -917,3 +917,24 @@ Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose expose explicit
 The shared route capability projection in `apps/core-api/hybrid_routes.py` now reports registered neural-media capability independently of the workflow and Rust tool feature flags. The private media-storage switch and current registered deployment/capacity remain required. Procedural graphic and melody capabilities retain their workflow-worker and Rust-tool prerequisites. This aligns discovery with the already separate neural-media admission and worker path; it does not authorize execution or relax per-node review, workspace role, source, resource or dispatch-time checks. No schema migration was required.
 
 This is a source implementation increment only. No tests, builds, lint, formatting, type checks, database validation, migration replay, manual CI inspection, CI triggering, deployment, hosted migration or activation was performed. Phase 16, AAI-08 and the mandatory stack remain in progress.
+
+
+## Retained graph authorization clients · 2026-12-15
+
+Source implementation continues from confirmed PR #90 head `611196c0732a79f7cd5a8dbc2c1abf015b3cd4e4`; that commit's Next.js controls, exact manual decision binding and Redis worker wakeup are preserved. Python compatibility forms, the Rust-owned Tauri API bridge, SwiftUI and Jetpack Compose now expose explicit per-node fixed-input pure-tool/knowledge authorization and revocation. Requests retain caller, workspace, root, node, exact graph digest and explicit consent. The API checks node-specific RPC receipts and returns a freshly read graph. Clients display server authorization/execution states and reject stale workspace/session responses. Manual tool/media approval keeps the original reviewed payload and operation decision.
+
+Applicable scope: AAI-06/08/09, Phases 11/13/20; S5-02/S5-05 and S7-01/S7-02/S7-03/S7-04. Next.js remains the only product web frontend; Python-rendered forms remain an explicitly selected compatibility surface. The existing SQL authorization functions and durable controller are reused. No migration is added by this client unit.
+
+Source behavior and remaining boundaries are recorded in [graph continuation](GRAPH_OPERATION_CONTINUATION.md). Automatic operation-specific media/local/Gemini advancement, cancellation of unadmitted authorized descendants, fair bounded controller scans, immutable adaptive revisions, resource accounting and broader phase/stack work remain incomplete. No phase or sprint is marked complete. Runtime acceptance, external activation and production deployment remain separate pending activities. No tests, validation builds, lint, formatting checks, type checks, browser/database validation, migration replay or manual CI inspection/triggering were performed.
+
+Changed source:
+
+- `apps/core-api/graph_routing.py`
+- `apps/core-api/hybrid_routes.py`
+- `apps/core-api/web_ai.py`
+- `apps/web/src/components/app-shell/route-chooser.tsx`
+- `native/desktop/src/workspace.ts`
+- `native/apple/Sources/ObjectiveRouting.swift`
+- `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`
+
+Next exact implementation unit: root-bound cancellation that closes unadmitted grants and fair controller polling; then independently typed media grants with source-byte integrity, registered runtime constraints and existing-worker admission. Preserve all historical SQL including both 66000 files, reserved staging version15000100 and migrations15000200–15000400.

@@ -98,6 +98,8 @@ function runs(rows:Row[],resource:string){
 
 function routes(){
   const prompt=field("Objective","",true);
+  const reviewedActor=actor,reviewedWorkspace=space.value;
+  const current=()=>prompt.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace;
   const choice=select("Available services",["Local only","Both, prefer local","Both, prefer Gemini","Gemini only"]);
   const graphMode=select("Objective mode",["Direct route","Private model-generated graph"]);
   const source=field("Optional routed run or scheduled occurrence ID");
@@ -105,6 +107,28 @@ function routes(){
   const max=field("Maximum output tokens","256"),cap=field("Optional hosted total ceiling");
   const delay=field("Delay in seconds","0"),seconds=field("Deadline including delay","300");
   text(page,"Preview uses workspace services. Review exact graph dependencies, model destinations, private media versions and resource allocations before authorizing.");
+
+  async function routeRequest(resource:string,payload:Row):Promise<Row>{
+    if(!current())throw Error();
+    const report=await call(resource,payload);
+    if(!current()||report?.actor_id!==reviewedActor||report?.workspace_id!==reviewedWorkspace)throw Error();
+    return report;
+  }
+
+  function graphLabel(value:unknown){
+    const labels:Record<string,string>={
+      none:"Not authorized",not_authorized:"Not authorized",authorized:"Authorized",revoked:"Revoked",
+      waiting_for_dependencies:"Waiting for dependencies",waiting_for_resources:"Waiting for resources",
+      awaiting_additional_approval:"Awaiting additional approval",awaiting_authorization:"Awaiting additional approval",
+      queued:"Queued",running:"Running",released:"Released",failed:"Failed",cancelled:"Cancelled",
+      reconciliation_required:"Reconciliation required",awaiting_reconciliation:"Reconciliation required",
+      not_dispatched:"Not dispatched",ready:"Ready",waiting:"Waiting",blocked:"Blocked",skipped:"Skipped",
+      unavailable:"Unavailable",completed:"Completed",partially_completed:"Partially completed",partial:"Partially completed",
+      expired:"Expired",review_required:"Plan review required",
+    };
+    const key=typeof value==="string"?value:"not_reported";
+    return labels[key]??key.replaceAll("_"," ");
+  }
 
   function menu(parent:HTMLElement,label:string,items:{value:string;label:string}[]){
     const wrapper=document.createElement("label");wrapper.textContent=label;
@@ -122,8 +146,10 @@ function routes(){
         max_output:Number(max.value),seconds:Number(seconds.value),delay:Number(delay.value),
         aggregate_total_limit:cap.value?Number(cap.value):undefined}),
       ...(media?{media_route:media.route,media_source_token:media.source,media_caption_source_token:media.caption}:{})};
-    const report=await call(endpoint,{...request,operation:history?"history":"preview"});
-    if(report.id!==request.id||report.actor_id!==actor||report.workspace_id!==space.value)throw Error();
+    const report=await routeRequest(endpoint,{...request,operation:history?"history":"preview"});
+    if(report.id!==request.id)throw Error();
+    if(report.operation_kind&&(!graph||report.graph_root!==graph.root||report.graph_node!==graph.node||
+        report.graph_digest!==graph.digest||report.node?.id!==graph.node))throw Error();
     output.replaceChildren();
     if(report.strategy)text(output,report.strategy+" · "+(report.reason??report.signal??""));
     if(report.strategy==="graph"&&report.operation_kind==="tool"&&report.node){
@@ -135,8 +161,9 @@ function routes(){
       text(panel,"No model tokens or external-action permissions are implied.");
       if(report.decision)button(panel,"Approve and run this exact operation",async()=>{
         if(!window.confirm("Approve this exact tool or knowledge operation and its released dependencies?"))return;
-        const result=await call("routes",{...request,operation:"submit",decision:report.decision,consent:true});
-        if(result.id!==request.id||result.graph_node!==request.graph_node)throw Error();
+        const result=await routeRequest("routes",{...request,operation:"submit",decision:report.decision,consent:true});
+        if(result.id!==request.id||result.graph_root!==request.graph_root||
+            result.graph_node!==request.graph_node||result.decision!==report.decision)throw Error();
         show(result);
       });
     }
@@ -174,8 +201,9 @@ function routes(){
           text(panel,"Caption sidecar · "+(captions.find(x=>x.token===media.caption)?.title??"None"));
           button(panel,"Approve and queue this exact media operation",async()=>{
             if(!window.confirm("Approve this exact registered media model, source versions, parameters and graph dependencies?"))return;
-            const result=await call("routes",{...request,operation:"submit",decision:report.decision,consent:true});
-            if(result.id!==request.id||result.graph_node!==request.graph_node)throw Error();
+            const result=await routeRequest("routes",{...request,operation:"submit",decision:report.decision,consent:true});
+            if(result.id!==request.id||result.graph_root!==request.graph_root||
+                result.graph_node!==request.graph_node||result.decision!==report.decision)throw Error();
             show(result);
           });
           button(panel,"Change media selection",async()=>preview(false,graph,request.id));
@@ -209,7 +237,7 @@ function routes(){
       if(!r.decision)continue;
       text(node,r.destination);text(node,r.prompt,"pre");
       button(node,r.provider==="gemini"?"Authorize this exact Gemini request":"Run locally",async()=>{
-        const result=await call(endpoint,{...request,operation:"submit",decision:r.decision,consent:true});
+        const result=await routeRequest(endpoint,{...request,operation:"submit",decision:r.decision,consent:true});
         if(result.id!==request.id||result.decision!==r.decision)throw Error();
         show(result);
       });
@@ -228,46 +256,86 @@ function routes(){
       if(h.root_id&&h.budget?.graph_requested)button(node,"Review graph",()=>openGraph(h.root_id));
       if(h.root_id&&!h.budget?.stopped_at)button(node,"Stop all branches",async()=>{
         if(window.confirm("Stop all local and hosted branches of "+h.root_id+"?"))
-          show(await call(endpoint,{operation:"stop",id:h.root_id,consent:true}));
+          show(await routeRequest(endpoint,{operation:"stop",id:h.root_id,consent:true}));
       });
     }
   }
 
   async function openGraph(root:string,digest?:string){
-    const report=await call("routes",{id:root,operation:digest?"bind_graph":"graph",graph_digest:digest,consent:!!digest});
-    if(report.id!==root||report.actor_id!==actor||report.workspace_id!==space.value)throw Error();
-    output.replaceChildren();text(output,"Reviewed graph · "+report.state+" · objective "+(report.objective_state??"not reported"));
-    text(output,"Binding a plan grants no inference permission. Every model, tool, knowledge and media node requires its exact approval.");
+    const report=await routeRequest("routes",{id:root,operation:digest?"bind_graph":"graph",graph_digest:digest,consent:!!digest});
+    if(report.id!==root||(digest&&report.graph_digest!==digest))throw Error();
+    renderGraph(root,report);
+  }
+
+  async function graphAuthorization(root:string,report:Row,node:Row,revoke:boolean){
+    if(!current()||report.state!=="bound"||!["tool","knowledge"].includes(node.action))throw Error();
+    const confirmation=revoke?
+      "Revoke automatic authorization for node "+node.id+" in this exact graph? Admitted work may require cancellation or reconciliation.":
+      "Authorize node "+node.id+" to run "+node.tool+" with the displayed fixed input when its dependencies and resources are ready? Model, media and external actions are not included.";
+    if(!window.confirm(confirmation))return;
+    const operation=revoke?"revoke_node_authorization":"authorize_nodes";
+    const request={id:root,operation,graph_root:root,graph_digest:report.graph_digest,consent:true,
+      ...(revoke?{graph_node:node.id}:{graph_nodes:[node.id]})};
+    const refreshed=await routeRequest("routes",request);
+    if(refreshed.id!==root||refreshed.graph_digest!==report.graph_digest||refreshed.operation!==operation||
+        refreshed.state!=="bound"||!Array.isArray(refreshed.nodes)||
+        refreshed.nodes.filter((item:Row)=>item.id===node.id).length!==1)throw Error();
+    if(revoke?refreshed.graph_node!==node.id:
+        !Array.isArray(refreshed.graph_nodes)||refreshed.graph_nodes.length!==1||refreshed.graph_nodes[0]!==node.id)throw Error();
+    // The mutation response contains a newly read authoritative graph. Never
+    // turn a local checkbox or an accepted request into an optimistic grant.
+    renderGraph(root,refreshed);
+  }
+
+  function renderGraph(root:string,report:Row){
+    output.replaceChildren();text(output,"Reviewed graph · "+report.state+" · objective "+graphLabel(report.objective_state));
+    text(output,"Binding a plan grants no execution permission. Fixed-input tool and knowledge nodes can be authorized separately for automatic advancement. Model and media requests require their own exact review.");
+    if(report.graph_digest)details(output,"Exact graph identity",{root,digest:report.graph_digest});
     if(report.state==="review")button(output,"Bind reviewed plan",async()=>{
       if(window.confirm("Bind the displayed plan without authorizing any provider request?"))await openGraph(root,report.graph_digest);
     });
     for(const n of report.nodes??[]){
-      const panel=card(n.id+" · "+n.action+" · "+n.state);text(panel,n.objective);
+      const panel=card(n.id+" · "+n.action+" · "+(n.status_label??graphLabel(n.execution_status??n.state)));text(panel,n.objective);
+      text(panel,(n.authorization_status?"Authorization: ":"Automatic authorization: ")+
+        graphLabel(n.authorization_status??n.auto_authorization_state??"not_authorized"));
+      text(panel,"Dependencies ready: "+(n.ready?"Yes":"No"));
       text(panel,"Dependencies: "+(n.after.join(", ")||"Planner release")+" · output cap "+n.max_output);
       if(n.when)text(panel,"Condition: "+n.when.field+" "+n.when.op+" "+(n.when.value??"")+" from "+n.when.node);
       if(n.tool)text(panel,"Tool: "+n.tool);
-      if(n.input)text(panel,n.input,"pre");
+      if(typeof n.input==="string"){
+        text(panel,n.input.length?"Fixed input":"Fixed input is empty");
+        text(panel,n.input,"pre");
+      }
       if(n.skipped_dependencies?.length)text(panel,"Skipped: "+n.skipped_dependencies.join(", "));
       if(n.unavailable_dependencies?.length)text(panel,"Unavailable: "+n.unavailable_dependencies.join(", "));
       if(n.pending_dependencies?.length)text(panel,"Pending: "+n.pending_dependencies.join(", "));
       if(n.uncertain_dependencies?.length)text(panel,"Uncertain: "+n.uncertain_dependencies.join(", "));
       if(n.blocked_reason)text(panel,"Blocked: "+n.blocked_reason);
+      if(n.status_reason&&n.status_reason!==n.blocked_reason)text(panel,n.status_reason);
       if(n.execution_state)text(panel,"Execution: "+n.execution_state);
+      details(panel,"Recorded state",{state:n.state,execution_state:n.execution_state,
+        auto_authorization_state:n.auto_authorization_state,blocked_reason:n.blocked_reason});
+      if(report.state==="bound"&&["tool","knowledge"].includes(n.action)){
+        if(!n.job_id&&n.auto_authorized!==true)button(panel,"Authorize this fixed-input node",()=>graphAuthorization(root,report,n,false));
+        if(n.auto_authorized===true)button(panel,"Revoke automatic authorization",()=>graphAuthorization(root,report,n,true));
+      }
       if(n.job_id){
         text(panel,n.job_id);
         if(n.state==="queued"||n.state==="running")button(panel,"Cancel node",async()=>{
           if(!window.confirm("Cancel this exact graph node? In-flight work may require reconciliation."))return;
-          const result=await call("routes",{id:root,operation:"cancel_node",consent:true,
+          const result=await routeRequest("routes",{id:root,operation:"cancel_node",consent:true,
             graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
-          if(result.id!==root||result.graph_node!==n.id)throw Error();
+          if(result.id!==root||result.graph_node!==n.id||result.graph_digest!==report.graph_digest||
+              result.operation!=="cancel_node")throw Error();
           await openGraph(root);
           text(output,"Cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
         });
         button(panel,"Cancel branch",async()=>{
           if(!window.confirm("Cancel this specialist branch and its dependent work? Final synthesis may still use other released evidence; in-flight work may require reconciliation."))return;
-          const result=await call("routes",{id:root,operation:"cancel_branch",consent:true,
+          const result=await routeRequest("routes",{id:root,operation:"cancel_branch",consent:true,
             graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
-          if(result.id!==root||result.graph_node!==n.id)throw Error();
+          if(result.id!==root||result.graph_node!==n.id||result.graph_digest!==report.graph_digest||
+              result.operation!=="cancel_branch")throw Error();
           await openGraph(root);
           text(output,"Branch cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
         });

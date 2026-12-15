@@ -60,10 +60,20 @@ private struct RouteReport: Decodable {
         let skipped_dependencies, unavailable_dependencies: [String]?
         let pending_dependencies, uncertain_dependencies: [String]?
         let blocked_reason, execution_state: String?
+        let auto_authorized: Bool?
+        let auto_authorization_state, authorization_status, execution_status: String?
+        let status_label, status_reason: String?
+
+        var authorizationLabel: String {
+            routeStateLabel(authorization_status ?? auto_authorization_state ?? "not_authorized")
+        }
+        var progressLabel: String { status_label ?? routeStateLabel(execution_status ?? state) }
     }
     let graph_digest: String?
     let graph_root: UUID?
     let graph_node: String?
+    let graph_nodes: [String]?
+    let operation: String?
     let node: GraphNode?
     let signal: String?
     let operation_kind: String?
@@ -89,6 +99,32 @@ private struct PendingGraphCancellation: Equatable {
     let digest:String
 }
 
+private struct PendingGraphAuthorization: Identifiable {
+    let id = UUID()
+    let operation: String
+    let workspace, actor, root: UUID
+    let node, digest, action, objective, tool, input: String
+    let after: [String]
+}
+
+private func routeStateLabel(_ state: String) -> String {
+    switch state {
+    case "none", "not_authorized": return "Not authorized"
+    case "authorized": return "Authorized"
+    case "revoked": return "Revoked"
+    case "waiting_for_dependencies": return "Waiting for dependencies"
+    case "waiting_for_resources": return "Waiting for resources"
+    case "awaiting_additional_approval", "awaiting_authorization", "awaiting_approval": return "Awaiting additional approval"
+    case "queued": return "Queued"
+    case "running": return "Running"
+    case "released": return "Released"
+    case "failed": return "Failed"
+    case "cancelled": return "Cancelled"
+    case "reconciliation_required", "awaiting_reconciliation": return "Reconciliation required"
+    default: return state.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+}
+
 struct ObjectiveRouting: View {
     let api: NativeAPI
     let workspace: UUID
@@ -111,6 +147,8 @@ struct ObjectiveRouting: View {
     @State private var selectedMediaSource = ""
     @State private var selectedCaptionSource = ""
     @State private var pendingGraphCancellation: PendingGraphCancellation?
+    @State private var pendingGraphAuthorization: PendingGraphAuthorization?
+    @State private var requestEpoch = UUID()
 
     var body: some View {
         Form {
@@ -119,9 +157,10 @@ struct ObjectiveRouting: View {
                 if let strategy = snapshot.strategy { Text(strategy + " · " + (snapshot.reason ?? "")) }
                 if let nodes=snapshot.nodes {
                     Section("Reviewed graph · "+(snapshot.state ?? "")+" · objective "+(snapshot.objective_state ?? "not reported")) {
-                        Text("Binding a plan grants no inference permission. Each node needs separate review.")
+                        Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
                         ForEach(nodes) { node in
-                            Text(node.id+" · "+node.action+" · "+node.state)
+                            Text(node.id+" · "+node.action+" · "+node.progressLabel)
+                            Text("Authorization: "+node.authorizationLabel)
                             Text(node.objective).textSelection(.enabled)
                             Text("Dependencies: "+(node.after.isEmpty ? "Planner release" : node.after.joined(separator:", ")))
                             if let condition=node.when {
@@ -135,6 +174,26 @@ struct ObjectiveRouting: View {
                             if let uncertain=node.uncertain_dependencies,!uncertain.isEmpty { Text("Uncertain: "+uncertain.joined(separator:", ")) }
                             if let reason=node.blocked_reason { Text("Blocked: "+reason) }
                             if let state=node.execution_state { Text("Execution: "+state) }
+                            if let reason=node.status_reason { Text(reason) }
+                            if snapshot.state=="bound", let proof=snapshot.graph_digest,
+                               node.action=="tool" || node.action=="knowledge",
+                               let tool=node.tool, let input=node.input {
+                                if node.auto_authorized==true {
+                                    Button("Revoke node authorization",role:.destructive) {
+                                        pendingGraphAuthorization=PendingGraphAuthorization(
+                                            operation:"revoke_node_authorization",workspace:snapshot.workspace_id,
+                                            actor:snapshot.actor_id,root:snapshot.id,node:node.id,digest:proof,
+                                            action:node.action,objective:node.objective,tool:tool,input:input,after:node.after)
+                                    }
+                                } else if node.job_id==nil {
+                                    Button("Authorize this exact fixed input") {
+                                        pendingGraphAuthorization=PendingGraphAuthorization(
+                                            operation:"authorize_nodes",workspace:snapshot.workspace_id,
+                                            actor:snapshot.actor_id,root:snapshot.id,node:node.id,digest:proof,
+                                            action:node.action,objective:node.objective,tool:tool,input:input,after:node.after)
+                                    }
+                                }
+                            }
                             if let job=node.job_id {
                                 Text(job.uuidString).textSelection(.enabled)
                                 if let proof=snapshot.graph_digest {
@@ -342,6 +401,87 @@ struct ObjectiveRouting: View {
         }message:{
             Text("In-flight work may still settle or require reconciliation. Cancelling a specialist branch preserves final synthesis where released partial evidence remains eligible.")
         }
+        .sheet(item:$pendingGraphAuthorization) { pending in
+            NavigationStack {
+                Form {
+                    Section(pending.operation=="authorize_nodes" ? "Authorize exact node" : "Revoke node authorization") {
+                        Text(pending.node+" · "+pending.action+" · "+pending.tool)
+                        Text(pending.objective).textSelection(.enabled)
+                        Text("Dependencies: "+(pending.after.isEmpty ? "Planner release" : pending.after.joined(separator:", ")))
+                        Text(pending.operation=="authorize_nodes"
+                            ? "Allow this fixed input to run when its approved dependencies and resources are ready. This grants no model, media or external-action permission."
+                            : "Revoke this graph node's authorization. Work already in flight may still settle or require reconciliation.")
+                    }
+                    Section("Exact fixed input") { Text(pending.input).textSelection(.enabled) }
+                    Section("Reviewed identity") {
+                        Text("Workspace: "+pending.workspace.uuidString).textSelection(.enabled)
+                        Text("Objective: "+pending.root.uuidString).textSelection(.enabled)
+                        Text("Graph digest: "+pending.digest).textSelection(.enabled)
+                    }
+                    Button(pending.operation=="authorize_nodes" ? "Confirm authorization" : "Confirm revocation",
+                           role:pending.operation=="authorize_nodes" ? nil : .destructive) {
+                        pendingGraphAuthorization=nil
+                        Task { await changeAuthorization(pending) }
+                    }.disabled(busy)
+                    Button("Cancel",role:.cancel) { pendingGraphAuthorization=nil }
+                }.navigationTitle("Graph authorization")
+            }
+        }
+        .onChange(of:workspace) { _ in
+            invalidateReview()
+            objective="";source="";ceiling="";preference="local"
+            joinReleased=false;graphOutline=false;output=256;seconds=300;delay=0
+        }
+        .onDisappear { invalidateReview() }
+    }
+
+    @MainActor private func invalidateReview() {
+        requestEpoch=UUID();busy=false;report=nil;reviewedBody=nil;notice="";stopping=nil
+        pendingGraphAuthorization=nil;pendingGraphCancellation=nil
+        selectedMediaRoute="";selectedMediaSource="";selectedCaptionSource=""
+    }
+
+    @MainActor private func changeAuthorization(_ pending: PendingGraphAuthorization) async {
+        guard !busy, pending.workspace==workspace, let snapshot=report,
+              snapshot.workspace_id==pending.workspace, snapshot.actor_id==pending.actor,
+              snapshot.id==pending.root, snapshot.graph_digest==pending.digest, snapshot.state=="bound",
+              let node=snapshot.nodes?.first(where:{$0.id==pending.node}),
+              node.action==pending.action, node.action=="tool" || node.action=="knowledge",
+              node.objective==pending.objective, node.tool==pending.tool, node.input==pending.input,
+              node.after==pending.after,
+              pending.operation=="authorize_nodes" || pending.operation=="revoke_node_authorization" else {
+            notice="The reviewed graph changed. Refresh it before authorizing this node."
+            return
+        }
+        let epoch=requestEpoch
+        busy=true;report=nil;reviewedBody=nil;stopping=nil
+        notice="Updating graph authorization…"
+        defer { if requestEpoch==epoch { busy=false } }
+        do {
+            guard try await api.approvalIdentity()==pending.actor else { throw APIError.denied }
+            guard requestEpoch==epoch,!Task.isCancelled else { return }
+            var body:[String:Any]=[
+                "operation":pending.operation,"id":pending.root.uuidString.lowercased(),
+                "graph_root":pending.root.uuidString.lowercased(),"graph_digest":pending.digest,"consent":true]
+            if pending.operation=="authorize_nodes" { body["graph_nodes"]=[pending.node] }
+            else { body["graph_node"]=pending.node }
+            let data=try await api.templateCommand(pending.workspace,pending.actor,"routes",body)
+            let result=try JSONDecoder().decode(RouteReport.self,from:data)
+            guard requestEpoch==epoch,!Task.isCancelled else { return }
+            guard result.workspace_id==pending.workspace,result.actor_id==pending.actor,
+                  result.id==pending.root,result.graph_digest==pending.digest,
+                  result.operation==pending.operation,
+                  pending.operation=="authorize_nodes" ? result.graph_nodes==[pending.node] : result.graph_node==pending.node,
+                  result.nodes?.contains(where:{$0.id==pending.node})==true,
+                  try await api.approvalIdentity()==pending.actor else { throw APIError.invalidResponse }
+            guard requestEpoch==epoch,!Task.isCancelled else { return }
+            report=result
+            notice="Graph authorization state refreshed from the server."
+        } catch {
+            if requestEpoch==epoch {
+                notice="Authorization outcome is not confirmed. Refresh history and reopen the graph before another action."
+            }
+        }
     }
 
     @MainActor private func send(_ operation: String, _ digest: String? = nil, root: UUID? = nil,
@@ -350,15 +490,27 @@ struct ObjectiveRouting: View {
         mediaSource: String? = nil, mediaCaptionSource: String? = nil,
         graphOperation: String? = nil) async {
         guard !busy else { return }
+        let epoch=requestEpoch
+        let requestWorkspace=workspace
         busy = true
         stopping = nil
-        defer { busy = false }
+        defer { if requestEpoch==epoch { busy = false } }
         let previous = report
+        let savedReview=reviewedBody
+        let savedChannel=reviewedChannel
+        reviewedBody=nil
         report = nil
         do {
             let actor = try await api.approvalIdentity()
+            guard requestEpoch==epoch,!Task.isCancelled else { return }
             let id = root ?? requestID ?? (digest == nil ? UUID() : previous?.id)
-            guard let id, (root == nil && digest == nil) || previous?.actor_id == actor else { throw APIError.denied }
+            guard let id, (root == nil && digest == nil && graphRoot == nil) ||
+                  (previous?.actor_id == actor && previous?.workspace_id == requestWorkspace) else { throw APIError.denied }
+            if let graphRoot,let node,let planDigest {
+                guard previous?.graph_digest==planDigest,
+                      (previous?.id==graphRoot && previous?.nodes?.contains(where:{$0.id==node})==true) ||
+                      (previous?.graph_root==graphRoot && previous?.graph_node==node) else { throw APIError.denied }
+            }
             var body: [String:Any] = ["operation":operation,"id":id.uuidString.lowercased(),
                "objective":objective,"preference":preference == "hosted" ? "gemini" : preference,
                "seconds":seconds,"delay":delay,"max_output":output,"graph_outline":graphOutline]
@@ -389,16 +541,27 @@ struct ObjectiveRouting: View {
                 channel="routes"
             }
             if let digest {
-                guard var saved=reviewedBody else { throw APIError.denied }
+                guard var saved=savedReview,saved["id"] as? String==id.uuidString.lowercased(),
+                      previous?.decision==digest || previous?.routes?.contains(where:{$0.decision==digest})==true else { throw APIError.denied }
                 saved["operation"]="submit";saved["decision"]=digest;saved["consent"]=true
-                body=saved;channel=reviewedChannel
+                body=saved;channel=savedChannel
             }
-            let data = try await api.templateCommand(workspace, actor, channel, body)
+            let data = try await api.templateCommand(requestWorkspace, actor, channel, body)
             let result = try JSONDecoder().decode(RouteReport.self, from:data)
-            guard result.id == id, result.actor_id == actor, result.workspace_id == workspace,
-                  digest == nil || result.decision == digest || result.strategy == "tool" else {
+            guard requestEpoch==epoch,!Task.isCancelled else { return }
+            guard result.id == id, result.actor_id == actor, result.workspace_id == requestWorkspace,
+                  digest == nil || result.decision == digest,
+                  try await api.approvalIdentity()==actor else {
                 throw APIError.invalidResponse
             }
+            guard requestEpoch==epoch,!Task.isCancelled else { return }
+            if let graphRoot,let node,let planDigest {
+                guard result.graph_digest==planDigest,result.graph_node==node,
+                      operation=="cancel_node" || operation=="cancel_branch" || result.graph_root==graphRoot else {
+                    throw APIError.invalidResponse
+                }
+            }
+            if operation=="bind_graph",result.graph_digest != planDigest { throw APIError.invalidResponse }
             if operation=="stop" {notice="Stop requested. Sent requests still require settlement."}
             else if operation=="cancel_node" || operation=="cancel_branch" {
                 report=result
@@ -409,6 +572,8 @@ struct ObjectiveRouting: View {
                 report = result; notice = ""
             }
             else { notice = id.uuidString + " · " + (result.state ?? "") + ". See run history for activity and cancellation." }
-        } catch { notice = "Route unavailable or changed. Check history before resubmitting." }
+        } catch {
+            if requestEpoch==epoch { notice = "Route unavailable or changed. Check history before resubmitting." }
+        }
     }
 }

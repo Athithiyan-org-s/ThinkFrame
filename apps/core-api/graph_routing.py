@@ -26,6 +26,19 @@ IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,15}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
 SOURCE_KINDS = {"local_chat", "gemini_chat", "workflow_run", "neural_media"}
 ACTIONS = {"local", "gemini", "tool", "knowledge", "media"}
+EXECUTION_LABELS = {
+    "not_authorized": "Not authorized",
+    "ready": "Ready for the authorized controller",
+    "waiting_for_dependencies": "Waiting for dependencies",
+    "waiting_for_resources": "Waiting for resources",
+    "awaiting_additional_approval": "Awaiting additional approval",
+    "queued": "Queued", "running": "Running", "released": "Released",
+    "failed": "Failed", "cancelled": "Cancelled",
+    "reconciliation_required": "Reconciliation required",
+    "awaiting_release": "Awaiting an independently released receipt",
+    "skipped": "Skipped by the reviewed condition",
+    "unavailable": "Retained evidence unavailable", "blocked": "Blocked",
+}
 
 
 def canonical(value):
@@ -70,6 +83,42 @@ def graph_status(node):
     return result
 
 
+def execution_projection(node, *, bound):
+    """Presentation of ledger facts only; this never grants or admits work."""
+    grant = node.get("auto_authorization_state", "none")
+    if grant not in ("none", "authorized", "revoked"):
+        raise ValueError("Invalid graph authorization state")
+    if "auto_authorized" in node and (
+            type(node["auto_authorized"]) is not bool
+            or node["auto_authorized"] != (grant == "authorized")):
+        raise ValueError("Inconsistent graph authorization state")
+    authorization = "not_authorized" if grant == "none" else grant
+    state, execution = node.get("state"), node.get("execution_state")
+    reason = node.get("blocked_reason")
+    if execution == "reconciliation_required" or node.get("uncertain_dependencies") or reason == "UNCERTAIN_EXECUTION_REQUIRES_RECONCILIATION":
+        status = "reconciliation_required"
+    elif execution in ("queued", "running", "failed", "cancelled"):
+        status = execution
+    elif state in ("released", "failed", "cancelled", "skipped", "unavailable"):
+        status = state
+    elif node.get("pending_dependencies") or state == "waiting" or reason == "DEPENDENCIES_PENDING":
+        status = "waiting_for_dependencies"
+    elif node.get("resource_wait_reason"):
+        status, reason = "waiting_for_resources", node["resource_wait_reason"]
+    elif execution == "succeeded":
+        status = "awaiting_release"
+    elif not bound or node.get("ready") and authorization != "authorized":
+        status = "awaiting_additional_approval"
+        reason = reason or ("Review and bind this graph" if not bound else
+                            "Approve this exact operation and its current evidence")
+    elif node.get("ready"):
+        status = "ready"
+    else:
+        status = "blocked"
+    return {**node, "authorization_status": authorization, "execution_status": status,
+            "status_label": EXECUTION_LABELS[status], "status_reason": reason}
+
+
 def validate_snapshot(result, workspace, actor, root):
     if (result.get("workspace_id"), result.get("actor_id"), result.get("id")) != (
             str(workspace), str(actor), str(root)):
@@ -94,7 +143,7 @@ def validate_snapshot(result, workspace, actor, root):
             graph_status(node)
             if node["ready"]:
                 dependency_sources(node)
-        return result
+        return {**result, "nodes": [execution_projection(node, bound=result["state"] == "bound") for node in nodes]}
     except (KeyError, ValueError, TypeError, RecursionError):
         raise HTTPException(502, "Invalid retained graph") from None
 

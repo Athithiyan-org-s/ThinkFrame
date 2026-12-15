@@ -647,3 +647,12 @@ Sprint 5 (AI intelligence engine) and Sprint 7 (native applications) receive add
 The Python/FastAPI backend exposes graph node and dependent-branch cancellation through the existing PostgreSQL durable-job cancellation RPC. Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose provide explicit confirmation and receipt display. The existing worker effect barrier, fencing and reconciliation-required state remain authoritative. No new cancellation queue or schema was added.
 
 Sprint 5 and Sprint 7 receive additional source integration but remain incomplete. No runtime acceptance or verification was performed.
+
+
+## Retained graph authorization clients · 2026-12-15
+
+Source implementation continues from confirmed PR #90 head `611196c0732a79f7cd5a8dbc2c1abf015b3cd4e4`; that commit's Next.js controls, exact manual decision binding and Redis worker wakeup are preserved. Python compatibility forms, the Rust-owned Tauri API bridge, SwiftUI and Jetpack Compose now expose explicit per-node fixed-input pure-tool/knowledge authorization and revocation. Requests retain caller, workspace, root, node, exact graph digest and explicit consent. The API checks node-specific RPC receipts and returns a freshly read graph. Clients display server authorization/execution states and reject stale workspace/session responses. Manual tool/media approval keeps the original reviewed payload and operation decision.
+
+Applicable scope: AAI-06/08/09, Phases 11/13/20; S5-02/S5-05 and S7-01/S7-02/S7-03/S7-04. Next.js remains the only product web frontend; Python-rendered forms remain an explicitly selected compatibility surface. The existing SQL authorization functions and durable controller are reused. No migration is added by this client unit.
+
+Source behavior and remaining boundaries are recorded in [graph continuation](GRAPH_OPERATION_CONTINUATION.md). Automatic operation-specific media/local/Gemini advancement, cancellation of unadmitted authorized descendants, fair bounded controller scans, immutable adaptive revisions, resource accounting and broader phase/stack work remain incomplete. No phase or sprint is marked complete. Runtime acceptance, external activation and production deployment remain separate pending activities. No tests, validation builds, lint, formatting checks, type checks, browser/database validation, migration replay or manual CI inspection/triggering were performed.

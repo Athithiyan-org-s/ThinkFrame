@@ -366,8 +366,11 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if (result.get("workspace_id"), result.get("actor_id"), result.get("root_id"),
                             result.get("graph_digest")) != (workspace, str(actor), str(body.graph_root), body.graph_digest):
                         raise HTTPException(502, "Invalid graph authorization receipt")
+                    if result.get("authorized_nodes") != body.graph_nodes:
+                        raise HTTPException(502, "Graph authorization node receipt mismatch")
                     await signal_job()
-                    return await graph_snapshot(upstream, headers, workspace, actor, body.graph_root)
+                    return {**await graph_snapshot(upstream, headers, workspace, actor, body.graph_root),
+                            "operation": body.operation, "graph_nodes": list(body.graph_nodes)}
                 if body.operation == "revoke_node_authorization":
                     if (not local or not body.consent or body.graph_root != body.id or not body.graph_digest
                             or not body.graph_node or body.graph_nodes or body.source_id or body.decision
@@ -381,8 +384,11 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if (result.get("workspace_id"), result.get("actor_id"), result.get("root_id"),
                             result.get("graph_digest")) != (workspace, str(actor), str(body.graph_root), body.graph_digest):
                         raise HTTPException(502, "Invalid graph authorization revocation receipt")
+                    if result.get("node") != body.graph_node or result.get("state") not in ("revoked", "not_authorized"):
+                        raise HTTPException(502, "Graph authorization revocation node mismatch")
                     await signal_job()
-                    return await graph_snapshot(upstream, headers, workspace, actor, body.graph_root)
+                    return {**await graph_snapshot(upstream, headers, workspace, actor, body.graph_root),
+                            "operation": body.operation, "graph_node": body.graph_node}
                 if body.operation in ("graph", "bind_graph"):
                     if not local or body.graph_outline or body.graph_root or body.graph_node or body.source_id or body.decision:
                         raise HTTPException(400, "Choose a private graph root")
@@ -493,6 +499,9 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         "history": [r for r in snapshot["history"] if
                             (r["kind"] in ("local_chat", "workflow_run", "neural_media") and local)
                             or (r["kind"] == "gemini_chat" and hosted)]}
+                if graph_node:
+                    view.update(graph_root=str(body.graph_root), graph_node=body.graph_node,
+                                graph_digest=body.graph_digest, node=graph_node)
                 if body.operation == "history":
                     return view
                 if body.source_id and (snapshot["source"] or {}).get("kind") == "gemini_chat" and not (combined and hosted):

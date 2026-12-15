@@ -1738,6 +1738,22 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if values['confirm']!='yes':
                 invalid()
             body={'id':uid(values['graph_bind']),'operation':'bind_graph','graph_digest':values['graph_digest'],'consent':True}
+        elif 'graph_authorize' in values or 'graph_revoke' in values:
+            control='graph_authorize' if 'graph_authorize' in values else 'graph_revoke'
+            exact(values,'id','actor_id','graph_root','graph_node','graph_digest',control,'confirm')
+            if values['confirm']!='yes' or values[control]!='yes':
+                invalid()
+            if uid(values['actor_id'])!=str(session.user_id):
+                raise HTTPException(403,'Graph approval belongs to a different signed-in user')
+            identifier,root=uid(values['id']),uid(values['graph_root'])
+            if (identifier!=root or not re.fullmatch(r'[a-z][a-z0-9_-]{0,15}',values['graph_node'])
+                    or not re.fullmatch(r'[a-f0-9]{64}',values['graph_digest'])):
+                invalid()
+            body={'id':identifier,'graph_root':root,'graph_digest':values['graph_digest'],'consent':True}
+            if control=='graph_authorize':
+                body.update(operation='authorize_nodes',graph_nodes=[values['graph_node']])
+            else:
+                body.update(operation='revoke_node_authorization',graph_node=values['graph_node'])
         elif 'cancel_node' in values or 'cancel_branch' in values:
             if 'cancel_node' in values:
                 exact(values,'id','graph_root','graph_node','graph_digest','cancel_node','confirm')
@@ -1800,6 +1816,15 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 invalid()
         body['workspace_id']=workspace
         result=bound(await invoke(session,'POST',endpoint,body),workspace,uid(body['id']))
+        if result.get('actor_id')!=str(session.user_id):
+            bad_core()
+        if body['operation'] in ('authorize_nodes','revoke_node_authorization'):
+            selected=body.get('graph_nodes',[body.get('graph_node')])
+            if (result.get('operation')!=body['operation'] or result.get('graph_digest')!=body['graph_digest']
+                    or not all(any(node.get('id')==node_id for node in rows(result.get('nodes'),15)) for node_id in selected)
+                    or body['operation']=='authorize_nodes' and result.get('graph_nodes')!=selected
+                    or body['operation']=='revoke_node_authorization' and result.get('graph_node')!=body['graph_node']):
+                bad_core()
         content=route_controls(request,workspace)
         if body['operation']=='stop':
             content+='<p>Stop requested for '+e(body['id'])+'. Already sent requests still require settlement.</p>'
@@ -1816,15 +1841,31 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             for item in rows(result.get('cancellations',[]),15):
                 content+='<p>'+e(item['node'])+' · '+e(item['state'])+' · '+e(item['job_id'])+'</p>'
             content+=action(request,path,hidden('graph_read',body['id']),'Refresh graph')
-        elif body['operation'] in ('graph','bind_graph'):
-            content+='<h2>Reviewed graph · '+e(result['state'])+' · objective '+e(result.get('objective_state','not reported'))+'</h2><p>Binding the plan authorizes no inference. Review each exact node route separately.</p>'
+        elif body['operation'] in ('graph','bind_graph','authorize_nodes','revoke_node_authorization'):
+            content+='<h2>Reviewed graph · '+e(result['state'])+' · objective '+e(result.get('objective_state','not reported'))+'</h2><p>Binding the plan authorizes no inference. Fixed-input pure-tool and knowledge operations can be separately authorized to advance when their reviewed dependencies are released. Model and media operations need their own exact review.</p>'
             for node in rows(result['nodes'],15):
-                content+='<h3>'+e(node['id']+' · '+node['action']+' · '+node['state'])+'</h3><p>'+e(node['objective'])+'</p>'
+                content+='<h3>'+e(node['id']+' · '+node['action']+' · '+node.get('status_label',node['state']))+'</h3><p>'+e(node['objective'])+'</p>'
+                content+='<p>Authorization: '+e(node.get('authorization_status',node.get('auto_authorization_state','not_authorized')).replace('_',' '))+'</p>'
+                if node.get('status_reason'):
+                    content+='<p>'+e(node['status_reason'])+'</p>'
                 content+='<p>Dependencies: '+e(', '.join(node['after']) or 'Planner release')+' · Output cap '+e(node['max_output'])+'</p>'
                 if node.get('when'):
                     content+='<p>Condition: '+e(json.dumps(node['when']))+'</p>'
                 if node.get('tool'):
                     content+='<p>Tool: '+e(node['tool'])+'</p>'
+                if node.get('input') is not None:
+                    content+='<pre>'+e(node['input'])+'</pre>'
+                if result['state']=='bound' and node['action'] in ('tool','knowledge'):
+                    authorization_fields=(hidden('id',body['id'])+hidden('actor_id',str(session.user_id))
+                        +hidden('graph_root',body['id'])+hidden('graph_node',node['id'])+hidden('graph_digest',result['graph_digest']))
+                    if not node.get('job_id') and not node.get('auto_authorized'):
+                        content+=action(request,path,authorization_fields+hidden('graph_authorize','yes')
+                            +confirm('Authorize this exact fixed input and reviewed dependency identities for automatic execution?'),
+                            'Authorize exact node')
+                    if node.get('auto_authorized'):
+                        content+=action(request,path,authorization_fields+hidden('graph_revoke','yes')
+                            +confirm('Revoke this node authorization and request cancellation of admitted work? Running effects may require reconciliation'),
+                            'Revoke node authorization')
                 if node.get('family'):
                     content+='<p>Media family: '+e(node['family'])+' · '+e(node.get('prompt',''))+'</p>'
                 if node.get('skipped_dependencies'):
