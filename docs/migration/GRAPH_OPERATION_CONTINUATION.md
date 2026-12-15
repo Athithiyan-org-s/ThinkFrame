@@ -40,7 +40,7 @@ The graph operation capability gates were separated so neural media and knowledg
 This increment does not complete the entire autonomous scheduler or adaptive platform.
 
 1. Immutable graph plan revisions and a revision history that preserve completed released evidence are still incomplete. The current bound plan is immutable; a model cannot silently revise it.
-2. Ready nodes still require their exact per-node review and authorization. Independent authorized jobs can be queued and the existing durable workers execute them, but there is not yet a general autonomous graph-advance controller that automatically processes every already-authorized node after each result.
+2. Ready nodes still require their exact per-node review and authorization. Independent authorized jobs can be queued and the existing durable workers execute them, but the existing controller automatically advances separately authorized pure-tool and knowledge nodes, but does not yet advance all operation types.
 3. Failure classification, alternative plan proposals, specialist reassignment, budget-aware replanning and resource-aware replanning need broader integration.
 4. Node, specialist-branch and root cancellation are now integrated through existing durable-job and route-tree controls. Cross-engine uncertain-effect reconciliation, replacement-worker recovery and complete graph-level settlement still need broader integration.
 5. Shared root accounting still needs complete non-token resource attribution for tool, knowledge, media, CPU/GPU occupancy and specialist overhead. Existing local tokenizer reservations and Gemini count/quota evidence remain authoritative.
@@ -57,3 +57,7 @@ Runtime acceptance and migration application remain pending. No hosted migration
 ## Media capability discovery gate correction · 2026-12-15
 
 The shared `media_capabilities()` projection now separates private media storage from feature-specific execution gates. Registered neural-media deployments remain discoverable when the workflow worker or Rust tool runtime is disabled, matching the existing neural-media preview and dispatch path. Procedural graphic and melody operations remain gated by both the workflow worker and Rust tool runtime. This changes capability reporting only; registered route, workspace role, source-version, resource and dispatch-time authorization checks remain authoritative. No new worker, queue, grant or migration was added.
+
+## Automatic authorization controls
+
+The authenticated RPC allowlist now includes the existing pure-tool/knowledge graph authorization and revocation functions. Grant creation wakes the existing durable worker coordination mechanism. The Next.js reviewed graph displays authorization state and supports explicit fixed-input pre-authorization and revocation, without granting model or media execution. Manual tool approval submits the original preview payload and exact operation decision, rather than the graph digest. This is implementation-only; runtime acceptance remains pending. Other client authorization controls and automatic media/model advancement remain separate work.

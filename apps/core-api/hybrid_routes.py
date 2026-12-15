@@ -366,6 +366,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if (result.get("workspace_id"), result.get("actor_id"), result.get("root_id"),
                             result.get("graph_digest")) != (workspace, str(actor), str(body.graph_root), body.graph_digest):
                         raise HTTPException(502, "Invalid graph authorization receipt")
+                    await signal_job()
                     return await graph_snapshot(upstream, headers, workspace, actor, body.graph_root)
                 if body.operation == "revoke_node_authorization":
                     if (not local or not body.consent or body.graph_root != body.id or not body.graph_digest

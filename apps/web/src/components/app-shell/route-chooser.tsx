@@ -46,6 +46,8 @@ type MediaRoute = {
 };
 type MediaSource = { title: string; mime: string; size: number; token: string; object: string };
 type GraphNode = {
+  auto_authorized?: boolean;
+  auto_authorization_state?: string;
   id: string;
   action: string;
   objective: string;
@@ -69,6 +71,7 @@ type GraphNode = {
   unavailable_dependencies?: string[];
 };
 type Report = {
+  decision?: string;
   id?: string;
   state?: string;
   graph_digest?: string;
@@ -115,6 +118,7 @@ type Input = {
   graph_root?: string;
   graph_node?: string;
   graph_digest?: string;
+  graph_nodes?: string[];
   max_output: number;
   seconds: number;
   delay?: number;
@@ -147,7 +151,8 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           decision,
           consent:
             !!decision || operation === 'stop' || operation === 'bind_graph' ||
-            operation === 'cancel_node' || operation === 'cancel_branch',
+            operation === 'cancel_node' || operation === 'cancel_branch' ||
+            operation === 'authorize_nodes' || operation === 'revoke_node_authorization',
         }),
       });
       if (!response.ok) throw Error();
@@ -388,7 +393,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           <h3>Reviewed objective graph</h3>
           <p>
             State: {report.state} · Objective: {report.objective_state ?? 'not reported'}.
-            Planning never authorizes a provider transfer. Every node requires a current route preview and approval.
+            Planning never authorizes a provider transfer. Fixed-input pure-tool and knowledge nodes can be separately pre-authorized for automatic advancement. Other nodes require exact route approval.
           </p>
           {report.nodes.map((node) => (
             <article key={node.id}>
@@ -409,6 +414,34 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.blocked_reason && <p>Blocked: {node.blocked_reason}</p>}
               {node.pending_dependencies?.length ? <p>Pending dependencies: {node.pending_dependencies.join(', ')}</p> : null}
               {node.uncertain_dependencies?.length ? <p>Uncertain dependencies: {node.uncertain_dependencies.join(', ')}</p> : null}
+              {node.auto_authorization_state && <p>Automatic authorization: {node.auto_authorization_state}</p>}
+              {report.state === 'bound' && report.id && report.graph_digest && (
+                <>
+                  {!node.job_id && !node.auto_authorized &&
+                    ['tool', 'knowledge'].includes(node.action) && (
+                      <button type="button" disabled={busy} onClick={() => {
+                        if (window.confirm('Authorize this exact fixed-input operation to advance automatically when its reviewed dependencies are released?')) {
+                          void send({
+                            workspace_id: workspace, id: report.id!, objective: '', preference: 'local',
+                            max_output: 256, seconds: 300, graph_root: report.id,
+                            graph_nodes: [node.id], graph_digest: report.graph_digest,
+                          }, 'authorize_nodes');
+                        }
+                      }}>Authorize automatic advancement</button>
+                    )}
+                  {node.auto_authorized && (
+                    <button type="button" disabled={busy} onClick={() => {
+                      if (window.confirm('Revoke this node authorization? Admitted work may need cancellation or reconciliation.')) {
+                        void send({
+                          workspace_id: workspace, id: report.id!, objective: '', preference: 'local',
+                          max_output: 256, seconds: 300, graph_root: report.id,
+                          graph_node: node.id, graph_digest: report.graph_digest,
+                        }, 'revoke_node_authorization');
+                      }
+                    }}>Revoke automatic authorization</button>
+                  )}
+                </>
+              )}
               {node.job_id && <p>{node.job_id}</p>}
               {node.job_id && report.id && report.graph_digest && (
                 <>
@@ -633,20 +666,10 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           <p>Dependencies: {report.node.after.join(', ') || 'Planner release'}</p>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !input || !report.decision}
             onClick={() => {
               if (window.confirm('Approve this exact pure-tool or knowledge query and its reviewed graph dependencies?')) {
-                void send({
-                  workspace_id: workspace,
-                  id: report.id!,
-                  objective: '',
-                  preference: 'local',
-                  max_output: 1,
-                  seconds: 300,
-                  graph_root: report.graph_root,
-                  graph_node: report.graph_node,
-                  graph_digest: report.graph_digest,
-                }, 'submit', report.graph_digest);
+                if (input && report.decision) void send(input, 'submit', report.decision);
               }
             }}
           >
