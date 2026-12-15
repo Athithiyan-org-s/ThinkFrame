@@ -2680,3 +2680,26 @@ Project-board paths: `native/desktop/src/project-board-contracts.ts`,
 `native/desktop/src/workspace-projects.ts`, narrow `workspace.ts` Studios mount,
 and `docs/migration/TAURI_PROJECT_BOARDS.md`. No backend, bridge, dependency,
 privileged command or package change belongs to this interface snapshot.
+
+
+## Retained desktop Data Studio continuation · 2026-12-15
+
+Tauri now exposes the existing deterministic CSV profile and local interpretation
+through a dedicated fixed Rust bridge selector. Explicit review captures the
+complete bounded CSV/question, actor/workspace and output ceiling. The UI displays
+the server's profile, exact decimal strings, local output and incomplete task/
+usage evidence; visibility and scope changes discard private state and stale
+results. The existing artifact draft and version lifecycle handle chosen output.
+No native statistics implementation, new backend, grant, importer or provider is
+introduced. [Source contract and files](TAURI_DATA_STUDIO.md).
+
+This source increment adds no migration or model artifact. Actual model
+availability, runtime acceptance, native build/distribution, activation and
+production deployment remain pending. Task dependency028, synthesis successor029,
+governance audit030 and remaining source reconciliation continue independently.
+No prohibited validation, CI activity, model request or operational action ran.
+
+Data Studio paths: `native/desktop/src/workspace-data.ts`; narrow `dataContext`
+selector in `native/desktop/src-tauri/src/session.rs`; existing Studios mount in
+`native/desktop/src/workspace.ts`; `docs/migration/TAURI_DATA_STUDIO.md`. The
+existing Python profiler remains the only statistics implementation.

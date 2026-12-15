@@ -271,6 +271,40 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         return Ok(json!({"schema":"thinkframe.native-audit-page.v1","actor_id":actor,"workspace_id":w,
             "organization_id":payload["organization_id"],"command":payload,"scope_workspaces":scope,"page":page}));
     }
+    if resource=="dataContext"{
+        let fields=payload.as_object().ok_or(INVALID)?;
+        let allowed=["request_id","prompt","data_csv","max_output_tokens","consent"];
+        if fields.len()!=allowed.len() || fields.keys().any(|key|!allowed.contains(&key.as_str()))
+            || payload["consent"]!=true{return Err(INVALID.into());}
+        let request_id=payload["request_id"].as_str().filter(|value|uuid(value)).ok_or(INVALID)?;
+        let prompt=payload["prompt"].as_str().filter(|value|!value.trim().is_empty()
+            && value.len()<=4000 && !value.contains('\0')).ok_or(INVALID)?;
+        let csv=payload["data_csv"].as_str().filter(|value|!value.is_empty()
+            && value.len()<=16384 && !value.contains('\0')).ok_or(INVALID)?;
+        let max_output=payload["max_output_tokens"].as_u64().filter(|value|(1..=512).contains(value)).ok_or(INVALID)?;
+        // Only the reviewed CSV task is constructed here. Python profiles the
+        // data and admits local processing; no retrieval or tool grant is added.
+        let command=json!({"workspace_id":w,"mode":"chat","task":"data","data_csv":csv,
+            "messages":[{"role":"user","content":prompt}],"max_output_tokens":max_output,
+            "use_documents":false,"use_memories":false});
+        let result=read(service.http.post(format!("{}/v1/local/context-chat",service.api))
+            .bearer_auth(token).header("X-Request-ID",request_id.replace('-',""))
+            .timeout(Duration::from_secs(125)).json(&command),262144).await?;
+        if result["documents"].as_array().is_none_or(|items|!items.is_empty())
+            || result["memory_ids"].as_array().is_none_or(|items|!items.is_empty())
+            || !result["tool_activity"].is_null() || !result["data_profile"].is_object()
+            || result["data_profile"]["rows"].as_u64().is_none_or(|value|!(1..=250).contains(&value))
+            || result["data_profile"]["columns"].as_array().is_none_or(|items|!(1..=12).contains(&items.len()))
+            || result["result"]["model"]!="thinkframe-local"
+            || result["result"]["cost_status"]!="local_no_provider_charge"
+            || result["result"]["completion_tokens"].as_u64().is_none_or(|value|!(1..=max_output).contains(&value)){
+            return Err(UNAVAILABLE.into());
+        }
+        // This is the authenticated native transport context, not a new server
+        // execution receipt, durable job identity or reusable authorization.
+        return Ok(json!({"schema":"thinkframe.native-data-response.v1","workspace_id":w,
+            "actor_id":actor,"request_id":request_id,"response":result}));
+    }
     if resource=="researchContext"{
         let fields=payload.as_object().ok_or(INVALID)?;
         let allowed=["request_id","prompt","agent","tool","doi","max_output_tokens","consent"];

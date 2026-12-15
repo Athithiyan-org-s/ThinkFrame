@@ -12,6 +12,7 @@ import {workspaceBilling} from "./workspace-billing";
 import {workspaceKnowledgeLifecycle} from "./workspace-knowledge-lifecycle";
 import {workspaceAuditActivity} from "./workspace-audit-activity";
 import {workspaceProjects} from "./workspace-projects";
+import {workspaceData} from "./workspace-data";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -997,6 +998,14 @@ function render(){
       workspaceResearch(page,reviewedWorkspace,reviewedActor,call,
         ()=>body.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace&&tab.value==="Studios",
         draft=>{studio.value="research";body.value=draft;status.textContent="Research answer copied into the draft. Save a version explicitly to retain it.";});
+      const dataStudio=document.createElement("section");page.append(dataStudio);
+      workspaceData(dataStudio,reviewedWorkspace,reviewedActor,payload=>call("dataContext",payload),
+        ()=>dataStudio.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace&&tab.value==="Studios",
+        ()=>(document.getElementById("draft") as HTMLTextAreaElement).value,
+        answer=>{const draft=body.value+(body.value?"\n\n":"")+answer;
+          // The stored two-field JSONB text includes three separator spaces.
+          if(Array.from(draft).length>12000||new TextEncoder().encode(JSON.stringify({studio:"data",text:draft})).length+3>32000)return false;
+          studio.value="data";body.value=draft;status.textContent="Local interpretation appended. Save a private artifact version explicitly to retain it.";return true;});
       button(page,"Run adaptive local objective",async()=>runs([await call("local",{operation:"submit",
         id:uuid(),mode:"team",prompt:studio.value+" objective\n"+body.value})],"local"));
       const id=field("Existing asset ID (blank for new)"),rev=field("Current revision","0");

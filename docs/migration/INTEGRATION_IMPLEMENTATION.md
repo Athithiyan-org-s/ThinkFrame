@@ -1397,3 +1397,28 @@ The preceding027 controller delivery is confirmed by actual Git fetch at remote
 frozen snapshot separate from concurrent028/029 and Tauri Data edits. The next
 source units remain project dependency integration, exact final-synthesis
 successors and the existing deterministic Data Studio native operation.
+
+
+## Retained desktop Data Studio continuation · 2026-12-15
+
+Tauri now exposes the existing deterministic CSV profile and local interpretation
+through a dedicated fixed Rust bridge selector. Explicit review captures the
+complete bounded CSV/question, actor/workspace and output ceiling. The UI displays
+the server's profile, exact decimal strings, local output and incomplete task/
+usage evidence; visibility and scope changes discard private state and stale
+results. The existing artifact draft and version lifecycle handle chosen output.
+No native statistics implementation, new backend, grant, importer or provider is
+introduced. [Source contract and files](TAURI_DATA_STUDIO.md).
+
+This source increment adds no migration or model artifact. Actual model
+availability, runtime acceptance, native build/distribution, activation and
+production deployment remain pending. Task dependency028, synthesis successor029,
+governance audit030 and remaining source reconciliation continue independently.
+No prohibited validation, CI activity, model request or operational action ran.
+
+The preceding Tauri board source is confirmed by actual Git fetch at remote
+`db954bd47ed4d2ecb3ee7a565f612f402db4d905`, tree
+`4e7e7f7ab9d8f34ce9359c916122e50016555fb9`, identical to preserved local checkpoint
+`0baa4996ab2b1bd75585e2414bf81785077fc9b1`. The current Data Studio snapshot is
+separate from028 dependency clients and029 graph changes. Board operation count
+is15 existing actions;028 adds the sixteenth action `set_dependencies`.
