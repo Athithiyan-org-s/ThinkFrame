@@ -253,7 +253,25 @@ function routes(){
       if(n.uncertain_dependencies?.length)text(panel,"Uncertain: "+n.uncertain_dependencies.join(", "));
       if(n.blocked_reason)text(panel,"Blocked: "+n.blocked_reason);
       if(n.execution_state)text(panel,"Execution: "+n.execution_state);
-      if(n.job_id)text(panel,n.job_id);
+      if(n.job_id){
+        text(panel,n.job_id);
+        if(n.state==="queued"||n.state==="running")button(panel,"Cancel node",async()=>{
+          if(!window.confirm("Cancel this exact graph node? In-flight work may require reconciliation."))return;
+          const result=await call("routes",{id:root,operation:"cancel_node",consent:true,
+            graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
+          if(result.id!==root||result.graph_node!==n.id)throw Error();
+          text(panel,"Cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
+          await openGraph(root);
+        });
+        button(panel,"Cancel branch",async()=>{
+          if(!window.confirm("Cancel this node and every dependent descendant? In-flight work may require reconciliation."))return;
+          const result=await call("routes",{id:root,operation:"cancel_branch",consent:true,
+            graph_root:root,graph_node:n.id,graph_digest:report.graph_digest});
+          if(result.id!==root||result.graph_node!==n.id)throw Error();
+          text(panel,"Branch cancellation · "+result.state+" · "+JSON.stringify(result.cancellations??[]));
+          await openGraph(root);
+        });
+      }
       if(n.ready)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest}));
     }
     button(output,"Refresh graph",()=>openGraph(root));
