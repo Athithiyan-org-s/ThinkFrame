@@ -243,3 +243,15 @@ Prepared forward migration `20261214063000_adaptive_route_dependencies.sql` exte
 
 
 Graph refinement: migration `20261214063000_adaptive_route_dependencies.sql` now validates a topologically ordered bounded DAG in which each non-final node is independent or depends on one earlier node, and final synthesis depends on the graph's terminal nodes. This permits mixed sequential chains and independent branches while preserving exact released-source receipts. `route_siblings` resolves the actual terminal dependencies for fan-in rather than assuming all terminals share one parent. Intermediate multi-parent joins, conditional/tool/knowledge/media nodes and automatic uncertain-effect reassignment remain unsupported and must stay blocked rather than being silently dropped.
+
+## Source continuation · 2026-12-15
+
+The general reviewed graph source now includes bounded multi-parent DAG dependencies, conditional branches, intermediate/final synthesis, explicit partial-result states, tool and bound knowledge operations, registered neural media operations, and dispatch-time uncertainty guards. Exact per-node operation review remains separate from graph binding. Knowledge and media readiness no longer depend on the Rust tool feature flag; pure tool execution still fails closed when that runtime is unavailable.
+
+Next.js, Python-rendered web, Tauri, SwiftUI and Jetpack Compose now expose registered media deployment selection, private source selection, optional caption sidecars, same-request re-preview and explicit exact-operation approval. The Python-rendered graph view displays the full bounded fifteen-node projection.
+
+Still incomplete: a general durable graph-advance controller for already-authorized nodes; immutable adaptive plan revisions and revision history; alternative-plan proposals and specialist reassignment; full branch cancellation and cross-engine uncertain-effect recovery; unified non-token resource accounting for tool/knowledge/media/CPU/GPU; long-form media chunking and caption revision lifecycle. A reviewed graph never grants future node permissions. The user must separately approve every exact model, tool, knowledge or media operation where required.
+
+Migration collision evidence is target-specific. The connected hosted project has no recorded 66000 migration; the originals remain unchanged and local/other target histories remain unknown. See `docs/migration/MIGRATION_66000_RECONCILIATION.md`.
+
+Source implementation only. Runtime acceptance, migration application and external activation remain pending. No tests, builds, type checks, lint, formatting, browser/database validation, migration replay or manual CI inspection were performed.
