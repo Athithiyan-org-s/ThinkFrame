@@ -150,8 +150,10 @@ struct ObjectiveRouting: View {
                         Text("Action: "+node.action+" · "+(node.tool ?? ""))
                         if let input=node.input { Text(input).textSelection(.enabled) }
                         Text("Dependencies: "+node.after.joined(separator:", "))
-                        Button("Approve and run this exact node") {
-                            Task { await send("submit",proof) }
+                        if let decision=snapshot.decision {
+                            Button("Approve and run this exact node") {
+                                Task { await send("submit",decision) }
+                            }
                         }
                     }
                 }
