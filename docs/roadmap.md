@@ -837,3 +837,8 @@ Phases 13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-01–S7-04. Aligns Tauri 
 ## Unit 069 · integrate hybrid private context retrieval for Gemini
 
 Phases 12/15/20/21, AAI-06/08/09, S5-04/S7-01–S7-04. Migration `supabase/migrations/20261216001400_gemini_hybrid_private_context.sql` adds caller-private `public.private_context_search_hybrid` (`security invoker`) combining PostgreSQL lexical FTS and local 256-dim pgvector ranking via RRF with collection filtering and one-strong-hit-per-document prioritization. `apps/core-api/gemini_chat_contracts.py`, `gemini_context.py`, `gemini_chat_api.py`, `grpc_bridge.py`, `services/api-gateway/gateway.go`, Tauri `native/desktop/src-tauri/src/session.rs`, Next.js (`apps/web/src/lib/gemini-chat.ts`, `gemini-context-workspace.tsx`), Python compatibility (`web_ai.py`), SwiftUI (`NativeAPI.swift`, `PrivateContext.swift`) and Jetpack Compose (`NativeApi.kt`, `PrivateContext.kt`) expose `hybrid` retrieval with `knowledge` entitlement checks and the 70-80 s bounded semantic transport deadline. Runtime acceptance and migration application pending.
+
+
+## Unit 070 · add native desktop artifact delivery and external action controls
+
+Phases 11/18/20/21, AAI-06/08/09, S7-01. Adds `native/desktop/src/workspace-delivery.ts` and integrates it into `native/desktop/src/workspace.ts` (Approvals inbox review/approve/reject/queue/revoke and Studios saved-artifact external delivery/action request flows). Verifies returned workspace/actor scope, exact artifact/action binding metadata, client SHA-256 verification against `review` payloads and receiver receipt/uncertainty notices without retrying unconfirmed writes or adding Rust/desktop transport privilege. No migration added; runtime acceptance and native build pending.

@@ -2975,3 +2975,5 @@ Phases 08/13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-04. Migration `2026121
 - `Unit 068`: Aligned Tauri, SwiftUI, Compose, Next.js and Python compatibility final-synthesis labels, adaptive-target labels and terminal cancel-branch exclusion (`final_node_id`).
 
 - `Unit 069`: Added `supabase/migrations/20261216001400_gemini_hybrid_private_context.sql` and end-to-end `hybrid` Gemini private context retrieval across Core, Go gateway, gRPC, Rust/Tauri, Next.js, Python compatibility, SwiftUI and Compose.
+
+- `Unit 070`: Added `native/desktop/src/workspace-delivery.ts` and wired Tauri desktop reviewed artifact delivery and external action controls in `native/desktop/src/workspace.ts`.

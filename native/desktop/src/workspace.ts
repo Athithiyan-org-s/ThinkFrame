@@ -13,6 +13,7 @@ import {workspaceKnowledgeLifecycle} from "./workspace-knowledge-lifecycle";
 import {workspaceAuditActivity} from "./workspace-audit-activity";
 import {workspaceProjects} from "./workspace-projects";
 import {workspaceData} from "./workspace-data";
+import {workspaceDelivery} from "./workspace-delivery";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -717,6 +718,10 @@ function routes(){
 }
 
 function approvals(){
+  const delivery=document.createElement("section");page.append(delivery);
+  const reviewedWorkspace=space.value,reviewedActor=actor;
+  workspaceDelivery(delivery,reviewedWorkspace,reviewedActor,payload=>call("library",payload),
+    ()=>delivery.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace&&tab.value==="Approvals");
   button(page,"Load document requests",async()=>{
     const rows:Row[]=await call("approvals",{operation:"list"});
     output.replaceChildren();
@@ -1031,6 +1036,9 @@ function render(){
       const projects=document.createElement("section");page.append(projects);
       workspaceProjects(projects,reviewedWorkspace,reviewedActor,payload=>call("library",payload),
         ()=>projects.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace&&tab.value==="Studios");
+      const delivery=document.createElement("section");page.append(delivery);
+      workspaceDelivery(delivery,reviewedWorkspace,reviewedActor,payload=>call("library",payload),
+        ()=>delivery.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace&&tab.value==="Studios",{allowRequest:true});
       break;
     }
     case "Marketplace":market();break;
