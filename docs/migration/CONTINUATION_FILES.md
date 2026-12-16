@@ -2866,3 +2866,8 @@ Sources: `apps/core-api/{graph_adaptation,workflow_runtime,tool_registry}.py`. P
 ## Unit 045 · resize a budget-blocked specialist before partial synthesis
 
 Phases 13/17/21, AAI-04/05/07/09, S5-05/S6-04. `apps/core-api/graph_adaptation.py` uses the existing revision proposal RPC to reduce the output ceiling of a local specialist with no bound attempt when PostgreSQL reports a token-capacity blocker and output headroom is demonstrably insufficient. The proposal retains prerequisites and unrelated reservations, recommends an available placement, and requires renewed exact tokenizer measurement and authorization. Independent recovery candidates are considered before a budget-driven partial plan. Runtime acceptance pending. Attempted final-synthesis lineage and graph audit producers remain reserved.
+
+
+## Unit 046 · reconcile workflow checkpoints under the original lease
+
+Phases 05/13/14/21, AAI-04/05/07/09, S5-05/S5-06. `apps/core-api/workflow_runtime.py` reads the existing fenced PostgreSQL checkpoint once after a missing, malformed or contradictory write acknowledgement. Only the expected validated snapshot allows dependants or job completion to proceed. An unresolved outcome flows through the existing durable worker without repeating the checkpoint write or dispatching the operation again. The shared LangGraph wave driver uses the same result. Runtime acceptance pending.

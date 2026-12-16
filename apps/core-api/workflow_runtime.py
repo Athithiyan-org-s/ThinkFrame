@@ -169,23 +169,15 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                    or os.getenv("THINKFRAME_WORKFLOW_CHECKPOINTS") == "true")
 
         async def checkpoint(node=None, output=None):
-            try:
-                snapshot = json.loads(await rpc("workflow_checkpoint", {
-                    **binding, "p_node": node, "p_output": output,
-                }))
-                return restore(context, snapshot)
-            except WorkerUnavailable:
-                # The commit may already be durable. A new lease must read it
-                # before selecting work, never infer absence from a timeout.
-                raise JobOutcomeUnknown from None
-            except (ValueError, TypeError, RecursionError, JobFailure):
-                if node is not None:
-                    # A malformed acknowledgement after a checkpoint write
-                    # is not evidence that the fenced transaction failed.
-                    raise JobOutcomeUnknown from None
-                raise
+            snapshot = json.loads(await rpc("workflow_checkpoint", {
+                **binding, "p_node": node, "p_output": output,
+            }))
+            return restore(context, snapshot)
 
-        results = await checkpoint() if durable else {}
+        try:
+            results = await checkpoint() if durable else {}
+        except WorkerUnavailable:
+            raise JobOutcomeUnknown from None
         lock = asyncio.Lock()
 
         async def execute(node):
@@ -265,9 +257,22 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
             async with lock:
                 expected = restore(context, {**results, node.id:output})
                 if durable:
-                    saved = await checkpoint(node.id, output)
+                    uncertain_receipt = (WorkerUnavailable, TimeoutError, ValueError,
+                                         TypeError, RecursionError, JobFailure)
+                    try:
+                        saved = await checkpoint(node.id, output)
+                    except uncertain_receipt:
+                        saved = None
                     if saved != expected:
-                        raise JobOutcomeUnknown
+                        # Resolve against the same fenced workflow context.
+                        # A missing or different snapshot never replays work.
+                        try:
+                            async with asyncio.timeout(2):
+                                saved = await checkpoint()
+                        except uncertain_receipt:
+                            raise JobOutcomeUnknown from None
+                        if saved != expected:
+                            raise JobOutcomeUnknown
                 results[node.id] = output
 
         remaining = [node for node in context.plan if node.id not in results]
