@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 from uuid import UUID, uuid4
 
@@ -124,9 +125,11 @@ async def settle(rpc, d, value):
     result = json.loads(await rpc("settle_training_receipt", {
         "p_id": d["job_id"], "p_fence": d["fence"], "p_receipt": value,
     }))
-    if (not isinstance(result, dict) or result.get("id") != d["job_id"] or result.get("fence") != d["fence"]
+    if (not isinstance(result, dict) or result.get("id") != d["job_id"]
+            or type(result.get("fence")) is not int or result["fence"] != d["fence"]
             or result.get("state") not in ("succeeded", "failed", "cancelled")
-            or not isinstance(result.get("receipt_digest"), str) or len(result["receipt_digest"]) != 64):
+            or not isinstance(result.get("receipt_digest"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", result["receipt_digest"])):
         raise WorkerUnavailable("Training settlement outcome unknown")
 
 
@@ -212,7 +215,7 @@ class Store(WorkerStore):
 
 def handler(rpc, worker):
     async def run(job):
-        dispatched = False
+        dispatch_requested = False
         binding = WorkerStore.binding(job, worker)
         try:
             sha, profiles = registry()
@@ -224,10 +227,10 @@ def handler(rpc, worker):
             proof = preparation(prepared["preparation"], preview)
             # The supervisor has already persisted the exact preview. SQL
             # binds that receipt before authorizing any child process launch.
+            dispatch_requested = True
             authorized = dispatch(json.loads(await rpc("training_context", {
                 **binding, "p_dispatch": True, "p_preparation": proof})),
                                   job, profiles, sha, authorized=True)
-            dispatched = True
             if {**preview, "dispatch_authorized": True, "preparation": proof} != authorized:
                 raise JobOutcomeUnknown()
             remaining = (job.deadline - datetime.now(timezone.utc)).total_seconds()
@@ -237,11 +240,10 @@ def handler(rpc, worker):
             await settle(rpc, authorized, result["receipt"])
         except JobOutcomeUnknown:
             raise
-        except (WorkerUnavailable, ValueError, TypeError, KeyError, OSError, TimeoutError, asyncio.IncompleteReadError):
-            if dispatched:
+        except (WorkerUnavailable, ValueError, TypeError, KeyError, RecursionError,
+                OSError, TimeoutError, asyncio.IncompleteReadError):
+            if dispatch_requested:
                 raise JobOutcomeUnknown() from None
-            # No successor may reuse a possibly committed dispatch barrier.
-            # SQL's effect marker blocks recovery if that RPC outcome is lost.
             raise JobFailure("TRAINING_AUTHORIZATION_UNAVAILABLE", retryable=True) from None
         raise JobCommitted()
     return run

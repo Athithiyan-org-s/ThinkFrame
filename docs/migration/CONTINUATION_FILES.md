@@ -2916,3 +2916,8 @@ Phases 13/17/21, AAI-04/05/07/08/09, S5-05/S6-04. `apps/core-api/graph_adaptatio
 ## Unit 055 · reconcile media checkpoint publication without running the generator again
 
 Phases 13/16/17/21, AAI-04/06/07/09, S5-05/S5-07/S6-02/S6-03. The long-form, streaming PCM and video interval workers reuse existing fenced checkpoint reads after an uncertain publication acknowledgement. Only a matching published attempt, fence, digest, size, duration and confirmed release let the current lease continue. Malformed admission acknowledgements remain unresolved. The three workers preserve their existing chunk and interval attempt limits, source validation, publication accounting and process-release contract. Runtime acceptance pending.
+
+
+## Unit 056 · honor terminal neural publication and uncertain training dispatch
+
+Phases 05/16/17/19/21, AAI-06/07/09, S5-07/S6-01/S6-03. `neural_worker.py` uses the durable worker's committed outcome when PostgreSQL has already finalized publication. It no longer sends another finish that can obscure the original media receipt in operator metrics. `training_worker.py` treats lost or malformed dispatch acknowledgements as uncertain from the moment the fenced admission request starts, and checks the exact fence and digest shape on settlement. Existing supervisor receipts and confirmed process release remain authoritative. Runtime acceptance pending.

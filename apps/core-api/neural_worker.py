@@ -259,18 +259,13 @@ def handler(rpc,worker,client):
                 status=json.loads(await rpc("publish_neural_attempt",publication))
             else:
                 status=json.loads(await rpc("publish_neural",publication))
-        except (WorkerUnavailable,ValueError):
+        except (WorkerUnavailable, ValueError, TypeError, RecursionError):
             raise JobOutcomeUnknown() from None
         if status not in ("SUCCEEDED","CANCELLED","FAILED"):
             raise JobOutcomeUnknown()
-        if status!="SUCCEEDED":
-            raise JobFailure(status)
-        return jsonable_encoder(cmd.model_dump(include={"id"}))
+        # Publication owns the database's terminal transition and receipt.
+        raise JobCommitted()
     return run
-
-
-def jsonable_encoder(value):
-    return value
 
 
 async def main():
