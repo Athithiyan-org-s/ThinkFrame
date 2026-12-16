@@ -51,10 +51,12 @@ services:
     network_mode: none
     init: true
     environment:
+      THINKFRAME_NEURAL_SUPERVISOR_RECEIPT_KEY_FILE: /run/secrets/neural-supervisor-receipt
       THINKFRAME_NEURAL_REGISTRY_SHA256: ${THINKFRAME_NEURAL_REGISTRY_SHA256:-}
     volumes:
       - ${THINKFRAME_NEURAL_REGISTRY:-./.local-models/neural.json}:/run/thinkframe/neural.json:ro
       - ${THINKFRAME_NEURAL_SOCKET_DIR:-./.local-runtime/neural}:/run/thinkframe/neural:rw
+      - ${THINKFRAME_NEURAL_SUPERVISOR_RECEIPT_KEY_PATH:-./.local-runtime/neural-supervisor-receipt-key}:/run/secrets/neural-supervisor-receipt:ro
       - ${THINKFRAME_NEURAL_MODELS:-./.local-models/neural}:/models:ro
       - ${THINKFRAME_NEURAL_MANIFESTS:-./.local-models/manifests}:/manifests:ro
       - ${THINKFRAME_SPEECH_SOCKET_DIR:-./.local-runtime/speech}:/run/thinkframe/speech:ro

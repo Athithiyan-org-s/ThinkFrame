@@ -15,6 +15,8 @@ import sys
 import tempfile
 import wave
 from time import monotonic
+from datetime import datetime, timezone
+from neural_receipts import ReceiptAuthority, MARKER, MAX_BINDING
 
 from admission import admit_cuda
 from neural_process import NeuralProcess, REAP_SECONDS, enable_subreaper, parent_death
@@ -539,6 +541,7 @@ def compute(*, pcm=False):
 async def serve():
     enable_subreaper()
     process = NeuralProcess()
+    authority = ReceiptAuthority() if os.environ.get("THINKFRAME_NEURAL_SUPERVISOR_RECEIPT_KEY_FILE") else None
     slot=asyncio.Lock()
     connections=set()
     async def request(reader,writer):
@@ -548,6 +551,7 @@ async def serve():
             return
         connections.add(connection)
         started=monotonic()
+        binding=None
         try:
             async with asyncio.timeout(5):
                 length=int.from_bytes(await reader.readexactly(4),"big")
@@ -592,6 +596,14 @@ async def serve():
                             and speech.get("device")=="cpu" and speech.get("caption_offsets") is True)).encode()+b"\n")
                     await writer.drain()
                     return
+                if length==MARKER:
+                    if authority is None:
+                        return
+                    binding_length=int.from_bytes(await reader.readexactly(4),"big")
+                    if not 1<=binding_length<=MAX_BINDING:
+                        return
+                    binding=json.loads(await reader.readexactly(binding_length),object_pairs_hook=object_pairs)
+                    length=int.from_bytes(await reader.readexactly(4),"big")
                 if not 1<=length<=5700000:
                     return
                 raw=await reader.readexactly(length)
@@ -609,8 +621,14 @@ async def serve():
                 pcm=selected.get("prompt")=="captions-pcm"
                 output_limit=PCM_OUTPUT if pcm else LIMIT
                 window=100 if pcm else 230
+                deadline=started+window-REAP_SECONDS
+                on_release=None
+                if binding is not None:
+                    bound=authority.admit(binding,raw,selected)
+                    deadline=min(deadline,monotonic()+(bound-datetime.now(timezone.utc)).total_seconds()-REAP_SECONDS)
+                    on_release=lambda result: authority.release(binding,result,output_limit)
                 code,output=await process.run(raw,reader,__file__,pcm=pcm,
-                    deadline=started+window-REAP_SECONDS,output_limit=output_limit)
+                    deadline=deadline,output_limit=output_limit,on_release=on_release)
                 if code!=0 or not 44<=len(output)<=output_limit:
                     if pcm:
                         return
@@ -620,7 +638,7 @@ async def serve():
                 writer.write(len(output).to_bytes(4,"big")+output)
                 async with asyncio.timeout(2):
                     await writer.drain()
-        except (OSError,TimeoutError,ValueError,RuntimeError,RecursionError,asyncio.IncompleteReadError):
+        except (OSError,TimeoutError,ValueError,RuntimeError,TypeError,KeyError,RecursionError,asyncio.IncompleteReadError):
             pass
         finally:
             writer.close()

@@ -1,0 +1,117 @@
+"""Supervisor-only HMAC receipts for individually admitted neural processes.
+
+The broker forwards the database binding but never receives the signing key.
+The child receives only the original, byte-exact computation payload.
+"""
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+from datetime import datetime, timezone
+from time import time_ns
+from uuid import UUID, uuid4
+
+DOMAIN = b"thinkframe-neural-process-release-v1\n"
+RECEIPT_DIRECTORY = Path("/run/thinkframe/neural/receipts")
+MARKER = 0xffffffff
+MAX_BINDING = 8192
+MAX_RECEIPT = 16384
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True, allow_nan=False).encode("ascii")
+
+
+class ReceiptAuthority:
+    def __init__(self):
+        path = os.environ.get("THINKFRAME_NEURAL_SUPERVISOR_RECEIPT_KEY_FILE")
+        if not path:
+            raise RuntimeError("Dedicated neural receipt key is required")
+        with open(path, "rb") as stream:
+            encoded = stream.read(66).strip()
+        if not re.fullmatch(rb"[0-9a-f]{64}", encoded):
+            raise RuntimeError("Invalid neural receipt key")
+        self.key = bytes.fromhex(encoded.decode("ascii"))
+        self.identity = hashlib.sha256(self.key).hexdigest()
+        self.generation = str(uuid4())
+        RECEIPT_DIRECTORY.mkdir(mode=0o700, exist_ok=True)
+        if RECEIPT_DIRECTORY.is_symlink() or not RECEIPT_DIRECTORY.is_dir():
+            raise RuntimeError("Invalid neural receipt directory")
+
+    def admit(self, binding, raw, request):
+        if not isinstance(binding, dict) or set(binding) != {
+            "schema", "dispatch_id", "job_id", "workspace_id", "attempt", "fence",
+            "worker_id", "root_id", "node", "graph_revision", "graph_digest",
+            "route", "allocation", "request_sha256", "deadline", "key_id", "opened_at"
+        } or binding["schema"] != "thinkframe.neural-supervisor-binding.v1":
+            raise ValueError("Invalid neural release binding")
+        dispatch = str(UUID(binding["dispatch_id"]))
+        if dispatch != binding["dispatch_id"]:
+            raise ValueError("Invalid dispatch identity")
+        for name in ("job_id", "workspace_id", "worker_id"):
+            if str(UUID(binding[name])) != binding[name]:
+                raise ValueError("Invalid neural binding identity")
+        deadline = datetime.fromisoformat(binding["deadline"])
+        opened = datetime.fromisoformat(binding["opened_at"])
+        now = datetime.now(timezone.utc)
+        if (deadline.tzinfo is None or opened.tzinfo is None or not opened <= now < deadline
+                or type(binding["attempt"]) is not int or binding["attempt"] < 1
+                or type(binding["fence"]) is not int or binding["fence"] < 1
+                or binding["key_id"] != self.identity
+                or binding["request_sha256"] != hashlib.sha256(raw).hexdigest()
+                or request.get("route") != binding["route"]
+                or binding["route"]["device"] != os.getenv("THINKFRAME_GPU_UUID", "cpu")
+                or binding["allocation"]["device"] != binding["route"]["device"]):
+            raise ValueError("Changed neural release binding")
+        # Retain a durable, exclusive dispatch marker even if the supervisor
+        # disappears before it can issue a receipt. Never replay that identity.
+        claim = RECEIPT_DIRECTORY / (dispatch + ".claim")
+        fd = os.open(claim, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(canonical({"generation": self.generation,
+                                    "request_sha256": binding["request_sha256"]}))
+            stream.flush()
+            os.fsync(stream.fileno())
+        self._sync_directory()
+        return deadline
+
+    @staticmethod
+    def _sync_directory():
+        fd = os.open(RECEIPT_DIRECTORY, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def release(self, binding, result, output_limit):
+        valid = result is not None and result[0] == 0 and 44 <= len(result[1]) <= output_limit
+        body = canonical({
+            "schema": "thinkframe.neural-process-release.v1",
+            "receipt_id": str(uuid4()),
+            "binding": binding,
+            "supervisor_generation": self.generation,
+            "issued_at_ms": time_ns() // 1000000,
+            "outcome": "completed" if valid else "stopped_without_output",
+            "output_sha256": hashlib.sha256(result[1]).hexdigest() if valid else None,
+            "process_group_reaped": True,
+        })
+        signature = hmac.digest(self.key, DOMAIN + body, "sha256").hex()
+        envelope = canonical({"body": body.decode("ascii"), "signature": signature})
+        if len(envelope) > MAX_RECEIPT:
+            raise ValueError("Neural receipt exceeds its bound")
+        target = RECEIPT_DIRECTORY / (binding["dispatch_id"] + ".receipt")
+        temporary = RECEIPT_DIRECTORY / (binding["dispatch_id"] + "." + str(uuid4()) + ".tmp")
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(envelope)
+                stream.flush()
+                os.fsync(stream.fileno())
+            # link, not replace: conflicting receipt evidence is never overwritten.
+            os.link(temporary, target, follow_symlinks=False)
+            self._sync_directory()
+        finally:
+            temporary.unlink(missing_ok=True)

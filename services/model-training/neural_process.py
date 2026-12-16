@@ -104,10 +104,10 @@ class NeuralProcess:
 
         self._track(asyncio.create_task(collect()))
 
-    async def run(self, payload, reader, entrypoint, *, pcm, deadline, output_limit):
+    async def run(self, payload, reader, entrypoint, *, pcm, deadline, output_limit, on_release=None):
         if self.poisoned:
             raise RuntimeError("Neural process release requires reconciliation")
-        process = exchange = None
+        process = exchange = result = None
         closed = asyncio.create_task(reader.read(1))
         # These are the only two fixed child entrypoints. Neither request text
         # nor a model result can select a command or executable.
@@ -139,7 +139,8 @@ class NeuralProcess:
                                          return_when=asyncio.FIRST_COMPLETED)
             if closed in done or exchange not in done:
                 raise TimeoutError("Neural execution interrupted")
-            return exchange.result()
+            result = exchange.result()
+            return result
         finally:
             async def finish():
                 tasks = (closed,) if exchange is None else (closed, exchange)
@@ -157,3 +158,5 @@ class NeuralProcess:
             if not released:
                 self.poisoned = True
                 raise RuntimeError("Neural process release is unresolved")
+            if process is not None and on_release is not None:
+                on_release(result)

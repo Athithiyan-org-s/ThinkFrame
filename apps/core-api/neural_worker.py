@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import signal
 import re
+import os
 from uuid import uuid4
 
 import httpx
@@ -23,6 +24,7 @@ SOCKET="/run/thinkframe/neural/generator.sock"
 class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt",
         "begin_neural_invocation","interrupt_neural_invocation",
+        "prepare_neural_supervisor_release","record_neural_supervisor_release",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
@@ -90,12 +92,17 @@ class Store(WorkerStore):
         return job
 
 
-async def generate(payload, *, seconds=240, maximum_bytes=524288):
+async def generate(payload, *, seconds=240, maximum_bytes=524288, release_binding=None):
     if not 0 < seconds <= 240 or not 44 <= maximum_bytes <= 524288:
         raise JobFailure("MEDIA_RESOURCE_CEILING_CHANGED")
     async with asyncio.timeout(seconds):
         reader,writer=await asyncio.open_unix_connection(SOCKET)
         try:
+            if release_binding is not None:
+                metadata=json.dumps(release_binding,ensure_ascii=True,allow_nan=False).encode("ascii")
+                if not 1<=len(metadata)<=8192:
+                    raise JobOutcomeUnknown()
+                writer.write(bytes.fromhex("ffffffff")+len(metadata).to_bytes(4,"big")+metadata)
             writer.write(len(payload).to_bytes(4,"big")+payload)
             await writer.drain()
             size=int.from_bytes(await reader.readexactly(4),"big")
@@ -106,6 +113,32 @@ async def generate(payload, *, seconds=240, maximum_bytes=524288):
             return await reader.readexactly(size)
         finally:
             writer.close()
+
+
+async def record_supervisor_release(rpc, dispatch_id):
+    # Read-only supervisor spool; the database authenticates the exact body.
+    # Missing/invalid evidence never releases a compute hold.
+    if not re.fullmatch(r"[0-9a-f-]{36}",dispatch_id):
+        raise JobOutcomeUnknown()
+    path="/run/thinkframe/neural/receipts/"+dispatch_id+".receipt"
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as stream:
+            import stat
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError()
+            data=stream.read(16385)
+        if len(data)>16384:
+            raise ValueError()
+        envelope=json.loads(data)
+        if not isinstance(envelope,dict) or set(envelope)!={"body","signature"}:
+            raise ValueError()
+        status=json.loads(await rpc("record_neural_supervisor_release",{
+            "p_body":envelope["body"],"p_signature":envelope["signature"]}))
+        if status not in ("RECORDED","ALREADY_RECORDED"):
+            raise ValueError()
+    except (OSError,ValueError,TypeError,WorkerUnavailable,RecursionError):
+        raise JobOutcomeUnknown() from None
 
 
 async def vision_input(client, job, source):
@@ -192,7 +225,7 @@ def handler(rpc,worker,client):
                 except (JobFailure,WorkerUnavailable):
                     raise JobOutcomeUnknown() from None
 
-            async def guarded_generate(request, *, seconds, maximum_bytes):
+            async def guarded_generate(request, *, seconds, maximum_bytes, release_binding=None):
                 deadline=job.deadline
                 if authorization is not None:
                     deadline=min(deadline,datetime.fromisoformat(authorization["expires_at"]))
@@ -203,7 +236,7 @@ def handler(rpc,worker,client):
                     budget=min(remaining,(deadline-datetime.now(timezone.utc)).total_seconds())
                     if budget<=0:
                         raise JobOutcomeUnknown()
-                    return await generate(request,seconds=budget,maximum_bytes=maximum_bytes)
+                    return await generate(request,seconds=budget,maximum_bytes=maximum_bytes,release_binding=release_binding)
                 try:
                     async with asyncio.timeout(remaining):
                         return await with_source_authority(invoke,require_consumed)
@@ -264,8 +297,19 @@ def handler(rpc,worker,client):
                     # logical invocation again, even from the same worker.
                     raise JobOutcomeUnknown()
                 try:
-                    raw=await guarded_generate(request,seconds=seconds,maximum_bytes=maximum_bytes)
-                except (OSError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable,JobFailure,JobOutcomeUnknown):
+                    release_binding=json.loads(await rpc("prepare_neural_supervisor_release",{
+                        **binding,"p_dispatch":dispatch["dispatch_id"]}))
+                    if (not isinstance(release_binding,dict) or release_binding.get("dispatch_id")!=dispatch["dispatch_id"]
+                            or release_binding.get("request_sha256")!=request_sha):
+                        raise JobOutcomeUnknown()
+                    raw=await guarded_generate(request,seconds=seconds,maximum_bytes=maximum_bytes,
+                                               release_binding=release_binding)
+                    await record_supervisor_release(rpc,dispatch["dispatch_id"])
+                except (OSError,TimeoutError,ValueError,TypeError,asyncio.IncompleteReadError,WorkerUnavailable,JobFailure,JobOutcomeUnknown):
+                    try:
+                        await record_supervisor_release(rpc,dispatch["dispatch_id"])
+                    except JobOutcomeUnknown:
+                        pass
                     try:
                         await rpc("interrupt_neural_invocation",{
                             **binding,"p_attempt":job.attempt,"p_dispatch":dispatch["dispatch_id"]})
