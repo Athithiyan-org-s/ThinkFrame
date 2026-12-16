@@ -21,6 +21,7 @@ SOCKET="/run/thinkframe/neural/generator.sock"
 
 class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","publish_neural",
+        "begin_neural_invocation","interrupt_neural_invocation","publish_neural_attempt",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
@@ -215,8 +216,30 @@ def handler(rpc,worker,client):
                 from longform_worker import generate_longform
                 raw=await generate_longform(job,worker,rpc,generate,current,(cmd,media,captions,authorization),payload)
             else:
-                raw=await generate(json.dumps(payload,ensure_ascii=False,allow_nan=False).encode(),
-                                   seconds=seconds,maximum_bytes=maximum_bytes)
+                request=json.dumps(payload,ensure_ascii=False,allow_nan=False).encode()
+                request_sha=sha256(request).hexdigest()
+                try:
+                    dispatch=json.loads(await rpc("begin_neural_invocation",{
+                        **binding,"p_attempt":job.attempt,
+                        "p_route":cmd.route.model_dump(exclude_none=True),"p_request_sha":request_sha}))
+                except (WorkerUnavailable,ValueError,TypeError):
+                    raise JobOutcomeUnknown() from None
+                if (not isinstance(dispatch,dict) or dispatch.get("state")!="DISPATCHED"
+                        or dispatch.get("job_id")!=str(job.id) or dispatch.get("attempt")!=job.attempt
+                        or dispatch.get("fence")!=job.fence
+                        or not isinstance(dispatch.get("dispatch_id"),str)):
+                    # A consumed barrier is never permission to send the same
+                    # logical invocation again, even from the same worker.
+                    raise JobOutcomeUnknown()
+                try:
+                    raw=await generate(request,seconds=seconds,maximum_bytes=maximum_bytes)
+                except (OSError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable,JobFailure):
+                    try:
+                        await rpc("interrupt_neural_invocation",{
+                            **binding,"p_attempt":job.attempt,"p_dispatch":dispatch["dispatch_id"]})
+                    except WorkerUnavailable:
+                        pass
+                    raise JobOutcomeUnknown() from None
             if (cmd,media,captions,authorization)!=await current():
                 raise JobFailure("MEDIA_SCOPE_CHANGED")
         except (OSError,httpx.HTTPError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable):
@@ -225,10 +248,17 @@ def handler(rpc,worker,client):
             publication={**binding,"p_route":cmd.route.model_dump(exclude_none=True),
                 "p_input":payload["vision"]["sha256"] if media else None,
                 "p_caption_input":payload["captions"]["sha256"] if captions else None,
-                "p_bytes":base64.b64encode(raw).decode(),"p_sha":sha256(raw).hexdigest()}
+                "p_bytes":base64.b64encode(raw).decode(),"p_sha":sha256(raw).hexdigest(),
+                "p_execution_contract":None}
             if authorization is not None:
                 publication["p_execution_contract"]=authorization["execution_contract"]
-            status=json.loads(await rpc("publish_neural",publication))
+            if not streaming and not (authorization is not None and authorization["execution_contract"].get("schema") in {
+                    "thinkframe.neural-video-intervals.v1","thinkframe.neural-longform-execution.v1"}):
+                publication.update({"p_attempt":job.attempt,"p_dispatch":dispatch["dispatch_id"],
+                                    "p_process_reaped":True})
+                status=json.loads(await rpc("publish_neural_attempt",publication))
+            else:
+                status=json.loads(await rpc("publish_neural",publication))
         except (WorkerUnavailable,ValueError):
             raise JobOutcomeUnknown() from None
         if status not in ("SUCCEEDED","CANCELLED","FAILED"):

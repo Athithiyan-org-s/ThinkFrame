@@ -28,8 +28,13 @@ supervised CPU speech protocol supplies its own release evidence.
 Deploy the new broker and generator images together during separately approved
 activation. The broker requires the supervisor capability in the existing
 readiness handshake. This source increment changes process containment and
-preserves the current artifact publication interfaces and existing 026 attempt
-receipts. Durable single-invocation dispatch and settlement, recovery for
-ambiguous attempts and user/operator presentation remain open. No migration,
-model activation, service startup, runtime validation or deployment was required
-for the implementation.
+preserves the existing 026 attempt receipts. Forward migration
+`20261215003200_neural_invocation_settlement.sql` adds the single-invocation
+dispatch boundary. The database consumes one immutable attempt/fence/request
+digest before generator transfer. Any interruption afterward remains uncertain
+and cannot be replayed automatically. Publication requires that same dispatch,
+the original compute allocation and confirmed process reaping before atomic
+artifact and durable-job settlement. Existing neural-job reads expose bounded
+dispatch, release and settlement state. Streaming PCM, video intervals and
+long-form execution retain their separate checkpoint ledgers. Runtime
+acceptance, activation and deployment remain pending.

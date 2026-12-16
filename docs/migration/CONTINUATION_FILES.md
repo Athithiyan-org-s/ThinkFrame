@@ -2803,3 +2803,17 @@ remain pending. The next independent checkpoint is a durable single-invocation
 barrier and attempt-bound release settlement. Reserved 029/030 are absent from
 the fetched branch and no prepared source was present in this workspace. Their
 recorded concurrent source still requires reconciliation.
+
+## Unit 032 · attempt-bound neural single invocation
+
+- `apps/core-api/neural_worker.py`
+- `supabase/migrations/20261215003200_neural_invocation_settlement.sql`
+- `docs/operations/NEURAL_PROCESS_LIFECYCLE.md`
+
+The ordinary single-invocation path consumes an immutable attempt/fence and
+request-digest dispatch barrier before generator transfer. Ambiguous transfer
+or response loss is retained as uncertain and is not automatically replayed.
+Only the same dispatch identity can publish, after confirmed process reaping
+and verification of the original compute allocation. Existing neural reads
+surface the bounded attempt release state. Unit 032 is independent of reserved
+029/030 and does not alter 026 streaming or the long-form/video ledgers.

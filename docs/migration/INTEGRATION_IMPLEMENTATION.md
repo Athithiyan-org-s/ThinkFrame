@@ -1531,3 +1531,18 @@ remain pending. The next independent checkpoint is a durable single-invocation
 barrier and attempt-bound release settlement. Reserved 029/030 are absent from
 the fetched branch and no prepared source was present in this workspace. Their
 recorded concurrent source still requires reconciliation.
+
+## Attempt-bound neural invocation settlement · source Unit 032
+
+Forward migration `20261215003200_neural_invocation_settlement.sql` and
+`apps/core-api/neural_worker.py` fence the ordinary single-invocation generator
+path before private socket transfer. The immutable job attempt, worker fence,
+route and exact request digest consume one dispatch identity. Any interruption
+afterward remains reconciliation-required instead of becoming a retryable
+duplicate. Publication uses that same identity and requires the existing
+compute allocation plus confirmed local process reaping before atomic artifact
+and durable-job settlement. Existing neural-job reads expose bounded dispatch,
+release and settlement state. The 026 streaming, video-interval and long-form
+paths retain their own checkpoint contracts. Reserved 029/030 remain absent and
+unmodified. Source delivery does not establish migration application, runtime
+acceptance, activation or production readiness.
