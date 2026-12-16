@@ -535,7 +535,7 @@ def install_hybrid(app, credentials, authenticated_user, client):
                             or body.proposal_id or body.proposal_digest):
                         raise HTTPException(409, "Read the current graph before proposing an alternative")
                     try:
-                        alternative = (Alternative(validate_revision_plan(body.revision_plan), body.revision_reason,
+                        alternative = (Alternative(validate_revision_plan(body.revision_plan, allow_final_successor=True), body.revision_reason,
                             body.revision_replacements, body.revision_alternatives) if body.revision_plan is not None
                             else propose_alternative(context, target=body.graph_node))
                     except (ValueError, TypeError, KeyError):

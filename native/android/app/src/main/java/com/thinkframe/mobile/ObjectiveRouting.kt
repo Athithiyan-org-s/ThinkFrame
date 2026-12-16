@@ -149,10 +149,11 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     val selectedJson=result.getJSONArray("cancelled_nodes")
                     val selected=(0 until selectedJson.length()).map{selectedJson.getString(it)}
                     val known=(0 until nodes.length()).map{nodes.getJSONObject(it)}
+                    val finalNodeId=report?.optString("final_node_id","")?.takeIf{it.isNotEmpty()} ?: known.lastOrNull()?.getString("id") ?: "finish"
                     require(selected.isNotEmpty() && selected.size<=15 && selected.distinct().size==selected.size &&
                         pending.node in selected && selected.all{id->known.any{it.getString("id")==id}} &&
                         (pending.operation!="cancel_node" || selected==listOf(pending.node)) &&
-                        (pending.node=="finish" || "finish" !in selected))
+                        (pending.node==finalNodeId || finalNodeId !in selected))
                     val jobs=result.getJSONArray("cancellations")
                     val receipts=(0 until jobs.length()).map{jobs.getJSONObject(it)}
                     require(receipts.map{it.getString("job_id")}.distinct().size==receipts.size && receipts.all{item->

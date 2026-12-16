@@ -624,11 +624,12 @@ function routes(){
         !Array.isArray(refreshed.graph_nodes)||refreshed.graph_nodes.length!==1||refreshed.graph_nodes[0]!==node.id:
         refreshed.graph_node!==node.id)throw Error();
     if(operation==="cancel_node"||operation==="cancel_branch"){
-      const selected=refreshed.cancelled_nodes,receipts=refreshed.cancellations;
+      const selected=refreshed.cancelled_nodes,receipts=refreshed.cancellations,
+        finalId=typeof report.final_node_id==="string"?report.final_node_id:(report.nodes[report.nodes.length-1]?.id??"finish");
       if(!Array.isArray(selected)||selected.length<1||selected.length>15||new Set(selected).size!==selected.length||
           !selected.includes(node.id)||!selected.every(id=>typeof id==="string"&&report.nodes.some((n:Row)=>n.id===id))||
           (operation==="cancel_node"&&(selected.length!==1||selected[0]!==node.id))||
-          (node.id!=="finish"&&selected.includes("finish"))||!Array.isArray(receipts)||
+          (node.id!==finalId&&selected.includes(finalId))||!Array.isArray(receipts)||
           new Set(receipts.map((item:Row)=>item.job_id)).size!==receipts.length||!receipts.every((item:Row)=>
             typeof item.job_id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.job_id)&&
             selected.includes(item.node)&&report.nodes.some((n:Row)=>n.id===item.node&&(!n.job_id||n.job_id===item.job_id))))throw Error();
@@ -974,7 +975,7 @@ function render(){
         ()=>lifecycleContainer.isConnected&&space.value===reviewedWorkspace&&actor===reviewedActor&&tab.value==="Knowledge");
       for(const operation of ["documents","ingests","filing","memories"])
         command(operation,"knowledge",()=>({operation}));
-      const query=field("Query"),collection=field("Collection filter"),method=select("Search method",["text","vector","hybrid"]);
+      const query=field("Query"),collection=field("Collection filter"),method=select("Search method",["text","vector"]);
       command("Search with citations","knowledge",()=>({operation:"search",query:query.value,
         collection:collection.value||undefined,method:method.value}));
       const title=field("Document title"),body=field("Private content","",true);

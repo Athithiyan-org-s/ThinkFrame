@@ -27,7 +27,7 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
 
-def validate_plan(value):
+def validate_plan(value, *, allow_final_successor=False):
     if (not isinstance(value, dict) or set(value) != {"version", "tasks"}
             or value.get("version") != 1 or type(value["version"]) is not int
             or not isinstance(value["tasks"], list) or not 2 <= len(value["tasks"]) <= 15
@@ -49,7 +49,8 @@ def validate_plan(value):
         final = position == len(value["tasks"]) - 1
         if final:
             sinks = [item["id"] for item in value["tasks"][:-1] if item["id"] not in referenced]
-            if (node["id"] != "finish" or node["action"] != "local" or node["after"] != sinks
+            if ((not allow_final_successor and node["id"] != "finish")
+                    or node["action"] != "local" or node["after"] != sinks
                     or not 1 <= node["max_output"] <= 256 or "when" in node):
                 raise ValueError("Invalid final synthesis")
         elif node["id"] == "finish" or (node["action"] in {"local", "gemini"}
@@ -75,7 +76,7 @@ def validate_context(value, workspace, actor, root):
     if (type(value.get("graph_revision")) is not int or not 1 <= value["graph_revision"] <= 8
             or not isinstance(value.get("graph_digest"), str) or not DIGEST.fullmatch(value["graph_digest"])):
         raise ValueError("Invalid graph revision identity")
-    validate_plan(value.get("plan"))
+    validate_plan(value.get("plan"), allow_final_successor=True)
     observation = value.get("observation")
     if (not isinstance(observation, dict) or not isinstance(observation.get("digest"), str)
             or not DIGEST.fullmatch(observation["digest"])
@@ -211,8 +212,11 @@ def _productive_pending(context, observed):
 
 def _partial_plan(context, reason):
     observed = {node["id"]: node for node in context["observation"]["nodes"]}
-    final_status = observed["finish"]
-    if (final_status.get("job_id") or final_status.get("cancellation_requested")
+    final_def = context["plan"]["tasks"][-1]
+    final_id = final_def["id"]
+    final_status = observed[final_id]
+    if (final_status.get("job_id") or final_status.get("attempt_erased")
+            or final_status.get("cancellation_requested")
             or final_status["released"] or final_status["unresolved"] or not final_status["retained"]
             or final_status.get("state") in {"cancelled", "unavailable"}):
         return None
@@ -234,7 +238,7 @@ def _partial_plan(context, reason):
     # Include only the closed, retained evidence subgraph. Never rewrite an
     # attempted definition to disguise a missing or erased prerequisite.
     referenced = {dependency for node in kept for dependency in node["after"]}
-    finish = deepcopy(context["plan"]["tasks"][-1])
+    finish = deepcopy(final_def)
     finish["after"] = [node["id"] for node in kept if node["id"] not in referenced]
     finish["objective"] = "Synthesize the retained released evidence. Explicitly report omitted, failed, cancelled or unavailable work; do not imply the original objective was fully completed."
     budget = context["observation"]["budget"]
@@ -253,22 +257,19 @@ def _partial_plan(context, reason):
     plan = {"version": 1, "tasks": [*kept, finish]}
     if plan == context["plan"] or not _within_remaining(context, plan):
         return None
-    return Alternative(validate_plan(plan), reason, {}, [{
-        "node": "finish", "action": "local", "model": choice["route"]["alias"],
+    return Alternative(validate_plan(plan, allow_final_successor=True), reason, {}, [{
+        "node": final_id, "action": "local", "model": choice["route"]["alias"],
         "device": choice["device"], "reason": reason,
     }])
 
 
 def _pending_final_budget_plan(context, observed):
-    """Revise only an unattempted synthesis whose output ceiling no longer fits.
-
-    Attempted final identities remain immutable. This uses the existing
-    reviewed revision path, not the reserved final-successor implementation.
-    """
+    """Revise only an unattempted synthesis whose output ceiling no longer fits."""
     finish = context["plan"]["tasks"][-1]
-    status = observed["finish"]
+    final_id = finish["id"]
+    status = observed[final_id]
     reason = status.get("resource_wait_reason") or status.get("blocked_reason")
-    if (status.get("job_id") or status.get("cancellation_requested")
+    if (status.get("job_id") or status.get("attempt_erased") or status.get("cancellation_requested")
             or status["released"] or status["unresolved"] or not status["retained"]
             or status.get("state") not in {"ready", "blocked"}
             or reason != "LOCAL_OBJECTIVE_TOKEN_CAPACITY"):
@@ -282,7 +283,7 @@ def _pending_final_budget_plan(context, observed):
                        "failed", "cancelled", "skipped", "unavailable", "blocked"})
                    for item in dependencies)):
         return None
-    ceiling = _replacement_output_budget(context, "finish")
+    ceiling = _replacement_output_budget(context, final_id)
     if not 1 <= ceiling < finish["max_output"]:
         # Input-token exhaustion does not justify reducing output unless
         # the observed output ceiling is also insufficient.
@@ -297,9 +298,107 @@ def _pending_final_budget_plan(context, observed):
     plan["tasks"][-1]["max_output"] = ceiling
     if not _within_remaining(context, plan):
         return None
-    return Alternative(validate_plan(plan), "budget_changed", {}, [{
-        "node": "finish", "action": "local", "model": choice["route"]["alias"],
+    return Alternative(validate_plan(plan, allow_final_successor=True), "budget_changed", {}, [{
+        "node": final_id, "action": "local", "model": choice["route"]["alias"],
         "device": choice["device"], "reason": "budget_changed",
+    }])
+
+
+def _failure_classification(original, status):
+    failure = status.get("state") == "failed"
+    reason_code = ((status.get("error_code") if failure else None)
+                   or status.get("resource_wait_reason") or status.get("blocked_reason")
+                   or status.get("error_code") or "")
+    if not failure and not reason_code:
+        return None, reason_code
+    resize_local = (original["action"] == "local" and not status.get("job_id")
+                    and not status.get("attempt_erased")
+                    and reason_code == "LOCAL_OBJECTIVE_TOKEN_CAPACITY")
+    if resize_local:
+        return "budget_changed", reason_code
+    if original["action"] == "gemini" and (
+            "QUOTA" in reason_code or reason_code == "GEMINI_OBJECTIVE_TOKEN_CAPACITY"):
+        return "capability_unavailable", reason_code
+    if "TOKEN_CAPACITY" in reason_code or "ATTEMPT" in reason_code or "BUDGET" in reason_code or "QUOTA" in reason_code:
+        return "budget_blocked", reason_code
+    if "CONTEXT" in reason_code or "MODEL_CONTRACT" in reason_code:
+        return "context_changed", reason_code
+    if "DEPENDENC" in reason_code:
+        return "dependency_blocked", reason_code
+    if "UNAVAILABLE" in reason_code or "ELIGIBILITY" in reason_code:
+        return "capability_unavailable", reason_code
+    if "CAPACITY" in reason_code:
+        return "resource_changed", reason_code
+    if failure:
+        return "specialist_failure", reason_code
+    return None, reason_code
+
+
+def _final_successor_plan(context, observed):
+    """Propose an immutable successor for a settled failed or cancelled final node."""
+    final_def = context["plan"]["tasks"][-1]
+    final_id = final_def["id"]
+    final_status = observed[final_id]
+    attempted = bool(final_status.get("job_id") or final_status.get("attempt_erased")
+                     or final_status.get("cancellation_requested"))
+    if (not attempted or final_status["released"] or final_status["unresolved"]
+            or not final_status["retained"]
+            or final_status.get("execution_state") in {"queued", "running"}
+            or final_status.get("state") not in {"failed", "cancelled"}):
+        return None
+    if _productive_pending(context, observed):
+        return None
+    kept = []
+    keep_ids = set()
+    specialists = context["plan"]["tasks"][:-1]
+    for node in specialists:
+        status = observed[node["id"]]
+        if (status["released"] and status["retained"] and not status["unresolved"]
+                and not set(node["after"]) - keep_ids):
+            kept.append(deepcopy(node))
+            keep_ids.add(node["id"])
+    if not kept:
+        return None
+    referenced = {dependency for node in kept for dependency in node["after"]}
+    sinks = [node["id"] for node in kept if node["id"] not in referenced]
+    reason, reason_code = _failure_classification(final_def, final_status)
+    if reason in (None, "budget_blocked", "dependency_blocked"):
+        reason = "partial_results" if len(kept) < len(specialists) else "specialist_failure"
+    if len(kept) < len(specialists) and reason == "specialist_failure":
+        reason = "partial_results"
+    output_budget = _replacement_output_budget(context, final_id)
+    if output_budget < 1 or context["observation"]["budget"]["local_input_remaining"] <= 0:
+        return None
+    require_larger = reason_code in {
+        "LOCAL_CONTEXT_EXCEEDED", "LOCAL_SPECIALIST_CONTEXT_LIMIT", "CONTEXT_OVERFLOW"}
+    options = _local_options(
+        context, previous=final_status.get("model_id"), previous_device=final_status.get("device"),
+        previous_capacity=final_status.get("context_capacity"),
+        require_alternative=not final_status.get("cancellation_requested") and (
+            reason in {"specialist_failure", "capability_unavailable", "resource_changed"}
+            or "MODEL_CONTRACT" in reason_code),
+        require_larger=require_larger)
+    if not options and not require_larger:
+        options = _local_options(context)
+    if not options:
+        return None
+    choice = options[0]
+    successor_id = _fresh_id(context, "finish")
+    successor = deepcopy(final_def)
+    successor["id"] = successor_id
+    successor["after"] = sinks
+    successor["max_output"] = min(
+        final_def["max_output"], choice["route"]["max_output"],
+        max(1, choice["context_profile"]["effective"] // 4), output_budget, 256)
+    if len(kept) < len(specialists):
+        successor["objective"] = ("Synthesize the retained released evidence. Explicitly report omitted, "
+                                  "failed, cancelled or unavailable work; do not imply the original objective was fully completed.")
+    plan = {"version": 1, "tasks": [*kept, successor]}
+    if not _within_remaining(context, plan):
+        return None
+    return Alternative(validate_plan(plan, allow_final_successor=True), reason, {final_id: successor_id}, [{
+        "node": successor_id, "action": "local", "model": choice["route"]["alias"],
+        "device": choice["device"], "reason": reason,
     }])
 
 
@@ -310,15 +409,18 @@ def propose_alternative(context, *, target=None):
     observed = {node["id"]: node for node in context["observation"]["nodes"]}
     if target is not None and target not in observed:
         raise ValueError("Unknown adaptation target")
-    if (observed["finish"].get("job_id")
+    definitions = context["plan"]["tasks"]
+    final_id = definitions[-1]["id"]
+    if (observed[final_id]["released"]
             or context["observation"]["activation_blockers"]
             or not context["observation"]["budget"]["remaining_attempts"]):
         return None
-    if target in (None, "finish"):
+    if target in (None, final_id):
         final_budget = _pending_final_budget_plan(context, observed)
         if final_budget is not None:
             return final_budget
-    definitions = context["plan"]["tasks"]
+        if target == final_id:
+            return _final_successor_plan(context, observed)
     budget_blocked = False
     for original in definitions[:-1]:
         identity = original["id"]
@@ -330,13 +432,6 @@ def propose_alternative(context, *, target=None):
                 or status.get("execution_state") in {"queued", "running", "cancelled", "history_erased"}):
             continue
         failure = status.get("state") == "failed"
-        # Preserve specific terminal failure evidence instead of masking it
-        # with the generic NODE_FAILED projection.
-        reason_code = ((status.get("error_code") if failure else None)
-                       or status.get("resource_wait_reason") or status.get("blocked_reason")
-                       or status.get("error_code") or "")
-        if not failure and not reason_code:
-            continue
         if not status["retained"]:
             continue
         # A replacement must still satisfy its original prerequisites. A
@@ -344,35 +439,16 @@ def propose_alternative(context, *, target=None):
         if any(not observed[dependency]["released"] or not observed[dependency]["retained"]
                or observed[dependency]["unresolved"] for dependency in original["after"]):
             continue
+        reason, reason_code = _failure_classification(original, status)
+        if reason is None or reason == "dependency_blocked":
+            continue
+        if reason == "budget_blocked":
+            budget_blocked = True
+            continue
         resize_local = (original["action"] == "local" and not status.get("job_id")
                         and reason_code == "LOCAL_OBJECTIVE_TOKEN_CAPACITY")
         if resize_local:
             budget_blocked = True
-            reason = "budget_changed"
-        elif original["action"] == "gemini" and (
-                "QUOTA" in reason_code or reason_code == "GEMINI_OBJECTIVE_TOKEN_CAPACITY"):
-            # A provider quota refusal does not exhaust independent local
-            # resources. Suggest a locally reviewed replacement, not another
-            # hosted call or paid fallback.
-            reason = "capability_unavailable"
-        elif "TOKEN_CAPACITY" in reason_code or "ATTEMPT" in reason_code or "BUDGET" in reason_code or "QUOTA" in reason_code:
-            budget_blocked = True
-            continue
-        elif "CONTEXT" in reason_code or "MODEL_CONTRACT" in reason_code:
-            reason = "context_changed"
-        elif "DEPENDENC" in reason_code:
-            # Replacing a descendant while preserving the same failed or
-            # pending prerequisite cannot resolve its dependency. Recover the
-            # upstream node first, or propose a retained-evidence partial plan.
-            continue
-        elif "UNAVAILABLE" in reason_code or "ELIGIBILITY" in reason_code:
-            reason = "capability_unavailable"
-        elif "CAPACITY" in reason_code:
-            reason = "resource_changed"
-        elif failure:
-            reason = "specialist_failure"
-        else:
-            continue
         updated = deepcopy(original)
         alternatives = []
         if original["action"] in {"local", "gemini"}:
@@ -405,7 +481,7 @@ def propose_alternative(context, *, target=None):
                 tasks = [updated if node["id"] == identity else node for node in definitions]
                 plan = {"version": 1, "tasks": tasks}
                 if _within_remaining(context, plan):
-                    return Alternative(validate_plan(plan), reason, {}, [{
+                    return Alternative(validate_plan(plan, allow_final_successor=True), reason, {}, [{
                         "node": identity, "action": "local", "model": choice["route"]["alias"],
                         "device": choice["device"], "reason": reason,
                     }])
@@ -436,7 +512,11 @@ def propose_alternative(context, *, target=None):
             continue
         plan = {"version": 1, "tasks": tasks}
         if _within_remaining(context, plan):
-            return Alternative(validate_plan(plan), reason, {identity: replacement}, alternatives)
+            return Alternative(validate_plan(plan, allow_final_successor=True), reason, {identity: replacement}, alternatives)
+    if target is None:
+        successor = _final_successor_plan(context, observed)
+        if successor is not None:
+            return successor
     if budget_blocked:
         return _partial_plan(context, "budget_changed")
     if any(node["released"] for node in observed.values()) and any(

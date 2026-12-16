@@ -250,6 +250,9 @@ def validate_snapshot(result, workspace, actor, root):
             graph_status(node)
             if node["ready"]:
                 dependency_sources(node)
+        if ("final_node_id" in result and result["final_node_id"] is not None
+                and result["final_node_id"] != nodes[-1]["id"]):
+            raise ValueError()
         projected = [execution_projection(node, bound=result["state"] == "bound") for node in nodes]
         return {**result, "nodes": projected, "objective_waits": objective_waits(result.get("objective_state"), projected),
                 "authorization_overview": authorization_overview(result["state"], projected, result.get("objective_state"))}

@@ -125,7 +125,7 @@ private struct RouteReport: Decodable {
     let selection: MediaSelection?
     let cancellations: [Cancellation]?
     let cancelled_nodes: [String]?
-    let objective_state, reconciliation_reason: String?
+    let objective_state, reconciliation_reason, final_node_id: String?
     struct AuthorizationOverview: Decodable {
         let state: String
         let pending_nodes, current_grants, nodes_requiring_review: Int
@@ -636,12 +636,12 @@ struct ObjectiveRouting: View {
                   try await api.approvalIdentity()==pending.actor else { throw APIError.invalidResponse }
             guard requestEpoch==epoch,!Task.isCancelled else { return }
             if pending.isCancellation {
-                let known=snapshot.nodes ?? []
+                let known=snapshot.nodes ?? [], finalNodeId=snapshot.final_node_id ?? known.last?.id ?? "finish"
                 guard let selected=result.cancelled_nodes,!selected.isEmpty,selected.count<=15,
                       Set(selected).count==selected.count,selected.contains(pending.node),
                       selected.allSatisfy({id in known.contains(where:{$0.id==id})}),
                       pending.operation != "cancel_node" || selected==[pending.node],
-                      pending.node=="finish" || !selected.contains("finish"),
+                      pending.node==finalNodeId || !selected.contains(finalNodeId),
                       let receipts=result.cancellations,Set(receipts.map(\.job_id)).count==receipts.count,
                       receipts.allSatisfy({receipt in
                           guard let job=UUID(uuidString:receipt.job_id) else { return false }
