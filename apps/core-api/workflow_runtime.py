@@ -234,11 +234,12 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                     try:
                         await authorize(job.workspace_id)
                         payload=json.loads(raw)
+                        observation.mark_dispatched()
                         data=json.loads(await rpc("search_bound_knowledge",{
                             **binding,"p_query":payload["query"]}))
                         if not valid_tool_result(node.tool,data):
                             raise ValueError("Invalid knowledge receipt")
-                        observation.response_received=True
+                        observation.mark_response()
                         await authorize(job.workspace_id)
                         return data
                     except (WorkerUnavailable,ValueError,TypeError,KeyError,TimeoutError):
@@ -249,11 +250,11 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                 try:
                     result = await registry.execute(ToolRequest(
                         invocation_id=uuid5(job.id,node.id),workspace_id=job.workspace_id,
-                        name=node.tool,input=raw),authorize=authorize)
+                        name=node.tool,input=raw),authorize=authorize,
+                        on_dispatch=observation.mark_dispatched,on_response=observation.mark_response)
                 except (ToolUnavailable,TimeoutError,WorkerUnavailable):
                     # Tools are deterministic, pure, and have no external effects.
                     raise JobFailure("WORKFLOW_TOOL_UNAVAILABLE",retryable=True) from None
-                observation.response_received=True
                 if result.error is not None:
                     raise JobFailure(result.error)
                 return result.data

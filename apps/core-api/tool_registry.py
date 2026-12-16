@@ -75,7 +75,7 @@ class ToolRegistry:
     def __init__(self):
         self.capacity = asyncio.Semaphore(4)
 
-    async def execute(self, request: ToolRequest, *, authorize):
+    async def execute(self, request: ToolRequest, *, authorize, on_dispatch=None, on_response=None):
         if request.name == "graph_advance":
             raise ToolUnavailable("INTERNAL_GRAPH_CONTROLLER_ONLY")
         if not enabled():
@@ -99,6 +99,8 @@ class ToolRegistry:
             reader = writer = None
             try:
                 reader, writer = await asyncio.open_unix_connection(SOCKET)
+                if on_dispatch is not None:
+                    on_dispatch()
                 writer.write(len(body).to_bytes(4, "big") + body)
                 await writer.drain()
                 length = int.from_bytes(await reader.readexactly(4), "big")
@@ -117,6 +119,10 @@ class ToolRegistry:
                     if (not valid or (request.name == "sha256" and data["sha256"] != sha256(input_bytes).hexdigest())
                             or (request.name == "text_stats" and data["bytes"] != len(input_bytes))):
                         raise ValueError("Invalid tool result")
+                # A validated response is accounting evidence even if the
+                # following authorization check prevents its publication.
+                if on_response is not None:
+                    on_response()
                 await authorize(request.workspace_id)
                 return result
             except (OSError, ValueError, asyncio.IncompleteReadError):

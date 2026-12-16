@@ -16,6 +16,13 @@ class Observation:
     # A dispatch attempt can time out without a returned tool/SQL receipt.
     # Missing evidence is never counted as a confirmed completed invocation.
     response_received: bool = False
+    dispatched: bool = False
+
+    def mark_dispatched(self):
+        self.dispatched = True
+
+    def mark_response(self):
+        self.response_received = True
 
 
 @asynccontextmanager
@@ -35,6 +42,11 @@ async def observe_operation(rpc, binding, node, raw):
         outcome = "failed"
         raise
     finally:
+        if observation.dispatched and not observation.response_received:
+            # The attempt crossed a dispatch boundary, but there is no
+            # validated response. Cancellation or a retryable pure-tool error
+            # is not proof that the first call never ran.
+            outcome = "outcome_unknown"
         elapsed = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
         try:
             async with asyncio.timeout(2):
@@ -47,12 +59,15 @@ async def observe_operation(rpc, binding, node, raw):
                 if (not isinstance(receipt, dict)
                         or receipt.get("job_id") != str(binding["p_id"])
                         or receipt.get("node") != node.id
-                        or receipt.get("fence") != binding["p_fence"]
+                        or type(receipt.get("fence")) is not int
+                        or receipt["fence"] != binding["p_fence"]
                         or receipt.get("state") not in {"recorded", "already_recorded", "stale"}
                         or (receipt.get("state") != "stale" and (
                             not isinstance(receipt.get("receipt_digest"), str)
                             or not re.fullmatch(r"[a-f0-9]{64}", receipt["receipt_digest"])))):
                     raise WorkerUnavailable("Invalid operation resource receipt")
+                if receipt["state"] == "stale":
+                    logging.getLogger(__name__).info("operation_resource_receipt_stale")
         except (WorkerUnavailable, ValueError, TypeError, TimeoutError):
             # Accounting transport never retries the tool, changes its result,
             # refunds a reservation or creates execution permission.
