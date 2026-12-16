@@ -68,7 +68,7 @@ class WorkerRPC:
     """Fixed service-only Data API calls. Client is configured by trusted deployment code."""
     _names = frozenset({"worker_pressure","enqueue_durable_job", "claim_durable_job", "heartbeat_durable_job",
                         "mark_durable_job_effect", "finish_durable_job", "reap_durable_jobs", "read_durable_job",
-                        "record_job_resource_usage"})
+                        "record_job_resource_usage", "reconcile_job_resource_usage"})
 
     def __init__(self, client: httpx.AsyncClient):
         self._client = client
@@ -158,22 +158,24 @@ class WorkerStore:
 
     async def record_resource_usage(self, job: DurableJob, worker: UUID, elapsed_ms: int) -> bool:
         """A duration receipt does not complete, authorize or retry a job."""
-        try:
-            value = json.loads(await self._rpc("record_job_resource_usage", {
-                **self.binding(job, worker), "p_elapsed_ms": elapsed_ms,
-            }))
-        except (ValueError, UnicodeError):
-            raise WorkerUnavailable("Invalid resource receipt") from None
-        if (not isinstance(value, dict) or value.get("job_id") != str(job.id)
-                or value.get("fence") != job.fence
-                or value.get("state") not in {"recorded", "already_recorded", "stale"}):
-            raise WorkerUnavailable("Invalid resource receipt identity")
-        if value["state"] == "stale":
-            return False
-        if (not isinstance(value.get("receipt_digest"), str)
-                or not re.fullmatch(r"[a-f0-9]{64}", value["receipt_digest"])):
-            raise WorkerUnavailable("Invalid resource receipt digest")
-        return True
+        payload = {**self.binding(job, worker), "p_elapsed_ms": elapsed_ms}
+        for operation in ("record_job_resource_usage", "reconcile_job_resource_usage"):
+            try:
+                async with asyncio.timeout(2):
+                    value = json.loads(await self._rpc(operation, payload))
+                if (not isinstance(value, dict) or value.get("job_id") != str(job.id)
+                        or type(value.get("fence")) is not int or value["fence"] != job.fence
+                        or value.get("state") not in ("recorded", "already_recorded", "stale")):
+                    raise ValueError("Invalid resource receipt identity")
+                if value["state"] == "stale":
+                    return False
+                if (not isinstance(value.get("receipt_digest"), str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", value["receipt_digest"])):
+                    raise ValueError("Invalid resource receipt digest")
+                return True
+            except (WorkerUnavailable, TimeoutError, ValueError, TypeError, RecursionError):
+                continue
+        raise WorkerUnavailable("Resource receipt outcome unknown")
 
 
 Handler = Callable[[DurableJob], Awaitable[dict[str, object]]]
@@ -301,7 +303,7 @@ class DurableWorker:
             report = getattr(self.store, "record_resource_usage", None)
             if report is not None:
                 try:
-                    async with asyncio.timeout(2):
+                    async with asyncio.timeout(5):
                         recorded = await report(job, self.id, min(86400000, max(0, round(elapsed * 1000))))
                     if recorded is False:
                         logging.getLogger("thinkframe.worker").info(json.dumps({

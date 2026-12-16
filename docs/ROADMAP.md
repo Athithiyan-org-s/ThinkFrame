@@ -791,3 +791,8 @@ Phases 13/16/17/21, AAI-04/06/07/09, S5-05/S5-07/S6-02/S6-03. The long-form, str
 ## Unit 056 · honor terminal neural publication and uncertain training dispatch
 
 Phases 05/16/17/19/21, AAI-06/07/09, S5-07/S6-01/S6-03. `neural_worker.py` uses the durable worker's committed outcome when PostgreSQL has already finalized publication. It no longer sends another finish that can obscure the original media receipt in operator metrics. `training_worker.py` treats lost or malformed dispatch acknowledgements as uncertain from the moment the fenced admission request starts, and checks the exact fence and digest shape on settlement. Existing supervisor receipts and confirmed process release remain authoritative. Runtime acceptance pending.
+
+
+## Unit 057 · reconcile cross-engine worker duration receipts
+
+Phases 05/11–14/16/17/19/21, AAI-04/06/07/09, S5-05/S5-08/S8-04. `apps/core-api/durable_worker.py` keeps the exact elapsed duration and lease identity stable after an uncertain acknowledgement. Service-only migration `20261216000600_job_resource_receipt_reconciliation.sql` adds a locked read of the existing attempt ledger. A matching immutable receipt can be confirmed after a newer fence, while a missing receipt must pass the original writer's current fencing and duration checks. Related execution, settlement and resource release decisions remain in their existing paths. Runtime acceptance pending.
