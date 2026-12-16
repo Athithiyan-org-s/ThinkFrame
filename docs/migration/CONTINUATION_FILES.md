@@ -3043,3 +3043,5 @@ Phases 10/13/15, AAI-08. library_api.py checks author, workspace, identity, next
 ## Unit 087 · Admit structured tasks by their own measured prompts
 
 AAI-02/03/04/05/08, Phases 08/10/13. local_agent.py bypasses unused planner byte estimates on new explicit deliverables, tries complete bounded evidence through exact measurement before shortening, and requests conflict reconciliation for multi-source synthesis. Existing checkpoint packing, role checks, delegation bounds, one-agent path and independent final reservations remain. Runtime acceptance pending.
+
+- `Unit 088`: Added `native/desktop/src/workspace-gemini-context.ts` and wired Tauri desktop Gemini private-context preview/hybrid retrieval/consent controls in `native/desktop/src/workspace.ts`.

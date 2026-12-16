@@ -925,3 +925,8 @@ Phases 10/13/15, AAI-08. library_api.py checks author, workspace, identity, next
 ## Unit 087 · Admit structured tasks by their own measured prompts
 
 AAI-02/03/04/05/08, Phases 08/10/13. local_agent.py bypasses unused planner byte estimates on new explicit deliverables, tries complete bounded evidence through exact measurement before shortening, and requests conflict reconciliation for multi-source synthesis. Existing checkpoint packing, role checks, delegation bounds, one-agent path and independent final reservations remain. Runtime acceptance pending.
+
+
+## Unit 088 · add native desktop Gemini private-context and hybrid retrieval controls
+
+Phases 06/12/15/20/21, AAI-06/08/09, S5-04/S7-01. Adds `native/desktop/src/workspace-gemini-context.ts` and integrates it into `native/desktop/src/workspace.ts` (Hosted chat tab). Exposes `context_preview` and `context_submit` with `objective`/`chat`/`agent` modes, optional collection filter, `text`/`vector`/`hybrid` retrieval selection, private memory inclusion, attributed source provenance (document IDs, revisions, chunk ordinals, memory IDs), explicit pre-transfer consent, unconfirmed-submission ID lookup without automatic retry, and visibility-change clearing. Runtime acceptance and native build pending.

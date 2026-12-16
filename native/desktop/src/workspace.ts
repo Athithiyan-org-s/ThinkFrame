@@ -14,6 +14,7 @@ import {workspaceAuditActivity} from "./workspace-audit-activity";
 import {workspaceProjects} from "./workspace-projects";
 import {workspaceData} from "./workspace-data";
 import {workspaceDelivery} from "./workspace-delivery";
+import {workspaceGeminiContext} from "./workspace-gemini-context";
 
 type Row = Record<string,any>;
 const byId=<T extends HTMLElement>(name:string)=>document.getElementById("desk-"+name) as T;
@@ -1268,6 +1269,11 @@ async function hosted(root:string,change:Row={operation:"objective_read"}){
 }
 
 function hostedChat(){
+  const contextBox=document.createElement("section");page.append(contextBox);
+  const reviewedWorkspace=space.value,reviewedActor=actor;
+  workspaceGeminiContext(contextBox,reviewedWorkspace,reviewedActor,payload=>call("gemini",payload),
+    ()=>contextBox.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace&&tab.value==="Hosted chat",
+    run=>runs([run],"gemini"));
   const query=field("Search saved requests");
   const filter=select("Conversations",["Current","Archived"]);
   button(page,"Find conversations",async()=>{
