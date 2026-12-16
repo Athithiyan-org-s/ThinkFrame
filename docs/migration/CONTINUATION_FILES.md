@@ -2934,3 +2934,8 @@ Phases 04/11/13/19/20/21, AAI-06/07/08/09, S2-03/S5-02/S5-05/S5-08/S7-04. Migrat
 ## Unit 059 · integrate restricted hybrid retrieval across all five surfaces
 
 Phases 12/15/20/21, AAI-06/08/09, S5-04/S7-01–S7-04. Migration `20261216000800_hybrid_knowledge_search.sql` ranks existing full-text and local pgvector results in one caller-scoped PostgreSQL statement. It deduplicates the same document revision and chunk ordinal, preserves citation offsets and collection scope, and keeps the existing 20-result ceiling. The Python API reuses its authorized local query embedding. Next.js, Python compatibility, Tauri, SwiftUI and Android expose the explicit hybrid option with the existing semantic deadline across Go/gRPC and native transports. No hosted embedding or ingestion policy change. Runtime acceptance and migration application pending.
+
+
+## Unit 060 · ground explicitly enabled local objectives in hybrid retrieval
+
+Phases 08/12/13/15/17/21, AAI-03/04/06/08/09, S5-04/S5-05/S6-04. `apps/core-api/local_api.py` reuses the caller-scoped hybrid ranking from Unit 059 when a local chat or durable local objective explicitly requests documents. It keeps the four-passage bound, current collection and document-revision checks, exact tokenizer packing and durable source digest references. The existing local semantic profile and workspace entitlement still control availability. Runtime acceptance pending.

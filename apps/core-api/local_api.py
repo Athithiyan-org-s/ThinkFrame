@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from public_citation import CitationGrant, citation
 from github_profile import read_granted_snapshot
-from knowledge_api import Citation, Document, Memory
+from knowledge_api import Citation, Document, Memory, search_parameters
 from local_tasks import Task, DataProfile, profile_csv, profile_reference, task_instruction
 from knowledge_context import authorize_workspace, live_rows, visible_context, confirm_context
 from workspace_entitlements import require_execution_entitlement
@@ -26,7 +26,7 @@ import local_registry
 from local_inference import LocalInference, LocalChatRequest, LocalChatResult, LocalUnavailable, enabled
 from offline_api import Bearer, rpc
 from provider_contracts import Message
-from semantic_embeddings import embed, embedding_version, semantic_enabled
+from semantic_embeddings import semantic_enabled
 
 
 class ModelDeployment(BaseModel):
@@ -197,21 +197,15 @@ async def retrieve_context(upstream, headers, body: ContextChatRequest, user_id,
     _, mems = await visible_context(upstream, headers, body.workspace_id,
                                    documents=False, memories=body.use_memories)
     docs = {}
-    params = {"p_workspace": str(body.workspace_id)}
     hits = []
     if body.use_documents:
         query = body.messages[-1].content.strip()[:256]
         if not query:
             raise HTTPException(400, "Search query required")
-        vector = (await embed([query], query=True))[0]
-        if not any(vector):
-            raise ValueError("Invalid query embedding")
-        if body.collection:
-            params["p_collection"] = body.collection
-        hits = await rpc(upstream, headers,
-                         "match_filed_chunks" if body.collection else "match_knowledge_chunks",
-                         {**params, "p_embedding": vector, "p_version": embedding_version(), "p_limit": 4},
-                         list[Citation])
+        operation, params = await search_parameters(query, "hybrid", body.collection)
+        hits = await rpc(upstream, headers, operation, {
+            **params, "p_workspace": str(body.workspace_id), "p_limit": 4,
+        }, list[Citation])
         if body.collection and not hits:
             raise HTTPException(409, "No matching documents in the selected collection")
         if len(hits) > 4 or len({(x.document_id, x.revision, x.ordinal) for x in hits}) != len(hits):
