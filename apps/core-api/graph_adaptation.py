@@ -4,6 +4,7 @@ This module proposes structure only. It does not call inference, reserve a
 resource, authorize a capability, reconstruct erased inputs or dispatch work.
 The existing controller persists proposals and PostgreSQL accepts revisions.
 """
+import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
@@ -402,25 +403,52 @@ def propose_alternative(context, *, target=None):
     return None
 
 
-async def observe_controller(rpc, binding, root, workspace, actor):
-    """One fenced pass inside the existing workflow controller, no new queue."""
+async def _read_controller_context(rpc, binding, root, workspace, actor):
     raw = await rpc("read_graph_adaptation_context", {**binding, "p_root": str(root)})
     if not isinstance(raw, (str, bytes)) or len(raw.encode() if isinstance(raw, str) else raw) > 131072:
         raise WorkerUnavailable("Invalid graph observation size")
     try:
-        context = validate_context(json.loads(raw), workspace, actor, root)
-        if context.get("state") != "bound" or context.get("observed") is True:
-            return
+        return validate_context(json.loads(raw), workspace, actor, root)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise WorkerUnavailable("Graph adaptation contract unavailable") from None
+
+
+async def observe_controller(rpc, binding, root, workspace, actor):
+    """One fenced pass inside the existing workflow controller, no new queue."""
+    context = await _read_controller_context(rpc, binding, root, workspace, actor)
+    if context.get("state") != "bound" or context.get("observed") is True:
+        return
+    try:
         alternative = propose_alternative(context)
         payload = alternative.payload(context) if alternative else {
             "p_graph_digest": context["graph_digest"], "p_revision": context["graph_revision"],
             "p_observation_digest": context["observation"]["digest"], "p_plan": None,
             "p_reason": "partial_results", "p_replacements": {}, "p_alternatives": []}
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise WorkerUnavailable("Graph adaptation contract unavailable") from None
+    try:
         receipt = json.loads(await rpc("record_graph_adaptation", {**binding, "p_root": str(root), **payload}))
         if (not isinstance(receipt, dict) or receipt.get("root_id") != str(root)
                 or receipt.get("graph_digest") != context["graph_digest"]
                 or receipt.get("observation_digest") != context["observation"]["digest"]
                 or receipt.get("state") not in {"already_observed", "observed", "proposed"}):
             raise ValueError("Graph observation receipt mismatch")
-    except (ValueError, TypeError, KeyError, RecursionError):
-        raise WorkerUnavailable("Graph adaptation contract unavailable") from None
+        if receipt["state"] == "proposed" and str(UUID(receipt["proposal_id"])) != receipt["proposal_id"]:
+            raise ValueError("Invalid graph proposal identity")
+    except (WorkerUnavailable, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        # A proposal and its observation may have committed atomically even
+        # if their acknowledgement was lost. Read under the original lease;
+        # never repeat the write or infer that a different observation settled.
+        try:
+            async with asyncio.timeout(2):
+                current = await _read_controller_context(rpc, binding, root, workspace, actor)
+            if (current.get("state") == "bound" and current.get("observed") is True
+                    and current["graph_revision"] == context["graph_revision"]
+                    and current["graph_digest"] == context["graph_digest"]
+                    and current["observation"]["digest"] == context["observation"]["digest"]):
+                return
+        except (WorkerUnavailable, TimeoutError):
+            pass
+        # Advice remains optional; the caller retains confirmed child
+        # admissions. A later fair scanner pass may consult durable state.
+        raise WorkerUnavailable("Graph observation outcome unavailable") from None

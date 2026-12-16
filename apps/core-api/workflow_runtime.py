@@ -206,7 +206,8 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                     await authorize(job.workspace_id)
                     result=json.loads(await rpc("advance_reviewed_graph",{
                         **binding,"p_root":str(root),"p_tools_enabled":tools_enabled()}))
-                    if not valid_tool_result("graph_advance", result):
+                    if (not valid_tool_result("graph_advance", result)
+                            or any(item["job_id"] in {str(job.id), str(root)} for item in result["admitted"])):
                         raise ValueError("Invalid graph admission receipt")
                 except (WorkerUnavailable, ValueError, TypeError, RecursionError):
                     # Transport loss and invalid acknowledgements can both

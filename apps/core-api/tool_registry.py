@@ -209,6 +209,11 @@ def valid_tool_result(name: ToolName, data: object) -> bool:
             and all(isinstance(item,str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,15}",item) for item in waiting)
             and isinstance(blocked,list) and len(blocked)<=15
             and all(isinstance(item,str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,15}",item) for item in blocked))
+        if valid:
+            identities = [item["node"] for item in admitted] + waiting + blocked
+            jobs = [item["job_id"] for item in admitted]
+            valid = (len(identities) <= 15 and len(set(identities)) == len(identities)
+                     and len(set(jobs)) == len(jobs))
     else:
         valid = set(data) == {"keys"} and isinstance(data["keys"], list) and len(data["keys"]) <= 128 and all(
             isinstance(k, str) and len(k.encode()) <= 256 for k in data["keys"])
