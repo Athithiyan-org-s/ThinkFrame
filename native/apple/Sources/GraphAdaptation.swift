@@ -72,7 +72,7 @@ struct GraphAdaptation:View {
                         if let id=node["id"]?.stringValue { Text(id+" · "+(id==finalId ? "Final synthesis" : (node["action"]?.stringValue ?? ""))).tag(id) }
                     }
                 }.disabled(uncertain).onChange(of:target) { _ in consent=nil }
-                Button("Propose a safe alternative") { Task { await send("propose_revision") } }
+                Button("Propose an alternative or continue a limited final") { Task { await send("propose_revision") } }
                     .disabled(uncertain || current.state != "bound" || current.graph_revision>=8)
                 if (current.proposals ?? []).isEmpty { Text("No retained alternative proposals.") }
                 ForEach(current.proposals ?? []) { proposal in

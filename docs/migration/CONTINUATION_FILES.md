@@ -2977,3 +2977,7 @@ Phases 08/13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-04. Migration `2026121
 - `Unit 069`: Added `supabase/migrations/20261216001400_gemini_hybrid_private_context.sql` and end-to-end `hybrid` Gemini private context retrieval across Core, Go gateway, gRPC, Rust/Tauri, Next.js, Python compatibility, SwiftUI and Compose.
 
 - `Unit 070`: Added `native/desktop/src/workspace-delivery.ts` and wired Tauri desktop reviewed artifact delivery and external action controls in `native/desktop/src/workspace.ts`.
+
+## Unit 071 · Independently reviewed synthesis continuation
+
+AAI-03/04/06/08/09, S5-04/S7-01–04. Migration 20261216001500 and graph_adaptation.py, graph_routing.py and hybrid_routes.py bind the prior release and receipt to a targeted revision. Five graph clients display ordered releases and usage. Acceptance requires exact prior evidence, no inherited approval, a fresh measured local grant, separate fenced admission and preserved original receipts. Full prompt must fit 2,000 bytes. Migration application and runtime acceptance pending.

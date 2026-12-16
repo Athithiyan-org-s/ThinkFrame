@@ -842,3 +842,7 @@ Phases 12/15/20/21, AAI-06/08/09, S5-04/S7-01–S7-04. Migration `supabase/migra
 ## Unit 070 · add native desktop artifact delivery and external action controls
 
 Phases 11/18/20/21, AAI-06/08/09, S7-01. Adds `native/desktop/src/workspace-delivery.ts` and integrates it into `native/desktop/src/workspace.ts` (Approvals inbox review/approve/reject/queue/revoke and Studios saved-artifact external delivery/action request flows). Verifies returned workspace/actor scope, exact artifact/action binding metadata, client SHA-256 verification against `review` payloads and receiver receipt/uncertainty notices without retrying unconfirmed writes or adding Rust/desktop transport privilege. No migration added; runtime acceptance and native build pending.
+
+## Unit 071 · Independently reviewed synthesis continuation
+
+AAI-03/04/06/08/09, S5-04/S7-01–04. Migration 20261216001500 and graph_adaptation.py, graph_routing.py and hybrid_routes.py bind the prior release and receipt to a targeted revision. Five graph clients display ordered releases and usage. Acceptance requires exact prior evidence, no inherited approval, a fresh measured local grant, separate fenced admission and preserved original receipts. Full prompt must fit 2,000 bytes. Migration application and runtime acceptance pending.

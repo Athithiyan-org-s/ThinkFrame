@@ -1900,7 +1900,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             fields=(hidden('propose_revision','yes')+hidden('id',root)+hidden('actor_id',view['actor_id'])
                 +hidden('graph_digest',view['graph_digest'])+'<label>Alternative target<select name="target_node"><option value="">Evaluate complete current graph</option>')
             fields+=''.join('<option value="'+e(node['id'])+'">'+e(node['id']+' · '+('Final synthesis' if node['id']==final_id else node['action']))+'</option>' for node in view['plan']['tasks'])+'</select></label>'
-            content+=action(request,path,fields,'Propose a safe alternative')
+            content+=action(request,path,fields,'Propose an alternative or continue a limited final')
         content+='<h3>Retained proposals</h3>'
         if not view['proposals']:
             content+='<p>No retained alternative proposals.</p>'
@@ -2209,8 +2209,12 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<p>Some retained attempts were erased. Historical states do not establish current execution or released evidence.</p>'
             if result.get('omitted_work'):
                 content+='<p>Some original work was omitted or unavailable.</p>'
+            if result.get('synthesis_history_unavailable'):
+                content+='<p>Prior release unavailable. Continuation blocked.</p>'
+            for part in rows(result.get('synthesis_parts',[]),8):
+                content+='<details><summary>'+e(part['node'])+' · '+e(part['finish_reason'])+' · '+e(part['prompt_tokens'])+' input and '+e(part['completion_tokens'])+' output tokens</summary><pre>'+e(part['text'])+'</pre><p>Receipt '+e(part['job_id'])+'</p></details>'
             if result.get('synthesis_output_limited'):
-                content+='<p>Final synthesis reached its output token limit.</p>'
+                content+='<p>Final synthesis reached its output token limit. In adaptive plans, select Final synthesis and propose a continuation. Accept the plan, then review the new local model, token budget and resources before authorizing.</p>'
             content+=link(workspace_path(workspace,'intelligence/'+body['id']+'/resources'),'Objective resources and budget ceilings')
             if result['state']=='bound':
                 content+=action(request,path,hidden('adaptation_read',body['id']),'Adaptive plans, alternatives and immutable history')

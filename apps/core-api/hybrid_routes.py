@@ -544,6 +544,15 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         return {**scope, "id": str(body.id), "operation": "propose_revision",
                                 "graph_digest": context["graph_digest"], "graph_revision": context["graph_revision"],
                                 "state": "no_safe_alternative", "observation": context["observation"], "proposal": None}
+                    current = context.get("graph") or {}
+                    if current.get("synthesis_output_limited"):
+                        if body.graph_node != current.get("final_node_id") or body.revision_plan is not None:
+                            raise HTTPException(409, "Select the exact limited final synthesis to continue")
+                        parts = current.get("synthesis_parts")
+                        if not parts or parts[-1]["job_id"] != current["nodes"][-1]["job_id"]:
+                            raise HTTPException(409, "The released synthesis is no longer available")
+                        # Avoid accepting a revision that cannot fit the route envelope.
+                        model_prompt(body, {**current["nodes"][-1], "prior_parts": [p["text"] for p in parts]})
                     proposal = await rpc(upstream, headers, "propose_graph_revision", {
                         "p_workspace": workspace, "p_root": str(body.id), **alternative.payload(context),
                     }, dict)

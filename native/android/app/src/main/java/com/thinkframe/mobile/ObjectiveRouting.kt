@@ -401,7 +401,17 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(!view.isNull("reconciliation_reason"))Text("Reconciliation: "+graphStateLabel(view.getString("reconciliation_reason"))+". Uncertain attempts cannot be replayed.")
                 if(view.optBoolean("execution_history_erased"))Text("Some retained attempts were erased. Historical states do not establish current execution or released evidence.")
                 if(view.optBoolean("omitted_work"))Text("Some original work was omitted or unavailable.")
-                if(view.optBoolean("synthesis_output_limited"))Text("Final synthesis reached its output token limit.")
+                if(view.optBoolean("synthesis_history_unavailable"))Text("Prior release unavailable. Continuation blocked.")
+                view.optJSONArray("synthesis_parts")?.let { parts ->
+                    repeat(parts.length()) { i ->
+                        val part=parts.getJSONObject(i)
+                        Text(part.getString("node")+" · "+part.getString("finish_reason")+" · "+
+                            part.getInt("prompt_tokens")+" input and "+part.getInt("completion_tokens")+" output tokens")
+                        Text(part.getString("text"))
+                        Text("Receipt "+part.getString("job_id"))
+                    }
+                }
+                if(view.optBoolean("synthesis_output_limited"))Text("Final synthesis reached its output token limit. In adaptive plans, select Final synthesis and propose a continuation. Accept the plan, then review the new local model, token budget and resources before authorizing.")
                 repeat(nodes.length()){i->
                     val n=nodes.getJSONObject(i)
                     Text(if(n.getString("id")==(view.optString("final_node_id").ifEmpty{"finish"}))"Final synthesis" else n.getString("action")).let { roleLabel ->

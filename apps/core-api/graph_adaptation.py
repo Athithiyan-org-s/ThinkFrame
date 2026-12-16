@@ -424,6 +424,29 @@ def propose_alternative(context, *, target=None):
         raise ValueError("Unknown adaptation target")
     definitions = context["plan"]["tasks"]
     final_id = definitions[-1]["id"]
+    # Only an owner targeting the current final can ask for another part.
+    # The unattended controller never supplies a target.
+    if target == final_id and observed[final_id]["released"]:
+        graph = context.get("graph") or {}
+        status = observed[final_id]
+        options = _local_options(context)
+        if (graph.get("synthesis_output_limited") is not True or graph.get("final_node_id") != final_id
+                or graph.get("synthesis_history_unavailable") or context["observation"]["activation_blockers"]
+                or not status["retained"] or status["unresolved"] or not options):
+            return None
+        plan = deepcopy(context["plan"])
+        successor = plan["tasks"][-1]
+        successor["id"] = _fresh_id(context, "finish")
+        choice = options[0]
+        successor["max_output"] = min(256, choice["route"]["max_output"],
+                                      context["observation"]["budget"]["local_output_remaining"])
+        if successor["max_output"] < 1 or not _within_remaining(context, plan):
+            return None
+        return Alternative(validate_plan(plan, allow_final_successor=True), "owner_revision",
+                           {final_id: successor["id"]}, [{
+                               "node": successor["id"], "action": "local", "model": choice["route"]["alias"],
+                               "device": choice["device"], "reason": "Continue the released answer under a new grant",
+                           }])
     if (observed[final_id]["released"]
             or context["observation"]["activation_blockers"]
             or not context["observation"]["budget"]["remaining_attempts"]):

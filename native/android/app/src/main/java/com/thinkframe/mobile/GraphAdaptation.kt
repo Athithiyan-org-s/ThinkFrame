@@ -156,7 +156,7 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                     val nodeId=node.getString("id")
                     Row { RadioButton(target==nodeId,{target=nodeId;consent=null},enabled=!busy && !uncertain);Text(nodeId+" · "+(if(nodeId==finalId)"Final synthesis" else node.getString("action"))) }
                 }
-                Button({send("propose_revision")},enabled=!busy && !uncertain && current.getString("state")=="bound" && current.getInt("graph_revision")<8){Text("Propose a safe alternative")}
+                Button({send("propose_revision")},enabled=!busy && !uncertain && current.getString("state")=="bound" && current.getInt("graph_revision")<8){Text("Propose an alternative or continue a limited final")}
                 val proposals=adaptationRows(current,"proposals")
                 if(proposals.isEmpty())Text("No retained alternative proposals.")
                 proposals.forEach{proposal->

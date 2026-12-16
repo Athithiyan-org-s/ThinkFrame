@@ -132,6 +132,12 @@ private struct RouteReport: Decodable {
     }
     let objective_waits: [String]?
     let authorization_overview: AuthorizationOverview?
+    struct SynthesisPart: Decodable {
+        let node, job_id, text, finish_reason: String
+        let prompt_tokens, completion_tokens: Int
+    }
+    let synthesis_parts: [SynthesisPart]?
+    let synthesis_history_unavailable: Bool?
     let execution_history_erased, omitted_work, synthesis_output_limited: Bool?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
@@ -276,7 +282,14 @@ struct ObjectiveRouting: View {
                         }
                         if snapshot.execution_history_erased==true { Text("Some retained attempts were erased. Historical states do not establish current execution or released evidence.") }
                         if snapshot.omitted_work==true { Text("Some original work was omitted or unavailable.") }
-                        if snapshot.synthesis_output_limited==true { Text("Final synthesis reached its output token limit.") }
+                        if snapshot.synthesis_history_unavailable==true { Text("Prior release unavailable. Continuation blocked.") }
+                        ForEach(snapshot.synthesis_parts ?? [],id:\.job_id) { part in
+                            DisclosureGroup("\(part.node) · \(part.finish_reason) · \(part.prompt_tokens) input and \(part.completion_tokens) output tokens") {
+                                Text(part.text).textSelection(.enabled)
+                                Text("Receipt "+part.job_id).font(.caption)
+                            }
+                        }
+                        if snapshot.synthesis_output_limited==true { Text("Final synthesis reached its output token limit. In adaptive plans, select Final synthesis and propose a continuation. Accept the plan, then review the new local model, token budget and resources before authorizing.") }
                         ForEach(nodes) { node in
                             let finalNode = node.id == (snapshot.final_node_id ?? "finish")
                             Text(node.id+" · "+(finalNode ? "Final synthesis" : node.action)+" · "+node.progressLabel)

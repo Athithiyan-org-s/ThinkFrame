@@ -116,6 +116,8 @@ type Report = {
   execution_history_erased?: boolean;
   omitted_work?: boolean;
   synthesis_output_limited?: boolean;
+  synthesis_history_unavailable?: boolean;
+  synthesis_parts?: {node:string;job_id:string;text:string;finish_reason:string;prompt_tokens:number;completion_tokens:number}[];
   nodes?: GraphNode[];
   routes?: Item[];
   strategy?: string;
@@ -582,7 +584,15 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           {report.reconciliation_reason && <p role="status">Reconciliation: {report.reconciliation_reason.replaceAll('_', ' ')}. Uncertain attempts cannot be replayed.</p>}
           {report.execution_history_erased && <p>Some retained attempts were erased. Their historical states do not establish current execution or released evidence.</p>}
           {report.omitted_work && <p>Some original work was omitted or unavailable.</p>}
-          {report.synthesis_output_limited && <p>Final synthesis reached its output token limit.</p>}
+          {report.synthesis_history_unavailable && <p role="alert">A prior release is unavailable. Continuation is blocked.</p>}
+          {report.synthesis_parts?.map((part, index) => (
+            <details key={part.job_id}>
+              <summary>Part {index + 1} · {part.node} · {part.finish_reason} · {part.prompt_tokens} input and {part.completion_tokens} output tokens</summary>
+              <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{part.text}</p>
+              <small>Receipt {part.job_id}</small>
+            </details>
+          ))}
+          {report.synthesis_output_limited && <p>Final synthesis reached its output token limit. In adaptive plans, select Final synthesis and propose a continuation. Accept the plan, then review the new local model, token budget and resources before authorizing.</p>}
           {report.nodes.map((node) => (
             <article key={node.id}>
               <h4>

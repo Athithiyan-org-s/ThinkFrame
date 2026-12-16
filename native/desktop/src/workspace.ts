@@ -376,7 +376,7 @@ function routes(){
       const finalId=view.plan.tasks[view.plan.tasks.length-1]?.id??"finish";
       const target=menu(output,"Alternative target",[{value:"",label:"Evaluate complete current graph"},
         ...view.plan.tasks.map((node:Row)=>({value:node.id,label:node.id+" · "+(node.id===finalId?"Final synthesis":node.action)}))]);
-      button(output,"Propose a safe alternative",async()=>{
+      button(output,"Propose an alternative or continue a limited final",async()=>{
         if(!current()||!target.isConnected)throw Error();
         const result=await routeRequest("routes",{operation:"propose_revision",id:root,graph_root:root,graph_digest:view.graph_digest,
           ...(target.value?{graph_node:target.value}:{})});
@@ -661,7 +661,13 @@ function routes(){
     if(typeof report.reconciliation_reason==="string")text(output,"Reconciliation: "+graphLabel(report.reconciliation_reason)+". Uncertain attempts cannot be replayed.");
     if(report.execution_history_erased===true)text(output,"Some retained attempts were erased. Historical states do not establish current execution or released evidence.");
     if(report.omitted_work===true)text(output,"Some original work was omitted or unavailable.");
-    if(report.synthesis_output_limited===true)text(output,"Final synthesis reached its output token limit.");
+    if(report.synthesis_history_unavailable===true)text(output,"Prior release unavailable. Continuation blocked.");
+    for(const part of report.synthesis_parts??[]){
+      text(output,part.node+" · "+part.finish_reason+" · "+part.prompt_tokens+" input and "+part.completion_tokens+" output tokens","h4");
+      text(output,part.text);
+      text(output,"Receipt "+part.job_id);
+    }
+    if(report.synthesis_output_limited===true)text(output,"Final synthesis reached its output token limit. In adaptive plans, select Final synthesis and propose a continuation. Accept the plan, then review the new local model, token budget and resources before authorizing.");
     if(report.graph_digest)details(output,"Exact graph identity",{root,revision:report.graph_revision,digest:report.graph_digest});
     if(Number.isInteger(report.graph_revision))text(output,"Graph revision "+report.graph_revision);
     button(output,"Objective resources and budget ceilings",()=>openResources(root,report.graph_digest));
