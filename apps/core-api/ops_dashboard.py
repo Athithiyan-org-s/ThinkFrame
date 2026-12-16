@@ -5,10 +5,13 @@ import json
 import base64
 import hmac
 import html
+import logging
 import math
 import os
 import re
 from contextlib import asynccontextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import monotonic
 from datetime import datetime, timezone
 
@@ -25,6 +28,10 @@ METRIC = re.compile(r"([a-z_][a-z0-9_]*)(?:\{([A-Za-z0-9_=\".,+/{\}:\-]+)\})? ([
 STATUS = re.compile(r'(?:^|,)status="([1-5]xx)"(?:,|$)')
 OUTCOME = re.compile(r'(?:^|,)outcome="([A-Za-z_]+)"(?:,|$)')
 MAX_BYTES = 512 * 1024
+HISTORY_LIMIT = 128 * 1024
+ALERT_LIMIT = 64
+ALERT_RANK = {"info": 0, "warning": 1, "critical": 2}
+ALERT_STATES = {"opened", "cleared", "escalated", "updated"}
 GRAPH_DISPLAY_GROUPS = (
     ("graph execution", ("node_queued", "node_running", "node_released", "node_failed", "node_cancelled", "node_reconciliation_required", "node_attempt_erased")),
     ("graph waiting", ("node_waiting_for_dependencies", "node_waiting_for_resources", "node_awaiting_additional_approval", "node_awaiting_release", "node_blocked")),
@@ -284,6 +291,62 @@ def alert_metadata(service,status,detail,issue):
     return (None,None)
 
 
+def read_alert_history(path):
+    try:
+        with path.open("rb") as source:
+            raw = source.read(HISTORY_LIMIT + 1)
+    except FileNotFoundError:
+        if not path.parent.is_dir():
+            raise
+        return None
+    if len(raw) > HISTORY_LIMIT:
+        raise ValueError("Invalid alert history size")
+    snapshot = json.loads(raw)
+    if (not isinstance(snapshot, dict) or set(snapshot) != {"events", "active"}
+            or not all(isinstance(snapshot[key], list) and len(snapshot[key]) <= ALERT_LIMIT for key in snapshot)):
+        raise ValueError("Invalid alert history")
+    for key, required in (
+            ("events", {"time", "state", "service", "reason", "severity", "action"}),
+            ("active", {"service", "reason", "severity", "action"})):
+        for record in snapshot[key]:
+            if (not isinstance(record, dict) or set(record) != required
+                    or any(not isinstance(value, str) or len(value) > 1024 for value in record.values())
+                    or record["severity"] not in ALERT_RANK
+                    or key == "events" and record["state"] not in ALERT_STATES):
+                raise ValueError("Invalid alert history record")
+    active = {(row["service"], row["reason"]): {"severity": row["severity"], "action": row["action"]}
+              for row in snapshot["active"]}
+    if len(active) != len(snapshot["active"]):
+        raise ValueError("Invalid duplicate active alert")
+    return snapshot["events"], active
+
+
+def write_alert_history(path, events, active):
+    payload = json.dumps({
+        "events": events,
+        "active": [{"service": service, "reason": reason, **metadata}
+                   for (service, reason), metadata in sorted(active.items())],
+    }, separators=(",", ":")).encode()
+    if len(payload) > HISTORY_LIMIT or len(active) > ALERT_LIMIT:
+        raise ValueError("Alert snapshot exceeds history bounds")
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, prefix=".alerts-", delete=False) as target:
+            temporary = Path(target.name)
+            target.write(payload)
+            target.flush()
+            os.fsync(target.fileno())
+        temporary.replace(path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def hardware_rows(current):
     if current is None:
         yield ("hardware","Unavailable","No authenticated measurement","Restore the optional local hardware exporter")
@@ -362,35 +425,44 @@ async def collect(app):
             issues[(name,issue or "exporter unavailable")]={"severity":severity,"action":action}
     # Missing telemetry is never interpreted as recovery of outstanding alerts.
     missing={name.split()[0] for name,status,_,_ in view if status in {"Unavailable","Incomplete"}}
+    observed_issues={name for name,status,_,issue in view if issue and status not in {"Unavailable","Incomplete"}}
     for key,metadata in app.state.issues.items():
-        if key[0].split()[0] in missing:
+        if key[0].split()[0] in missing and key[0] not in observed_issues:
             issues.setdefault(key,metadata)
     previous=app.state.issues
-    rank={"info":0,"warning":1,"critical":2}
+    logger=logging.getLogger("thinkframe.ops.alerts")
+    now=monotonic()
+    app.state.last_notified={key: notice for key,notice in app.state.last_notified.items()
+                             if now-notice[0]<300}
     for key in sorted(set(previous)|set(issues)):
         before=previous.get(key)
         after=issues.get(key)
         if before==after:
             continue
         state=("opened" if before is None else "cleared" if after is None else
-               "escalated" if rank.get(after["severity"],0)>rank.get(before["severity"],0) else "updated")
+               "escalated" if ALERT_RANK[after["severity"]]>ALERT_RANK[before["severity"]] else "updated")
         metadata=after or before
         event={"time":app.state.observed_at,"service":key[0],"state":state,
                "severity":metadata["severity"],"reason":key[1],"action":metadata["action"]}
         app.state.events.appendleft(event)
-        line=json.dumps(event,separators=(",",":"))
-        import logging
-        logger=logging.getLogger("thinkframe.ops.alerts")
-        now=monotonic()
-        last=app.state.last_notified.get(key,0)
-        # A five-minute per-alert cooldown bounds local journal delivery during flapping.
-        if state=="cleared" or now-last>=300:
+        # Only a new severity high can bypass a live cooldown. Clear/reopen
+        # cycles still enter history even when journal delivery is suppressed.
+        last=app.state.last_notified.get(key)
+        severity=ALERT_RANK[metadata["severity"]]
+        if last is None or state=="escalated" and severity>last[1]:
+            line=json.dumps(event,separators=(",",":"))
             if metadata["severity"]=="critical":
                 logger.error(line)
             else:
                 logger.warning(line)
-            app.state.last_notified[key]=now
+            app.state.last_notified[key]=(now,severity)
     app.state.issues=issues
+    if app.state.history_path is not None and (previous!=issues or not app.state.history_available):
+        try:
+            await asyncio.to_thread(write_alert_history, app.state.history_path, list(app.state.events), issues)
+            app.state.history_available=True
+        except (OSError, ValueError):
+            app.state.history_available=False
 
 
 async def monitor(app):
@@ -415,8 +487,20 @@ async def lifespan(app):
     if hmac.compare_digest(app.state.scrape_key,app.state.operator_key):
         raise RuntimeError("Operator and scrape tokens must differ")
     app.state.observed_at=None
-    app.state.events=deque(maxlen=64)
-    app.state.issues={}
+    history_dir=os.getenv("THINKFRAME_OPS_HISTORY_DIR")
+    app.state.history_path=Path(history_dir)/"alerts.json" if history_dir else None
+    app.state.history_available=False
+    events, issues = [], {}
+    if app.state.history_path is not None:
+        try:
+            retained = await asyncio.to_thread(read_alert_history, app.state.history_path)
+            if retained is not None:
+                events, issues = retained
+                app.state.history_available=True
+        except (OSError, ValueError, RecursionError):
+            pass
+    app.state.events=deque(events,maxlen=ALERT_LIMIT)
+    app.state.issues=issues
     app.state.last_notified={}
     app.state.previous={}
     app.state.view=[]
@@ -446,8 +530,10 @@ async def dashboard(request: Request):
         return PlainTextResponse("Operator authentication required",401,
             headers={**headers,"WWW-Authenticate":'Basic realm="ThinkFrame local operations", charset="UTF-8"'})
     stale=not app.state.sampled or monotonic()-app.state.sampled>45
+    history_state=("session_only" if app.state.history_path is None else
+                   "durable" if app.state.history_available else "unavailable")
     if request.url.path=="/internal/alerts":
-        return JSONResponse({"sampled_at":app.state.observed_at,"stale":stale,
+        return JSONResponse({"sampled_at":app.state.observed_at,"stale":stale,"history_state":history_state,
             "active":[{"service":name,"reason":issue,"severity":metadata["severity"],"action":metadata["action"]}
                       for (name,issue),metadata in sorted(app.state.issues.items())],
             "transitions":list(app.state.events)},headers=headers,status_code=503 if stale else 200)
@@ -461,6 +547,8 @@ async def dashboard(request: Request):
     if stale:
         rows='<tr><td colspan="4">Snapshot unavailable or stale. Do not infer recovery.</td></tr>'+rows
     transitions="".join("<li>"+html.escape(" · ".join(event.values()))+"</li>" for event in app.state.events)
+    history_label={"session_only":"Session history", "durable":"Durable history",
+                   "unavailable":"History storage unavailable"}[history_state]
     return HTMLResponse("""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>ThinkFrame operations</title>
 <style>body{font:16px system-ui,sans-serif;margin:2rem;color:#172033;background:#f7f8fa}
@@ -472,4 +560,4 @@ not that inference, database writes, or external services are verified.</p>
 <p><a href="/">Refresh snapshot</a> · Collected every 15 seconds</p>
 <div><table><thead><tr><th>Service</th><th>Exporter</th><th>Current gauges and interval changes</th><th>Alerts</th></tr></thead><tbody>"""
         +rows+"""</tbody></table></div><p>Thresholds: 5% server errors or 2-second mean latency over at least 10 requests;
-worker attempt and poll failures; idle polling stalled after 30 seconds. Device figures distinguish registered routes, active reserved leases and occupied devices. Physical capacity and hardware utilization are unavailable unless separately measured. Alert transitions are deduplicated by service and reason, retained in a bounded 64-event ring and written to the local operator journal with severity and an actionable response. Missing telemetry never clears an existing alert. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p><h2>Recent alert changes</h2><ul>"""+transitions+"""</ul></main></html>""",headers=headers)
+worker attempt and poll failures; idle polling stalled after 30 seconds. Device figures distinguish registered routes, active reserved leases and occupied devices. Physical capacity and hardware utilization are unavailable unless separately measured. Alert transitions are deduplicated by service and reason, retained in a bounded 64-event history and reported to the local journal with severity. Missing telemetry never clears an existing alert. Timer timestamps reflect local command exits only. Archive contents and recovery require independent evidence. No external alert delivery.</p><h2>Recent alert changes</h2><p>"""+history_label+"""</p><ul>"""+transitions+"""</ul></main></html>""",headers=headers)

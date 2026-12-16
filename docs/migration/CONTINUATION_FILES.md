@@ -2896,3 +2896,8 @@ Phases 08/13/17/21, AAI-04/05/07/09, S5-05/S6-04. `apps/core-api/local_run_worke
 ## Unit 051 · retain Gemini answers when PostgreSQL confirms an uncertain settlement
 
 Phases 06/08/13/17/19/21, AAI-04/06/07/09, S5-05/S6-04. `apps/core-api/gemini_runtime.py` lets the existing fenced Gemini worker attempt to retain a complete in-envelope answer after a lost quota-settlement acknowledgement. The existing hold RPC atomically checks the actual matching token ledger, credential scope, ambiguous cost status, charge rows and current lease before retention. Independent verified zero-cost evidence is still required to release the answer. Provider dispatch and quota settlement are never repeated. Runtime acceptance pending.
+
+
+## Unit 052 · retain private operator alert history across restarts
+
+Phases 19/21, AAI-09, S8-03/S8-04. The private `ops_dashboard.py` optionally persists active issues and 64 bounded, identity-free alert transitions using an atomic file replacement. It restores retained alerts at startup, indicates storage availability through the existing authenticated dashboard and API, and applies a per-alert journal cooldown while allowing a higher severity to notify immediately. The Compose history overlay and the existing local Terraform operations profile accept a private operator-provisioned directory. Execution decisions still use PostgreSQL. Runtime acceptance and infrastructure activation pending.

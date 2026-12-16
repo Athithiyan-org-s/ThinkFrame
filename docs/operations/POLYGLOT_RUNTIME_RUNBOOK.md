@@ -77,9 +77,18 @@ No new worker or provider is enabled by the dashboard. Metrics contain fixed
 kinds and outcome labels, never request data or tenant identifiers. Worker
 attempts include lease and reconciliation outcomes, not exactly-once completion
 counts. Scrapes are bounded and failures surface as unavailable. Alerts compare
-successive in-memory samples; restart clears baselines. These are local
-operator signals, not production telemetry, a durable alert queue, or proof
-of runtime acceptance. No external alert delivery is configured.
+successive samples, and restart clears the sample baselines. Local journal
+notifications have a five-minute per-alert cooldown. A higher severity can
+notify immediately within the cooldown. No external alert delivery is configured.
+
+To retain active alerts and the latest 64 transitions across operations
+restarts, provision a dedicated private directory writable by UID 65532.
+Set `THINKFRAME_OPS_HOST_HISTORY_DIR` to that directory and include
+`compose.metrics.history.yaml` with the operations profile. The local
+Terraform equivalent is `operations_history_directory`. The dashboard's
+authenticated `/internal/alerts` response reports history as durable,
+session-only or unavailable. The optional file stores operator alert history.
+PostgreSQL still owns execution and accounting.
 
 The workflow exporter also has a bounded private graph observation source after
 migration15001500. It reuses the existing listener and dashboard, publishes no
