@@ -48,27 +48,36 @@ async def observe_operation(rpc, binding, node, raw):
             # is not proof that the first call never ran.
             outcome = "outcome_unknown"
         elapsed = min(3600000, max(0, int((time.monotonic() - started) * 1000)))
+        payload = {
+            **binding, "p_node": node.id, "p_tool": node.tool,
+            "p_input_digest": sha256(raw.encode()).hexdigest(),
+            "p_elapsed_ms": elapsed, "p_outcome": outcome,
+            "p_response_received": observation.response_received,
+        }
+        await _record_receipt(rpc, payload)
+
+
+async def _record_receipt(rpc, payload):
+    logger = logging.getLogger(__name__)
+    # Reconciliation checks for the exact immutable receipt under the
+    # database lock before handing a missing receipt to the fenced writer.
+    for operation in ("record_workflow_operation_usage", "reconcile_workflow_operation_usage"):
         try:
             async with asyncio.timeout(2):
-                receipt = json.loads(await rpc("record_workflow_operation_usage", {
-                    **binding, "p_node": node.id, "p_tool": node.tool,
-                    "p_input_digest": sha256(raw.encode()).hexdigest(),
-                    "p_elapsed_ms": elapsed, "p_outcome": outcome,
-                    "p_response_received": observation.response_received,
-                }))
-                if (not isinstance(receipt, dict)
-                        or receipt.get("job_id") != str(binding["p_id"])
-                        or receipt.get("node") != node.id
-                        or type(receipt.get("fence")) is not int
-                        or receipt["fence"] != binding["p_fence"]
-                        or receipt.get("state") not in {"recorded", "already_recorded", "stale"}
-                        or (receipt.get("state") != "stale" and (
-                            not isinstance(receipt.get("receipt_digest"), str)
-                            or not re.fullmatch(r"[a-f0-9]{64}", receipt["receipt_digest"])))):
-                    raise WorkerUnavailable("Invalid operation resource receipt")
-                if receipt["state"] == "stale":
-                    logging.getLogger(__name__).info("operation_resource_receipt_stale")
-        except (WorkerUnavailable, ValueError, TypeError, TimeoutError):
-            # Accounting transport never retries the tool, changes its result,
-            # refunds a reservation or creates execution permission.
-            logging.getLogger(__name__).info("operation_resource_receipt_unavailable")
+                receipt = json.loads(await rpc(operation, payload))
+            if (not isinstance(receipt, dict)
+                    or receipt.get("job_id") != str(payload["p_id"])
+                    or receipt.get("node") != payload["p_node"]
+                    or type(receipt.get("fence")) is not int
+                    or receipt["fence"] != payload["p_fence"]
+                    or receipt.get("state") not in {"recorded", "already_recorded", "stale"}
+                    or (receipt.get("state") != "stale" and (
+                        not isinstance(receipt.get("receipt_digest"), str)
+                        or not re.fullmatch(r"[a-f0-9]{64}", receipt["receipt_digest"])))):
+                raise WorkerUnavailable("Invalid operation resource receipt")
+        except (WorkerUnavailable, ValueError, TypeError, RecursionError, TimeoutError):
+            continue
+        if receipt["state"] == "stale":
+            logger.info("operation_resource_receipt_stale")
+        return
+    logger.info("operation_resource_receipt_unavailable")

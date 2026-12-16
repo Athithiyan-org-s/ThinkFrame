@@ -17,7 +17,12 @@ from tool_registry import enabled as tools_enabled
 
 
 class WorkflowRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_tool_workflow_context","dispatch_due_workflow_schedule","workflow_checkpoint","expire_media_renders","search_bound_knowledge","enqueue_pending_graph_advances","advance_reviewed_graph","read_graph_adaptation_context","record_graph_adaptation","record_workflow_operation_usage","worker_graph_observation"}
+    _names = WorkerRPC._names | {
+        "read_tool_workflow_context", "dispatch_due_workflow_schedule", "workflow_checkpoint",
+        "expire_media_renders", "search_bound_knowledge", "enqueue_pending_graph_advances",
+        "advance_reviewed_graph", "read_graph_adaptation_context", "record_graph_adaptation",
+        "record_workflow_operation_usage", "reconcile_workflow_operation_usage", "worker_graph_observation",
+    }
 
 
 class WorkflowStore(WorkerStore):
