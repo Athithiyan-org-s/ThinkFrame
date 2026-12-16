@@ -913,3 +913,7 @@ AAI-03/04/06/09, S7-01–04. Five adaptation views show the source receipt and s
 ## Unit 084 · Distinguish declined continuation and fenced recovery
 
 AAI-04/06/08/09, S7-01–04. All five clients label cancellation of an unapproved successor explicitly. Migration 20261216002600 records owner denial only before any grant or admission, and records pre-dispatch recovery only when the existing reservation history appends its recovery marker. No inferred denial from inactivity. Runtime acceptance pending.
+
+## Unit 085 · Reconcile regenerated caption adoption
+
+Phase 16, AAI-07/08/09. caption_regeneration.py and offline_api.py use migration 20261216002700 to resolve a lost adoption response against exact request, candidate, decision, parent hash and next revision. Current caption visibility and erasure rules remain authoritative. Runtime acceptance pending.

@@ -183,9 +183,22 @@ async def execute_caption_regeneration(body, upstream, headers, actor):
                     body.expected_version, body.expected_sha256) or view.expires_at <= datetime.now(timezone.utc)):
             raise HTTPException(409, "Regenerated caption review changed; refresh it")
         return view
-    saved = await rpc(upstream, headers, "adopt_caption_regeneration", {
-        **parameters, "p_decision_digest": body.decision_digest, "p_consent": body.consent,
-    }, _AdoptionSnapshot)
+    parameters["p_decision_digest"] = body.decision_digest
+    try:
+        saved = await rpc(upstream, headers, "adopt_caption_regeneration", {
+            **parameters, "p_consent": body.consent,
+        }, _AdoptionSnapshot)
+        return _confirmed_adoption(saved, body, actor)
+    except (HTTPException, ValueError) as error:
+        if isinstance(error, HTTPException) and error.status_code not in (502, 503, 504):
+            raise
+        saved = await rpc(upstream, headers, "read_caption_adoption_ack", parameters, _AdoptionSnapshot)
+        return _confirmed_adoption(saved, body, actor)
+
+
+def _confirmed_adoption(saved, body, actor):
+    if saved.adoption.revision != body.expected_version + 1:
+        raise HTTPException(502, "Unexpected caption adoption revision")
     if ((saved.workspace_id, saved.actor_id, saved.job_id, saved.adoption.request_id,
             saved.adoption.decision_digest, saved.adoption.candidate_job_id)
             != (body.workspace_id, actor, body.job_id, body.request_id, body.decision_digest, body.candidate_job_id)):
