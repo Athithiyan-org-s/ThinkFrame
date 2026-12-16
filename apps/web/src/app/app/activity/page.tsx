@@ -126,7 +126,7 @@ export default async function ActivityPage({
       <form action="/app/activity" method="get">
         <input type="hidden" name="workspace_id" value={workspace} />
         <label htmlFor="activity-category">Event category prefix (optional)</label>
-        <input id="activity-category" name="category" defaultValue={category} maxLength={32} pattern="[a-z][a-z0-9]{0,31}" placeholder="workspace" />
+        <input id="activity-category" name="category" defaultValue={category} maxLength={32} pattern="[a-z][a-z0-9]{0,31}" placeholder="workspace or graph" />
         <button type="submit">Filter activity</button>
       </form>
       {events.length === 0 ? (

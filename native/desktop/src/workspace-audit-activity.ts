@@ -65,7 +65,7 @@ export function workspaceAuditActivity(parent:HTMLElement,workspace:string,actor
   text(scopeFields,'Clearing this choice includes only current owner/admin workspaces in this organization, up to 100. Other workspaces remain outside the returned scope.');
   function orgField(label:string,value:string,set:(value:string)=>void){const element=field(label,value,set);scopeFields.append(element.parentElement!);return element;}
   orgField('From timestamp (inclusive, with timezone)',start,value=>{start=value;});orgField('To timestamp (exclusive, with timezone)',end,value=>{end=value;});
-  field('Optional exact event category prefix, such as workspace',category,value=>{category=value;}).maxLength=32;
+  field('Optional exact event category prefix, such as workspace or graph',category,value=>{category=value;}).maxLength=32;
   const sizes=document.createElement('select');for(const size of [25,50,100])sizes.add(new Option(String(size),String(size)));sizes.onchange=()=>{limit=Number(sizes.value);invalidate();};text(controls,'Events per page','label').append(sizes);
   button(controls,'Read new first page',()=>read());void read();
 }

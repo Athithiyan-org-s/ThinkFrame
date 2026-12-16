@@ -129,6 +129,13 @@ export function OrganizationActivity({
           <option value="">All events</option>
           <option value="workspace">Workspace</option>
           <option value="organization">Organization</option>
+          <option value="graph">Graph governance</option>
+          <option value="execution">Execution policy</option>
+          <option value="knowledge">Knowledge</option>
+          <option value="integration">Integrations</option>
+          <option value="marketplace">Marketplace</option>
+          <option value="billing">Billing</option>
+          <option value="project">Projects</option>
         </select>
         <button type="submit" className="button-secondary" disabled={loading}>
           Load organization activity

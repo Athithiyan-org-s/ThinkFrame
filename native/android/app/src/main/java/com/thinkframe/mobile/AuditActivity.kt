@@ -117,7 +117,7 @@ fun AuditActivityPanel(api:NativeApi,workspace:Workspace,foreground:Boolean,onBa
             Text("Use a range of at most 31 days.")
         }
         OutlinedTextField(category,{category=it;changed()},enabled=ready,label={Text("Optional exact event category prefix")},modifier=Modifier.fillMaxWidth())
-        Text("A category such as workspace matches workspace.* events.")
+        Text("A category such as workspace or graph matches workspace.* or graph.* events.")
         Text("Events per page")
         Row{listOf(25,50,100).forEach{size->FilterChip(limit==size,{limit=size;changed()},label={Text(size.toString())},enabled=ready)}}
         Button({read()},enabled=ready){Text("Read new first page")}

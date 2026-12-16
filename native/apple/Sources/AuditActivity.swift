@@ -50,7 +50,7 @@ struct AuditActivityView:View {
                     }
                 }
                 TextField("Optional exact event category prefix",text:$category).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Text("A category such as workspace matches workspace.* events.").font(.caption)
+                Text("A category such as workspace or graph matches workspace.* or graph.* events.").font(.caption)
                 Picker("Events per page",selection:$limit){ForEach([25,50,100],id:\.self){Text(String($0)).tag($0)}}
                 Button("Read new first page"){read()}
                 if busy{ProgressView()}
