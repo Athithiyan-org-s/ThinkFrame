@@ -1289,3 +1289,7 @@ Phases 18/19/21, AAI-08/09, S5-04. artifact_dispatch.py uses migration 202612160
 ## Unit 077 · Resolve knowledge publication acknowledgements
 
 Phase 12, AAI-06/08/09, S5-04. Migration 20261216002100 wraps existing offline and attested vector publication with an atomic digest over the exact batch, evidence, revision and worker fence. knowledge_worker.py, offline_handlers.py and semantic_worker.py use a service-only receipt comparison on uncertainty. No repeated embedding or publication in recovery. Apply SQL before upgrading workers. Runtime acceptance pending.
+
+## Unit 078 · Bind continuation lifecycle and recover missing grant acknowledgements
+
+Phases 08/19/21, AAI-06/08/09. Migration 20261216002200 audits creation, pending approval and observed expiry without answer text. Deletion follows prior parts even if an original grant was already erased. hybrid_routes.py blocks missing history before measurement and resolves uncertain exact approvals by reading the bound grant without another authorization. Runtime acceptance pending.

@@ -653,6 +653,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if (graph.get("state") != "bound" or graph.get("graph_digest") != body.graph_digest
                             or not graph_node or not graph_node["ready"]):
                         raise HTTPException(409, "Graph changed or dependencies have not been released; read activity before resubmitting")
+                    if graph.get("synthesis_history_unavailable") and graph_node["id"] == graph.get("final_node_id"):
+                        raise HTTPException(409, "Prior synthesis unavailable. Continuation blocked.")
                     sources = dependency_sources(graph_node)
                     if any(item["kind"] == "gemini_chat" for item in sources) and not (combined and hosted):
                         raise HTTPException(403, "Gemini evidence access required")
@@ -788,14 +790,23 @@ def install_hybrid(app, credentials, authenticated_user, client):
                 if graph_node:
                     if body.context_transfer_consent != (selected["provider"] == "gemini"):
                         raise HTTPException(400, "Confirm inference and the exact Gemini context transfer independently")
-                    result = await rpc(upstream, headers, "authorize_graph_model_operation", {
-                        "p_workspace": workspace, "p_root": str(body.graph_root),
-                        "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
-                        "p_request_id": str(body.id), "p_review_digest": body.decision,
-                        "p_contract": selected["model_review"], "p_consent": True,
-                        "p_context_transfer_consent": body.context_transfer_consent,
-                    }, dict)
-                    accepted = model_authorization_receipt(body, actor, result)
+                    try:
+                        result = await rpc(upstream, headers, "authorize_graph_model_operation", {
+                            "p_workspace": workspace, "p_root": str(body.graph_root),
+                            "p_graph_digest": body.graph_digest, "p_node": body.graph_node,
+                            "p_request_id": str(body.id), "p_review_digest": body.decision,
+                            "p_contract": selected["model_review"], "p_consent": True,
+                            "p_context_transfer_consent": body.context_transfer_consent,
+                        }, dict)
+                        accepted = model_authorization_receipt(body, actor, result)
+                    except HTTPException as error:
+                        if error.status_code not in (502, 503, 504):
+                            raise
+                        accepted = await read_model_authorization(body, actor, upstream, headers)
+                        if accepted is None:
+                            raise HTTPException(502, "Authorization unconfirmed. Refresh the graph before proceeding.") from None
+                    if accepted["provider"] != selected["provider"]:
+                        raise HTTPException(502, "Graph authorization provider changed")
                     await signal_job()
                     return {**accepted, "graph": await graph_snapshot(
                         upstream, headers, workspace, actor, body.graph_root)}
