@@ -1166,3 +1166,8 @@ Phases 08/13/17/19/21, AAI-04/05/07/09, S5-05/S6-02/S6-04. `local_agent.py` chec
 ## Unit 050 · reconcile local objective checkpoints without repeating inference
 
 Phases 08/13/17/21, AAI-04/05/07/09, S5-05/S6-04. `apps/core-api/local_run_worker.py` reconciles both normal checkpoint writes and already-authorized, pre-dispatch graph recovery through one fenced read of the existing local objective checkpoint. The coordinator advances only after confirming the exact successor version and snapshot. The original exception path applies if durable evidence is missing, mismatched or fenced out. The shared LangGraph scheduler still delegates execution and checkpoint persistence to the existing local controller. Runtime acceptance pending.
+
+
+## Unit 051 · retain Gemini answers when PostgreSQL confirms an uncertain settlement
+
+Phases 06/08/13/17/19/21, AAI-04/06/07/09, S5-05/S6-04. `apps/core-api/gemini_runtime.py` lets the existing fenced Gemini worker attempt to retain a complete in-envelope answer after a lost quota-settlement acknowledgement. The existing hold RPC atomically checks the actual matching token ledger, credential scope, ambiguous cost status, charge rows and current lease before retention. Independent verified zero-cost evidence is still required to release the answer. Provider dispatch and quota settlement are never repeated. Runtime acceptance pending.

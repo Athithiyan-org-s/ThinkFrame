@@ -345,11 +345,16 @@ async def _execute_claimed_gemini(
             over_bound = usage is not None and any(value is not None and value > limit for value, limit in (
                 (usage.input_tokens, bound), (usage.output_tokens, request.max_output_tokens), (usage.total_tokens, ceiling)))
             settlement = await quota.transition(request, "settle", usage=usage)
-            if live and settlement.code not in ("AMBIGUOUS", "SETTLED", "ALREADY_SETTLED"):
+            acknowledgement_lost = settlement.code == "RESERVATION_OUTCOME_UNKNOWN"
+            if live and acknowledgement_lost:
+                reconcile = True
+            if live and not acknowledgement_lost and settlement.code not in ("AMBIGUOUS", "SETTLED", "ALREADY_SETTLED"):
                 return result("ACCOUNTING_PENDING")
             # The private durable callback stores only a held, unreleased answer.
-            # Actual billing evidence is required in a separate SQL reconciliation.
-            if (live and hold_answer is not None and settlement.code == "AMBIGUOUS"
+            # It checks the exact committed quota row, including when the
+            # settlement acknowledgement was lost. Verified billing evidence
+            # is still required in a separate SQL reconciliation.
+            if (live and hold_answer is not None and (acknowledgement_lost or settlement.code == "AMBIGUOUS")
                     and not over_bound and pieces and finish_reason in ("stop", "length")
                     and usage is not None and type(usage.input_tokens) is int
                     and type(usage.output_tokens) is int and type(usage.total_tokens) is int
