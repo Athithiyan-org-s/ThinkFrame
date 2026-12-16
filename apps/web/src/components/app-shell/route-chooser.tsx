@@ -109,6 +109,7 @@ type Report = {
   cancellations?: { node: string; job_id: string; state: string }[];
   objective_state?: string;
   objective_waits?: string[];
+  authorization_overview?: { state: string; pending_nodes: number; current_grants: number; nodes_requiring_review: number };
   reconciliation_reason?: string | null;
   execution_history_erased?: boolean;
   omitted_work?: boolean;
@@ -572,6 +573,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
             State: {report.state} · Objective: {report.objective_state ?? 'not reported'}.
             Planning never authorizes a provider transfer. Fixed-input pure-tool and knowledge nodes can be separately pre-authorized for automatic advancement. Other nodes require exact route approval.
           </p>
+          {report.authorization_overview && <p role="status">Authorization: {report.authorization_overview.state.replaceAll('_', ' ')}. Current grants: {report.authorization_overview.current_grants} of {report.authorization_overview.pending_nodes} pending nodes; exact review required: {report.authorization_overview.nodes_requiring_review}.</p>}
           {!!report.objective_waits?.length && <p>Current branch waits (may overlap): {report.objective_waits.map(wait => wait.replaceAll('_', ' ')).join('; ')}.</p>}
           {report.reconciliation_reason && <p role="status">Reconciliation: {report.reconciliation_reason.replaceAll('_', ' ')}. Uncertain attempts cannot be replayed.</p>}
           {report.execution_history_erased && <p>Some retained attempts were erased. Their historical states do not establish current execution or released evidence.</p>}

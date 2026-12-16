@@ -651,6 +651,9 @@ function routes(){
   function renderGraph(root:string,report:Row){
     output.replaceChildren();text(output,"Reviewed graph · "+report.state+" · objective "+graphLabel(report.objective_state));
     text(output,"Binding a plan grants no execution permission. Fixed-input tool and knowledge nodes can be authorized separately for automatic advancement. Model and media requests require their own exact review.");
+    const authority=report.authorization_overview;
+    if(authority&&typeof authority.state==="string"&&Number.isInteger(authority.current_grants)&&Number.isInteger(authority.pending_nodes)&&Number.isInteger(authority.nodes_requiring_review))
+      text(output,"Authorization: "+graphLabel(authority.state)+". Current grants: "+authority.current_grants+" of "+authority.pending_nodes+" pending nodes; exact review required: "+authority.nodes_requiring_review+".");
     if(Array.isArray(report.objective_waits)&&report.objective_waits.length)text(output,"Current branch waits (may overlap): "+report.objective_waits.map((wait: string)=>graphLabel(wait)).join("; ")+".");
     if(typeof report.reconciliation_reason==="string")text(output,"Reconciliation: "+graphLabel(report.reconciliation_reason)+". Uncertain attempts cannot be replayed.");
     if(report.execution_history_erased===true)text(output,"Some retained attempts were erased. Historical states do not establish current execution or released evidence.");

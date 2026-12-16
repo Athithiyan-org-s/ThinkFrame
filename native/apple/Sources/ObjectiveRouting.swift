@@ -125,7 +125,12 @@ private struct RouteReport: Decodable {
     let cancellations: [Cancellation]?
     let cancelled_nodes: [String]?
     let objective_state, reconciliation_reason: String?
+    struct AuthorizationOverview: Decodable {
+        let state: String
+        let pending_nodes, current_grants, nodes_requiring_review: Int
+    }
     let objective_waits: [String]?
+    let authorization_overview: AuthorizationOverview?
     let execution_history_erased, omitted_work: Bool?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
@@ -258,6 +263,9 @@ struct ObjectiveRouting: View {
                     }
                     Section("Reviewed graph · "+(snapshot.state ?? "")+" · objective "+(snapshot.objective_state ?? "not reported")) {
                         Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
+                        if let authority=snapshot.authorization_overview {
+                            Text("Authorization: "+routeStateLabel(authority.state)+". Current grants: \(authority.current_grants) of \(authority.pending_nodes) pending nodes; exact review required: \(authority.nodes_requiring_review).")
+                        }
                         if let waits=snapshot.objective_waits, !waits.isEmpty {
                             Text("Current branch waits (may overlap): "+waits.map { routeStateLabel($0) }.joined(separator: "; ")+".")
                         }

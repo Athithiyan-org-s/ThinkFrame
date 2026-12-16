@@ -85,6 +85,15 @@ def graph_status(node):
     return result
 
 
+REVIEW_CHANGED = frozenset({
+    "MODEL_DEPENDENCIES_CHANGED", "MEDIA_AUTHORIZATION_CHANGED", "MEDIA_OPERATION_CHANGED",
+    "MEDIA_DEPENDENCY_RECEIPTS_CHANGED", "MEDIA_REVIEW_CHANGED",
+    "MEDIA_PRIVATE_SOURCE_OR_CONTRACT_CHANGED", "MEDIA_RESOURCE_CONTRACT_CHANGED",
+})
+AUTHORIZATION_EXPIRED = frozenset({"MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_AUTHORIZATION_WINDOW_EXPIRED"})
+POLICY_BLOCKED = frozenset({"WORKSPACE_POLICY_BLOCKED", "WORKSPACE_MEDIA_POLICY_BLOCKED"})
+
+
 def execution_projection(node, *, bound):
     """Presentation of ledger facts only; this never grants or admits work."""
     grant = node.get("auto_authorization_state", "none")
@@ -105,6 +114,16 @@ def execution_projection(node, *, bound):
         execution = "history_erased"
         node = {**node, "execution_state": execution}
     reason = node.get("blocked_reason")
+    # A retained grant is not authority to execute changed evidence or an
+    # expired dispatch window. Use explicit database reasons, not client time.
+    if reason in AUTHORIZATION_EXPIRED:
+        authorization = "expired"
+    elif reason == "MEDIA_AUTHORIZATION_REVOKED":
+        authorization = "revoked"
+    elif reason in REVIEW_CHANGED:
+        authorization = "review_required"
+    elif reason in POLICY_BLOCKED or node.get("entitlement_blocked_reason"):
+        authorization = "unavailable"
     if (execution == "reconciliation_required" or node.get("uncertain_dependencies")
             or reason in {"UNCERTAIN_EXECUTION_REQUIRES_RECONCILIATION", "MEDIA_ROOT_RECONCILIATION_REQUIRED"}):
         status = "reconciliation_required"
@@ -118,7 +137,13 @@ def execution_projection(node, *, bound):
     elif node.get("entitlement_blocked_reason"):
         status = "waiting_for_resources" if node.get("resource_wait_reason") else "blocked"
         reason = node["entitlement_blocked_reason"]
-    elif node.get("authorization_required"):
+    elif reason in POLICY_BLOCKED:
+        status = "blocked"
+    elif authorization in {"expired", "review_required"}:
+        status = "awaiting_additional_approval"
+    elif node.get("resource_wait_reason") and authorization == "authorized":
+        status, reason = "waiting_for_resources", node["resource_wait_reason"]
+    elif node.get("authorization_required") and (authorization != "authorized" or reason):
         status = "awaiting_additional_approval"
         reason = reason or "Review the changed exact operation before authorizing it"
     elif node.get("pending_dependencies") or state == "waiting" or reason == "DEPENDENCIES_PENDING":
@@ -162,6 +187,36 @@ def objective_waits(outcome, nodes):
     return [state for state in OBJECTIVE_WAIT_STATES if state in waits]
 
 
+def authorization_overview(state, nodes, outcome=None):
+    # Count only operations still awaiting admission. A historical grant on
+    # completed, erased or cancelled work cannot make a graph look authorized.
+    pending = [node for node in nodes if not node.get("job_id")
+               and not node.get("attempt_erased") and not node.get("cancellation_requested")
+               and node["execution_status"] not in {"released", "failed", "cancelled", "skipped", "unavailable"}]
+    current = sum(node["authorization_status"] == "authorized"
+                  and node["execution_status"] != "awaiting_additional_approval" for node in pending)
+    required = sum(node["execution_status"] == "awaiting_additional_approval" for node in pending)
+    if state == "review":
+        status = "review_available"
+    elif outcome == "reconciliation_required" or any(
+            node["execution_status"] == "reconciliation_required" for node in nodes):
+        status = "reconciliation_required"
+    elif current and current < len(pending):
+        status = "partially_authorized"
+    elif current and current == len(pending):
+        status = "authorization_granted"
+    elif required:
+        status = "authorization_required"
+    elif pending and all(node["execution_status"] == "waiting_for_dependencies" for node in pending):
+        status = "awaiting_dependencies"
+    elif pending:
+        status = "authorization_unavailable"
+    else:
+        status = "no_pending_authorization"
+    return {"state": status, "pending_nodes": len(pending), "current_grants": current,
+            "nodes_requiring_review": required}
+
+
 def validate_snapshot(result, workspace, actor, root):
     if (result.get("workspace_id"), result.get("actor_id"), result.get("id")) != (
             str(workspace), str(actor), str(root)):
@@ -187,7 +242,8 @@ def validate_snapshot(result, workspace, actor, root):
             if node["ready"]:
                 dependency_sources(node)
         projected = [execution_projection(node, bound=result["state"] == "bound") for node in nodes]
-        return {**result, "nodes": projected, "objective_waits": objective_waits(result.get("objective_state"), projected)}
+        return {**result, "nodes": projected, "objective_waits": objective_waits(result.get("objective_state"), projected),
+                "authorization_overview": authorization_overview(result["state"], projected, result.get("objective_state"))}
     except (KeyError, ValueError, TypeError, RecursionError):
         raise HTTPException(502, "Invalid retained graph") from None
 

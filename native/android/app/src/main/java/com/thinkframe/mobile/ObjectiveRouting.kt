@@ -388,6 +388,10 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 }
                 Text("Reviewed graph · "+view.getString("state")+" · objective "+view.optString("objective_state","not reported"))
                 Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
+                view.optJSONObject("authorization_overview")?.let { authority ->
+                    if(authority.has("state") && authority.has("current_grants") && authority.has("pending_nodes") && authority.has("nodes_requiring_review"))
+                        Text("Authorization: "+graphStateLabel(authority.getString("state"))+". Current grants: "+authority.getInt("current_grants")+" of "+authority.getInt("pending_nodes")+" pending nodes; exact review required: "+authority.getInt("nodes_requiring_review")+".")
+                }
                 view.optJSONArray("objective_waits")?.let { waits ->
                     if(waits.length()>0)Text("Current branch waits (may overlap): "+(0 until waits.length()).joinToString("; ") { graphStateLabel(waits.getString(it)) }+".")
                 }
