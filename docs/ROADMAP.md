@@ -751,3 +751,8 @@ Phases 05/11–14/19/21, AAI-04/06/07/09, S5-05/S5-06/S5-08. Migration `20261216
 ## Unit 048 · distinguish current model authorization from prior graph revisions
 
 Phases 13/20/21, AAI-07/08/09, S5-05/S7-01–S7-04. Migration `20261216000300_model_grant_revision_projection.sql` scopes the existing model authorization projection to the reviewed graph digest and distinguishes a changed revision, a revoked current grant and a current grant whose authorization window expired. `apps/core-api/graph_routing.py` translates those database facts into review states. Next.js, Python compatibility, Tauri, SwiftUI and Compose show the current revision and the shared explanation. Admission and authorization writes still use the existing exact grant and fence. Runtime acceptance and native distribution pending. Reserved Unit 030 audit producers remain unresolved.
+
+
+## Unit 049 · reconcile registered local prompt token settlement
+
+Phases 08/13/17/19/21, AAI-04/05/07/09, S5-05/S6-02/S6-04. `local_agent.py` checks actual token counts and bounded output before settling a local result. `local_run_worker.py` uses the new service-only `reconcile_local_prompt_settlement` RPC from migration `20261216000400_local_prompt_settlement_reconciliation.sql` after an uncertain acknowledgement. PostgreSQL checks the original lease, reservation fence, exact prompt, route, context profile and measured input before returning the committed usage or settling the same dispatched reservation through the existing writer. Inference is never repeated by accounting recovery. Runtime acceptance pending.

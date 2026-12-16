@@ -744,6 +744,12 @@ async def execute_local_plan(
                 budget = size - max(1, size // 3)
         raise JobFailure(context_failure)
 
+    def check_result(result, measurement, limit, max_bytes):
+        if (not result.text.strip() or len(result.text.encode()) > max_bytes
+                or result.completion_tokens > limit
+                or result.prompt_tokens != measurement.input_tokens):
+            raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
+
     async def call(messages, limit, max_bytes=MAX_RESULT_BYTES, node=None, reservation_id=None,
                    prepared_measurement=None):
         await reauthorize()
@@ -771,6 +777,7 @@ async def execute_local_plan(
                 # The remote specialist owns its preflight, dispatch and SQL
                 # settlement transitions for this already-reserved node.
                 result = await delegate(node,prompt,measurement)
+                check_result(result, measurement, limit, max_bytes)
             else:
                 dispatched=False
                 try:
@@ -784,6 +791,7 @@ async def execute_local_plan(
                     else:
                         result = await execute_bound_step(
                             lambda: runtime.execute(prompt,expected_measurement=measurement))
+                    check_result(result, measurement, limit, max_bytes)
                 except BaseException:
                     if dispatched and uncertain_prompt is not None:
                         try:
@@ -803,10 +811,6 @@ async def execute_local_plan(
                         raise
         except LocalUnavailable as error:
             raise local_failure(error) from None
-        if (not result.text.strip() or len(result.text.encode()) > max_bytes
-                or result.completion_tokens > limit
-                or result.prompt_tokens != measurement.input_tokens):
-            raise JobFailure("LOCAL_TOKEN_ACCOUNTING_MISMATCH")
         await reauthorize()
         return result
 

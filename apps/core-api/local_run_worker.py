@@ -24,7 +24,8 @@ from pydantic import Field
 
 class LocalRPC(WorkerRPC):
     _names = WorkerRPC._names | {"route_still_current","consume_mixed_tool","consume_bound_local_tool","dispatch_branch","dispatch_answer_tool","dispatch_local_recovery","dispatch_objective", "read_local_ai_context", "purge_expired_local_ai_runs", "local_objective_checkpoint", "local_specialist", "bind_local_model_route","claim_profiled_text_capacity","local_context_binding",
-        "reserve_local_prompt_tokens","dispatch_local_prompt_tokens","settle_local_prompt_tokens","mark_local_prompt_uncertain","read_local_prompt_budget",
+        "reserve_local_prompt_tokens","dispatch_local_prompt_tokens","settle_local_prompt_tokens",
+        "reconcile_local_prompt_settlement","mark_local_prompt_uncertain","read_local_prompt_budget",
         "read_graph_model_authorization","recover_graph_local_prompt_checkpoint"}
 
 
@@ -229,17 +230,26 @@ def make_handler(rpc,store,worker_id):
 
             async def settle_prompt(node,prompt,measurement,result):
                 require_exact_prompt(node,prompt,measurement)
-                reply=json.loads(await rpc("settle_local_prompt_tokens",{
+                payload = {
                     **binding,"p_node":node,"p_prompt_digest":measurement.prompt_digest,
-                    "p_input_tokens":measurement.input_tokens,
+                    "p_input_tokens":result.prompt_tokens,
                     "p_actual_output_tokens":result.completion_tokens,
                     "p_route":measurement.route.model_dump(mode="json"),
                     "p_profile":measurement.profile.model_dump(mode="json"),
-                }))
-                if (not isinstance(reply,dict) or reply.get("state")!="settled"
-                        or reply.get("prompt_digest")!=measurement.prompt_digest
-                        or reply.get("actual_output_tokens")!=result.completion_tokens):
-                    raise JobOutcomeUnknown
+                }
+                for operation, timeout in (("settle_local_prompt_tokens", None),
+                                           ("reconcile_local_prompt_settlement", 2)):
+                    try:
+                        async with asyncio.timeout(timeout):
+                            reply = json.loads(await rpc(operation, payload))
+                    except (WorkerUnavailable, TimeoutError, ValueError, TypeError, RecursionError):
+                        continue
+                    if (isinstance(reply, dict) and reply.get("state") == "settled"
+                            and reply.get("prompt_digest") == measurement.prompt_digest
+                            and type(reply.get("actual_output_tokens")) is int
+                            and reply["actual_output_tokens"] == result.completion_tokens):
+                        return
+                raise JobOutcomeUnknown
 
             async def uncertain_prompt(node,measurement):
                 reply=json.loads(await rpc("mark_local_prompt_uncertain",{
