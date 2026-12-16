@@ -241,7 +241,7 @@ class NativeApi(context: Context) {
             path=="/v1/local/runs" && operation=="submit" && body.opt("use_documents")==true -> 100_000
             path=="/v1/knowledge" && operation=="search" && body.optString("method") in setOf("vector","hybrid") -> 80_000
             path=="/v1/gemini/chats" && operation in setOf("context_preview","context_submit") &&
-                body.optString("method")=="vector" && (body.opt("document_query") as? String)?.isNotBlank()==true -> 80_000
+                body.optString("method") in setOf("vector","hybrid") && (body.opt("document_query") as? String)?.isNotBlank()==true -> 80_000
             else -> null
         }
         val url=endpoint(BuildConfig.API_ORIGIN,path)

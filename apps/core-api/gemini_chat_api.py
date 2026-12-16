@@ -66,7 +66,7 @@ def install_gemini_chat_routes(app,credentials,authenticated_user,client):
         try:
             # Only locally composed vector-context preview/submission needs
             # the embedding service's bounded startup and request window.
-            deadline = 70 if isinstance(body, (ContextPreview, ContextSubmit)) and body.document_query and body.method == "vector" else 10
+            deadline = 70 if isinstance(body, (ContextPreview, ContextSubmit)) and body.document_query and body.method in ("vector", "hybrid") else 10
             async with asyncio.timeout(deadline),client(origin) as upstream:
                 actor=await authenticated_user(upstream,headers)
                 def bind(row, identifier=None):

@@ -31,7 +31,7 @@ export default function GeminiContextWorkspace({
   const [mode, setMode] = useState<PreviewCommand['mode']>('objective');
   const [prompt, setPrompt] = useState('');
   const [collection, setCollection] = useState('');
-  const [semantic, setSemantic] = useState(false);
+  const [method, setMethod] = useState<'text' | 'vector' | 'hybrid'>('text');
   const [query, setQuery] = useState('');
   const [memories, setMemories] = useState(false);
   const [maximum, setMaximum] = useState(256);
@@ -71,7 +71,7 @@ export default function GeminiContextWorkspace({
       ...(query.trim() && collection.trim()
         ? { collection: collection.trim() }
         : {}),
-      method: query.trim() && semantic ? 'vector' : 'text',
+      method: query.trim() ? method : 'text',
       document_query: query.trim() || null,
       use_memories: memories,
     };
@@ -209,17 +209,24 @@ export default function GeminiContextWorkspace({
                 />
               </label>
               <label>
-                <input
-                  type="checkbox"
+                Document retrieval method
+                <select
                   disabled={busy}
-                  checked={semantic}
-                  onChange={(event) => setSemantic(event.target.checked)}
-                />{' '}
-                Search by meaning using local embeddings
+                  value={method}
+                  onChange={(event) =>
+                    setMethod(
+                      event.target.value as 'text' | 'vector' | 'hybrid',
+                    )
+                  }
+                >
+                  <option value="text">Full text</option>
+                  <option value="vector">Local vector</option>
+                  <option value="hybrid">Full text and local vector</option>
+                </select>
               </label>
               <p>
-                A collection or semantic search requires at least one matching
-                private excerpt. The filter stays local.
+                A collection, vector or hybrid search requires at least one
+                matching private excerpt. The filter stays local.
               </p>
             </>
           )}

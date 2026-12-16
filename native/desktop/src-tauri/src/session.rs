@@ -422,7 +422,7 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
         && (payload["method"]=="vector" || payload["method"]=="hybrid");
     let hosted_context=resource=="gemini"
         && matches!(payload["operation"].as_str(),Some("context_preview"|"context_submit"))
-        && payload["method"]=="vector"
+        && (payload["method"]=="vector" || payload["method"]=="hybrid")
         && payload["document_query"].as_str().is_some_and(|query|!query.trim().is_empty());
     let mut request=service.http.post(format!("{}{}",service.api,path)).bearer_auth(token).json(&payload);
     // Only operations awaiting bounded semantic retrieval extend the ordinary

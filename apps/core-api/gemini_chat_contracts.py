@@ -270,7 +270,7 @@ class AgentAdvance(Strict):
 
 
 class ContextSelection(Strict):
-    method: Literal["text","vector"]="text"
+    method: Literal["text","vector","hybrid"]="text"
     collection: str | None = Field(default=None,min_length=1,max_length=80)
     workspace_id: UUID
     id: UUID

@@ -45,11 +45,12 @@ async def build_preview(upstream, headers, body, actor):
     # large first hit to use the budget. Keep only the exact references shown.
     candidates = []
     if body.document_query:
-        if body.method == "vector":
+        if body.method in ("vector", "hybrid"):
             from workspace_entitlements import require_execution_entitlement
             await require_execution_entitlement(upstream, headers, body.workspace_id, actor, "knowledge")
         _,params=await search_parameters(body.document_query,body.method,body.collection)
-        hits=await rpc(upstream,headers,"private_context_search",{
+        rpc_name = "private_context_search_hybrid" if body.method == "hybrid" else "private_context_search"
+        hits=await rpc(upstream,headers,rpc_name,{
             "p_workspace":str(body.workspace_id),"p_query":None,"p_embedding":None,
             "p_collection":None,"p_version":None,**params},list[Citation])
         if len(hits) > 20 or len({(hit.document_id, hit.revision, hit.ordinal) for hit in hits}) != len(hits):
@@ -101,7 +102,7 @@ async def build_preview(upstream, headers, body, actor):
             selected_memories.append(ref)
     # A rejected candidate may have changed the earlier trial's allocation.
     share_prompt(payload, excerpts, maximum_bytes=limit)
-    if (body.collection or body.method=="vector") and not documents:
+    if (body.collection or body.method in ("vector", "hybrid")) and not documents:
         raise HTTPException(409,"No private documents from that selection fit the prompt")
     if not documents and not selected_memories:
         raise HTTPException(409, "No eligible private context fits the request")

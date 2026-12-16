@@ -16,7 +16,7 @@ fun PrivateContext(api:NativeApi,workspace:String,enabled:Boolean,submitted:(Str
     var objective by remember(workspace){mutableStateOf(true)}
     var prompt by remember(workspace){mutableStateOf("")}
     var collection by remember(workspace){mutableStateOf("")}
-    var semantic by remember(workspace){mutableStateOf(false)}
+    var method by remember(workspace){mutableStateOf("text")}
     var query by remember(workspace){mutableStateOf("")}
     var memories by remember(workspace){mutableStateOf(false)}
     var preview by remember(workspace){mutableStateOf<JSONObject?>(null)}
@@ -38,7 +38,7 @@ fun PrivateContext(api:NativeApi,workspace:String,enabled:Boolean,submitted:(Str
                     body.put("mode",if(objective)"objective" else "chat").put("prompt",prompt)
                         .put("max_output",256).put("use_memories",memories)
                     if(query.isNotBlank()){
-                        body.put("document_query",query).put("method",if(semantic)"vector" else "text")
+                        body.put("document_query",query).put("method",method)
                         if(collection.isNotBlank())body.put("collection",collection.trim())
                     }
                     if(reviewed==null)body.put("operation","context_preview")
@@ -47,7 +47,7 @@ fun PrivateContext(api:NativeApi,workspace:String,enabled:Boolean,submitted:(Str
                 val result=api.privateContext(workspace,body,reviewed)
                 if(reviewed==null)preview=result
                 else {
-                    preview=null;uncertain=false;prompt="";query="";collection="";semantic=false;memories=false
+                    preview=null;uncertain=false;prompt="";query="";collection="";method="text";memories=false
                     submitted(id,objective)
                 }
             }catch(e:CancellationException){throw e}
@@ -69,8 +69,10 @@ fun PrivateContext(api:NativeApi,workspace:String,enabled:Boolean,submitted:(Str
         OutlinedTextField(query,{if(it.length<=256)query=it},enabled=ready,label={Text("Private document search")})
         if(query.isNotBlank()){
             OutlinedTextField(collection,{if(it.length<=80)collection=it},enabled=ready,label={Text("Optional collection name")})
-            Row{Checkbox(semantic,{semantic=it},enabled=ready);Text("Search by meaning with local embeddings")}
-            Text("A collection or semantic search requires a matching private excerpt.")
+            for((value,label) in listOf("text" to "Full text","vector" to "Local vector","hybrid" to "Full text and local vector")){
+                Row{RadioButton(method==value,{method=value},enabled=ready);Text(label)}
+            }
+            Text("A collection, vector or hybrid search requires a matching private excerpt.")
         }
         Row{Checkbox(memories,{memories=it},enabled=ready);Text("Include private memories if they fit")}
         Button({perform()},enabled=ready && prompt.isNotBlank() && prompt.toByteArray().size<=limit && (memories||query.isNotBlank())){

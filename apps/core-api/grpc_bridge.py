@@ -125,7 +125,7 @@ class CoreBridge(rpc.CoreTransportServicer):
                         and command.get("method") in ("vector", "hybrid")):
                     ceiling = 80.0
                 elif (request.path == "/v1/gemini/chats" and command.get("operation") in {"context_preview", "context_submit"}
-                        and command.get("method") == "vector" and isinstance(command.get("document_query"), str)
+                        and command.get("method") in ("vector", "hybrid") and isinstance(command.get("document_query"), str)
                         and command["document_query"].strip()):
                     ceiling = 80.0
             if (request.method == "POST" and request.path in {"/v1/local/routes", "/v1/intelligence/routes"}

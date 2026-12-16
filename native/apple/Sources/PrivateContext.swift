@@ -15,7 +15,7 @@ struct PrivateContext: View {
     @State private var objective = true
     @State private var message = ""
     @State private var collection = ""
-    @State private var semantic = false
+    @State private var method = "text"
     @State private var query = ""
     @State private var memories = false
     @State private var preview: PrivatePreview?
@@ -48,8 +48,12 @@ struct PrivateContext: View {
                     TextField("Private document search",text:$query)
                     if !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                         TextField("Optional collection name",text:$collection).autocorrectionDisabled()
-                        Toggle("Search by meaning with local embeddings",isOn:$semantic)
-                        Text("A collection or semantic search requires a matching private excerpt.")
+                        Picker("Document retrieval",selection:$method) {
+                            Text("Full text").tag("text")
+                            Text("Local vector").tag("vector")
+                            Text("Full text and local vector").tag("hybrid")
+                        }
+                        Text("A collection, vector or hybrid search requires a matching private excerpt.")
                     }
                     Toggle("Include private memories if they fit",isOn:$memories)
                     Button("Preview without sending to Gemini") { Task { await perform() } }
@@ -74,7 +78,7 @@ struct PrivateContext: View {
                 "use_memories":memories,"max_output":256]
             if !query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                 command["document_query"]=query
-                command["method"]=semantic ? "vector":"text"
+                command["method"]=method
                 let folder=collection.trimmingCharacters(in:.whitespacesAndNewlines)
                 if !folder.isEmpty { command["collection"]=folder }
             }
@@ -82,7 +86,7 @@ struct PrivateContext: View {
                 command["digest"]=preview.digest;command["consent"]=true
                 if lookup { command=["operation":"read","id":id.uuidString.lowercased()] }
                 try await api.confirmContext(workspace:workspace,values:command,preview:preview)
-                self.preview=nil;uncertain=false;message="";query="";collection="";semantic=false;memories=false
+                self.preview=nil;uncertain=false;message="";query="";collection="";method="text";memories=false
                 submitted(id,objective)
             } else {
                 preview=try await api.privatePreview(workspace:workspace,id:id,values:command)

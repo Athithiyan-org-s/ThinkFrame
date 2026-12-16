@@ -2384,9 +2384,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             +select('Execution','mode',('objective','chat','agent'))+area('Message or task','prompt',2000)
             +'<p>Chat accepts 2,000 UTF-8 bytes. Adaptive objectives and legacy drafts accept 400 bytes for the task plus private context.</p>'
             +'<label>Private document search (optional)<input name="document_query" maxlength="256"></label>'
-            +select("Document retrieval","method",("text","vector"))
+            +select("Document retrieval","method",("text","vector","hybrid"))
             +'<label>Optional collection name<input name="collection" maxlength="80"></label>'
-            +'<p>Vector search requires local embeddings. Leave collection blank to search all your private documents.</p>'
+            +'<p>Vector and hybrid search require local embeddings. Leave collection blank to search all your private documents.</p>'
             +select('Include recent private memories' ,'use_memories',('no','yes'))
             +input_box('Maximum output tokens','max_output',256,kind='number',min_value=1,max_value=512),'Preview exact prompt')
         return ui(request,'Gemini private context',content,row=row)
@@ -2405,7 +2405,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         workspace,identifier=str(workspace_id),uid(values['id'])
         mode=choice(values['mode'],('objective','chat','agent'))
         search=values['document_query'].strip()
-        method=choice(values['method'],('text','vector'))
+        method=choice(values['method'],('text','vector','hybrid'))
         collection=values['collection'].strip()
         if not search and (collection or method!='text'):
             invalid()

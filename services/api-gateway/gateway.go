@@ -289,7 +289,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else if path == "/v1/knowledge" && semantic.Operation == "search" && (semantic.Method == "vector" || semantic.Method == "hybrid") {
 				deadline = 80 * time.Second
 			} else if path == "/v1/gemini/chats" && (semantic.Operation == "context_preview" || semantic.Operation == "context_submit") &&
-				semantic.Method == "vector" && strings.TrimSpace(semantic.DocumentQuery) != "" {
+				(semantic.Method == "vector" || semantic.Method == "hybrid") && strings.TrimSpace(semantic.DocumentQuery) != "" {
 				deadline = 80 * time.Second
 			}
 		}

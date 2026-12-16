@@ -627,7 +627,8 @@ actor NativeAPI {
         let vectorSearch=method=="POST" && url.path=="/v1/knowledge" && operation=="search" &&
             ["vector","hybrid"].contains(body?["method"] as? String ?? "")
         let hostedContext=method=="POST" && url.path=="/v1/gemini/chats" &&
-            ["context_preview","context_submit"].contains(operation ?? "") && (body?["method"] as? String)=="vector" &&
+            ["context_preview","context_submit"].contains(operation ?? "") &&
+            ["vector","hybrid"].contains(body?["method"] as? String ?? "") &&
             !(body?["document_query"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
         let deadline:TimeInterval?=localDocuments ? 100 : (vectorSearch || hostedContext ? 80:nil)
         let transport=localDocuments ? localDocumentsHTTP : (vectorSearch || hostedContext ? semanticHTTP:http)
