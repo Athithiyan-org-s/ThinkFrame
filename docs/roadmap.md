@@ -817,3 +817,8 @@ Phases 13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-04. `graph_adaptation.py`
 ## Unit 065 · audit graph outcomes and controller recovery observations
 
 Phases 05/13/14/17/19/20/21, AAI-04/06/07/08/09, S5-05/S5-08/S7-04. Migration `20261216001100_graph_outcome_recovery_audit.sql` adds audit events in the transactions that change a graph job to a terminal or reconciliation state and append a durable controller recovery observation. Events retain the job or controller identity, available revision and review proofs, fence, state and bounded reason. A held Gemini answer is marked accounting-pending. The existing authorized enterprise activity feed consumes these graph events. No historical events are fabricated. Runtime acceptance and migration application pending.
+
+
+## Unit 066 · audit objective-bound external-effect reconciliation
+
+Phases 11/13/15/18/19/21, AAI-04/06/07/09, S5-02/S5-08/S8-04. Migration `20261216001200_external_effect_audit.sql` records existing objective-bound external-action requests, state changes and first verified receipt attachment in the workspace-admin audit feed. Events carry the approval and action binding, previous and current states, and receipt evidence without disclosing the receiver or payload. Existing separate review, dispatch, idempotency and receipt authorization remain authoritative. Runtime acceptance and migration application pending.
