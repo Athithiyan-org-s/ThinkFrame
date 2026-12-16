@@ -13,6 +13,8 @@
 !speech.py
 !media_codec.py
 !neural.py
+!neural_process.py
+!pcm_caption.py
 !video_intervals.py
 !Dockerfile.neural
 !select_bundle.py

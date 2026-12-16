@@ -687,3 +687,17 @@ acceptance claim is introduced. No tests, builds, lint, formatting or type
 checks, browser/database verification, migration application/replay, CI
 inspection or triggering, deployment, operations or external activation were
 performed. PR #90 remains open, draft, and unmerged.
+
+
+## Offline neural generator process containment
+
+Source for Phases 16/17/21, AAI-06/07/09 and S5-07/S6-02/S6-03/S8-01/S8-04 now
+supervises the bounded image, audio, video and PCM child through process-group
+exit and reaping. Complete output frames require confirmed local collection;
+uncertain collection prevents new admission on that supervisor. The broker
+requires the capability in its private readiness check. Source and limits:
+[neural process lifecycle](operations/NEURAL_PROCESS_LIFECYCLE.md). Runtime acceptance, activation and deployment
+remain pending. The next independent checkpoint is a durable single-invocation
+barrier and attempt-bound release settlement. Reserved 029/030 are absent from
+the fetched branch and no prepared source was present in this workspace. Their
+recorded concurrent source still requires reconciliation.

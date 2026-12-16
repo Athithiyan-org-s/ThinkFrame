@@ -42,7 +42,9 @@ async def healthy_routes(*, operation_report=False):
         finally:
             writer.close()
     import os
-    if status["registry"]!=os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]:
+    if (not isinstance(status, dict) or status.get("supervised_process_v1") is not True
+            or status.get("process_release") not in {"active", "idle"}
+            or status.get("registry") != os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]):
         return ([],[]) if operation_report else []
     speech=status.get("speech")
     available=[]

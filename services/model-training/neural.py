@@ -1,6 +1,5 @@
 """One disconnected, ephemeral PyTorch process per approved private generation."""
 import asyncio
-import contextlib
 import media_codec
 import io
 import json
@@ -10,12 +9,16 @@ import resource
 import signal
 import re
 import socket
+import stat
+import subprocess
 import sys
 import tempfile
 import wave
 from time import monotonic
 
 from admission import admit_cuda
+from neural_process import NeuralProcess, REAP_SECONDS, enable_subreaper, parent_death
+from pcm_caption import OUTPUT as PCM_OUTPUT
 from provenance import NAME, MAX_MODEL, approved_model, bounded_text, digest, object_pairs, read_manifest
 
 SOCKET=Path("/run/thinkframe/neural/generator.sock")
@@ -179,12 +182,13 @@ def write_video(frames,fps):
     import imageio_ffmpeg
     with tempfile.TemporaryDirectory() as tmp:
         target=Path(tmp)/"clip.mp4"
-        encoder=imageio_ffmpeg.write_frames(str(target),(192,192),fps=fps,codec="libx264",
-                   pix_fmt_in="rgb24",pix_fmt_out="yuv420p",output_params=["-threads","1","-an"])
-        with contextlib.closing(encoder):
-            next(encoder)
-            for frame in frames:
-                encoder.send(frame.convert("RGB").tobytes())
+        # Keep the pinned encoder in the supervised process group.
+        raw = b"".join(frame.convert("RGB").tobytes() for frame in frames)
+        subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-nostdin", "-f", "rawvideo",
+                        "-pix_fmt", "rgb24", "-s", "192x192", "-r", str(fps), "-i", "pipe:0",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "1", "-an", str(target)],
+                       input=raw, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       check=True, timeout=25)
         with target.open("rb") as stream:
             data=stream.read(LIMIT+1)
         if data[4:8]!=b"ftyp" or b"moov" not in data:
@@ -533,8 +537,8 @@ def compute(*, pcm=False):
 
 
 async def serve():
-    from pcm_caption import PCMRunner
-    pcm_runner=PCMRunner()
+    enable_subreaper()
+    process = NeuralProcess()
     slot=asyncio.Lock()
     connections=set()
     async def request(reader,writer):
@@ -544,14 +548,14 @@ async def serve():
             return
         connections.add(connection)
         started=monotonic()
-        proc=None
-        tasks=[]
         try:
             async with asyncio.timeout(5):
                 length=int.from_bytes(await reader.readexactly(4),"big")
-                if pcm_runner.poisoned:
-                    # Uncollected process occupancy makes the whole generator
-                    # unavailable; another profile cannot bypass that hold.
+                if length==0 and process.poisoned:
+                    writer.write(b'{"supervised_process_v1":true,"process_release":"uncertain"}\n')
+                    await writer.drain()
+                    return
+                if process.poisoned:
                     return
                 if length==0:
                     path=Path("/run/thinkframe/neural.json")
@@ -583,64 +587,72 @@ async def serve():
                             mounted.append(key)
                     writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted,speech=speech,
                         video_intervals_ctc_v1=isinstance(speech,dict) and speech.get("caption_offsets") is True,
-                        pcm_stream_ctc_v2=not pcm_runner.poisoned and device=="cpu" and isinstance(speech,dict)
+                        supervised_process_v1=True,process_release="active" if slot.locked() else "idle",
+                        pcm_stream_ctc_v2=device=="cpu" and isinstance(speech,dict)
                             and speech.get("device")=="cpu" and speech.get("caption_offsets") is True)).encode()+b"\n")
                     await writer.drain()
                     return
                 if not 1<=length<=5700000:
                     return
                 raw=await reader.readexactly(length)
+            if process.poisoned:
+                return
             if slot.locked():
                 writer.write((1).to_bytes(4,"big"))
-                await writer.drain()
+                async with asyncio.timeout(2):
+                    await writer.drain()
                 return
             async with slot:
                 selected=json.loads(raw,object_pairs_hook=object_pairs)
-                if isinstance(selected,dict) and selected.get("prompt")=="captions-pcm":
-                    output=await pcm_runner.run(raw,reader,__file__,started)
-                    writer.write(len(output).to_bytes(4,"big")+output)
-                    async with asyncio.timeout(2):
-                        await writer.drain()
+                if not isinstance(selected,dict):
                     return
-                proc=await asyncio.create_subprocess_exec(sys.executable,__file__,"compute",start_new_session=True,
-                    stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
-                child=asyncio.create_task(proc.communicate(raw))
-                closed=asyncio.create_task(reader.read(1))
-                tasks=[child,closed]
-                done,_=await asyncio.wait(tasks,timeout=230,return_when=asyncio.FIRST_COMPLETED)
-                if closed in done or child not in done:
-                    return
-                output=child.result()[0]
-                if proc.returncode!=0 or not 44<=len(output)<=LIMIT:
-                    output=b"x" if proc.returncode==75 else b""
+                pcm=selected.get("prompt")=="captions-pcm"
+                output_limit=PCM_OUTPUT if pcm else LIMIT
+                window=100 if pcm else 230
+                code,output=await process.run(raw,reader,__file__,pcm=pcm,
+                    deadline=started+window-REAP_SECONDS,output_limit=output_limit)
+                if code!=0 or not 44<=len(output)<=output_limit:
+                    if pcm:
+                        return
+                    output=b"x" if code==75 else b""
+                # A complete frame is written only after local process-group
+                # collection. A disconnected worker receives no release proof.
                 writer.write(len(output).to_bytes(4,"big")+output)
-                await writer.drain()
+                async with asyncio.timeout(2):
+                    await writer.drain()
         except (OSError,TimeoutError,ValueError,RuntimeError,RecursionError,asyncio.IncompleteReadError):
             pass
         finally:
-            if proc and proc.returncode is None:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid,signal.SIGKILL)
-                await proc.wait()
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks,return_exceptions=True)
             writer.close()
             connections.discard(connection)
+
     os.umask(0o077)
-    if SOCKET.is_socket():
+    if SOCKET.exists():
+        if not stat.S_ISSOCK(SOCKET.lstat().st_mode):
+            raise RuntimeError("Unexpected neural socket path")
         SOCKET.unlink()
     server=await asyncio.start_unix_server(request,str(SOCKET),backlog=2,limit=4096)
-    async with server:
-        await server.serve_forever()
+    stop=asyncio.Event()
+    loop=asyncio.get_running_loop()
+    for number in (signal.SIGINT,signal.SIGTERM):
+        loop.add_signal_handler(number,stop.set)
+    try:
+        async with server:
+            await stop.wait()
+    finally:
+        active=list(connections)
+        for task in active:
+            task.cancel()
+        await asyncio.gather(*active,return_exceptions=True)
+        if process.pending_cleanup:
+            await asyncio.wait(process.pending_cleanup,timeout=REAP_SECONDS)
 
 
 if __name__=="__main__":
-    if sys.argv[1:]==["compute"]:
-        compute()
-    elif len(sys.argv)==3 and sys.argv[1]=="compute-pcm":
-        from pcm_caption import parent_death
+    if len(sys.argv)==3 and sys.argv[1] in {"compute","compute-pcm"}:
         parent_death(int(sys.argv[2]))
-        compute(pcm=True)
-    else:
+        compute(pcm=sys.argv[1]=="compute-pcm")
+    elif len(sys.argv)==1:
         asyncio.run(serve())
+    else:
+        raise SystemExit("Invalid neural service arguments")
