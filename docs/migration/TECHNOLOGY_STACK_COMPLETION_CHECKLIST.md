@@ -1310,3 +1310,7 @@ Phases 11/12/15/18/20/21, AAI-06/08/09, S7-01–S7-04. Displays attributed priva
 ## Unit 082 · Read back exact billing and marketplace commands
 
 Phases 18/19, AAI-08/09, S5-04. Migration 20261216002500 reads actor-scoped command hashes from billing and template events beyond the current page. billing.py and marketplace_governance.py use offline_api.py allowlisted reads after uncertain responses. Confirm the exact next revision and current authority without mutation replay, payment or execution grants. Runtime acceptance pending.
+
+## Unit 083 · Confirm continuation plans across clients
+
+AAI-03/04/06/09, S7-01–04. Five adaptation views show the source receipt and successor binding before consent. hybrid_routes.py resolves ambiguous acceptance only against the latest exact accepted proposal and graph history, preserving separate model authorization. No new migration. Runtime acceptance pending.

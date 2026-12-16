@@ -8,6 +8,7 @@ private struct AdaptiveProposal:Decodable,Identifiable {
     let plan,proposing_agent,dependencies,capability_requirements,replacement_attempts,alternatives,released_evidence:RouteJSONValue?
     let authorization_state:RouteJSONValue
     let partial_result:Bool?
+    let continuation:RouteJSONValue?
 }
 private struct AdaptiveView:Decodable {
     struct Observation:Decodable {
@@ -80,6 +81,10 @@ struct GraphAdaptation:View {
                         Text("Proposal: "+proposal.id.uuidString+" · Created: "+proposal.created_at+" · Expires: "+proposal.expires_at).textSelection(.enabled)
                         Text("Previous graph: "+proposal.previous_graph_digest+" · Proposed graph: "+proposal.new_graph_digest+" · Proposal digest: "+proposal.digest).textSelection(.enabled)
                         Text("Changed: "+proposal.changed_nodes.joined(separator:", ")+" · Added: "+proposal.added_nodes.joined(separator:", ")+" · Removed: "+proposal.removed_nodes.joined(separator:", "))
+                        if let binding=proposal.continuation {
+                            Text("Continue from this released part under a separate approval")
+                            Text(binding.displayed).textSelection(.enabled)
+                        }
                         if let value=proposal.proposing_agent { Text("Proposing agent: "+value.displayed).textSelection(.enabled) }
                         if let value=proposal.dependencies { Text("Dependencies: "+value.displayed).textSelection(.enabled) }
                         if let value=proposal.capability_requirements { Text("Capability requirements: "+value.displayed).textSelection(.enabled) }

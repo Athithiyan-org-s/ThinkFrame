@@ -163,7 +163,7 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                     Text("Revision "+proposal.getInt("revision")+" · "+proposal.getString("reason").replace('_',' ')+" · "+proposal.getString("status").replace('_',' '),style=MaterialTheme.typography.titleMedium)
                     SelectionContainer { Text("Proposal: "+proposal.getString("id")+" · Created: "+proposal.getString("created_at")+" · Expires: "+proposal.getString("expires_at")) }
                     SelectionContainer { Text("Previous graph: "+proposal.getString("previous_graph_digest")+" · Proposed graph: "+proposal.getString("new_graph_digest")+" · Proposal digest: "+proposal.getString("digest")) }
-                    listOf("proposing_agent","changed_nodes","added_nodes","removed_nodes","dependencies","capability_requirements","replacement_attempts","alternatives","released_evidence","authorization_state","partial_result").forEach{key->
+                    listOf("continuation","proposing_agent","changed_nodes","added_nodes","removed_nodes","dependencies","capability_requirements","replacement_attempts","alternatives","released_evidence","authorization_state","partial_result").forEach{key->
                         if(!proposal.isNull(key))SelectionContainer { Text(key.replace('_',' ')+": "+proposal.get(key).toString()) }
                     }
                     if(!proposal.isNull("plan"))SelectionContainer { Text("Complete proposed plan: "+proposal.getJSONObject("plan").toString(2)) }

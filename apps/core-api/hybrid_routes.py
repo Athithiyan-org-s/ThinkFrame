@@ -94,6 +94,29 @@ def graph_prompt(task, allow_cloud, allow_tools, allow_knowledge, allow_media):
     return "THINKFRAME PRIVATE GRAPH PLAN:\nAllowed actions: " + ", ".join(actions) + ".\n" + " ".join(rules)
 
 
+async def recover_revision(upstream, headers, body, actor, expected):
+    """Confirm an accepted revision without submitting or authorizing another operation."""
+    current = await rpc(upstream, headers, "read_graph_adaptation", {
+        "p_workspace": str(body.workspace_id), "p_root": str(body.id),
+    }, dict)
+    try:
+        validate_adaptation(current, body.workspace_id, actor, body.id)
+        entry = current["history"][-1]
+        if (current["state"] != "bound" or entry["proposal_id"] != str(body.proposal_id)
+                or entry["proposal_digest"] != body.proposal_digest
+                or entry["previous_graph_digest"] != body.graph_digest
+                or entry["accepted_by"] != str(actor)
+                or entry["root_id"] != str(body.id)
+                or entry["graph_digest"] != current["graph_digest"]
+                or entry["revision"] != current["graph_revision"]
+                or entry["previous_revision"] != current["graph_revision"] - 1):
+            raise ValueError()
+        return {**expected, "graph_digest": entry["graph_digest"], "graph_revision": entry["revision"],
+                "previous_revision": entry["previous_revision"]}
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        raise HTTPException(502, "Revision unconfirmed. Refresh accepted history before proceeding.") from None
+
+
 async def graph_snapshot(upstream, headers, workspace, actor, root, *, bind=False, digest=None):
     result = await rpc(upstream, headers, "review_route_graph", {
         "p_workspace": workspace, "p_root": str(root), "p_bind": bind, "p_digest": digest,
@@ -519,20 +542,25 @@ def install_hybrid(app, credentials, authenticated_user, client):
                                 or not body.proposal_digest or not body.consent or body.graph_node
                                 or body.revision_plan is not None):
                             raise HTTPException(400, "Review and confirm the exact immutable plan proposal")
-                        receipt = await rpc(upstream, headers, "accept_graph_revision", {
-                            "p_workspace": workspace, "p_root": str(body.id), "p_graph_digest": body.graph_digest,
-                            "p_proposal": str(body.proposal_id), "p_proposal_digest": body.proposal_digest, "p_consent": True,
-                        }, dict)
                         expected = {**scope, "id": str(body.id), "operation": "accept_revision",
                                     "proposal_id": str(body.proposal_id), "proposal_digest": body.proposal_digest,
                                     "previous_graph_digest": body.graph_digest, "state": "accepted", "execution_authorized": False}
-                        if (any(receipt.get(key) != value for key, value in expected.items())
-                                or type(receipt.get("graph_revision")) is not int
-                                or type(receipt.get("previous_revision")) is not int
-                                or receipt["graph_revision"] != receipt["previous_revision"] + 1
-                                or not isinstance(receipt.get("graph_digest"), str)
-                                or not re.fullmatch("[a-f0-9]{64}", receipt["graph_digest"])):
-                            raise HTTPException(502, "Invalid immutable revision acceptance receipt")
+                        try:
+                            receipt = await rpc(upstream, headers, "accept_graph_revision", {
+                                "p_workspace": workspace, "p_root": str(body.id), "p_graph_digest": body.graph_digest,
+                                "p_proposal": str(body.proposal_id), "p_proposal_digest": body.proposal_digest, "p_consent": True,
+                            }, dict)
+                            if (any(receipt.get(key) != value for key, value in expected.items())
+                                    or type(receipt.get("graph_revision")) is not int
+                                    or type(receipt.get("previous_revision")) is not int
+                                    or receipt["graph_revision"] != receipt["previous_revision"] + 1
+                                    or not isinstance(receipt.get("graph_digest"), str)
+                                    or not re.fullmatch("[a-f0-9]{64}", receipt["graph_digest"])):
+                                raise HTTPException(502, "Invalid immutable revision acceptance receipt")
+                        except HTTPException as error:
+                            if error.status_code not in (502, 503, 504):
+                                raise
+                            receipt = await recover_revision(upstream, headers, body, actor, expected)
                         await signal_job()
                         return {**receipt, "graph": await graph_snapshot(upstream, headers, workspace, actor, body.id)}
                     context = await rpc(upstream, headers, "read_graph_adaptation", {
