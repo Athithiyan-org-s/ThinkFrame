@@ -96,15 +96,26 @@ def make_knowledge_handler(rpc,store,worker_id,*,semantic=False):
                 raise
             except Exception:
                 raise JobFailure("SEMANTIC_EMBEDDING_UNAVAILABLE",retryable=True) from None
-            name="finish_attested_knowledge_ingest"
             extra={"p_evidence":batch.evidence.model_dump(mode="json",by_alias=True)}
         else:
             vectors=[offline_embedding(c.content) for c in context.chunks]
-            name="finish_knowledge_ingest"
             extra={}
-        code=json.loads(await rpc(name,{**binding,"p_revision":context.revision,"p_vectors":vectors,**extra}))
-        if code!="SUCCEEDED":
-            raise WorkerUnavailable("Knowledge commit outcome unknown")
+        payload = {**binding, "p_revision": context.revision, "p_vectors": vectors, **extra}
+        try:
+            if json.loads(await rpc("publish_knowledge_batch", payload)) != "SUCCEEDED":
+                raise WorkerUnavailable("Knowledge publication acknowledgement unavailable")
+        except (WorkerUnavailable, ValueError, TypeError, RecursionError):
+            # Compare the complete original batch under the same worker fence.
+            # This RPC can only read a terminal proof, never update the index.
+            try:
+                confirmed = json.loads(await rpc("confirm_knowledge_batch", {
+                    **payload, "p_document": str(context.document_id),
+                    "p_workspace": str(job.workspace_id), "p_actor": str(job.actor_id),
+                }))
+            except (WorkerUnavailable, ValueError, TypeError, RecursionError):
+                raise JobOutcomeUnknown() from None
+            if confirmed is not True:
+                raise JobOutcomeUnknown() from None
         # SQL committed vectors and terminal job state atomically.
         raise JobCommitted()
     return ingest

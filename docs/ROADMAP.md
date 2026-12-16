@@ -880,3 +880,7 @@ AAI-08/09, S5-04/S7-04. Migration 20261216001900 and root_resources.py recover o
 ## Unit 076 · Preserve signed action receipts across connection loss
 
 Phases 18/19/21, AAI-08/09, S5-04. artifact_dispatch.py uses migration 20261216002000 to resolve a verified receipt through a fresh restricted database connection after a transport error. Either the exact receipt already exists or the original sending claim is still current. No claim acquisition or HTTP replay during recovery. Offline reconciliation retained. Runtime acceptance pending.
+
+## Unit 077 · Resolve knowledge publication acknowledgements
+
+Phase 12, AAI-06/08/09, S5-04. Migration 20261216002100 wraps existing offline and attested vector publication with an atomic digest over the exact batch, evidence, revision and worker fence. knowledge_worker.py, offline_handlers.py and semantic_worker.py use a service-only receipt comparison on uncertainty. No repeated embedding or publication in recovery. Apply SQL before upgrading workers. Runtime acceptance pending.

@@ -16,7 +16,7 @@ from semantic_embeddings import semantic_enabled, embedding_version
 
 
 class KnowledgeRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_knowledge_ingest", "finish_attested_knowledge_ingest"}
+    _names = WorkerRPC._names | {"read_knowledge_ingest", "publish_knowledge_batch", "confirm_knowledge_batch", "finish_attested_knowledge_ingest"}
 
 
 def connection():

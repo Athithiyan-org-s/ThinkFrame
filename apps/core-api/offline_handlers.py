@@ -47,7 +47,7 @@ class FixtureAdapter:
 
 
 class OfflineRPC(WorkerRPC):
-    _names = WorkerRPC._names | {"read_offline_job_context", "append_offline_delta", "read_knowledge_ingest", "finish_knowledge_ingest", "read_offline_agent_context", "append_offline_agent_step"}
+    _names = WorkerRPC._names | {"read_offline_job_context", "append_offline_delta", "read_knowledge_ingest", "publish_knowledge_batch", "confirm_knowledge_batch", "finish_knowledge_ingest", "read_offline_agent_context", "append_offline_agent_step"}
 
 
 def fixture_units(context, text):
