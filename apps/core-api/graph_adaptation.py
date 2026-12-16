@@ -132,24 +132,45 @@ def _fresh_id(context, previous):
     raise ValueError("No unused bounded node identity")
 
 
-def _local_options(context, *, previous=None, minimum_output=1):
+def _local_options(context, *, previous=None, previous_device=None, minimum_output=1,
+                   previous_capacity=None, require_larger=False):
     candidates = []
     for item in context["observation"]["capabilities"].get("local", []):
         if not isinstance(item, dict) or not isinstance(item.get("route"), dict) or not isinstance(item.get("context_profile"), dict):
             continue
         route, profile = item["route"], item["context_profile"]
-        alias = route.get("alias")
+        alias, device = route.get("alias"), item.get("device")
         if (route.get("mode") != "registered" or not isinstance(alias, str) or not alias
+                or not isinstance(device, str) or not device
                 or type(profile.get("effective")) is not int or profile["effective"] <= minimum_output
                 or type(route.get("max_output")) is not int or route["max_output"] < minimum_output):
             continue
+        if require_larger:
+            # A known context overflow must not simply repeat the same
+            # measured capacity. If the old capacity was lost, require a
+            # different registered model rather than guess its capacity.
+            if type(previous_capacity) is int and previous_capacity > 0:
+                if profile["effective"] <= previous_capacity:
+                    continue
+            elif alias == previous or previous is None:
+                continue
         candidates.append(item)
-    # Prefer a currently free independent registered route when replacing a
-    # failed specialist. This does not claim that its tokenizer will fit.
+    # Availability remains advisory; the eventual exact grant, tokenizer
+    # measurement and atomic admission still govern execution.
     return sorted(candidates, key=lambda item: (
         item.get("available") is not True,
+        item["route"].get("alias") == previous and item["device"] == previous_device,
         item["route"].get("alias") == previous,
-        -item["context_profile"]["effective"], item["route"]["alias"], item.get("device", "")))
+        -item["context_profile"]["effective"], item["route"]["alias"], item["device"]))
+
+
+def _replacement_output_budget(context, identity):
+    """Keep the output ceilings of all other unadmitted local tasks intact."""
+    observed = {node["id"]: node for node in context["observation"]["nodes"]}
+    other_output = sum(node["max_output"] for node in context["plan"]["tasks"]
+                       if node["id"] != identity and node["action"] == "local"
+                       and not observed[node["id"]].get("job_id"))
+    return max(0, context["observation"]["budget"]["local_output_remaining"] - other_output)
 
 
 def _within_remaining(context, plan):
@@ -206,30 +227,47 @@ def propose_alternative(context, *, target=None):
         if (status["released"] or status["unresolved"] or status.get("cancellation_requested") is True
                 or status.get("execution_state") in {"queued", "running"}):
             continue
-        reason_code = status.get("resource_wait_reason") or status.get("blocked_reason") or status.get("error_code") or ""
         failure = status.get("state") in {"failed", "cancelled"}
+        # Preserve specific terminal failure evidence instead of masking it
+        # with the generic NODE_FAILED projection.
+        reason_code = ((status.get("error_code") if failure else None)
+                       or status.get("resource_wait_reason") or status.get("blocked_reason")
+                       or status.get("error_code") or "")
         if not failure and not reason_code:
             continue
         if not status["retained"]:
             continue
-        if failure:
-            reason = "specialist_failure"
-        elif "TOKEN_CAPACITY" in reason_code or "ATTEMPT" in reason_code or "BUDGET" in reason_code:
-            return _partial_plan(context, "budget_changed")
+        if "TOKEN_CAPACITY" in reason_code or "ATTEMPT" in reason_code or "BUDGET" in reason_code or "QUOTA" in reason_code:
+            partial = _partial_plan(context, "budget_changed")
+            if partial is not None:
+                return partial
+            continue
         elif "CONTEXT" in reason_code or "MODEL_CONTRACT" in reason_code:
             reason = "context_changed"
         elif "DEPENDENC" in reason_code:
-            reason = "dependency_failure"
+            # Replacing a descendant while preserving the same failed or
+            # pending prerequisite cannot resolve its dependency. Recover the
+            # upstream node first, or propose a retained-evidence partial plan.
+            continue
         elif "UNAVAILABLE" in reason_code or "ELIGIBILITY" in reason_code:
             reason = "capability_unavailable"
         elif "CAPACITY" in reason_code:
             reason = "resource_changed"
+        elif failure:
+            reason = "specialist_failure"
         else:
             continue
         updated = deepcopy(original)
         alternatives = []
         if original["action"] in {"local", "gemini"}:
-            options = _local_options(context, previous=status.get("model_id"))
+            output_budget = _replacement_output_budget(context, identity)
+            if not output_budget:
+                continue
+            options = _local_options(
+                context, previous=status.get("model_id"), previous_device=status.get("device"),
+                previous_capacity=status.get("context_capacity"),
+                require_larger=original["action"] == "local" and reason_code in {
+                    "LOCAL_CONTEXT_EXCEEDED", "LOCAL_SPECIALIST_CONTEXT_LIMIT", "CONTEXT_OVERFLOW"})
             if not options:
                 continue
             choice = options[0]
@@ -237,7 +275,8 @@ def propose_alternative(context, *, target=None):
                 continue
             updated["action"] = "local"
             updated["max_output"] = min(updated["max_output"], choice["route"]["max_output"],
-                                        max(1, choice["context_profile"]["effective"] // 4), 160)
+                                        max(1, choice["context_profile"]["effective"] // 4),
+                                        output_budget, 160)
             alternatives = [{"node": "", "action": "local", "model": choice["route"]["alias"],
                              "device": choice["device"], "reason": reason}]
         elif not failure or not status["pre_dispatch_failure"]:

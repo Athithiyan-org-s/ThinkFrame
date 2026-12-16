@@ -1092,3 +1092,7 @@ uncertain-attempt retention and attempt-bound publication after confirmed local
 process reaping. Reserved 029/030 are absent from
 the fetched branch and no prepared source was present in this workspace. Their
 recorded concurrent source still requires reconciliation.
+
+## Unit 036 · failure-aware adaptive graph recovery
+
+Source: `apps/core-api/graph_adaptation.py`. Applies to Phase 13/17/21, AAI-04/05/09 and S5-05/S6-01. The existing durable graph observer uses terminal error evidence before generic node-state labels, distinguishes quota/budget exhaustion and dependency failures, and avoids replacing a descendant with the same failed prerequisite. Local replacement proposals preserve other pending local output ceilings, can reduce only the replacement's output ceiling, and select larger known context capacity for explicit local context overflow (or a different registered model if the previous capacity is unknown). Candidate device identities are required and independent placements are preferred. PostgreSQL remains authoritative; suggestions neither reserve resources nor grant execution. Exact review, measurement, entitlement, fencing and revision activation still apply. No migration or client contract change. Source only; runtime acceptance remains pending. No tests, validation commands, CI inspection, activation or deployment performed. Unit 035 and all existing migration history remain unchanged.
