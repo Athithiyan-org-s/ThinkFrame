@@ -138,7 +138,7 @@ class RootResourceView(Record):
                 rows = [row for row in self.records if (row.resource, row.unit, row.basis) == key]
                 reserved = [row.reserved for row in rows if row.reserved is not None]
                 observed = [row.observed for row in rows if row.observed is not None]
-                if (total.reserved != (sum(reserved) if reserved else None)
+                if (total.records != len(rows) or total.reserved != (sum(reserved) if reserved else None)
                         or total.observed != (sum(observed) if observed else None)
                         or total.unobserved_records != len(rows) - len(observed)):
                     raise ValueError("Resource totals differ from their receipts")
@@ -152,7 +152,28 @@ async def read_root_resources(body, upstream, headers, actor):
         name = "configure_graph_resource_limits"
         params.update(p_expected=body.expected_revision, p_digest=body.expected_digest,
                       p_limits=body.limits.model_dump(), p_consent=True)
-    result = await rpc(upstream, headers, name, params, RootResourceView)
+    try:
+        result = await rpc(upstream, headers, name, params, RootResourceView)
+        _require_report(body, actor, result)
+    except HTTPException as error:
+        if body.action != "configure" or error.status_code not in (502, 503, 504):
+            raise
+        try:
+            result = await rpc(upstream, headers, "read_graph_budget_acknowledgement",
+                               {key: value for key, value in params.items() if key != "p_consent"}, RootResourceView)
+            _require_report(body, actor, result)
+        except HTTPException as recovery:
+            if recovery.status_code in (401, 403):
+                raise
+            raise HTTPException(502, "Budget change unconfirmed. Read the current limits before another change.") from None
+    if body.action == "configure":
+        from redis_coordination import signal_job
+        await signal_job()
+    return result
+
+
+
+def _require_report(body, actor, result):
     if (result.workspace_id, result.actor_id, result.root_id) != (body.workspace_id, actor, body.root_id):
         raise HTTPException(502, "Resource report scope mismatch")
     if body.action == "configure":
@@ -169,6 +190,3 @@ async def read_root_resources(body, upstream, headers, actor):
         }
         if {(row.resource, row.unit): row.ceiling for row in result.limits} != expected:
             raise HTTPException(502, "Confirmed resource limits differ from the reviewed request")
-        from redis_coordination import signal_job
-        await signal_job()
-    return result

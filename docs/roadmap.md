@@ -858,3 +858,7 @@ AAI-04/06/08/09, S5-04/S7-01–04. Migration 20261216001700 registers a content-
 ## Unit 074 · Private synthesis telemetry
 
 Phase 21, AAI-08/09, S7-04. Migration 20261216001800 extends the bounded workflow observer. graph_observability.py and ops_dashboard.py distinguish unavailable coverage from zero, report limited releases, missing history, citation gaps, registered parts and pending continuation without exporting content. Upgrade observer before SQL. Runtime acceptance pending.
+
+## Unit 075 · Reconcile ambiguous resource changes
+
+AAI-08/09, S5-04/S7-04. Migration 20261216001900 and root_resources.py recover only a matching latest budget revision, actor, previous digest and exact limits through the offline_api.py allowlist. All clients retain the existing response. No second mutation. Complete detail sets require per-resource counts to agree. Runtime acceptance pending.
