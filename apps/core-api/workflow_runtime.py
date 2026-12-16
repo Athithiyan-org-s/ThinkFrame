@@ -173,11 +173,17 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                 snapshot = json.loads(await rpc("workflow_checkpoint", {
                     **binding, "p_node": node, "p_output": output,
                 }))
+                return restore(context, snapshot)
             except WorkerUnavailable:
                 # The commit may already be durable. A new lease must read it
                 # before selecting work, never infer absence from a timeout.
                 raise JobOutcomeUnknown from None
-            return restore(context, snapshot)
+            except (ValueError, TypeError, RecursionError, JobFailure):
+                if node is not None:
+                    # A malformed acknowledgement after a checkpoint write
+                    # is not evidence that the fenced transaction failed.
+                    raise JobOutcomeUnknown from None
+                raise
 
         results = await checkpoint() if durable else {}
         lock = asyncio.Lock()
@@ -200,12 +206,18 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                     await authorize(job.workspace_id)
                     result=json.loads(await rpc("advance_reviewed_graph",{
                         **binding,"p_root":str(root),"p_tools_enabled":tools_enabled()}))
-                except WorkerUnavailable:
-                    # The admission transaction may have committed. The SQL
-                    # scanner re-reads route legs before creating another controller.
+                    if not valid_tool_result("graph_advance", result):
+                        raise ValueError("Invalid graph admission receipt")
+                except (WorkerUnavailable, ValueError, TypeError, RecursionError):
+                    # Transport loss and invalid acknowledgements can both
+                    # follow a committed admission. The SQL scanner re-reads
+                    # route legs before creating another controller.
                     raise JobOutcomeUnknown from None
-                if not valid_tool_result("graph_advance",result):
-                    raise JobFailure("INVALID_GRAPH_ADVANCE_RECEIPT")
+                if result["admitted"]:
+                    # This hint carries no authority or private data. The
+                    # receiving worker still claims the job in PostgreSQL.
+                    from redis_coordination import signal_job
+                    await signal_job()
                 await authorize(job.workspace_id)
                 # Planning is advisory and shares this exact controller lease.
                 # An observation transport failure cannot replay or roll back
