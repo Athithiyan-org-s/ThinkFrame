@@ -210,7 +210,10 @@ class DurableWorker:
             return "succeeded", result, None
         except JobCommitted:
             return "committed", None, None
-        except JobOutcomeUnknown:
+        except (JobOutcomeUnknown, WorkerUnavailable):
+            # Transport failures can occur after a fenced mutation committed.
+            # Leave the attempt for authoritative recovery rather than send a
+            # second terminal mutation based on an unknown handler outcome.
             return "unknown", None, None
         except TimeoutError:
             return "failed", None, "DEADLINE_EXCEEDED"
@@ -218,6 +221,25 @@ class DurableWorker:
             return ("retry" if failure.retryable else "failed"), None, failure.code
         except Exception:
             return "failed", None, "HANDLER_FAILED"
+
+    async def _reconcile_observed_outcome(self, job: DurableJob) -> str:
+        """Read once; never replay a finish or infer another attempt's outcome."""
+        try:
+            async with asyncio.timeout(2):
+                current = await self.store.read(job.id)
+        except (WorkerUnavailable, TimeoutError):
+            return "OUTCOME_UNKNOWN"
+        if (current is None or (current.id, current.workspace_id, current.actor_id,
+                current.kind, current.resource_id, current.attempt, current.fence)
+                != (job.id, job.workspace_id, job.actor_id, job.kind, job.resource_id,
+                    job.attempt, job.fence)):
+            return "OUTCOME_UNKNOWN"
+        # Only an observed terminal state or already queued retry is evidence
+        # of a durable transition. Running still requires lease reconciliation.
+        return {
+            "succeeded": "SUCCEEDED", "failed": "FAILED", "queued": "QUEUED",
+            "cancelled": "CANCELLED", "reconciliation_required": "RECONCILIATION_REQUIRED",
+        }.get(current.state, "OUTCOME_UNKNOWN")
 
     async def run_once(self) -> bool:
         try:
@@ -243,9 +265,14 @@ class DurableWorker:
             outcome, result, error = handler.result()
             # SQL rechecks membership, cancellation, fence, lease and deadline atomically.
             if outcome == "unknown":
-                outcome_label = "OUTCOME_UNKNOWN"
+                outcome_label = await self._reconcile_observed_outcome(job)
             elif outcome != "committed":
-                outcome_label = await self.store.finish(job, self.id, outcome, result, error)
+                try:
+                    outcome_label = await self.store.finish(job, self.id, outcome, result, error)
+                except WorkerUnavailable:
+                    # Lost or malformed acknowledgement: consult durable
+                    # state, not another finish RPC with the same effect.
+                    outcome_label = await self._reconcile_observed_outcome(job)
             else:
                 outcome_label = "COMMITTED"
             return True
@@ -275,7 +302,11 @@ class DurableWorker:
             if report is not None:
                 try:
                     async with asyncio.timeout(2):
-                        await report(job, self.id, round(elapsed * 1000))
+                        recorded = await report(job, self.id, min(86400000, max(0, round(elapsed * 1000))))
+                    if recorded is False:
+                        logging.getLogger("thinkframe.worker").info(json.dumps({
+                            "event": "resource_receipt_stale", "kind": job.kind,
+                        }))
                 except (WorkerUnavailable, TimeoutError):
                     logging.getLogger("thinkframe.worker").info(json.dumps({
                         "event": "resource_receipt_unavailable", "kind": job.kind,
