@@ -1231,3 +1231,8 @@ Phases 05/11/13/14/17/19/20/21, AAI-04/06/07/08/09, S5-02/S5-05/S5-08/S7-04. Mig
 ## Unit 064 · require material recovery headroom for final-synthesis successors
 
 Phases 13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-04. `graph_adaptation.py` keeps the final-synthesis successor policy from Unit 061 on the existing immutable revision path. Placement and model failures must have an independent registered alternative when required. A recorded local output-limit failure requires strictly more eligible output headroom within the original objective ledger and current registered context. Next.js and Python compatibility identify the current synthesis node from the shared projection and use exact node cancellation for it. Runtime acceptance pending.
+
+
+## Unit 065 · audit graph outcomes and controller recovery observations
+
+Phases 05/13/14/17/19/20/21, AAI-04/06/07/08/09, S5-05/S5-08/S7-04. Migration `20261216001100_graph_outcome_recovery_audit.sql` adds audit events in the transactions that change a graph job to a terminal or reconciliation state and append a durable controller recovery observation. Events retain the job or controller identity, available revision and review proofs, fence, state and bounded reason. A held Gemini answer is marked accounting-pending. The existing authorized enterprise activity feed consumes these graph events. No historical events are fabricated. Runtime acceptance and migration application pending.
