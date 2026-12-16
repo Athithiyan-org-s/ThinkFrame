@@ -536,7 +536,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content += action(request, path + '/reindex', hidden('id', str(uuid4())) + input_box('Document ID', 'document_id', limit=36), 'Queue reindex')
             content += listing([e(doc.get('title')) + ' · ' + e(uid(doc.get('id'), upstream=True)) for doc in documents])
         content += '<h2>Ingestion jobs</h2>' + listing([e(job.get('document_id')) + ' · ' + e(job.get('state')) for job in ingests])
-        content += '<h2>Search</h2>' + action(request, path + '/search', input_box('Search query', 'query', limit=256) + select('Search method', 'method', ('text', 'vector'))
+        content += '<h2>Search</h2>' + action(request, path + '/search', input_box('Search query', 'query', limit=256) + select('Search method', 'method', ('text', 'vector', 'hybrid'))
             +'<label>Optional personal collection<input name="collection" maxlength="80" list="my-collections"></label>'
             +'<datalist id="my-collections">'+''.join('<option value="'+e(name)+'"></option>' for name in sorted(set(folders.values())))+'</datalist>', 'Search knowledge')
         content += '<h2>Remember preference</h2>' + action(request, path + '/remember', area('Preference', 'content', 1024) + select('Visibility', 'visibility', ('private', 'workspace')) + input_box('Retention days', 'days', 7, kind='number', min_value=1, max_value=90), 'Save memory')
@@ -585,7 +585,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         elif operation == 'search':
             collection=values.pop('collection','').strip() or None
             exact(values, 'query', 'method')
-            results = rows(await command(session, '/v1/knowledge', workspace, operation, collection=collection,query=text(values['query'], 256), method=choice(values['method'], ('text', 'vector'))), 20)
+            results = rows(await command(session, '/v1/knowledge', workspace, operation, collection=collection,query=text(values['query'], 256), method=choice(values['method'], ('text', 'vector', 'hybrid'))), 20)
             content = listing(['<pre>' + e(result.get('content')) + '</pre><p>Document: ' + e(result.get('document_id')) + ' · Revision: ' + e(result.get('revision')) + ' · Chunk: ' + e(result.get('ordinal')) + '</p>' for result in results])
             return ui(request, 'Knowledge search results', content + link(path, 'Back to knowledge'), row=row)
         elif operation == 'remember':

@@ -40,7 +40,7 @@ struct KnowledgeView: View {
     @State private var jobs: [Ingestion] = []
     @State private var results: [Passage] = []
     @State private var search = ""
-    @State private var vector = false
+    @State private var searchMethod = "text"
     @State private var collection = ""
     @State private var title = ""
     @State private var content = ""
@@ -60,7 +60,11 @@ struct KnowledgeView: View {
                 TextField("Collection name or blank for all",text:$collection)
                     .onChange(of:collection){ _,_ in results = [] }
                 TextField("Query",text:$search).onChange(of:search){ _,_ in results = [] }
-                Toggle("Vector search",isOn:$vector).onChange(of:vector){ _,_ in results = [] }
+                Picker("Search method",selection:$searchMethod) {
+                    Text("Full text").tag("text")
+                    Text("Local vector").tag("vector")
+                    Text("Full text and local vector").tag("hybrid")
+                }.onChange(of:searchMethod){ _,_ in results = [] }
                 Button("Search authorized passages") { perform("search") }
                     .disabled(folder.count > 80 || search.count > 256 || search.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 ForEach(results,id:\.key) { hit in
@@ -140,7 +144,7 @@ struct KnowledgeView: View {
         do {
             switch op {
             case "search":
-                var fields:[String:Any] = ["query":search,"method":vector ? "vector":"text"]
+                var fields:[String:Any] = ["query":search,"method":searchMethod]
                 if !folder.isEmpty { fields["collection"] = folder }
                 let hits = try await api.knowledge([Passage].self,workspace:workspace,operation:op,fields:fields)
                 guard hits.count<=20, Set(hits.map(\.key)).count==hits.count, hits.allSatisfy({

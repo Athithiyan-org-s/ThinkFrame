@@ -624,7 +624,8 @@ actor NativeAPI {
         let epoch=generation
         let operation=body?["operation"] as? String
         let localDocuments=method=="POST" && url.path=="/v1/local/runs" && operation=="submit" && (body?["use_documents"] as? Bool)==true
-        let vectorSearch=method=="POST" && url.path=="/v1/knowledge" && operation=="search" && (body?["method"] as? String)=="vector"
+        let vectorSearch=method=="POST" && url.path=="/v1/knowledge" && operation=="search" &&
+            ["vector","hybrid"].contains(body?["method"] as? String ?? "")
         let hostedContext=method=="POST" && url.path=="/v1/gemini/chats" &&
             ["context_preview","context_submit"].contains(operation ?? "") && (body?["method"] as? String)=="vector" &&
             !(body?["document_query"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty

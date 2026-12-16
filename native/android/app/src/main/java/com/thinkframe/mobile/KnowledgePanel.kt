@@ -37,7 +37,7 @@ fun KnowledgePanel(api:NativeApi,workspace:String,foreground:Boolean,back:()->Un
     var hits by remember{mutableStateOf(emptyList<JSONObject>())}
     var collection by remember{mutableStateOf("")}
     var query by remember{mutableStateOf("")}
-    var vector by remember{mutableStateOf(false)}
+    var searchMethod by remember{mutableStateOf("text")}
     var title by remember{mutableStateOf("")}
     var content by remember{mutableStateOf("")}
     var note by remember{mutableStateOf("")}
@@ -66,7 +66,7 @@ fun KnowledgePanel(api:NativeApi,workspace:String,foreground:Boolean,back:()->Un
                 val body=JSONObject()
                 when(operation){
                     "search"->{
-                        body.put("query",query).put("method",if(vector)"vector" else "text")
+                        body.put("query",query).put("method",searchMethod)
                         if(collection.isNotBlank())body.put("collection",collection.trim())
                         val rows=api.knowledge(workspace,operation,body).asRows(20)
                         for(row in rows){
@@ -127,7 +127,13 @@ fun KnowledgePanel(api:NativeApi,workspace:String,foreground:Boolean,back:()->Un
                 enabled=!busy,label={Text("Collection or blank for all")})
             OutlinedTextField(query,{if(it.length<=256){query=it;hits=emptyList()}},
                 enabled=!busy,label={Text("Query")})
-            Row{Checkbox(vector,{vector=it;hits=emptyList()},enabled=!busy);Text("Vector search")}
+            Text("Search method")
+            for ((method, label) in listOf("text" to "Full text", "vector" to "Local vector", "hybrid" to "Full text and local vector")) {
+                Row {
+                    RadioButton(searchMethod==method,{searchMethod=method;hits=emptyList()},enabled=!busy)
+                    Text(label)
+                }
+            }
             Button({run("search")},enabled=!busy&&query.isNotBlank()){Text("Search authorized passages")}
         }
         items(hits){ row ->

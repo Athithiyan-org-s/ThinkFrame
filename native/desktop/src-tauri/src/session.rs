@@ -419,7 +419,7 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
     let local_documents=resource=="local" && payload["operation"]=="submit"
         && payload["use_documents"]==true;
     let vector_search=resource=="knowledge" && payload["operation"]=="search"
-        && payload["method"]=="vector";
+        && (payload["method"]=="vector" || payload["method"]=="hybrid");
     let hosted_context=resource=="gemini"
         && matches!(payload["operation"].as_str(),Some("context_preview"|"context_submit"))
         && payload["method"]=="vector"

@@ -286,7 +286,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// computation. This transport allowance grants no retrieval or inference.
 			if path == "/v1/local/runs" && semantic.Operation == "submit" && semantic.UseDocuments {
 				deadline = 100 * time.Second
-			} else if path == "/v1/knowledge" && semantic.Operation == "search" && semantic.Method == "vector" {
+			} else if path == "/v1/knowledge" && semantic.Operation == "search" && (semantic.Method == "vector" || semantic.Method == "hybrid") {
 				deadline = 80 * time.Second
 			} else if path == "/v1/gemini/chats" && (semantic.Operation == "context_preview" || semantic.Operation == "context_submit") &&
 				semantic.Method == "vector" && strings.TrimSpace(semantic.DocumentQuery) != "" {

@@ -51,7 +51,7 @@ class KnowledgeSearch(KnowledgeCommand):
     operation: Literal["search"]
     query: str = Field(min_length=1, max_length=256)
     collection: str | None = Field(default=None, min_length=1, max_length=80)
-    method: Literal["text", "vector"] = "text"
+    method: Literal["text", "vector", "hybrid"] = "text"
 
 
 class KnowledgeRemember(KnowledgeCommand):
@@ -141,6 +141,9 @@ async def search_parameters(query,method,collection,*,allow_offline=False):
             raise HTTPException(400,"Search requires a nonzero query embedding")
         name="match_knowledge_chunks"
         params.update(p_embedding=vector,p_version=version)
+        if method == "hybrid":
+            params.update(p_query=query, p_collection=collection)
+            return "search_hybrid_knowledge", params
     if collection is not None:
         params["p_collection"]=collection
         name="search_filed_documents" if method=="text" else "match_filed_chunks"
@@ -156,7 +159,7 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
         params={"p_workspace":str(body.workspace_id)}
         op=body.operation
         try:
-            deadline = 70 if isinstance(body, KnowledgeSearch) and body.method == "vector" else 10
+            deadline = 70 if isinstance(body, KnowledgeSearch) and body.method != "text" else 10
             async with asyncio.timeout(deadline),client(origin) as upstream:
                 actor = await authenticated_user(upstream,headers)
                 if isinstance(body, OfficePreview):
@@ -213,7 +216,7 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                     name,shape="queue_knowledge_reindex",IngestStatus
                     params.update(p_id=str(body.id),p_document=str(body.document_id))
                 elif isinstance(body,KnowledgeSearch):
-                    if body.method == "vector":
+                    if body.method != "text":
                         from knowledge_context import authorize_workspace
                         from workspace_entitlements import require_execution_entitlement
                         await authorize_workspace(upstream, headers, body.workspace_id, actor)

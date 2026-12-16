@@ -138,7 +138,7 @@ async def core(transport, session, method: str, path: str, body=None, *, array=F
                 and body.get('operation') == 'submit' and body.get('use_documents') is True):
             semantic_timeout = 100
         elif (path == '/v1/knowledge' and body.get('operation') == 'search'
-                and body.get('method') == 'vector'):
+                and body.get('method') in ('vector', 'hybrid')):
             semantic_timeout = 80
         elif (path == '/v1/gemini/chats' and body.get('operation') in ('context_preview', 'context_submit')
                 and body.get('method') == 'vector' and isinstance(body.get('document_query'), str)

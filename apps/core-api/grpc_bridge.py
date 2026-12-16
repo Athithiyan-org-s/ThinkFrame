@@ -122,7 +122,7 @@ class CoreBridge(rpc.CoreTransportServicer):
                         and command.get("use_documents") is True):
                     ceiling = 100.0
                 elif (request.path == "/v1/knowledge" and command.get("operation") == "search"
-                        and command.get("method") == "vector"):
+                        and command.get("method") in ("vector", "hybrid")):
                     ceiling = 80.0
                 elif (request.path == "/v1/gemini/chats" and command.get("operation") in {"context_preview", "context_submit"}
                         and command.get("method") == "vector" and isinstance(command.get("document_query"), str)

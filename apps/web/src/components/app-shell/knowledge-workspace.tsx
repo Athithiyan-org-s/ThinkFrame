@@ -49,7 +49,7 @@ export default function KnowledgeWorkspace({
     'text/plain' | 'text/markdown' | 'text/csv' | 'application/json'
   >('text/plain');
   const [query, setQuery] = useState('');
-  const [method, setMethod] = useState<'text' | 'vector'>('text');
+  const [method, setMethod] = useState<'text' | 'vector' | 'hybrid'>('text');
   const [preference, setPreference] = useState('');
   const [retention, setRetention] = useState(30);
   const [memoryVisibility, setMemoryVisibility] = useState<
@@ -408,12 +408,15 @@ export default function KnowledgeWorkspace({
           Retrieval method
           <select
             value={method}
-            onChange={(e) =>
-              setMethod(e.target.value === 'vector' ? 'vector' : 'text')
-            }
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value === 'text' || value === 'vector' || value === 'hybrid') setMethod(value);
+              setCitations([]);
+            }}
           >
             <option value="text">Full text</option>
             <option value="vector">Local vector</option>
+            <option value="hybrid">Full text and local vector</option>
           </select>
         </label>
         <button className="button-primary" disabled={busy || !query.trim()}>

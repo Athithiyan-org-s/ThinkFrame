@@ -4400,7 +4400,8 @@
             "type": "string",
             "enum": [
               "text",
-              "vector"
+              "vector",
+              "hybrid"
             ],
             "title": "Method",
             "default": "text"

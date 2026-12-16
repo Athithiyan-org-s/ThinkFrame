@@ -56,7 +56,7 @@ export async function POST(request: Request) {
         signal: AbortSignal.any([
           request.signal,
           AbortSignal.timeout(
-            command.operation === 'search' && command.method === 'vector'
+            command.operation === 'search' && command.method !== 'text'
               ? 80000
               : 12000,
           ),

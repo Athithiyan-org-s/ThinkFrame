@@ -44,7 +44,7 @@ export const knowledgeCommandSchema = z.discriminatedUnion('operation', [
       operation: z.literal('search'),
       query: z.string().min(1).max(256),
       collection: z.string().min(1).max(80).optional(),
-      method: z.enum(['text', 'vector']),
+      method: z.enum(['text', 'vector', 'hybrid']),
     })
     .strict(),
   workspace
