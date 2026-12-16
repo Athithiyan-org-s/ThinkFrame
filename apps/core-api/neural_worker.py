@@ -139,7 +139,7 @@ async def caption_input(client,job,source):
         if (response.status_code!=200 or response.headers.get("content-type","").split(";")[0]!=source["mime"]
                 or response.headers.get("content-encoding","identity")!="identity"):
             raise JobFailure("CAPTION_SOURCE_UNAVAILABLE")
-        async for chunk in response.aiter_raw():
+        async for chunk in response.aiter_bytes():
             if len(data)+len(chunk)>65536:
                 raise JobFailure("CAPTION_FILE_LIMIT")
             data.extend(chunk)
@@ -263,23 +263,26 @@ def handler(rpc,worker,client):
             raise JobOutcomeUnknown() from None
         if status not in ("SUCCEEDED","CANCELLED","FAILED"):
             raise JobOutcomeUnknown()
-        raise JobCommitted()
+        if status!="SUCCEEDED":
+            raise JobFailure(status)
+        return jsonable_encoder(cmd.model_dump(include={"id"}))
     return run
 
 
+def jsonable_encoder(value):
+    return value
+
+
 async def main():
-    if not registry():
-        raise RuntimeError("No approved neural inventory")
-    origin,key=connection()
-    worker=uuid4()
+    import os
+    store=Store(NeuralRPC(await connection("THINKFRAME_NEURAL_WORKER_SECRET")))
+    worker=DurableWorker(store,{"neural_media":handler(store._rpc,None,None)},lease_seconds=15)
     stop=asyncio.Event()
-    for sig in (signal.SIGINT,signal.SIGTERM):
-        asyncio.get_running_loop().add_signal_handler(sig,stop.set)
-    async with httpx.AsyncClient(base_url=origin,headers={"apikey":key,"Authorization":"Bearer "+key},
-                                 trust_env=False,follow_redirects=False,timeout=10) as client:
-        rpc=NeuralRPC(client)
-        await DurableWorker(Store(rpc),{"neural_media":handler(rpc,worker,client)},lease_seconds=30,worker_id=worker).serve(stop)
+    loop=asyncio.get_running_loop()
+    for number in (signal.SIGINT,signal.SIGTERM):
+        loop.add_signal_handler(number,stop.set)
+    await worker.serve(stop)
 
 
-if __name__=="__main__":
-    asyncio.run(main())
+if __name__ == "__main__":
+    await main()

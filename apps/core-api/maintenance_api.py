@@ -21,13 +21,16 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from api_contracts import AvatarCleanupReport, DurableReapReport, KnowledgeRetentionReport, LocalRetentionReport, RecoveryReport, failure, request_id_for, success
+from api_contracts import (AvatarCleanupReport, DurableReapReport, KnowledgeRetentionReport,
+                            LocalRetentionReport, NeuralReconciliationReport, RecoveryReport,
+                            failure, request_id_for, success)
 from worker_secret import worker_secret
 
 from catalog_publication import CatalogPublicationError, publish_catalog
 
 AVATAR_BATCH = 20
 RECOVERY_BATCH = 100
+NEURAL_RECONCILIATION_BATCH = 100
 PATH = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/"
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|webp)"
@@ -36,6 +39,7 @@ RPC_NAMES = frozenset({
     "claim_profile_avatar_cleanup", "finish_profile_avatar_cleanup_job",
     "expire_due_ai_free_executions", "reap_durable_jobs", "purge_expired_local_ai_runs",
     "purge_expired_knowledge",
+    "reconcile_neural_invocations",
     "store_ai_catalog_snapshot", "store_ai_direct_catalog_snapshot",
 })
 
@@ -144,6 +148,14 @@ async def reap_jobs(db: MaintenanceRPC) -> DurableReapReport:
     return DurableReapReport(reaped=await db.rpc("reap_durable_jobs", {"p_limit": RECOVERY_BATCH}))
 
 
+async def reconcile_neural(db: MaintenanceRPC) -> NeuralReconciliationReport:
+    # A reconciled invocation is terminal and never becomes a generation. The
+    # local process release is asserted only after the supervisor itself
+    # confirms that its process group is gone.
+    return NeuralReconciliationReport.replayed(await db.rpc(
+        "reconcile_neural_invocations", {"p_limit": NEURAL_RECONCILIATION_BATCH}))
+
+
 async def purge_local_runs(db: MaintenanceRPC) -> LocalRetentionReport:
     origin = db.client.base_url
     if origin.scheme != "http" or origin.host not in {"127.0.0.1","localhost","::1"}:
@@ -226,6 +238,13 @@ def create_app() -> FastAPI:
         return await invoke(request, flag="PYTHON_DURABLE_REAPER_ENABLED",
                             additional_flag="WORKER_ENABLED",
                             secret_name="WORKER_SECRET", operation=reap_jobs)
+
+    @app.post("/internal/neural/reconcile")
+    async def neural_reconciliation(request: Request):
+        return await invoke(request, flag="THINKFRAME_NEURAL_RECONCILIATION_ENABLED",
+                            additional_flag="THINKFRAME_NEURAL_ENABLED",
+                            secret_name="THINKFRAME_NEURAL_RECONCILIATION_SECRET",
+                            operation=reconcile_neural)
 
     @app.post("/internal/local/retention")
     async def local_retention(request: Request):

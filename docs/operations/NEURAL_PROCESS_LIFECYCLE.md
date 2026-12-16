@@ -38,3 +38,33 @@ artifact and durable-job settlement. Existing neural-job reads expose bounded
 dispatch, release and settlement state. Streaming PCM, video intervals and
 long-form execution retain their separate checkpoint ledgers. Runtime
 acceptance, activation and deployment remain pending.
+
+## Reconciliation of an uncertain single invocation
+
+Every uncertain attempt previously accumulated without a bounded path to a
+terminal operator record. Forward migration
+`20261216000100_neural_invocation_reconciliation.sql` adds the only permitted
+terminal transition for an attempt that consumed its dispatch barrier but never
+produced a confirmed publication.
+
+An attempt is eligible only when its own durable job is no longer `running`,
+its lease has expired and the attempt still belongs to that job's current try,
+worker and fence. A live owner keeps its attempt: heartbeat renewal moves the
+lease forward, so a running worker is never reconciled away, and dispatch and
+publication both recheck the same job row under lock.
+
+Reconciliation is deliberately weaker than settlement. It records
+`PROCESS_RELEASE_UNCONFIRMED` and leaves the dispatch, release and settlement
+fields untouched, so a reconciled attempt can never be read as a generation and
+a later `publish_neural_attempt` for it is rejected. It never replays the
+request, never fabricates a receipt, and never releases the attempt's compute
+allocation through this path. Reserved 029 and 030 remain absent and are not
+invented here.
+
+Operators run the service-only RPC `reconcile_neural_invocations` through the
+private maintenance operation `/internal/neural/reconcile`, which is gated by
+`THINKFRAME_NEURAL_RECONCILIATION_ENABLED` and requires
+`THINKFRAME_NEURAL_RECONCILIATION_SECRET`. It is disabled by default, exposes no
+caller-supplied batch parameters and never dispatches inference. Reaping the
+retained compute allocation still belongs to the existing bounded reaper, and
+runtime acceptance, migration application and deployment remain pending.

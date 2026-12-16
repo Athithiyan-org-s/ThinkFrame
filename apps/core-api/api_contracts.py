@@ -67,6 +67,12 @@ class DurableReapReport(BaseModel):
     reaped: Count
 
 
+class NeuralReconciliationReport(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    reconciled: Count
+    replayed: Literal[0]
+
+
 class LocalRetentionReport(BaseModel):
     model_config = ConfigDict(strict=True, extra='forbid')
     removed: Count
