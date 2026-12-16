@@ -55,7 +55,7 @@ def present(report,workspace,actor,writes,body:Command|None=None):
             expected_invoice=(body.change.id if isinstance(body.change,Draft)
                               else body.change.invoice_id if isinstance(body.change,InvoiceChange) else None)
             if (receipt is None or receipt.id!=body.change.id or receipt.action!=body.change.action
-                    or receipt.revision<=body.change.revision or receipt.invoice_id!=expected_invoice
+                    or receipt.revision!=body.change.revision+1 or receipt.invoice_id!=expected_invoice
                     or receipt.reviewed_digest!=(body.change.expected_digest if isinstance(body.change,InvoiceChange) else None)):
                 raise ValueError("Exact billing command was not confirmed")
         if body.invoice_id is not None and (parsed.selected_invoice is None or parsed.selected_invoice.id!=body.invoice_id):
@@ -132,8 +132,17 @@ def install_billing(app,credentials,authenticated_user,client):
                         "p_workspace":workspace,"p_invoice":str(body.invoice_id) if body.invoice_id else None,
                         "p_before":str(body.before_invoice_id) if body.before_invoice_id else None},dict)
                 else:
-                    result=await rpc(upstream,headers,"workspace_billing",{
-                        "p_workspace":workspace,"p_change":body.change.model_dump(mode="json",exclude_none=True) if body.change else None},dict)
+                    params={"p_workspace":workspace,"p_change":body.change.model_dump(
+                        mode="json",exclude_none=True) if body.change else None}
+                    try:
+                        result=await rpc(upstream,headers,"workspace_billing",params,dict)
+                        return present(result,workspace,actor,writes,body)
+                    except (HTTPException,KeyError,TypeError,ValueError) as error:
+                        if body.change is None or isinstance(error,HTTPException) and error.status_code not in (502,503,504):
+                            raise
+                        result=await rpc(upstream,headers,"billing_command_ack",params,dict)
+                        if (result.get("command_receipt") or {}).get("reused") is not True:
+                            raise ValueError("Unconfirmed internal command")
                 return present(result,workspace,actor,writes,body)
         except (TimeoutError,httpx.HTTPError,KeyError,TypeError,ValueError):
             raise HTTPException(503,"Billing unavailable. Read history before submitting a new change.") from None

@@ -289,13 +289,26 @@ async def review_template(upstream, headers, actor: UUID, body: TemplateReviewCo
 
 
 async def govern_templates(upstream, headers, actor: UUID, body: GovernanceCommand) -> GovernanceView:
-    view = await rpc(upstream, headers, "template_governance", {
+    params = {
         "p_workspace": str(body.workspace_id), "p_kind": body.kind, "p_action": body.action,
         "p_query": body.query, "p_offset": body.offset,
         "p_publisher": str(body.publisher) if body.publisher else None,
         "p_source": str(body.source_id) if body.source_id else None,
         "p_change": body.change.model_dump(mode="json") if body.change else None,
-    }, GovernanceView)
+    }
+    try:
+        view = await rpc(upstream, headers, "template_governance", params, GovernanceView)
+        return _require_governance(view, actor, body)
+    except HTTPException as error:
+        if body.change is None or error.status_code not in (502, 503, 504):
+            raise
+        view = await rpc(upstream, headers, "template_governance_ack", params, GovernanceView)
+        if view.reused is not True:
+            raise HTTPException(502, "Listing change unconfirmed")
+        return _require_governance(view, actor, body)
+
+
+def _require_governance(view, actor, body):
     if (view.workspace_id, view.actor_id, view.kind) != (body.workspace_id, actor, body.kind):
         raise HTTPException(502, "Marketplace governance scope changed")
     for entry in view.entries:
