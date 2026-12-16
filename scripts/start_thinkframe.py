@@ -66,6 +66,7 @@ def arguments(argv=None):
     parser.add_argument("--managed-training", action="store_true", help="Start the training broker for an existing approved isolated Unix-socket supervisor; never starts or activates a model")
     parser.add_argument("--langgraph", action="store_true", help="Use LangGraph scheduling for the local team worker")
     parser.add_argument("--workflows", action="store_true", help="Start the pure-tool workflow worker; requires existing Rust socket")
+    parser.add_argument("--workflow-langgraph", action="store_true", help="Use the installed LangGraph driver for the workflow worker")
     parser.add_argument("--workflow-schedules", action="store_true", help="Enable bounded pure-tool scheduled runs")
     parser.add_argument("--approvals", action="store_true", help="Enable exact-content knowledge sharing approvals")
     parser.add_argument("--redis-wakeup", action="store_true", help="Use the existing local Unix Redis wakeup socket")
@@ -95,6 +96,8 @@ def arguments(argv=None):
         parser.error("TLS and multiple web workers require the explicit hosted profile")
     if args.workflow_schedules and not args.workflows:
         parser.error('--workflow-schedules requires --workflows')
+    if args.workflow_langgraph and not args.workflows:
+        parser.error("--workflow-langgraph requires --workflows")
     if args.local_durable and not args.local_model:
         parser.error("--local-durable requires --local-model")
     if args.langgraph and not args.local_durable:

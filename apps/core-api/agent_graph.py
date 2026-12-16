@@ -35,7 +35,7 @@ async def drive_batches(count: int, execute_batch: Callable[[], Awaitable[int]])
 
     async def advance(completed: int) -> int:
         delta = await execute_batch()
-        if not 1 <= delta <= count - completed:
+        if type(delta) is not int or not 1 <= delta <= count - completed:
             raise JobFailure("INVALID_AGENT_GRAPH_STATE")
         return completed + delta
 
@@ -54,7 +54,7 @@ async def drive_batches(count: int, execute_batch: Callable[[], Awaitable[int]])
         raise JobFailure("LANGGRAPH_UNAVAILABLE") from None
 
     async def step(state: GraphState) -> GraphState:
-        if not 0 <= state["completed"] < count:
+        if type(state["completed"]) is not int or not 0 <= state["completed"] < count:
             raise JobFailure("INVALID_AGENT_GRAPH_STATE")
         return {"completed": await advance(state["completed"])}
 
@@ -67,5 +67,5 @@ async def drive_batches(count: int, execute_batch: Callable[[], Awaitable[int]])
     graph.add_conditional_edges("step", route, {"step": "step", END: END})
     result = await graph.compile().ainvoke({"completed": 0},
                                           config={"recursion_limit": count * 2 + 8})
-    if result.get("completed") != count:
+    if type(result.get("completed")) is not int or result["completed"] != count:
         raise JobFailure("INVALID_AGENT_GRAPH_STATE")

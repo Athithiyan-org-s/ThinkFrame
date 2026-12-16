@@ -279,6 +279,16 @@ variable "pdf_ocr" {
   default = false
 }
 
+variable "workflow_langgraph" {
+  type        = bool
+  default     = false
+  description = "Use the existing LangGraph driver in the workflow worker image built with INCLUDE_LANGGRAPH=true."
+  validation {
+    condition     = !var.workflow_langgraph || var.enable_workflows
+    error_message = "Workflow LangGraph requires the workflow worker."
+  }
+}
+
 variable "workflow_checkpoints" {
   type = bool
   default = false

@@ -380,6 +380,7 @@ def profiles(args, source=None):
             raise RuntimeError("Workflow worker must use the same local database")
         result["workflow-worker"] = base | {
             "THINKFRAME_WORKFLOWS_ENABLED": "true",
+            "THINKFRAME_LANGGRAPH_ENABLED": "true" if getattr(args, "workflow_langgraph", False) else "false",
             "THINKFRAME_WORKFLOW_SCHEDULES_ENABLED": "true" if getattr(args,"workflow_schedules",False) else "false",
             "THINKFRAME_RUST_TOOLS_ENABLED": "true",
             "THINKFRAME_WORKFLOW_WORKER_SUPABASE_URL": worker_origin,

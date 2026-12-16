@@ -14,7 +14,10 @@ immutable image digests under their exact service names: local-model,
 local-worker, workflow-worker, embeddings, knowledge-worker, grpc-bridge.
 Select the appropriate core/worker images with Redis and LangGraph extras
 when those options are enabled, and a gRPC-enabled gateway when grpc_tls
-is configured. Do not mix a GGUF image with a torch model configuration.
+is configured. Set `workflow_langgraph = true` only with `enable_workflows`
+and an approved workflow-worker image built with `INCLUDE_LANGGRAPH=true`.
+This option is independent of the local model's LangGraph flag; PostgreSQL
+continues to own workflow checkpoints and dispatch. Do not mix a GGUF image with a torch model configuration.
 Explicit CUDA placement is available through the accelerator map and the
 matching Compose overlays for separately approved NVIDIA hosts.
 

@@ -269,7 +269,8 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                 results[node.id] = output
 
         remaining = [node for node in context.plan if node.id not in results]
-        while remaining:
+
+        async def execute_wave():
             ready = [node for node in remaining
                      if (not node.from_node or node.from_node in results)
                      and (not node.when or node.when.node in results)][:2]
@@ -289,6 +290,14 @@ def make_workflow_handler(rpc,store,worker_id,*,allow_media_render=False):
                 if isinstance(reply,BaseException):
                     raise reply
                 remaining.remove(node)
+            return len(ready)
+
+        # Use the same bounded driver as the agent engine. The scheduler
+        # sees only a count; the SQL checkpoint, not graph memory, owns results.
+        from agent_graph import drive_batches
+        await drive_batches(len(remaining), execute_wave)
+        if remaining:
+            raise JobFailure("INVALID_WORKFLOW_CONTEXT")
         await authorize(job.workspace_id)
         return {"nodes":{node.id:results[node.id] for node in context.plan}}
     return run
