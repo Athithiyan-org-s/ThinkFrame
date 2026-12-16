@@ -20,8 +20,8 @@ SOCKET="/run/thinkframe/neural/generator.sock"
 
 
 class NeuralRPC(WorkerRPC):
-    _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt","publish_neural",
-        "begin_neural_invocation","interrupt_neural_invocation","publish_neural_attempt",
+    _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt",
+        "begin_neural_invocation","interrupt_neural_invocation",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
@@ -227,7 +227,9 @@ def handler(rpc,worker,client):
                 if (not isinstance(dispatch,dict) or dispatch.get("state")!="DISPATCHED"
                         or dispatch.get("job_id")!=str(job.id) or dispatch.get("attempt")!=job.attempt
                         or dispatch.get("fence")!=job.fence
-                        or not isinstance(dispatch.get("dispatch_id"),str)):
+                        or dispatch.get("request_sha256")!=request_sha
+                        or not isinstance(dispatch.get("dispatch_id"),str)
+                        or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",dispatch["dispatch_id"])):
                     # A consumed barrier is never permission to send the same
                     # logical invocation again, even from the same worker.
                     raise JobOutcomeUnknown()

@@ -220,3 +220,7 @@ Keep the five earlier forward migrations and all historical records. The followi
 | 3f564c8 | d4a8b9a dispatch and settlement fence |
 | ... | (retained) |
 | 8857cac | Unit 032 attempt-bound neural single invocation |
+
+## Unit 089 — final neural publication boundary (Batch 01)
+
+Phases 16/17/20/21, AAI-06/07/09, S5-07/S6-01/S6-03. Source increment: `supabase/migrations/20261216002800_neural_publication_boundary.sql` revokes direct service execution of every historical final `publish_neural` overload and `publish_neural_attempt`; the existing `neural_publication_receipt` SECURITY DEFINER path remains the entry point. Its standalone attempt publisher selects the existing source-fenced eight-argument implementation when there is no graph envelope; graph and checkpoint aggregation retain their existing exact-contract checks. `apps/core-api/neural_worker.py` removes direct final publishers from its RPC allowlist and checks the returned exact request digest and dispatch UUID before socket transfer. No historical migration is modified. The supervisor-authenticated attempt release evidence, retained physical allocation accounting, independent checkpoint release and client/operational parity remain open. Runtime acceptance and migration application remain pending; no validation commands or CI actions were performed.
