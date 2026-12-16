@@ -748,6 +748,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if not enabled('PYTHON_ACTIVITY_READS_ENABLED'):
             return ui(request, 'Workspace activity', '<p>Activity reads are not enabled.</p>', row=row)
         params = {'limit': 25}
+        path = workspace_path(workspace_id, 'activity')
+        category = request.query_params.get('category')
+        if category is not None:
+            params['category'] = choice(category, ('graph',))
         stamp, identifier = request.query_params.get('before_created_at'), request.query_params.get('before_id')
         if (stamp is None) != (identifier is None):
             invalid()
@@ -757,12 +761,18 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             params.update(before_created_at=stamp, before_id=uid(identifier))
         result = record(await invoke(session, 'GET', query(f'/v1/workspaces/{workspace_id}/activity', **params)))
         events = rows(result.get('events'), 25)
-        if any(event.get('workspace_id') != str(workspace_id) for event in events):
+        if any(event.get('workspace_id') != str(workspace_id)
+               or category == 'graph' and not str(event.get('event_type', '')).startswith('graph.')
+               for event in events):
             bad_core()
-        content = listing([e(event.get('created_at')) + ' · ' + e(event.get('event_type')) for event in events])
+        content = '<p>'+link(path, 'All activity')+' · '+link(query(path, category='graph'), 'Graph governance')+'</p>'
+        content += listing([e(event.get('created_at')) + ' · ' + e(event.get('event_type')) for event in events])
         if result.get('next_cursor'):
             cursor = record(result['next_cursor'])
-            content += link(query(workspace_path(workspace_id, 'activity'), before_created_at=cursor.get('created_at'), before_id=uid(cursor.get('id'), upstream=True)), 'Older events')
+            page = {'before_created_at': cursor.get('created_at'), 'before_id': uid(cursor.get('id'), upstream=True)}
+            if category is not None:
+                page['category'] = category
+            content += link(query(path, **page), 'Older events')
         return ui(request, 'Workspace activity', content, row=row)
 
     @app.get('/app/workspaces/{workspace_id}/usage')
