@@ -2208,6 +2208,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<p>Some retained attempts were erased. Historical states do not establish current execution or released evidence.</p>'
             if result.get('omitted_work'):
                 content+='<p>Some original work was omitted or unavailable.</p>'
+            if result.get('synthesis_output_limited'):
+                content+='<p>Final synthesis reached its output token limit.</p>'
             content+=link(workspace_path(workspace,'intelligence/'+body['id']+'/resources'),'Objective resources and budget ceilings')
             if result['state']=='bound':
                 content+=action(request,path,hidden('adaptation_read',body['id']),'Adaptive plans, alternatives and immutable history')

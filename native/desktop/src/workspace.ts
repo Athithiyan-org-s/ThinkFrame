@@ -659,6 +659,7 @@ function routes(){
     if(typeof report.reconciliation_reason==="string")text(output,"Reconciliation: "+graphLabel(report.reconciliation_reason)+". Uncertain attempts cannot be replayed.");
     if(report.execution_history_erased===true)text(output,"Some retained attempts were erased. Historical states do not establish current execution or released evidence.");
     if(report.omitted_work===true)text(output,"Some original work was omitted or unavailable.");
+    if(report.synthesis_output_limited===true)text(output,"Final synthesis reached its output token limit.");
     if(report.graph_digest)details(output,"Exact graph identity",{root,revision:report.graph_revision,digest:report.graph_digest});
     if(Number.isInteger(report.graph_revision))text(output,"Graph revision "+report.graph_revision);
     button(output,"Objective resources and budget ceilings",()=>openResources(root,report.graph_digest));

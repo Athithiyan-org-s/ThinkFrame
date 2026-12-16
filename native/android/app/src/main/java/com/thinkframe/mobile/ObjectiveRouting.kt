@@ -401,6 +401,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(!view.isNull("reconciliation_reason"))Text("Reconciliation: "+graphStateLabel(view.getString("reconciliation_reason"))+". Uncertain attempts cannot be replayed.")
                 if(view.optBoolean("execution_history_erased"))Text("Some retained attempts were erased. Historical states do not establish current execution or released evidence.")
                 if(view.optBoolean("omitted_work"))Text("Some original work was omitted or unavailable.")
+                if(view.optBoolean("synthesis_output_limited"))Text("Final synthesis reached its output token limit.")
                 repeat(nodes.length()){i->
                     val n=nodes.getJSONObject(i)
                     Text(n.getString("id")+" · "+n.getString("action")+" · "+

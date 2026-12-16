@@ -115,6 +115,7 @@ type Report = {
   reconciliation_reason?: string | null;
   execution_history_erased?: boolean;
   omitted_work?: boolean;
+  synthesis_output_limited?: boolean;
   nodes?: GraphNode[];
   routes?: Item[];
   strategy?: string;
@@ -581,6 +582,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           {report.reconciliation_reason && <p role="status">Reconciliation: {report.reconciliation_reason.replaceAll('_', ' ')}. Uncertain attempts cannot be replayed.</p>}
           {report.execution_history_erased && <p>Some retained attempts were erased. Their historical states do not establish current execution or released evidence.</p>}
           {report.omitted_work && <p>Some original work was omitted or unavailable.</p>}
+          {report.synthesis_output_limited && <p>Final synthesis reached its output token limit.</p>}
           {report.nodes.map((node) => (
             <article key={node.id}>
               <h4>

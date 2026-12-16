@@ -2966,3 +2966,8 @@ Phases 05/13/14/17/19/20/21, AAI-04/06/07/08/09, S5-05/S5-08/S7-04. Migration `2
 ## Unit 066 · audit objective-bound external-effect reconciliation
 
 Phases 11/13/15/18/19/21, AAI-04/06/07/09, S5-02/S5-08/S8-04. Migration `20261216001200_external_effect_audit.sql` records existing objective-bound external-action requests, state changes and first verified receipt attachment in the workspace-admin audit feed. Events carry the approval and action binding, previous and current states, and receipt evidence without disclosing the receiver or payload. Existing separate review, dispatch, idempotency and receipt authorization remain authoritative. Runtime acceptance and migration application pending.
+
+
+## Unit 067 · report output-limited final synthesis as partial
+
+Phases 08/13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-04. Migration `20261216001300_graph_synthesis_output_limit.sql` classifies a released current local synthesis with a durable length finish as a partial objective. It preserves the released job and receipt and adds the exact reason to the shared graph snapshot. Next.js, Python compatibility, Tauri, SwiftUI and Compose display that reason. The existing attempt and release guards still govern any continuation. Runtime acceptance and migration application pending.

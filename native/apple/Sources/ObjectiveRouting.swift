@@ -132,7 +132,7 @@ private struct RouteReport: Decodable {
     }
     let objective_waits: [String]?
     let authorization_overview: AuthorizationOverview?
-    let execution_history_erased, omitted_work: Bool?
+    let execution_history_erased, omitted_work, synthesis_output_limited: Bool?
     let nodes: [GraphNode]?
     let workspace_id, actor_id, id: UUID
     let decision, state, strategy, reason: String?
@@ -276,6 +276,7 @@ struct ObjectiveRouting: View {
                         }
                         if snapshot.execution_history_erased==true { Text("Some retained attempts were erased. Historical states do not establish current execution or released evidence.") }
                         if snapshot.omitted_work==true { Text("Some original work was omitted or unavailable.") }
+                        if snapshot.synthesis_output_limited==true { Text("Final synthesis reached its output token limit.") }
                         ForEach(nodes) { node in
                             Text(node.id+" · "+node.action+" · "+node.progressLabel)
                             Text("Authorization: "+node.authorizationLabel)
