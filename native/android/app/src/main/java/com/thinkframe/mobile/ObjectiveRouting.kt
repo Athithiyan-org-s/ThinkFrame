@@ -404,8 +404,10 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(view.optBoolean("synthesis_output_limited"))Text("Final synthesis reached its output token limit.")
                 repeat(nodes.length()){i->
                     val n=nodes.getJSONObject(i)
-                    Text(n.getString("id")+" · "+n.getString("action")+" · "+
-                        (if(!n.isNull("status_label"))n.getString("status_label") else graphStateLabel(n.optString("execution_status",n.getString("state")))))
+                    Text(if(n.getString("id")==(view.optString("final_node_id").ifEmpty{"finish"}))"Final synthesis" else n.getString("action")).let { roleLabel ->
+                        Text(n.getString("id")+" · "+roleLabel+" · "+
+                            (if(!n.isNull("status_label"))n.getString("status_label") else graphStateLabel(n.optString("execution_status",n.getString("state")))))
+                    }
                     Text("Authorization: "+graphStateLabel(n.optString("authorization_status",n.optString("auto_authorization_state","not_authorized"))))
                     SelectionContainer { Text(n.getString("objective")) }
                     Text("Dependencies: "+n.getJSONArray("after").toString()+" · output cap "+n.getInt("max_output"))
@@ -442,7 +444,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                                 Text("Cancel node")
                             }
                         }
-                        Button({pendingGraphAction=PendingGraphAction("cancel_branch",view,n)},enabled=!busy){
+                        if(n.getString("id")!=(view.optString("final_node_id").ifEmpty{"finish"}))Button({pendingGraphAction=PendingGraphAction("cancel_branch",view,n)},enabled=!busy){
                             Text("Cancel graph branch")
                         }
                     }

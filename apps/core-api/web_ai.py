@@ -1896,9 +1896,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 else '<p>No activation blocker was reported in this snapshot. Acceptance rechecks current state.</p>')
             content+='<details><summary>Observed dependencies, attempts, capabilities, budgets and released evidence</summary><pre>'+e(json.dumps(observation,indent=2))+'</pre></details>'
         if view['state']=='bound' and view['graph_revision']<8:
+            final_id=view['plan']['tasks'][-1]['id'] if view['plan']['tasks'] else 'finish'
             fields=(hidden('propose_revision','yes')+hidden('id',root)+hidden('actor_id',view['actor_id'])
                 +hidden('graph_digest',view['graph_digest'])+'<label>Alternative target<select name="target_node"><option value="">Evaluate complete current graph</option>')
-            fields+=''.join('<option value="'+e(node['id'])+'">'+e(node['id']+' · '+node['action'])+'</option>' for node in view['plan']['tasks'])+'</select></label>'
+            fields+=''.join('<option value="'+e(node['id'])+'">'+e(node['id']+' · '+('Final synthesis' if node['id']==final_id else node['action']))+'</option>' for node in view['plan']['tasks'])+'</select></label>'
             content+=action(request,path,fields,'Propose a safe alternative')
         content+='<h3>Retained proposals</h3>'
         if not view['proposals']:

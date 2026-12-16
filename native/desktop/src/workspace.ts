@@ -372,8 +372,9 @@ function routes(){
       details(output,"Observed dependencies, attempts, capabilities, budgets and released evidence",view.observation);
     }
     if(view.state==="bound"&&view.graph_revision<8){
+      const finalId=view.plan.tasks[view.plan.tasks.length-1]?.id??"finish";
       const target=menu(output,"Alternative target",[{value:"",label:"Evaluate complete current graph"},
-        ...view.plan.tasks.map((node:Row)=>({value:node.id,label:node.id+" · "+node.action}))]);
+        ...view.plan.tasks.map((node:Row)=>({value:node.id,label:node.id+" · "+(node.id===finalId?"Final synthesis":node.action)}))]);
       button(output,"Propose a safe alternative",async()=>{
         if(!current()||!target.isConnected)throw Error();
         const result=await routeRequest("routes",{operation:"propose_revision",id:root,graph_root:root,graph_digest:view.graph_digest,
@@ -668,7 +669,8 @@ function routes(){
       if(window.confirm("Bind the displayed plan without authorizing any provider request?"))await openGraph(root,report.graph_digest);
     });
     for(const n of report.nodes??[]){
-      const panel=card(n.id+" · "+n.action+" · "+(n.status_label??graphLabel(n.execution_status??n.state)));text(panel,n.objective);
+      const finalNode=n.id===(report.final_node_id??"finish");
+      const panel=card(n.id+" · "+(finalNode?"Final synthesis":n.action)+" · "+(n.status_label??graphLabel(n.execution_status??n.state)));text(panel,n.objective);
       text(panel,(n.authorization_status?"Authorization: ":"Automatic authorization: ")+
         graphLabel(n.authorization_status??n.auto_authorization_state??"not_authorized"));
       text(panel,"Dependencies ready: "+(n.ready?"Yes":"No"));
@@ -704,7 +706,7 @@ function routes(){
           button(panel,"Revoke automatic authorization",()=>graphAction(root,report,n,"revoke_node_authorization"));
         if(!cancelled&&n.attempt_erased!==true&&(!n.job_id||n.state==="queued"||n.state==="running"))
           button(panel,"Cancel node",()=>graphAction(root,report,n,"cancel_node"));
-        button(panel,"Cancel branch",()=>graphAction(root,report,n,"cancel_branch"));
+        if(!finalNode)button(panel,"Cancel branch",()=>graphAction(root,report,n,"cancel_branch"));
       }
       if(n.job_id)text(panel,n.job_id);
       if(n.ready&&!cancelled&&n.attempt_erased!==true)button(panel,"Review exact node route",()=>preview(false,{root,node:n.id,digest:report.graph_digest,streaming:n.action==="media"&&n.prompt==="captions-stream"}));

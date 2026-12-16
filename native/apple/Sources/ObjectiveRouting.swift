@@ -278,7 +278,8 @@ struct ObjectiveRouting: View {
                         if snapshot.omitted_work==true { Text("Some original work was omitted or unavailable.") }
                         if snapshot.synthesis_output_limited==true { Text("Final synthesis reached its output token limit.") }
                         ForEach(nodes) { node in
-                            Text(node.id+" · "+node.action+" · "+node.progressLabel)
+                            let finalNode = node.id == (snapshot.final_node_id ?? "finish")
+                            Text(node.id+" · "+(finalNode ? "Final synthesis" : node.action)+" · "+node.progressLabel)
                             Text("Authorization: "+node.authorizationLabel)
                             Text(node.objective).textSelection(.enabled)
                             Text("Dependencies: "+(node.after.isEmpty ? "Planner release" : node.after.joined(separator:", ")))
@@ -318,8 +319,10 @@ struct ObjectiveRouting: View {
                                         pendingGraphAction=PendingGraphAction(operation:"cancel_node",snapshot:snapshot,node:node,digest:proof)
                                     }
                                 }
-                                Button("Cancel graph branch",role:.destructive) {
-                                    pendingGraphAction=PendingGraphAction(operation:"cancel_branch",snapshot:snapshot,node:node,digest:proof)
+                                if !finalNode {
+                                    Button("Cancel graph branch",role:.destructive) {
+                                        pendingGraphAction=PendingGraphAction(operation:"cancel_branch",snapshot:snapshot,node:node,digest:proof)
+                                    }
                                 }
                             }
                             if let job=node.job_id { Text(job.uuidString).textSelection(.enabled) }

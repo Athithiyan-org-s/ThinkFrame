@@ -2971,3 +2971,5 @@ Phases 11/13/15/18/19/21, AAI-04/06/07/09, S5-02/S5-08/S8-04. Migration `2026121
 ## Unit 067 · report output-limited final synthesis as partial
 
 Phases 08/13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-04. Migration `20261216001300_graph_synthesis_output_limit.sql` classifies a released current local synthesis with a durable length finish as a partial objective. It preserves the released job and receipt and adds the exact reason to the shared graph snapshot. Next.js, Python compatibility, Tauri, SwiftUI and Compose display that reason. The existing attempt and release guards still govern any continuation. Runtime acceptance and migration application pending.
+
+- `Unit 068`: Aligned Tauri, SwiftUI, Compose, Next.js and Python compatibility final-synthesis labels, adaptive-target labels and terminal cancel-branch exclusion (`final_node_id`).

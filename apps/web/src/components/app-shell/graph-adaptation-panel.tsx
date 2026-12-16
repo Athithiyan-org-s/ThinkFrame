@@ -152,7 +152,7 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
       </>}
       <label>Alternative target<select value={target} disabled={busy || uncertain} onChange={(event) => { setTarget(event.target.value); setConsent(undefined); }}>
         <option value="">Evaluate the complete current graph</option>
-        {view.plan?.tasks.map((node) => <option key={String(node.id)} value={String(node.id)}>{String(node.id)} · {String(node.action)}</option>)}
+        {view.plan?.tasks.map((node, index, tasks) => <option key={String(node.id)} value={String(node.id)}>{String(node.id)} · {index === tasks.length - 1 ? 'Final synthesis' : String(node.action)}</option>)}
       </select></label>
       <button type="button" disabled={busy || uncertain || view.state !== 'bound' || view.graph_revision >= 8} onClick={() => void send('propose_revision')}>Propose a safe alternative</button>
       <h4>Retained proposals</h4>

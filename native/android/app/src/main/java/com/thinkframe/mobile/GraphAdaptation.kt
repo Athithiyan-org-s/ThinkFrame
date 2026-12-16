@@ -151,8 +151,10 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                 Text("Alternative target",style=MaterialTheme.typography.titleSmall)
                 Row { RadioButton(target.isEmpty(),{target="";consent=null},enabled=!busy && !uncertain);Text("Evaluate complete current graph") }
                 val tasks=current.optJSONObject("plan")?.optJSONArray("tasks")?:JSONArray()
+                val finalId=if(tasks.length()>0)tasks.getJSONObject(tasks.length()-1).getString("id") else "finish"
                 repeat(tasks.length()){index->val node=tasks.getJSONObject(index)
-                    Row { RadioButton(target==node.getString("id"),{target=node.getString("id");consent=null},enabled=!busy && !uncertain);Text(node.getString("id")+" · "+node.getString("action")) }
+                    val nodeId=node.getString("id")
+                    Row { RadioButton(target==nodeId,{target=nodeId;consent=null},enabled=!busy && !uncertain);Text(nodeId+" · "+(if(nodeId==finalId)"Final synthesis" else node.getString("action"))) }
                 }
                 Button({send("propose_revision")},enabled=!busy && !uncertain && current.getString("state")=="bound" && current.getInt("graph_revision")<8){Text("Propose a safe alternative")}
                 val proposals=adaptationRows(current,"proposals")

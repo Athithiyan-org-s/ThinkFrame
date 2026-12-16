@@ -65,9 +65,11 @@ struct GraphAdaptation:View {
                     }
                 }
                 Picker("Alternative target",selection:$target) {
+                    let tasks=current.plan?["tasks"]?.arrayValue ?? []
+                    let finalId=tasks.last?["id"]?.stringValue ?? "finish"
                     Text("Evaluate complete current graph").tag("")
-                    ForEach(Array((current.plan?["tasks"]?.arrayValue ?? []).enumerated()),id:\.offset) { _,node in
-                        if let id=node["id"]?.stringValue { Text(id+" · "+(node["action"]?.stringValue ?? "")).tag(id) }
+                    ForEach(Array(tasks.enumerated()),id:\.offset) { _,node in
+                        if let id=node["id"]?.stringValue { Text(id+" · "+(id==finalId ? "Final synthesis" : (node["action"]?.stringValue ?? ""))).tag(id) }
                     }
                 }.disabled(uncertain).onChange(of:target) { _ in consent=nil }
                 Button("Propose a safe alternative") { Task { await send("propose_revision") } }

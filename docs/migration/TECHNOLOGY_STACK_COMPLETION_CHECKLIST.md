@@ -1246,3 +1246,8 @@ Phases 11/13/15/18/19/21, AAI-04/06/07/09, S5-02/S5-08/S8-04. Migration `2026121
 ## Unit 067 · report output-limited final synthesis as partial
 
 Phases 08/13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-04. Migration `20261216001300_graph_synthesis_output_limit.sql` classifies a released current local synthesis with a durable length finish as a partial objective. It preserves the released job and receipt and adds the exact reason to the shared graph snapshot. Next.js, Python compatibility, Tauri, SwiftUI and Compose display that reason. The existing attempt and release guards still govern any continuation. Runtime acceptance and migration application pending.
+
+
+## Unit 068 · align native final-synthesis labels and branch cancellation controls
+
+Phases 13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-01–S7-04. Aligns Tauri (`native/desktop/src/workspace.ts`), SwiftUI (`native/apple/Sources/ObjectiveRouting.swift`, `GraphAdaptation.swift`) and Jetpack Compose (`native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveRouting.kt`, `GraphAdaptation.kt`) plus Next.js (`apps/web/src/components/app-shell/graph-adaptation-panel.tsx`) and Python compatibility (`apps/core-api/web_ai.py`) with Unit 064's `final_node_id` projection: labels the current terminal synthesis node as `Final synthesis` across node cards and adaptive-target pickers, and suppresses branch-wide cancellation on that terminal synthesis node (preserving exact node cancellation and existing server-side guards). No migration added; runtime acceptance and native builds pending.
