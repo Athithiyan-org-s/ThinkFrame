@@ -17,6 +17,42 @@ def _canonical(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+async def publish_media_checkpoint(rpc, operation, checkpoint, binding, *, spec, attempt, output, elapsed_ms):
+    ordinal = spec["ordinal"]
+    digest = sha256(output).hexdigest()
+    receipt_type = type(attempt)
+
+    def matches(receipt):
+        saved = receipt_type.model_validate(receipt)
+        return (saved.id == attempt.id and saved.fence == attempt.fence and saved.attempt == attempt.attempt
+                and saved.started_at == attempt.started_at and saved.state == "published"
+                and saved.sha256 == digest and saved.bytes == len(output) and saved.elapsed_ms == elapsed_ms)
+
+    try:
+        saved = json.loads(await rpc(operation, {
+            **binding, "p_attempt": str(attempt.id), "p_ordinal": ordinal,
+            "p_input_sha256": spec["input_sha256"], "p_bytes": base64.b64encode(output).decode("ascii"),
+            "p_sha256": digest, "p_elapsed_ms": elapsed_ms,
+        }))
+        if (isinstance(saved, dict) and type(saved.get("ordinal")) is int and saved["ordinal"] == ordinal
+                and matches({key: value for key, value in saved.items() if key != "ordinal"})):
+            return
+    except (WorkerUnavailable, ValueError, TypeError, RecursionError):
+        pass
+
+    # The publication RPC may have already charged the bytes and
+    # marked release. Read the exact existing receipt under the same fence.
+    try:
+        async with asyncio.timeout(2):
+            report = await checkpoint()
+        part = report["parts"][ordinal-1]
+        if part["complete"] and any(matches(saved) for saved in part["attempts"]):
+            return
+    except (JobFailure, JobOutcomeUnknown, WorkerUnavailable, TimeoutError, ValueError, TypeError, RecursionError):
+        pass
+    raise JobOutcomeUnknown
+
+
 async def generate_longform(job, worker, rpc, generate, current, expected, payload):
     command, source, caption_source, authorization = expected
     contract = authorization["execution_contract"]
@@ -90,16 +126,18 @@ async def generate_longform(job, worker, rpc, generate, current, expected, paylo
             }))
         except (WorkerUnavailable, ValueError):
             raise JobOutcomeUnknown() from None
-        if not isinstance(admitted, dict) or admitted.get("ordinal") != spec["ordinal"]:
-            raise JobFailure("LONGFORM_ADMISSION_CHANGED")
-        if admitted.get("state") in {"published", "exhausted"}:
+        if (not isinstance(admitted, dict) or type(admitted.get("ordinal")) is not int
+                or admitted["ordinal"] != spec["ordinal"]):
+            # The admission may have committed without an intact receipt.
+            raise JobOutcomeUnknown
+        if admitted.get("state") in ("published", "exhausted"):
             continue
         try:
             receipt = ChunkAttempt.model_validate({key: value for key, value in admitted.items() if key != "ordinal"})
             if receipt.state != "started" or receipt.fence != job.fence or str(UUID(admitted["id"])) != admitted["id"]:
                 raise ValueError("Changed chunk fence")
         except (KeyError, ValueError, TypeError):
-            raise JobFailure("LONGFORM_ADMISSION_CHANGED") from None
+            raise JobOutcomeUnknown from None
         chunk_payload = {
             "route": command.route.model_dump(exclude_none=True), "seed": 0, "prompt": "captions",
             "vision": {"token": source["token"], "mime": "audio/wav", "sha256": spec["input_sha256"],
@@ -132,22 +170,8 @@ async def generate_longform(job, worker, rpc, generate, current, expected, paylo
             continue
         if await current() != expected:
             raise JobFailure("MEDIA_SCOPE_CHANGED")
-        try:
-            saved = json.loads(await rpc("publish_neural_longform_chunk", {
-                **binding, "p_attempt": str(receipt.id), "p_ordinal": spec["ordinal"],
-                "p_input_sha256": spec["input_sha256"], "p_bytes": base64.b64encode(output).decode("ascii"),
-                "p_sha256": sha256(output).hexdigest(), "p_elapsed_ms": elapsed_ms,
-            }))
-            if not isinstance(saved, dict):
-                raise ValueError("Chunk publication acknowledgement is unavailable")
-            saved_receipt = ChunkAttempt.model_validate({key: value for key, value in saved.items() if key != "ordinal"})
-            if (saved.get("ordinal") != spec["ordinal"] or saved_receipt.id != receipt.id
-                    or saved_receipt.fence != job.fence or saved_receipt.state != "published"
-                    or saved_receipt.sha256 != sha256(output).hexdigest() or saved_receipt.bytes != len(output)
-                    or saved_receipt.elapsed_ms != elapsed_ms):
-                raise ValueError("Chunk publication receipt changed")
-        except (WorkerUnavailable, ValueError, TypeError):
-            raise JobOutcomeUnknown() from None
+        await publish_media_checkpoint(rpc, "publish_neural_longform_chunk", checkpoint, binding,
+                                       spec=spec, attempt=receipt, output=output, elapsed_ms=elapsed_ms)
     progress = await checkpoint()
     if not all(part["complete"] for part in progress["parts"]):
         retryable = any(not part["complete"] and len(part["attempts"]) < 2 for part in progress["parts"])

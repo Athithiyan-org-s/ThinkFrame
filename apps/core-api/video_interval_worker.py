@@ -8,6 +8,7 @@ from time import monotonic
 
 from durable_worker import JobFailure, JobOutcomeUnknown, WorkerUnavailable, WorkerStore
 from longform_media import ChunkAttempt
+from longform_worker import publish_media_checkpoint
 from video_interval_contracts import (
     ARTIFACT_BYTES, VIDEO_OPERATION, WINDOW_SCHEMA, canonical, evidence_bytes,
     interval_execution_contract, video_manifest,
@@ -93,16 +94,18 @@ async def generate_video_intervals(job, worker, rpc, generate, current, expected
             }))
         except (WorkerUnavailable, ValueError):
             raise JobOutcomeUnknown() from None
-        if not isinstance(admitted, dict) or admitted.get("ordinal") != spec["ordinal"]:
-            raise JobFailure("VIDEO_INTERVAL_ADMISSION_CHANGED")
-        if admitted.get("state") in {"published", "exhausted"}:
+        if (not isinstance(admitted, dict) or type(admitted.get("ordinal")) is not int
+                or admitted["ordinal"] != spec["ordinal"]):
+            # The admission may have committed without an intact receipt.
+            raise JobOutcomeUnknown
+        if admitted.get("state") in ("published", "exhausted"):
             continue
         try:
             receipt = ChunkAttempt.model_validate({key: value for key, value in admitted.items() if key != "ordinal"})
             if receipt.state != "started" or receipt.fence != job.fence or receipt.attempt != 1:
                 raise ValueError("Interval fence changed")
         except (KeyError, ValueError, TypeError):
-            raise JobFailure("VIDEO_INTERVAL_ADMISSION_CHANGED") from None
+            raise JobOutcomeUnknown from None
         interval_payload = {
             "route": command.route.model_dump(exclude_none=True), "seed": 0, "prompt": VIDEO_OPERATION,
             "vision": payload["vision"], "execution_contract": interval_execution_contract(contract, spec["ordinal"]),
@@ -131,22 +134,8 @@ async def generate_video_intervals(job, worker, rpc, generate, current, expected
             continue
         if await current() != expected:
             raise JobFailure("MEDIA_SCOPE_CHANGED")
-        try:
-            saved = json.loads(await rpc("publish_neural_video_interval", {
-                **binding, "p_attempt": str(receipt.id), "p_ordinal": spec["ordinal"],
-                "p_input_sha256": spec["input_sha256"], "p_bytes": base64.b64encode(output).decode("ascii"),
-                "p_sha256": sha256(output).hexdigest(), "p_elapsed_ms": elapsed_ms,
-            }))
-            if not isinstance(saved, dict):
-                raise ValueError("Interval receipt unavailable")
-            saved_receipt = ChunkAttempt.model_validate({key: value for key, value in saved.items() if key != "ordinal"})
-            if (saved.get("ordinal") != spec["ordinal"] or saved_receipt.id != receipt.id
-                    or saved_receipt.fence != job.fence or saved_receipt.state != "published"
-                    or saved_receipt.sha256 != sha256(output).hexdigest() or saved_receipt.bytes != len(output)
-                    or saved_receipt.elapsed_ms != elapsed_ms):
-                raise ValueError("Interval publication acknowledgement changed")
-        except (WorkerUnavailable, ValueError, TypeError):
-            raise JobOutcomeUnknown() from None
+        await publish_media_checkpoint(rpc, "publish_neural_video_interval", checkpoint, binding,
+                                       spec=spec, attempt=receipt, output=output, elapsed_ms=elapsed_ms)
     progress = await checkpoint()
     if not all(part["complete"] for part in progress["parts"]):
         retryable = any(not part["attempts"] for part in progress["parts"])

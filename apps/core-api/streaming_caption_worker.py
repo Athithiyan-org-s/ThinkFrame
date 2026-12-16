@@ -9,6 +9,7 @@ from uuid import UUID
 
 from caption_revisions import CaptionCue, serialize_caption
 from durable_worker import JobFailure, JobOutcomeUnknown, WorkerUnavailable, WorkerStore
+from longform_worker import publish_media_checkpoint
 from streaming_caption_media import StreamingAttempt as ChunkAttempt, source_cues
 from streaming_pcm import manifest as pcm_manifest, pcm_source, source_spool, with_source_authority
 
@@ -98,16 +99,18 @@ async def _generate_ranges(job, worker, rpc, generate, current, expected, stream
             }))
         except (WorkerUnavailable, ValueError):
             raise JobOutcomeUnknown() from None
-        if not isinstance(admitted, dict) or admitted.get("ordinal") != spec["ordinal"]:
-            raise JobFailure("STREAMING_ADMISSION_CHANGED")
-        if admitted.get("state") in {"published", "exhausted"}:
+        if (not isinstance(admitted, dict) or type(admitted.get("ordinal")) is not int
+                or admitted["ordinal"] != spec["ordinal"]):
+            # The admission may have committed without an intact receipt.
+            raise JobOutcomeUnknown
+        if admitted.get("state") in ("published", "exhausted"):
             continue
         try:
             receipt = ChunkAttempt.model_validate({key: value for key, value in admitted.items() if key != "ordinal"})
             if receipt.state != "started" or receipt.fence != job.fence or str(UUID(admitted["id"])) != admitted["id"]:
                 raise ValueError("Changed chunk fence")
         except (KeyError, ValueError, TypeError):
-            raise JobFailure("STREAMING_ADMISSION_CHANGED") from None
+            raise JobOutcomeUnknown from None
         chunk_payload = {
             "route": command.route.model_dump(exclude_none=True), "seed": 0, "prompt": "captions-pcm",
             "vision": {"token": source["token"], "mime": "audio/wav", "sha256": spec["input_sha256"],
@@ -158,22 +161,8 @@ async def _generate_ranges(job, worker, rpc, generate, current, expected, stream
             # is not converted into fabricated cues or a successful parent.
             continue
         await require_current(current, expected, consumed=True)
-        try:
-            saved = json.loads(await rpc("publish_neural_streaming_chunk", {
-                **binding, "p_attempt": str(receipt.id), "p_ordinal": spec["ordinal"],
-                "p_input_sha256": spec["input_sha256"], "p_bytes": base64.b64encode(output).decode("ascii"),
-                "p_sha256": sha256(output).hexdigest(), "p_elapsed_ms": elapsed_ms,
-            }))
-            if not isinstance(saved, dict):
-                raise ValueError("Chunk publication acknowledgement is unavailable")
-            saved_receipt = ChunkAttempt.model_validate({key: value for key, value in saved.items() if key != "ordinal"})
-            if (saved.get("ordinal") != spec["ordinal"] or saved_receipt.id != receipt.id
-                    or saved_receipt.fence != job.fence or saved_receipt.state != "published"
-                    or saved_receipt.sha256 != sha256(output).hexdigest() or saved_receipt.bytes != len(output)
-                    or saved_receipt.elapsed_ms != elapsed_ms):
-                raise ValueError("Chunk publication receipt changed")
-        except (WorkerUnavailable, ValueError, TypeError):
-            raise JobOutcomeUnknown() from None
+        await publish_media_checkpoint(rpc, "publish_neural_streaming_chunk", checkpoint, binding,
+                                       spec=spec, attempt=receipt, output=output, elapsed_ms=elapsed_ms)
     progress = await checkpoint()
     if not all(part["complete"] for part in progress["parts"]):
         retryable = any(not part["complete"] and len(part["attempts"]) < 1 for part in progress["parts"])

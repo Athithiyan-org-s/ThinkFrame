@@ -2911,3 +2911,8 @@ Phases 11/13/17/20/21, AAI-04/06/07/08/09, S5-05/S6-04. Migration `2026121600050
 ## Unit 054 · propose partial synthesis with retained evidence and viable compute
 
 Phases 13/17/21, AAI-04/05/07/08/09, S5-05/S6-04. `apps/core-api/graph_adaptation.py` proposes partial synthesis only when work was actually omitted, independent productive nodes cannot still contribute, retained released evidence forms a closed subgraph and an available registered local placement fits the output and context envelope. A cancelled, unavailable or already-attempted final node is excluded. Exhaustion of the exact hosted objective token envelope may instead surface an independently reviewed local alternative. PostgreSQL still controls exact review, authorization and dispatch. Runtime acceptance pending. Attempted-synthesis successors remain reserved under Unit 029.
+
+
+## Unit 055 · reconcile media checkpoint publication without running the generator again
+
+Phases 13/16/17/21, AAI-04/06/07/09, S5-05/S5-07/S6-02/S6-03. The long-form, streaming PCM and video interval workers reuse existing fenced checkpoint reads after an uncertain publication acknowledgement. Only a matching published attempt, fence, digest, size, duration and confirmed release let the current lease continue. Malformed admission acknowledgements remain unresolved. The three workers preserve their existing chunk and interval attempt limits, source validation, publication accounting and process-release contract. Runtime acceptance pending.
