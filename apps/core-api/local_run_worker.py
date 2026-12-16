@@ -385,16 +385,34 @@ def make_handler(rpc,store,worker_id):
                 raise JobFailure("INVALID_OBJECTIVE_CHECKPOINT")
             version = stored.version
 
-            async def save(snapshot: Checkpoint):
+            async def write_checkpoint(operation, parameters, snapshot: Checkpoint):
                 nonlocal version
-                written = StoredCheckpoint.model_validate_json(await rpc(
-                    "local_objective_checkpoint", {
-                        **binding, "p_expected": version, "p_snapshot": snapshot.model_dump(mode="json", exclude_none=True),
-                    },
-                ))
-                if written.version != version + 1 or written.snapshot != snapshot:
-                    raise JobOutcomeUnknown
+                expected_version = version + 1
+                invalid_receipt = (WorkerUnavailable, TimeoutError, ValueError, TypeError, RecursionError)
+                try:
+                    written = StoredCheckpoint.model_validate_json(await rpc(
+                        operation, {**binding, "p_expected": version, **parameters},
+                    ))
+                except invalid_receipt:
+                    written = None
+                if written is None or written.version != expected_version or written.snapshot != snapshot:
+                    # The same lease and version must prove the exact snapshot.
+                    # A different checkpoint is never authority to rerun a step.
+                    try:
+                        async with asyncio.timeout(2):
+                            written = StoredCheckpoint.model_validate_json(await rpc(
+                                "local_objective_checkpoint", binding,
+                            ))
+                    except invalid_receipt:
+                        raise JobOutcomeUnknown from None
+                    if written.version != expected_version or written.snapshot != snapshot:
+                        raise JobOutcomeUnknown
                 version = written.version
+
+            async def save(snapshot: Checkpoint):
+                await write_checkpoint("local_objective_checkpoint", {
+                    "p_snapshot": snapshot.model_dump(mode="json", exclude_none=True),
+                }, snapshot)
 
             async def delegate(node, request, measurement):
                 result=await collect(rpc, binding, node, request, measurement)
@@ -407,17 +425,13 @@ def make_handler(rpc,store,worker_id):
                 # Only PostgreSQL can distinguish a saved start marker from
                 # an actual dispatch. A reserved, never-dispatched prompt may
                 # resume under this replacement fence without another charge.
-                recovered_checkpoint = StoredCheckpoint.model_validate_json(await rpc(
-                    "recover_graph_local_prompt_checkpoint", {**binding,
-                        "p_expected": version,
+                recovered_checkpoint = initial.update(started=[])
+                await write_checkpoint(
+                    "recover_graph_local_prompt_checkpoint", {
                         "p_prompt_digest": graph_authorization.prompt_measurement.prompt_digest,
-                    }))
-                expected_checkpoint = initial.update(started=[])
-                if (recovered_checkpoint.version != version + 1
-                        or recovered_checkpoint.snapshot != expected_checkpoint):
-                    raise JobOutcomeUnknown
-                version = recovered_checkpoint.version
-                initial = recovered_checkpoint.snapshot
+                    }, recovered_checkpoint,
+                )
+                initial = recovered_checkpoint
             recovered = {}
             if explicit and initial:
                 if initial.proposal != explicit:

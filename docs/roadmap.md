@@ -742,3 +742,8 @@ Phases 13/20/21, AAI-07/08/09, S5-05/S7-01–S7-04. Migration `20261216000300_mo
 ## Unit 049 · reconcile registered local prompt token settlement
 
 Phases 08/13/17/19/21, AAI-04/05/07/09, S5-05/S6-02/S6-04. `local_agent.py` checks actual token counts and bounded output before settling a local result. `local_run_worker.py` uses the new service-only `reconcile_local_prompt_settlement` RPC from migration `20261216000400_local_prompt_settlement_reconciliation.sql` after an uncertain acknowledgement. PostgreSQL checks the original lease, reservation fence, exact prompt, route, context profile and measured input before returning the committed usage or settling the same dispatched reservation through the existing writer. Inference is never repeated by accounting recovery. Runtime acceptance pending.
+
+
+## Unit 050 · reconcile local objective checkpoints without repeating inference
+
+Phases 08/13/17/21, AAI-04/05/07/09, S5-05/S6-04. `apps/core-api/local_run_worker.py` reconciles both normal checkpoint writes and already-authorized, pre-dispatch graph recovery through one fenced read of the existing local objective checkpoint. The coordinator advances only after confirming the exact successor version and snapshot. The original exception path applies if durable evidence is missing, mismatched or fenced out. The shared LangGraph scheduler still delegates execution and checkpoint persistence to the existing local controller. Runtime acceptance pending.
