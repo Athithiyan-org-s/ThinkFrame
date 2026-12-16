@@ -2951,3 +2951,8 @@ Phases 12/13/15/20/21, AAI-06/08/09, S5-04/S5-05/S7-01. Moves the unapplied fina
 ## Unit 063 · audit committed graph admission and expose the compatibility filter
 
 Phases 05/11/13/14/17/19/20/21, AAI-04/06/07/08/09, S5-02/S5-05/S5-08/S7-04. Migration `20261216001000_graph_admission_audit.sql` extends the existing audit producer from concurrent Unit 058. It records one event at commit for each new graph route leg, after its durable job, exact decision, grant and available reservations are bound. Idempotent reads of an existing admission do not insert another leg. The Python compatibility activity view adds a current workspace-admin Graph governance filter using existing API pagination. Runtime acceptance and migration application pending. Reserved Unit 030 source was not recovered.
+
+
+## Unit 064 · require material recovery headroom for final-synthesis successors
+
+Phases 13/17/20/21, AAI-04/05/07/08/09, S5-05/S6-04/S7-04. `graph_adaptation.py` keeps the final-synthesis successor policy from Unit 061 on the existing immutable revision path. Placement and model failures must have an independent registered alternative when required. A recorded local output-limit failure requires strictly more eligible output headroom within the original objective ledger and current registered context. Next.js and Python compatibility identify the current synthesis node from the shared projection and use exact node cancellation for it. Runtime acceptance pending.

@@ -109,6 +109,7 @@ type Report = {
   cancellations?: { node: string; job_id: string; state: string }[];
   objective_state?: string;
   graph_revision?: number;
+  final_node_id?: string | null;
   objective_waits?: string[];
   authorization_overview?: { state: string; pending_nodes: number; current_grants: number; nodes_requiring_review: number };
   reconciliation_reason?: string | null;
@@ -583,7 +584,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           {report.nodes.map((node) => (
             <article key={node.id}>
               <h4>
-                {node.id} · {node.action} · {node.status_label ?? node.state}
+                {node.id} · {node.id === (report.final_node_id ?? 'finish') ? 'Final synthesis' : node.action} · {node.status_label ?? node.state}
               </h4>
               <p>{node.objective}</p>
               <p>
@@ -647,7 +648,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                       Cancel node
                     </button>
                   )}
-                  <button
+                  {node.id !== (report.final_node_id ?? 'finish') && <button
                     type="button"
                     disabled={busy}
                     onClick={() => {
@@ -661,7 +662,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                     }}
                   >
                     Cancel branch
-                  </button>
+                  </button>}
                 </>
               )}
               {node.ready && !node.attempt_erased && report.id && report.graph_digest && (

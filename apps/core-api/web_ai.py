@@ -2212,7 +2212,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if result['state']=='bound':
                 content+=action(request,path,hidden('adaptation_read',body['id']),'Adaptive plans, alternatives and immutable history')
             for node in rows(result['nodes'],15):
-                content+='<h3>'+e(node['id']+' · '+node['action']+' · '+node.get('status_label',node['state']))+'</h3><p>'+e(node['objective'])+'</p>'
+                final_node = node['id'] == (result.get('final_node_id') or 'finish')
+                label = 'Final synthesis' if final_node else node['action']
+                content+='<h3>'+e(node['id']+' · '+label+' · '+node.get('status_label',node['state']))+'</h3><p>'+e(node['objective'])+'</p>'
                 content+='<p>Authorization: '+e(node.get('authorization_status',node.get('auto_authorization_state','not_authorized')).replace('_',' '))+'</p>'
                 if node.get('status_reason'):
                     content+='<p>'+e(node['status_reason'])+'</p>'
@@ -2260,10 +2262,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                             +hidden('graph_digest',result['graph_digest'])+hidden('cancel_node','yes')
                             +confirm('Request cancellation of this exact node? In-flight work may require reconciliation'))
                         content+=action(request,path,cancel_fields,'Cancel node')
-                    branch_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
-                        +hidden('graph_digest',result['graph_digest'])+hidden('cancel_branch','yes')
-                        +confirm('Cancel this specialist branch and dependent work? Final synthesis may still use other released evidence; in-flight work may require reconciliation'))
-                    content+=action(request,path,branch_fields,'Cancel branch')
+                    if not final_node:
+                        branch_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
+                            +hidden('graph_digest',result['graph_digest'])+hidden('cancel_branch','yes')
+                            +confirm('Cancel this specialist branch and dependent work? Final synthesis may still use other released evidence; in-flight work may require reconciliation'))
+                        content+=action(request,path,branch_fields,'Cancel branch')
                 if node['ready'] and not node.get('attempt_erased'):
                     content+=action(request,path,hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
                         +hidden('graph_digest',result['graph_digest']),'Review exact node route')

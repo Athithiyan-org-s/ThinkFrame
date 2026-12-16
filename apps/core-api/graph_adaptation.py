@@ -371,25 +371,38 @@ def _final_successor_plan(context, observed):
         return None
     require_larger = reason_code in {
         "LOCAL_CONTEXT_EXCEEDED", "LOCAL_SPECIALIST_CONTEXT_LIMIT", "CONTEXT_OVERFLOW"}
+    output_exhausted = reason_code == "LOCAL_OUTPUT_LIMIT"
+    minimum_output = final_def["max_output"] + 1 if output_exhausted else 1
+    if minimum_output > min(output_budget, 256):
+        return None
+    previous_model = final_status.get("model_id")
+    require_alternative = (not output_exhausted and final_status.get("state") == "failed" and (
+        reason in {"specialist_failure", "capability_unavailable", "resource_changed"}
+        or "MODEL_CONTRACT" in reason_code))
+    if require_alternative and not previous_model:
+        # A missing placement cannot establish independence from the failed one.
+        return None
     options = _local_options(
-        context, previous=final_status.get("model_id"), previous_device=final_status.get("device"),
+        context, previous=previous_model, previous_device=final_status.get("device"),
+        minimum_output=minimum_output,
         previous_capacity=final_status.get("context_capacity"),
-        require_alternative=not final_status.get("cancellation_requested") and (
-            reason in {"specialist_failure", "capability_unavailable", "resource_changed"}
-            or "MODEL_CONTRACT" in reason_code),
+        require_alternative=require_alternative,
         require_larger=require_larger)
-    if not options and not require_larger:
-        options = _local_options(context)
     if not options:
         return None
-    choice = options[0]
     successor_id = _fresh_id(context, "finish")
     successor = deepcopy(final_def)
     successor["id"] = successor_id
     successor["after"] = sinks
-    successor["max_output"] = min(
-        final_def["max_output"], choice["route"]["max_output"],
-        max(1, choice["context_profile"]["effective"] // 4), output_budget, 256)
+
+    def output_ceiling(option):
+        effective = option["context_profile"]["effective"]
+        context_ceiling = effective - 1 if output_exhausted else max(1, effective // 4)
+        requested = 256 if output_exhausted else final_def["max_output"]
+        return min(requested, option["route"]["max_output"], context_ceiling, output_budget)
+
+    choice = max(options, key=output_ceiling) if output_exhausted else options[0]
+    successor["max_output"] = output_ceiling(choice)
     if len(kept) < len(specialists):
         successor["objective"] = ("Synthesize the retained released evidence. Explicitly report omitted, "
                                   "failed, cancelled or unavailable work; do not imply the original objective was fully completed.")
