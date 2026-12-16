@@ -658,7 +658,8 @@ function routes(){
     if(typeof report.reconciliation_reason==="string")text(output,"Reconciliation: "+graphLabel(report.reconciliation_reason)+". Uncertain attempts cannot be replayed.");
     if(report.execution_history_erased===true)text(output,"Some retained attempts were erased. Historical states do not establish current execution or released evidence.");
     if(report.omitted_work===true)text(output,"Some original work was omitted or unavailable.");
-    if(report.graph_digest)details(output,"Exact graph identity",{root,digest:report.graph_digest});
+    if(report.graph_digest)details(output,"Exact graph identity",{root,revision:report.graph_revision,digest:report.graph_digest});
+    if(Number.isInteger(report.graph_revision))text(output,"Graph revision "+report.graph_revision);
     button(output,"Objective resources and budget ceilings",()=>openResources(root,report.graph_digest));
     if(report.state==="bound")button(output,"Adaptive plans, alternatives and immutable history",()=>openAdaptation(root));
     if(report.state==="review")button(output,"Bind reviewed plan",async()=>{
@@ -685,8 +686,8 @@ function routes(){
       if(n.unavailable_dependencies?.length)text(panel,"Unavailable: "+n.unavailable_dependencies.join(", "));
       if(n.pending_dependencies?.length)text(panel,"Pending: "+n.pending_dependencies.join(", "));
       if(n.uncertain_dependencies?.length)text(panel,"Uncertain: "+n.uncertain_dependencies.join(", "));
-      if(n.blocked_reason)text(panel,"Blocked: "+n.blocked_reason);
-      if(n.status_reason&&n.status_reason!==n.blocked_reason)text(panel,n.status_reason);
+      const statusReason=n.status_reason??n.blocked_reason;
+      if(statusReason)text(panel,statusReason);
       if(n.attempt_erased===true)text(panel,"Erased attempt · Historical state: "+(n.erased_attempt_state??"unknown")+". No current job or reusable result.");
       else if(n.execution_state)text(panel,"Execution: "+n.execution_state);
       const cancelled=n.cancellation_requested===true||n.state==="cancelled";

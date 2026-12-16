@@ -2184,6 +2184,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+=adaptation_content(request,path,result)
         elif body['operation'] in ('graph','bind_graph','authorize_nodes','revoke_node_authorization'):
             content+='<h2>Reviewed graph · '+e(result['state'])+' · objective '+e(result.get('objective_state','not reported'))+'</h2><p>Binding the plan authorizes no inference. Fixed-input pure-tool and knowledge operations can be separately authorized to advance when their reviewed dependencies are released. Model and media operations need their own exact review.</p>'
+            if type(result.get('graph_revision')) is int:
+                content+='<p>Graph revision '+str(result['graph_revision'])+'</p>'
             authority=result.get('authorization_overview')
             if isinstance(authority,dict) and isinstance(authority.get('state'),str) and all(
                     type(authority.get(key)) is int for key in ('current_grants','pending_nodes','nodes_requiring_review')):

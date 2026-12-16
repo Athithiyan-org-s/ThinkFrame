@@ -746,3 +746,8 @@ Phases 05/13/14/21, AAI-04/05/07/09, S5-05/S5-06. `apps/core-api/workflow_runtim
 ## Unit 047 · reconcile workflow operation usage receipts
 
 Phases 05/11–14/19/21, AAI-04/06/07/09, S5-05/S5-06/S5-08. Migration `20261216000200_workflow_receipt_reconciliation.sql` adds the service-only `reconcile_workflow_operation_usage` RPC over the existing immutable PostgreSQL ledger. `apps/core-api/operation_resources.py` and `workflow_worker.py` use it once after an uncertain acknowledgement. The RPC locks the same job, matches the original worker, fence and accounting values, and returns the prior receipt or uses the existing fenced writer for a missing one. Accounting recovery does not repeat the tool or knowledge query. Migration application and runtime acceptance pending.
+
+
+## Unit 048 · distinguish current model authorization from prior graph revisions
+
+Phases 13/20/21, AAI-07/08/09, S5-05/S7-01–S7-04. Migration `20261216000300_model_grant_revision_projection.sql` scopes the existing model authorization projection to the reviewed graph digest and distinguishes a changed revision, a revoked current grant and a current grant whose authorization window expired. `apps/core-api/graph_routing.py` translates those database facts into review states. Next.js, Python compatibility, Tauri, SwiftUI and Compose show the current revision and the shared explanation. Admission and authorization writes still use the existing exact grant and fence. Runtime acceptance and native distribution pending. Reserved Unit 030 audit producers remain unresolved.

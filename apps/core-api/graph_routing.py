@@ -86,11 +86,20 @@ def graph_status(node):
 
 
 REVIEW_CHANGED = frozenset({
-    "MODEL_DEPENDENCIES_CHANGED", "MEDIA_AUTHORIZATION_CHANGED", "MEDIA_OPERATION_CHANGED",
+    "MODEL_DEPENDENCIES_CHANGED", "MODEL_GRAPH_REVISION_CHANGED",
+    "MEDIA_AUTHORIZATION_CHANGED", "MEDIA_OPERATION_CHANGED",
     "MEDIA_DEPENDENCY_RECEIPTS_CHANGED", "MEDIA_REVIEW_CHANGED",
     "MEDIA_PRIVATE_SOURCE_OR_CONTRACT_CHANGED", "MEDIA_RESOURCE_CONTRACT_CHANGED",
 })
-AUTHORIZATION_EXPIRED = frozenset({"MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_AUTHORIZATION_WINDOW_EXPIRED"})
+AUTHORIZATION_EXPIRED = frozenset({
+    "MODEL_AUTHORIZATION_EXPIRED", "MEDIA_AUTHORIZATION_EXPIRED", "MEDIA_AUTHORIZATION_WINDOW_EXPIRED",
+})
+AUTHORIZATION_REVOKED = frozenset({"MODEL_AUTHORIZATION_REVOKED", "MEDIA_AUTHORIZATION_REVOKED"})
+MODEL_REVIEW_MESSAGES = {
+    "MODEL_GRAPH_REVISION_CHANGED": "The graph revision changed. Review the current model operation before authorizing it.",
+    "MODEL_AUTHORIZATION_EXPIRED": "The reviewed model authorization expired. Review the exact operation again.",
+    "MODEL_AUTHORIZATION_REVOKED": "The reviewed model authorization was revoked. Authorize a new review to proceed.",
+}
 POLICY_BLOCKED = frozenset({"WORKSPACE_POLICY_BLOCKED", "WORKSPACE_MEDIA_POLICY_BLOCKED"})
 
 
@@ -118,7 +127,7 @@ def execution_projection(node, *, bound):
     # expired dispatch window. Use explicit database reasons, not client time.
     if reason in AUTHORIZATION_EXPIRED:
         authorization = "expired"
-    elif reason == "MEDIA_AUTHORIZATION_REVOKED":
+    elif reason in AUTHORIZATION_REVOKED:
         authorization = "revoked"
     elif reason in REVIEW_CHANGED:
         authorization = "review_required"
@@ -161,7 +170,7 @@ def execution_projection(node, *, bound):
     else:
         status = "blocked"
     return {**node, "authorization_status": authorization, "execution_status": status,
-            "status_label": EXECUTION_LABELS[status], "status_reason": reason}
+            "status_label": EXECUTION_LABELS[status], "status_reason": MODEL_REVIEW_MESSAGES.get(reason, reason)}
 
 
 OBJECTIVE_WAIT_STATES = (

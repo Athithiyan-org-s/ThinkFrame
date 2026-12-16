@@ -110,6 +110,7 @@ private struct RouteReport: Decodable {
         var progressLabel: String { status_label ?? routeStateLabel(execution_status ?? state) }
     }
     let graph_digest: String?
+    let graph_revision: Int?
     let graph_root: UUID?
     let graph_node: String?
     let graph_nodes: [String]?
@@ -262,6 +263,7 @@ struct ObjectiveRouting: View {
                         }).id("adapt:"+snapshot.id.uuidString+":"+(snapshot.graph_digest ?? ""))
                     }
                     Section("Reviewed graph · "+(snapshot.state ?? "")+" · objective "+(snapshot.objective_state ?? "not reported")) {
+                        if let revision=snapshot.graph_revision { Text("Graph revision \(revision)") }
                         Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
                         if let authority=snapshot.authorization_overview {
                             Text("Authorization: "+routeStateLabel(authority.state)+". Current grants: \(authority.current_grants) of \(authority.pending_nodes) pending nodes; exact review required: \(authority.nodes_requiring_review).")
@@ -293,11 +295,10 @@ struct ObjectiveRouting: View {
                             if let unavailable=node.unavailable_dependencies,!unavailable.isEmpty { Text("Unavailable: "+unavailable.joined(separator:", ")) }
                             if let pending=node.pending_dependencies,!pending.isEmpty { Text("Pending: "+pending.joined(separator:", ")) }
                             if let uncertain=node.uncertain_dependencies,!uncertain.isEmpty { Text("Uncertain: "+uncertain.joined(separator:", ")) }
-                            if let reason=node.blocked_reason { Text("Blocked: "+reason) }
                             if node.attempt_erased==true {
                                 Text("Erased attempt · Historical state: "+(node.erased_attempt_state ?? "unknown")+". No current job or reusable result.")
                             } else if let state=node.execution_state { Text("Execution: "+state) }
-                            if let reason=node.status_reason { Text(reason) }
+                            if let reason=node.status_reason ?? node.blocked_reason { Text(reason) }
                             if node.cancellation_requested==true { Text("Cancellation requested") }
                             if snapshot.state=="bound", let proof=snapshot.graph_digest {
                                 if (node.grant_revocable ?? node.auto_authorized)==true {

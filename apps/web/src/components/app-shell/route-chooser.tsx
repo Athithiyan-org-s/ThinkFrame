@@ -108,6 +108,7 @@ type Report = {
   selection?: { route: MediaRoute; source?: MediaSource | null; caption?: MediaSource | null; prompt: string; seed: number; source_sha256?: string | null; caption_sha256?: string | null; execution_contract?: unknown };
   cancellations?: { node: string; job_id: string; state: string }[];
   objective_state?: string;
+  graph_revision?: number;
   objective_waits?: string[];
   authorization_overview?: { state: string; pending_nodes: number; current_grants: number; nodes_requiring_review: number };
   reconciliation_reason?: string | null;
@@ -570,6 +571,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               setReport(graph); setGrantReceipt(undefined); setStatus(message);
             }} />}
           <p>
+            {report.graph_revision != null && <>Revision {report.graph_revision} · </>}
             State: {report.state} · Objective: {report.objective_state ?? 'not reported'}.
             Planning never authorizes a provider transfer. Fixed-input pure-tool and knowledge nodes can be separately pre-authorized for automatic advancement. Other nodes require exact route approval.
           </p>
@@ -594,11 +596,10 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               {node.skipped_dependencies?.length ? <p>Skipped prerequisites: {node.skipped_dependencies.join(', ')}</p> : null}
               {node.unavailable_dependencies?.length ? <p>Unavailable prerequisites: {node.unavailable_dependencies.join(', ')}</p> : null}
               {node.attempt_erased ? <p>Erased attempt · Historical state: {node.erased_attempt_state ?? 'unknown'}. No current job or reusable result.</p> : node.execution_state && <p>Execution: {node.execution_state}</p>}
-              {node.blocked_reason && <p>Blocked: {node.blocked_reason}</p>}
               {node.pending_dependencies?.length ? <p>Pending dependencies: {node.pending_dependencies.join(', ')}</p> : null}
               {node.uncertain_dependencies?.length ? <p>Uncertain dependencies: {node.uncertain_dependencies.join(', ')}</p> : null}
               <p>Authorization: {(node.authorization_status ?? node.auto_authorization_state ?? 'not_authorized').replaceAll('_', ' ')}</p>
-              {node.status_reason && <p>{node.status_reason}</p>}
+              {(node.status_reason ?? node.blocked_reason) && <p>{node.status_reason ?? node.blocked_reason}</p>}
               {report.state === 'bound' && report.id && report.graph_digest && (
                 <>
                   {!node.attempt_erased && !node.job_id && !node.auto_authorized && !node.cancellation_requested && node.state !== 'cancelled' &&

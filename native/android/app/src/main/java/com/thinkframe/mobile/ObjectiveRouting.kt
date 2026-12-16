@@ -387,6 +387,8 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     }
                 }
                 Text("Reviewed graph · "+view.getString("state")+" · objective "+view.optString("objective_state","not reported"))
+                val revision=view.optInt("graph_revision")
+                if(revision in 1..8)Text("Graph revision $revision")
                 Text("Binding a plan grants no execution permission. You may separately authorize the displayed fixed input of a pure tool or knowledge node. Model and media operations need their own exact review.")
                 view.optJSONObject("authorization_overview")?.let { authority ->
                     if(authority.has("state") && authority.has("current_grants") && authority.has("pending_nodes") && authority.has("nodes_requiring_review"))
@@ -417,11 +419,11 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(!n.isNull("unavailable_dependencies"))Text("Unavailable · "+n.getJSONArray("unavailable_dependencies").toString())
                     if(!n.isNull("pending_dependencies"))Text("Pending · "+n.getJSONArray("pending_dependencies").toString())
                     if(!n.isNull("uncertain_dependencies"))Text("Uncertain · "+n.getJSONArray("uncertain_dependencies").toString())
-                    if(!n.isNull("blocked_reason"))Text("Blocked · "+n.getString("blocked_reason"))
                     val erased=n.optBoolean("attempt_erased")
                     if(erased)Text("Erased attempt · Historical state: "+(if(n.isNull("erased_attempt_state"))"unknown" else n.getString("erased_attempt_state"))+". No current job or reusable result.")
                     else if(!n.isNull("execution_state"))Text("Execution · "+n.getString("execution_state"))
                     if(!n.isNull("status_reason"))Text(n.getString("status_reason"))
+                    else if(!n.isNull("blocked_reason"))Text(n.getString("blocked_reason"))
                     val cancelled=n.optBoolean("cancellation_requested") || n.optString("state")=="cancelled"
                     if(n.optBoolean("cancellation_requested"))Text("Cancellation requested")
                     if(view.optString("state")=="bound" && !view.isNull("graph_digest")){
