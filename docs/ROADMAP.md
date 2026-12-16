@@ -776,3 +776,8 @@ Phases 19/21, AAI-09, S8-03/S8-04. The private `ops_dashboard.py` optionally per
 ## Unit 053 · carry cancellation across unchanged graph definitions
 
 Phases 11/13/17/20/21, AAI-04/06/07/08/09, S5-05/S6-04. Migration `20261216000500_graph_cancellation_revision_continuity.sql` extends the existing PostgreSQL cancellation predicate so an independent accepted revision cannot reopen an unchanged cancelled node. A new definition still requires its own exact revision review and authorization. The shared graph projection, authorization, controller and workers reuse that predicate. `apps/core-api/graph_adaptation.py` excludes cancelled and erased attempts from automatic replacement. Runtime acceptance and migration application pending.
+
+
+## Unit 054 · propose partial synthesis with retained evidence and viable compute
+
+Phases 13/17/21, AAI-04/05/07/08/09, S5-05/S6-04. `apps/core-api/graph_adaptation.py` proposes partial synthesis only when work was actually omitted, independent productive nodes cannot still contribute, retained released evidence forms a closed subgraph and an available registered local placement fits the output and context envelope. A cancelled, unavailable or already-attempted final node is excluded. Exhaustion of the exact hosted objective token envelope may instead surface an independently reviewed local alternative. PostgreSQL still controls exact review, authorization and dispatch. Runtime acceptance pending. Attempted-synthesis successors remain reserved under Unit 029.

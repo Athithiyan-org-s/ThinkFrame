@@ -211,19 +211,25 @@ def _productive_pending(context, observed):
 
 def _partial_plan(context, reason):
     observed = {node["id"]: node for node in context["observation"]["nodes"]}
-    if observed["finish"].get("job_id") or _productive_pending(context, observed):
+    final_status = observed["finish"]
+    if (final_status.get("job_id") or final_status.get("cancellation_requested")
+            or final_status["released"] or final_status["unresolved"] or not final_status["retained"]
+            or final_status.get("state") in {"cancelled", "unavailable"}):
+        return None
+    if _productive_pending(context, observed):
         # Do not discard independently viable work to manufacture a partial
         # result. A later observation can reconsider after that work settles.
         return None
     kept = []
     keep_ids = set()
-    for node in context["plan"]["tasks"][:-1]:
+    specialists = context["plan"]["tasks"][:-1]
+    for node in specialists:
         status = observed[node["id"]]
         if (status["released"] and status["retained"] and not status["unresolved"]
                 and not set(node["after"]) - keep_ids):
             kept.append(deepcopy(node))
             keep_ids.add(node["id"])
-    if not kept:
+    if not kept or len(kept) == len(specialists):
         return None
     # Include only the closed, retained evidence subgraph. Never rewrite an
     # attempted definition to disguise a missing or erased prerequisite.
@@ -231,13 +237,26 @@ def _partial_plan(context, reason):
     finish = deepcopy(context["plan"]["tasks"][-1])
     finish["after"] = [node["id"] for node in kept if node["id"] not in referenced]
     finish["objective"] = "Synthesize the retained released evidence. Explicitly report omitted, failed, cancelled or unavailable work; do not imply the original objective was fully completed."
-    finish["max_output"] = min(finish["max_output"], context["observation"]["budget"]["local_output_remaining"])
-    if finish["max_output"] < 1:
+    budget = context["observation"]["budget"]
+    headroom = min(finish["max_output"], budget["local_output_remaining"])
+    if headroom < 1 or budget["local_input_remaining"] < 1:
         return None
+    options = _local_options(context)
+    if not options:
+        return None
+
+    def output_capacity(option):
+        return min(headroom, option["route"]["max_output"], option["context_profile"]["effective"] - 1)
+
+    choice = max(options, key=output_capacity)
+    finish["max_output"] = output_capacity(choice)
     plan = {"version": 1, "tasks": [*kept, finish]}
     if plan == context["plan"] or not _within_remaining(context, plan):
         return None
-    return Alternative(validate_plan(plan), reason, {}, [])
+    return Alternative(validate_plan(plan), reason, {}, [{
+        "node": "finish", "action": "local", "model": choice["route"]["alias"],
+        "device": choice["device"], "reason": reason,
+    }])
 
 
 def _pending_final_budget_plan(context, observed):
@@ -330,7 +349,8 @@ def propose_alternative(context, *, target=None):
         if resize_local:
             budget_blocked = True
             reason = "budget_changed"
-        elif original["action"] == "gemini" and "QUOTA" in reason_code:
+        elif original["action"] == "gemini" and (
+                "QUOTA" in reason_code or reason_code == "GEMINI_OBJECTIVE_TOKEN_CAPACITY"):
             # A provider quota refusal does not exhaust independent local
             # resources. Suggest a locally reviewed replacement, not another
             # hosted call or paid fallback.
