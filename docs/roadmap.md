@@ -687,3 +687,8 @@ uncertain-attempt retention and attempt-bound publication after confirmed local
 process reaping. Reserved 029/030 are absent from
 the fetched branch and no prepared source was present in this workspace. Their
 recorded concurrent source still requires reconciliation.
+
+
+## Unit 039 · dependency-closed recovery and available alternatives
+
+Source: `apps/core-api/graph_adaptation.py`. Phases 13/17/21; AAI-04/05/07/09; S5-05/S6-01. Existing graph observation/proposal RPCs now defer adaptation during any authoritative activation blocker; candidate local placements must be available in the observed snapshot. Model/placement failures require an alternative to the known failed placement, and Gemini quota refusals may propose a separately reviewed local replacement within remaining independent resources. Prerequisites must be retained, released and reconciled. Partial synthesis proposals omit only after independent productive work has no remaining path, and retain a dependency-closed subset of released, non-erased evidence without changing attempted definitions. No new grant, reservation, RPC, migration or client contract; existing reviewed exact payload, tokenizer, authorization and PostgreSQL fencing remain mandatory. This does not implement reserved Unit 029's already-attempted final-synthesis successor or Unit 030's audit producers. Runtime acceptance pending; no implementation validation or activation performed.

@@ -133,17 +133,20 @@ def _fresh_id(context, previous):
 
 
 def _local_options(context, *, previous=None, previous_device=None, minimum_output=1,
-                   previous_capacity=None, require_larger=False):
+                   previous_capacity=None, require_larger=False, require_alternative=False):
     candidates = []
     for item in context["observation"]["capabilities"].get("local", []):
         if not isinstance(item, dict) or not isinstance(item.get("route"), dict) or not isinstance(item.get("context_profile"), dict):
             continue
         route, profile = item["route"], item["context_profile"]
         alias, device = route.get("alias"), item.get("device")
-        if (route.get("mode") != "registered" or not isinstance(alias, str) or not alias
+        if (item.get("available") is not True or route.get("mode") != "registered"
+                or not isinstance(alias, str) or not alias
                 or not isinstance(device, str) or not device
                 or type(profile.get("effective")) is not int or profile["effective"] <= minimum_output
                 or type(route.get("max_output")) is not int or route["max_output"] < minimum_output):
+            continue
+        if require_alternative and alias == previous and (previous_device is None or device == previous_device):
             continue
         if require_larger:
             # A known context overflow must not simply repeat the same
@@ -158,7 +161,6 @@ def _local_options(context, *, previous=None, previous_device=None, minimum_outp
     # Availability remains advisory; the eventual exact grant, tokenizer
     # measurement and atomic admission still govern execution.
     return sorted(candidates, key=lambda item: (
-        item.get("available") is not True,
         item["route"].get("alias") == previous and item["device"] == previous_device,
         item["route"].get("alias") == previous,
         -item["context_profile"]["effective"], item["route"]["alias"], item["device"]))
@@ -183,16 +185,47 @@ def _within_remaining(context, plan):
             and (budget["hosted_tokens_remaining"] > 0 or not any(node["action"] == "gemini" for node in pending)))
 
 
+def _productive_pending(context, observed):
+    """Identify work that can still produce evidence without replacing a prerequisite."""
+    viable = set()
+    pending = set()
+    budget = context["observation"]["budget"]
+    for node in context["plan"]["tasks"][:-1]:
+        identity = node["id"]
+        status = observed[identity]
+        if status["released"] and status["retained"] and not status["unresolved"]:
+            viable.add(identity)
+            continue
+        if (status["retained"] and not status["unresolved"] and not status.get("job_id")
+                and not status.get("cancellation_requested")
+                and status.get("state") in {"ready", "waiting"}
+                and not set(node["after"]) - viable
+                and (node["action"] != "gemini" or budget["hosted_tokens_remaining"] > 0)
+                and (node["action"] != "local" or (budget["local_input_remaining"] > 0
+                     and budget["local_output_remaining"] >= node["max_output"]))):
+            viable.add(identity)
+            pending.add(identity)
+    return pending
+
+
 def _partial_plan(context, reason):
     observed = {node["id"]: node for node in context["observation"]["nodes"]}
-    kept = [deepcopy(node) for node in context["plan"]["tasks"]
-            if node["id"] != "finish" and observed[node["id"]]["released"]]
-    if not kept or observed["finish"].get("job_id"):
+    if observed["finish"].get("job_id") or _productive_pending(context, observed):
+        # Do not discard independently viable work to manufacture a partial
+        # result. A later observation can reconsider after that work settles.
         return None
-    keep_ids = {node["id"] for node in kept}
-    # A retained definition cannot be rewritten to disguise a missing source.
-    if any(set(node["after"]) - keep_ids for node in kept):
+    kept = []
+    keep_ids = set()
+    for node in context["plan"]["tasks"][:-1]:
+        status = observed[node["id"]]
+        if (status["released"] and status["retained"] and not status["unresolved"]
+                and not set(node["after"]) - keep_ids):
+            kept.append(deepcopy(node))
+            keep_ids.add(node["id"])
+    if not kept:
         return None
+    # Include only the closed, retained evidence subgraph. Never rewrite an
+    # attempted definition to disguise a missing or erased prerequisite.
     referenced = {dependency for node in kept for dependency in node["after"]}
     finish = deepcopy(context["plan"]["tasks"][-1])
     finish["after"] = [node["id"] for node in kept if node["id"] not in referenced]
@@ -214,8 +247,7 @@ def propose_alternative(context, *, target=None):
     if target is not None and target not in observed:
         raise ValueError("Unknown adaptation target")
     if (observed["finish"].get("job_id")
-            or "FINAL_ATTEMPT_ALREADY_BOUND" in context["observation"]["activation_blockers"]
-            or "UNCERTAIN_EFFECT_REQUIRES_RECONCILIATION" in context["observation"]["activation_blockers"]
+            or context["observation"]["activation_blockers"]
             or not context["observation"]["budget"]["remaining_attempts"]):
         return None
     definitions = context["plan"]["tasks"]
@@ -237,7 +269,17 @@ def propose_alternative(context, *, target=None):
             continue
         if not status["retained"]:
             continue
-        if "TOKEN_CAPACITY" in reason_code or "ATTEMPT" in reason_code or "BUDGET" in reason_code or "QUOTA" in reason_code:
+        # A replacement must still satisfy its original prerequisites. A
+        # descendant cannot fix a failed/erased source by changing its model.
+        if any(not observed[dependency]["released"] or not observed[dependency]["retained"]
+               or observed[dependency]["unresolved"] for dependency in original["after"]):
+            continue
+        if original["action"] == "gemini" and "QUOTA" in reason_code:
+            # A provider quota refusal does not exhaust independent local
+            # resources. Suggest a locally reviewed replacement, not another
+            # hosted call or paid fallback.
+            reason = "capability_unavailable"
+        elif "TOKEN_CAPACITY" in reason_code or "ATTEMPT" in reason_code or "BUDGET" in reason_code or "QUOTA" in reason_code:
             partial = _partial_plan(context, "budget_changed")
             if partial is not None:
                 return partial
@@ -266,13 +308,14 @@ def propose_alternative(context, *, target=None):
             options = _local_options(
                 context, previous=status.get("model_id"), previous_device=status.get("device"),
                 previous_capacity=status.get("context_capacity"),
+                require_alternative=original["action"] == "local" and (
+                    reason in {"specialist_failure", "capability_unavailable", "resource_changed"}
+                    or "MODEL_CONTRACT" in reason_code),
                 require_larger=original["action"] == "local" and reason_code in {
                     "LOCAL_CONTEXT_EXCEEDED", "LOCAL_SPECIALIST_CONTEXT_LIMIT", "CONTEXT_OVERFLOW"})
             if not options:
                 continue
             choice = options[0]
-            if reason == "resource_changed" and choice.get("available") is not True:
-                continue
             updated["action"] = "local"
             updated["max_output"] = min(updated["max_output"], choice["route"]["max_output"],
                                         max(1, choice["context_profile"]["effective"] // 4),
