@@ -117,7 +117,8 @@ type Report = {
   omitted_work?: boolean;
   synthesis_output_limited?: boolean;
   synthesis_history_unavailable?: boolean;
-  synthesis_parts?: {node:string;job_id:string;text:string;finish_reason:string;prompt_tokens:number;completion_tokens:number}[];
+  missing_citations?: string[];
+  synthesis_parts?: {manifest_digest?:string;node:string;job_id:string;text:string;finish_reason:string;prompt_tokens:number;completion_tokens:number}[];
   nodes?: GraphNode[];
   routes?: Item[];
   strategy?: string;
@@ -585,11 +586,13 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
           {report.execution_history_erased && <p>Some retained attempts were erased. Their historical states do not establish current execution or released evidence.</p>}
           {report.omitted_work && <p>Some original work was omitted or unavailable.</p>}
           {report.synthesis_history_unavailable && <p role="alert">A prior release is unavailable. Continuation is blocked.</p>}
+          {!!report.missing_citations?.length && <p>Missing source citations · {report.missing_citations.join(', ')}</p>}
           {report.synthesis_parts?.map((part, index) => (
             <details key={part.job_id}>
               <summary>Part {index + 1} · {part.node} · {part.finish_reason} · {part.prompt_tokens} input and {part.completion_tokens} output tokens</summary>
               <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{part.text}</p>
               <small>Receipt {part.job_id}</small>
+              {part.manifest_digest && <p>Manifest SHA-256 <code>{part.manifest_digest}</code></p>}
             </details>
           ))}
           {report.synthesis_output_limited && <p>Final synthesis reached its output token limit. In adaptive plans, select Final synthesis and propose a continuation. Accept the plan, then review the new local model, token budget and resources before authorizing.</p>}

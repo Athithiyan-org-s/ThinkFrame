@@ -253,6 +253,24 @@ def validate_snapshot(result, workspace, actor, root):
         if ("final_node_id" in result and result["final_node_id"] is not None
                 and result["final_node_id"] != nodes[-1]["id"]):
             raise ValueError()
+        parts = result.get("synthesis_parts", [])
+        if not isinstance(parts, list) or len(parts) > 8:
+            raise ValueError()
+        seen = set()
+        for part in parts:
+            if (not isinstance(part, dict) or str(UUID(part["job_id"])) != part["job_id"]
+                    or part["job_id"] in seen or not isinstance(part["text"], str)
+                    or sha256(part["text"].encode()).hexdigest() != part["digest"]
+                    or part["finish_reason"] not in ("length", "stop")):
+                raise ValueError()
+            seen.add(part["job_id"])
+            if "manifest" in part:
+                manifest = part["manifest"]
+                if (not isinstance(manifest, dict) or manifest["root_id"] != str(root)
+                        or any(manifest[key] != part[key] for key in ("job_id", "node", "digest", "receipt_digest",
+                                                                     "prompt_tokens", "completion_tokens", "finish_reason"))
+                        or sha256(canonical(manifest).encode()).hexdigest() != part["manifest_digest"]):
+                    raise ValueError()
         projected = [execution_projection(node, bound=result["state"] == "bound") for node in nodes]
         return {**result, "nodes": projected, "objective_waits": objective_waits(result.get("objective_state"), projected),
                 "authorization_overview": authorization_overview(result["state"], projected, result.get("objective_state"))}

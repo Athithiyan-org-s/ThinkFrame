@@ -662,7 +662,9 @@ function routes(){
     if(report.execution_history_erased===true)text(output,"Some retained attempts were erased. Historical states do not establish current execution or released evidence.");
     if(report.omitted_work===true)text(output,"Some original work was omitted or unavailable.");
     if(report.synthesis_history_unavailable===true)text(output,"Prior release unavailable. Continuation blocked.");
+    if(report.missing_citations?.length)text(output,"Missing source citations · "+report.missing_citations.join(", "));
     for(const part of report.synthesis_parts??[]){
+      if(part.manifest_digest)text(output,"Manifest SHA-256 "+part.manifest_digest);
       text(output,part.node+" · "+part.finish_reason+" · "+part.prompt_tokens+" input and "+part.completion_tokens+" output tokens","h4");
       text(output,part.text);
       text(output,"Receipt "+part.job_id);

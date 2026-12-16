@@ -2211,7 +2211,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<p>Some original work was omitted or unavailable.</p>'
             if result.get('synthesis_history_unavailable'):
                 content+='<p>Prior release unavailable. Continuation blocked.</p>'
+            if result.get('missing_citations'):
+                content+='<p>Missing source citations · '+e(', '.join(result['missing_citations']))+'</p>'
             for part in rows(result.get('synthesis_parts',[]),8):
+                if part.get('manifest_digest'):
+                    content+='<p>Manifest SHA-256 '+e(part['manifest_digest'])+'</p>' 
                 content+='<details><summary>'+e(part['node'])+' · '+e(part['finish_reason'])+' · '+e(part['prompt_tokens'])+' input and '+e(part['completion_tokens'])+' output tokens</summary><pre>'+e(part['text'])+'</pre><p>Receipt '+e(part['job_id'])+'</p></details>'
             if result.get('synthesis_output_limited'):
                 content+='<p>Final synthesis reached its output token limit. In adaptive plans, select Final synthesis and propose a continuation. Accept the plan, then review the new local model, token budget and resources before authorizing.</p>'

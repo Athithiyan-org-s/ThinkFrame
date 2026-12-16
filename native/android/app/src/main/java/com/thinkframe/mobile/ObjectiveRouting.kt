@@ -402,6 +402,9 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                 if(view.optBoolean("execution_history_erased"))Text("Some retained attempts were erased. Historical states do not establish current execution or released evidence.")
                 if(view.optBoolean("omitted_work"))Text("Some original work was omitted or unavailable.")
                 if(view.optBoolean("synthesis_history_unavailable"))Text("Prior release unavailable. Continuation blocked.")
+                view.optJSONArray("missing_citations")?.let { ids ->
+                    if(ids.length()>0) Text("Missing source citations · "+ids.join(", "))
+                }
                 view.optJSONArray("synthesis_parts")?.let { parts ->
                     repeat(parts.length()) { i ->
                         val part=parts.getJSONObject(i)
@@ -409,6 +412,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                             part.getInt("prompt_tokens")+" input and "+part.getInt("completion_tokens")+" output tokens")
                         Text(part.getString("text"))
                         Text("Receipt "+part.getString("job_id"))
+                        if(!part.isNull("manifest_digest"))Text("Manifest SHA-256 "+part.getString("manifest_digest"))
                     }
                 }
                 if(view.optBoolean("synthesis_output_limited"))Text("Final synthesis reached its output token limit. In adaptive plans, select Final synthesis and propose a continuation. Accept the plan, then review the new local model, token budget and resources before authorizing.")
