@@ -975,7 +975,7 @@ function render(){
         ()=>lifecycleContainer.isConnected&&space.value===reviewedWorkspace&&actor===reviewedActor&&tab.value==="Knowledge");
       for(const operation of ["documents","ingests","filing","memories"])
         command(operation,"knowledge",()=>({operation}));
-      const query=field("Query"),collection=field("Collection filter"),method=select("Search method",["text","vector"]);
+      const query=field("Query"),collection=field("Collection filter"),method=select("Search method",["text","vector","hybrid"]);
       command("Search with citations","knowledge",()=>({operation:"search",query:query.value,
         collection:collection.value||undefined,method:method.value}));
       const title=field("Document title"),body=field("Private content","",true);
