@@ -3039,3 +3039,7 @@ Phase 16, AAI-07/08/09. caption_regeneration.py and offline_api.py use migration
 ## Unit 086 · Recover exact private studio versions
 
 Phases 10/13/15, AAI-08. library_api.py checks author, workspace, identity, next revision, private visibility, project, title and typed content for save responses across five studios, agent presets and workflow templates. Lost acknowledgements use the existing scoped history read, with no second save or publication. Runtime acceptance pending.
+
+## Unit 087 · Admit structured tasks by their own measured prompts
+
+AAI-02/03/04/05/08, Phases 08/10/13. local_agent.py bypasses unused planner byte estimates on new explicit deliverables, tries complete bounded evidence through exact measurement before shortening, and requests conflict reconciliation for multi-source synthesis. Existing checkpoint packing, role checks, delegation bounds, one-agent path and independent final reservations remain. Runtime acceptance pending.

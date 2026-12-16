@@ -714,6 +714,18 @@ async def execute_local_plan(
         # Only an exact tokenizer result can admit any candidate for inference.
         hard_budget = MAX_CONTEXT_BYTES - len(directive.encode("utf-8"))
         preferred = min(hard_budget, context - limit - 96 - len(directive.encode("utf-8")))
+        # For a new operation, try the intact evidence envelope before
+        # cutting it to a byte estimate. Preserve replay packing for retained
+        # checkpoints and the original four bounded fallback measurements.
+        if initial is None and preferred < hard_budget:
+            full = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            if preferred < len(full.encode("utf-8")) <= hard_budget:
+                intact = [Message(role="system", content=directive), Message(role="user", content=full)]
+                try:
+                    return intact, await prepare_call(intact, limit)
+                except LocalUnavailable as error:
+                    if str(error) != "LOCAL_CONTEXT_EXCEEDED":
+                        raise local_failure(error) from None
         budget = preferred
         context_failure = "LOCAL_CONTEXT_EXCEEDED" if final else "LOCAL_SPECIALIST_CONTEXT_LIMIT"
         for attempt in range(4):
@@ -852,7 +864,9 @@ async def execute_local_plan(
         step_limit = min(256, request.max_output_tokens, support // max(1, model_count))
     elif checkpoint is not None and isinstance(checkpoint.proposal, ExplicitGraph):
         raise JobFailure("INVALID_EXPLICIT_GRAPH")
-    if checkpoint is None and legacy_slots and needs_planning(request,mode):
+    # A structural graph makes no planner call. The planner template's byte
+    # length cannot tell us whether the specialist calls fit the tokenizer.
+    if checkpoint is None and slots and needs_planning(request,mode):
         structured = structured_graph(request.messages[-1].content,policy)
         if structured:
             checkpoint = Checkpoint(
@@ -975,6 +989,9 @@ async def execute_local_plan(
                 missing = sorted(task.dependencies.intersection(checkpoint.missed))
                 partial = sorted(key for key in task.dependencies if key in checkpoint.outputs
                                  and checkpoint.outputs[key].finish_reason == "length")
+                if initial is None and len(evidence) > 1:
+                    directive += (" Compare findings by task ID. Distinguish agreement from contradictions. "
+                                  "Resolve conflicts using cited evidence or identify the unresolved claims.")
                 if partial:
                     directive += " Incomplete, truncated evidence: " + ", ".join(partial) + "."
                 if missing:
