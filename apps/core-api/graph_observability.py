@@ -9,11 +9,13 @@ from graph_routing import EXECUTION_LABELS, execution_projection, OBJECTIVE_WAIT
 ROOT_STATES = frozenset({"completed", "partially_completed", "blocked", "failed", "cancelled",
                          "reconciliation_required", "expired", "running", "queued", "ready",
                          "awaiting_authorization", "review_required"})
+SYNTHESIS_KEYS = ("limited_final", "missing_history", "citation_gap", "registered_parts", "continuation_pending")
 GRAPH_KEYS = frozenset({"window_hours", "roots_total", "sampled", "unavailable", "truncated",
                        "recent_roots", "older_unsettled", "unsettled_total", "sampled_unsettled", "sampled_older",
                        "local_unsettled", "gemini_unsettled", "media_unsettled", "proposals_pending",
                        "media_history_uncertain", "grants_revoked", "reconciliation_required_total",
                        "older_reconciliation_required", "history_unresolved_total", "node_attempt_erased"}
+                      | set(SYNTHESIS_KEYS) | {"synthesis_coverage"}
                       | {"root_" + state for state in ROOT_STATES}
                       | {"node_" + state for state in EXECUTION_LABELS}
                       | {"root_wait_" + state for state in OBJECTIVE_WAIT_STATES})
@@ -40,6 +42,11 @@ class NodeObservation(Record):
 
 
 class RootObservation(Record):
+    limited_final: bool | None = None
+    missing_history: bool | None = None
+    citation_gap: bool | None = None
+    continuation_pending: bool | None = None
+    registered_parts: int | None = Field(default=None, ge=0, le=8)
     outcome: str
     nodes: list[NodeObservation] = Field(max_length=15)
     media_history_uncertain: bool
@@ -56,7 +63,7 @@ class RootObservation(Record):
 
 
 class Observation(Record):
-    schema_version: Literal["thinkframe.operator-graph-observation.v3"] = Field(alias="schema")
+    schema_version: Literal["thinkframe.operator-graph-observation.v3", "thinkframe.operator-graph-observation.v4"] = Field(alias="schema")
     window_hours: Literal[24]
     roots_total: int = Field(ge=0, le=2**53 - 1)
     recent_roots: int = Field(ge=0, le=2**53 - 1)
@@ -98,7 +105,14 @@ def graph_gauges(raw):
                 "reconciliation_required_total", "older_reconciliation_required", "history_unresolved_total"):
         gauges[key] = getattr(observed, key)
     gauges["truncated"] = int(observed.truncated)
+    gauges["synthesis_coverage"] = int(observed.schema_version.endswith(".v4"))
     for root in observed.observations:
+        if gauges["synthesis_coverage"]:
+            for key in SYNTHESIS_KEYS:
+                count = getattr(root, key)
+                if count is None:
+                    raise ValueError("Incomplete release observation")
+                gauges[key] += int(count)
         gauges["root_" + root.outcome] += 1
         gauges["media_history_uncertain"] += int(root.media_history_uncertain)
         for key in ("local_unsettled", "gemini_unsettled", "media_unsettled", "proposals_pending"):

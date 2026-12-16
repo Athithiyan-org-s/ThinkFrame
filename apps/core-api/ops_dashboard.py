@@ -253,6 +253,16 @@ def graph_rows(current):
                     "These are complete candidate counts, not sampled node figures.")
     yield ("workflows graph reconciliation","Attention" if values["reconciliation_required_total"] else "Current",reconciliation,
            "Review uncertain outcomes before any further dispatch" if values["reconciliation_required_total"] else "")
+    synthesis=("limited_final","missing_history","citation_gap","registered_parts","continuation_pending")
+    available=values["sampled"]-values["unavailable"]
+    if values.get("synthesis_coverage")!=1 or any(
+            not 0<=values.get(key,-1)<=available*(8 if key=="registered_parts" else 1) for key in synthesis):
+        yield ("workflows synthesis","Unavailable","No current release coverage",
+               "Check the graph observer and migration 20261216001800")
+    else:
+        detail="Sampled projections · "+", ".join(key.replace("_"," ")+" "+str(values[key]) for key in synthesis)
+        issue="Prior release unavailable. Preserve receipts and review retention before continuing." if values["missing_history"] else ""
+        yield ("workflows synthesis","Attention" if issue else "Incomplete" if incomplete else "Current",detail,issue)
     for title,keys in GRAPH_DISPLAY_GROUPS:
         detail="Sampled projections: "+", ".join(key.replace("_"," ")+" "+str(values.get(key,0)) for key in keys)
         warnings=[]

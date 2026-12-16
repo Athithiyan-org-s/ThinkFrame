@@ -1273,3 +1273,7 @@ AAI-06/08/09, S5-04. Migration 20261216001600 projects ordered release hashes fr
 ## Unit 073 · Register settled synthesis releases and check deliverables
 
 AAI-04/06/08/09, S5-04/S7-01–04. Migration 20261216001700 registers a content-free immutable manifest on the retained route decision at successful settled publication. graph_routing.py checks answer and manifest hashes. Five graph clients expose the digest and missing source IDs. For registered releases completion requires a stop, retained required nodes and source IDs across parts. Citation presence does not establish factual support. Runtime acceptance pending.
+
+## Unit 074 · Private synthesis telemetry
+
+Phase 21, AAI-08/09, S7-04. Migration 20261216001800 extends the bounded workflow observer. graph_observability.py and ops_dashboard.py distinguish unavailable coverage from zero, report limited releases, missing history, citation gaps, registered parts and pending continuation without exporting content. Upgrade observer before SQL. Runtime acceptance pending.
