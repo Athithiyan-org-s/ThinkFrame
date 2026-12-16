@@ -295,6 +295,44 @@ async def marketplace(upstream,headers,actor,body):
 Command = Annotated[Marketplace | TemplateReviewCommand | GovernanceCommand | Delivery | Board | Page | History | Change | Save, Field(discriminator="operation")]
 
 
+def exact_saved_version(body: Save, actor: UUID, rows: list[Version]) -> Version:
+    if len(rows) != 1:
+        raise HTTPException(502, "Library save receipt missing")
+    row = rows[0]
+    if (row.workspace_id != body.workspace_id or row.actor_id != actor or row.kind != body.kind
+            or row.id != body.id or row.revision != body.revision + 1
+            or (row.title, row.project, row.content) != (body.title, body.project, body.content)
+            or row.published):
+        raise HTTPException(502, "Library save receipt differs from the reviewed version")
+    return row
+
+
+async def save_library_version(upstream, headers, actor, body: Save):
+    workspace = str(body.workspace_id)
+    command = body.model_dump(mode="json", exclude={"workspace_id"}, exclude_none=True)
+    try:
+        rows = await rpc(upstream, headers, "workspace_library", {
+            "p_workspace": workspace, "p_command": command,
+        }, list[Version])
+        return [exact_saved_version(body, actor, rows)]
+    except HTTPException as error:
+        if error.status_code not in (502, 503, 504):
+            raise
+    # A second save could append another revision. Only recognize the exact
+    # requested successor while it is still the newest retained version.
+    history = await rpc(upstream, headers, "workspace_library", {
+        "p_workspace": workspace,
+        "p_command": {"operation": "history", "kind": body.kind, "id": str(body.id), "offset": 0},
+    }, list[Version])
+    if len(history) > 30 or any(
+            (item.workspace_id, item.actor_id, item.id, item.kind)
+            != (body.workspace_id, actor, body.id, body.kind) for item in history):
+        raise HTTPException(502, "Library history scope changed")
+    if any(item.revision > body.revision + 1 for item in history):
+        raise HTTPException(409, "A newer version exists. Reopen the library before editing.")
+    return [exact_saved_version(body, actor, [item for item in history if item.revision == body.revision + 1])]
+
+
 def install_library_routes(app, credentials, authenticated_user, client):
     @app.post("/v1/library", response_model=list[Version] | BoardView | Inbox | Catalog | TemplateReview | GovernanceView, response_model_exclude_none=True)
     async def library(body: Command, authorization: Bearer):
@@ -307,6 +345,8 @@ def install_library_routes(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, Save):
+                    return await save_library_version(upstream, headers, actor, body)
                 if isinstance(body, TemplateReviewCommand):
                     review = await review_template(upstream, headers, actor, body)
                     return JSONResponse(review.model_dump(mode="json", by_alias=True), headers={"Cache-Control": "no-store"})

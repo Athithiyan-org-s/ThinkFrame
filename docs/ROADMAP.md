@@ -917,3 +917,7 @@ AAI-04/06/08/09, S7-01–04. All five clients label cancellation of an unapprove
 ## Unit 085 · Reconcile regenerated caption adoption
 
 Phase 16, AAI-07/08/09. caption_regeneration.py and offline_api.py use migration 20261216002700 to resolve a lost adoption response against exact request, candidate, decision, parent hash and next revision. Current caption visibility and erasure rules remain authoritative. Runtime acceptance pending.
+
+## Unit 086 · Recover exact private studio versions
+
+Phases 10/13/15, AAI-08. library_api.py checks author, workspace, identity, next revision, private visibility, project, title and typed content for save responses across five studios, agent presets and workflow templates. Lost acknowledgements use the existing scoped history read, with no second save or publication. Runtime acceptance pending.
