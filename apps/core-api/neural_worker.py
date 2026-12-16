@@ -20,7 +20,7 @@ SOCKET="/run/thinkframe/neural/generator.sock"
 
 
 class NeuralRPC(WorkerRPC):
-    _names=WorkerRPC._names | {"claim_neural_job","neural_context","publish_neural",
+    _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt","publish_neural",
         "begin_neural_invocation","interrupt_neural_invocation","publish_neural_attempt",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
@@ -249,20 +249,30 @@ def handler(rpc,worker,client):
                 "p_input":payload["vision"]["sha256"] if media else None,
                 "p_caption_input":payload["captions"]["sha256"] if captions else None,
                 "p_bytes":base64.b64encode(raw).decode(),"p_sha":sha256(raw).hexdigest(),
-                "p_execution_contract":None}
+                "p_execution_contract":None,"p_attempt":job.attempt,"p_dispatch":None,
+                "p_process_reaped":None,"p_workspace":str(job.workspace_id),"p_actor":str(job.actor_id)}
             if authorization is not None:
                 publication["p_execution_contract"]=authorization["execution_contract"]
             if not streaming and not (authorization is not None and authorization["execution_contract"].get("schema") in {
                     "thinkframe.neural-video-intervals.v1","thinkframe.neural-longform-execution.v1"}):
                 publication.update({"p_attempt":job.attempt,"p_dispatch":dispatch["dispatch_id"],
                                     "p_process_reaped":True})
-                status=json.loads(await rpc("publish_neural_attempt",publication))
-            else:
-                status=json.loads(await rpc("publish_neural",publication))
-        except (WorkerUnavailable, ValueError, TypeError, RecursionError):
+        except (ValueError, TypeError, RecursionError):
             raise JobOutcomeUnknown() from None
-        if status not in ("SUCCEEDED","CANCELLED","FAILED"):
-            raise JobOutcomeUnknown()
+        try:
+            status=json.loads(await rpc("neural_publication_receipt",publication))
+            if status not in ("SUCCEEDED","CANCELLED","FAILED"):
+                raise WorkerUnavailable("Media publication unconfirmed")
+        except (WorkerUnavailable, ValueError, TypeError, RecursionError):
+            # The no-bytes branch can only read the committed proof. Never
+            # repeat generation, assembly, publication or process settlement.
+            proof={key:value for key,value in publication.items() if key!="p_bytes"}
+            try:
+                confirmed=json.loads(await rpc("neural_publication_receipt",proof))
+            except (WorkerUnavailable, ValueError, TypeError, RecursionError):
+                raise JobOutcomeUnknown() from None
+            if confirmed!="SUCCEEDED":
+                raise JobOutcomeUnknown()
         # Publication owns the database's terminal transition and receipt.
         raise JobCommitted()
     return run
