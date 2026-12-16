@@ -15,6 +15,7 @@ from durable_worker import (DurableWorker, WorkerStore, WorkerRPC, WorkerUnavail
 from local_run_worker import connection
 from graph_media_authorization import source_snapshot
 from neural_media import CAPTION_FAMILIES, NeuralCommand, media_dispatch_authorization, registry
+from streaming_pcm import with_source_authority
 
 SOCKET="/run/thinkframe/neural/generator.sock"
 
@@ -180,6 +181,35 @@ def handler(rpc,worker,client):
                 raise JobFailure("MEDIA_AUTHORIZATION_CHANGED") from None
         try:
             cmd,media,captions,authorization=await current()
+            expected=(cmd,media,captions,authorization)
+            async def require_current():
+                if await current()!=expected:
+                    raise JobFailure("MEDIA_SCOPE_CHANGED")
+
+            async def require_consumed():
+                try:
+                    await require_current()
+                except (JobFailure,WorkerUnavailable):
+                    raise JobOutcomeUnknown() from None
+
+            async def guarded_generate(request, *, seconds, maximum_bytes):
+                deadline=job.deadline
+                if authorization is not None:
+                    deadline=min(deadline,datetime.fromisoformat(authorization["expires_at"]))
+                remaining=min(seconds,(deadline-datetime.now(timezone.utc)).total_seconds())
+                if remaining<=0:
+                    raise JobOutcomeUnknown()
+                async def invoke():
+                    budget=min(remaining,(deadline-datetime.now(timezone.utc)).total_seconds())
+                    if budget<=0:
+                        raise JobOutcomeUnknown()
+                    return await generate(request,seconds=budget,maximum_bytes=maximum_bytes)
+                try:
+                    async with asyncio.timeout(remaining):
+                        return await with_source_authority(invoke,require_consumed)
+                except (TimeoutError,OSError,WorkerUnavailable):
+                    raise JobOutcomeUnknown() from None
+
             payload=cmd.model_dump(include={"prompt","seed","route"},exclude_none=True)
             streaming=authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-pcm-streaming.v2"
             if streaming:
@@ -187,9 +217,9 @@ def handler(rpc,worker,client):
                 # only each bounded normalized range crosses the model socket.
                 payload["vision"]={"sha256":authorization["source_sha256"]}
             elif media:
-                payload["vision"]=await vision_input(client,job,media)
+                payload["vision"]=await with_source_authority(lambda: vision_input(client,job,media),require_current)
             if captions:
-                payload["captions"]=await caption_input(client,job,captions)
+                payload["captions"]=await with_source_authority(lambda: caption_input(client,job,captions),require_current)
             execution_deadline=job.deadline
             seconds=240
             maximum_bytes=524288
@@ -211,10 +241,10 @@ def handler(rpc,worker,client):
                 raw=await generate_streaming(job,worker,rpc,generate,current,(cmd,media,captions,authorization),client)
             elif authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-video-intervals.v1":
                 from video_interval_worker import generate_video_intervals
-                raw=await generate_video_intervals(job,worker,rpc,generate,current,(cmd,media,captions,authorization),payload)
+                raw=await generate_video_intervals(job,worker,rpc,guarded_generate,current,(cmd,media,captions,authorization),payload)
             elif authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-longform-execution.v1":
                 from longform_worker import generate_longform
-                raw=await generate_longform(job,worker,rpc,generate,current,(cmd,media,captions,authorization),payload)
+                raw=await generate_longform(job,worker,rpc,guarded_generate,current,(cmd,media,captions,authorization),payload)
             else:
                 request=json.dumps(payload,ensure_ascii=False,allow_nan=False).encode()
                 request_sha=sha256(request).hexdigest()
@@ -234,16 +264,15 @@ def handler(rpc,worker,client):
                     # logical invocation again, even from the same worker.
                     raise JobOutcomeUnknown()
                 try:
-                    raw=await generate(request,seconds=seconds,maximum_bytes=maximum_bytes)
-                except (OSError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable,JobFailure):
+                    raw=await guarded_generate(request,seconds=seconds,maximum_bytes=maximum_bytes)
+                except (OSError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable,JobFailure,JobOutcomeUnknown):
                     try:
                         await rpc("interrupt_neural_invocation",{
                             **binding,"p_attempt":job.attempt,"p_dispatch":dispatch["dispatch_id"]})
                     except WorkerUnavailable:
                         pass
                     raise JobOutcomeUnknown() from None
-            if (cmd,media,captions,authorization)!=await current():
-                raise JobFailure("MEDIA_SCOPE_CHANGED")
+            await require_consumed()
         except (OSError,httpx.HTTPError,TimeoutError,asyncio.IncompleteReadError,WorkerUnavailable):
             raise JobFailure("GENERATOR_INTERRUPTED",retryable=True) from None
         try:
