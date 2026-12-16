@@ -307,9 +307,10 @@ def propose_alternative(context, *, target=None):
             continue
         status = observed[identity]
         if (status["released"] or status["unresolved"] or status.get("cancellation_requested") is True
-                or status.get("execution_state") in {"queued", "running"}):
+                or status.get("state") in {"cancelled", "unavailable"}
+                or status.get("execution_state") in {"queued", "running", "cancelled", "history_erased"}):
             continue
-        failure = status.get("state") in {"failed", "cancelled"}
+        failure = status.get("state") == "failed"
         # Preserve specific terminal failure evidence instead of masking it
         # with the generic NODE_FAILED projection.
         reason_code = ((status.get("error_code") if failure else None)

@@ -771,3 +771,8 @@ Phases 06/08/13/17/19/21, AAI-04/06/07/09, S5-05/S6-04. `apps/core-api/gemini_ru
 ## Unit 052 · retain private operator alert history across restarts
 
 Phases 19/21, AAI-09, S8-03/S8-04. The private `ops_dashboard.py` optionally persists active issues and 64 bounded, identity-free alert transitions using an atomic file replacement. It restores retained alerts at startup, indicates storage availability through the existing authenticated dashboard and API, and applies a per-alert journal cooldown while allowing a higher severity to notify immediately. The Compose history overlay and the existing local Terraform operations profile accept a private operator-provisioned directory. Execution decisions still use PostgreSQL. Runtime acceptance and infrastructure activation pending.
+
+
+## Unit 053 · carry cancellation across unchanged graph definitions
+
+Phases 11/13/17/20/21, AAI-04/06/07/08/09, S5-05/S6-04. Migration `20261216000500_graph_cancellation_revision_continuity.sql` extends the existing PostgreSQL cancellation predicate so an independent accepted revision cannot reopen an unchanged cancelled node. A new definition still requires its own exact revision review and authorization. The shared graph projection, authorization, controller and workers reuse that predicate. `apps/core-api/graph_adaptation.py` excludes cancelled and erased attempts from automatic replacement. Runtime acceptance and migration application pending.
