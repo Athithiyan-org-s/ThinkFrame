@@ -2997,3 +2997,7 @@ Phase 21, AAI-08/09, S7-04. Migration 20261216001800 extends the bounded workflo
 ## Unit 075 · Reconcile ambiguous resource changes
 
 AAI-08/09, S5-04/S7-04. Migration 20261216001900 and root_resources.py recover only a matching latest budget revision, actor, previous digest and exact limits through the offline_api.py allowlist. All clients retain the existing response. No second mutation. Complete detail sets require per-resource counts to agree. Runtime acceptance pending.
+
+## Unit 076 · Preserve signed action receipts across connection loss
+
+Phases 18/19/21, AAI-08/09, S5-04. artifact_dispatch.py uses migration 20261216002000 to resolve a verified receipt through a fresh restricted database connection after a transport error. Either the exact receipt already exists or the original sending claim is still current. No claim acquisition or HTTP replay during recovery. Offline reconciliation retained. Runtime acceptance pending.

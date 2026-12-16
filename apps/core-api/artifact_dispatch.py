@@ -221,16 +221,22 @@ async def consume(workspace, host, address, key, effect=None, receipt_key=None):
         except (TimeoutError, httpx.HTTPError, ValueError, TypeError):
             pass
         if receipt is not None:
-            # A verified receipt and completion settle atomically. Failure of
-            # this transaction leaves the original claim uncertain, never queued.
+            # The HTTP operation is outside the recovery boundary. Reuse only
+            # this already verified statement and the original one-shot claim.
             observed = datetime.fromtimestamp(receipt.observed_at_ms/1000,tz=timezone.utc)
-            async with db.transaction():
-                await db.execute("select private.finish_artifact($1,$2,$3)", identifier, claim, accepted)
-                recorded = await db.fetchval("select private.record_artifact_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-                    workspace,host,identifier,receipt.payload_digest,binding,receipt.receipt_id,
-                    receipt.outcome,observed,receipt_digest)
-                if recorded is not True:
-                    raise RuntimeError("Receipt not recorded")
+            args = (workspace, host, identifier, claim, receipt.payload_digest, binding,
+                    receipt.receipt_id, receipt.outcome, observed, receipt_digest)
+            sql = "select private.settle_external_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"
+            try:
+                recorded = await db.fetchval(sql, *args)
+            except (TimeoutError, OSError, asyncpg.PostgresConnectionError, asyncpg.InterfaceError):
+                recovery = await connection()
+                try:
+                    recorded = await recovery.fetchval(sql, *args)
+                finally:
+                    await recovery.close(timeout=1)
+            if recorded is not True:
+                raise RuntimeError("Receipt not recorded")
         else:
             await db.execute("select private.finish_artifact($1,$2,$3)", identifier, claim, accepted)
         return True
