@@ -239,6 +239,50 @@ def _partial_plan(context, reason):
     return Alternative(validate_plan(plan), reason, {}, [])
 
 
+def _pending_final_budget_plan(context, observed):
+    """Revise only an unattempted synthesis whose output ceiling no longer fits.
+
+    Attempted final identities remain immutable. This uses the existing
+    reviewed revision path, not the reserved final-successor implementation.
+    """
+    finish = context["plan"]["tasks"][-1]
+    status = observed["finish"]
+    reason = status.get("resource_wait_reason") or status.get("blocked_reason")
+    if (status.get("job_id") or status.get("cancellation_requested")
+            or status["released"] or status["unresolved"] or not status["retained"]
+            or status.get("state") not in {"ready", "blocked"}
+            or reason != "LOCAL_OBJECTIVE_TOKEN_CAPACITY"):
+        return None
+    # Keep every existing definition and its dependency evidence. This
+    # proposal cannot bypass an unfinished/uncertain prerequisite.
+    dependencies = [observed[identity] for identity in finish["after"]]
+    if (not any(item["released"] and item["retained"] for item in dependencies)
+            or any(item["unresolved"] or not item["retained"]
+                   or (not item["released"] and item.get("state") not in {
+                       "failed", "cancelled", "skipped", "unavailable", "blocked"})
+                   for item in dependencies)):
+        return None
+    ceiling = _replacement_output_budget(context, "finish")
+    if not 1 <= ceiling < finish["max_output"]:
+        # Input-token exhaustion does not justify reducing output unless
+        # the observed output ceiling is also insufficient.
+        return None
+    if context["observation"]["budget"]["local_input_remaining"] <= 0:
+        return None
+    options = _local_options(context, minimum_output=ceiling)
+    if not options:
+        return None
+    choice = options[0]
+    plan = deepcopy(context["plan"])
+    plan["tasks"][-1]["max_output"] = ceiling
+    if not _within_remaining(context, plan):
+        return None
+    return Alternative(validate_plan(plan), "budget_changed", {}, [{
+        "node": "finish", "action": "local", "model": choice["route"]["alias"],
+        "device": choice["device"], "reason": "budget_changed",
+    }])
+
+
 def propose_alternative(context, *, target=None):
     """Choose a bounded change from actual failures/capacity, never fixed roles."""
     if context.get("state") != "bound" or context["graph_revision"] >= 8:
@@ -250,6 +294,10 @@ def propose_alternative(context, *, target=None):
             or context["observation"]["activation_blockers"]
             or not context["observation"]["budget"]["remaining_attempts"]):
         return None
+    if target in (None, "finish"):
+        final_budget = _pending_final_budget_plan(context, observed)
+        if final_budget is not None:
+            return final_budget
     definitions = context["plan"]["tasks"]
     for original in definitions[:-1]:
         identity = original["id"]
