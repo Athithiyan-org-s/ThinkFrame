@@ -2272,7 +2272,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         cancel_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
                             +hidden('graph_digest',result['graph_digest'])+hidden('cancel_node','yes')
                             +confirm('Request cancellation of this exact node? In-flight work may require reconciliation'))
-                        content+=action(request,path,cancel_fields,'Cancel node')
+                        content+=action(request,path,cancel_fields,'Decline continuation and cancel node' if node.get('pending_continuation') else 'Cancel node')
                     if not final_node:
                         branch_fields=(hidden('id',body['id'])+hidden('graph_root',body['id'])+hidden('graph_node',node['id'])
                             +hidden('graph_digest',result['graph_digest'])+hidden('cancel_branch','yes')

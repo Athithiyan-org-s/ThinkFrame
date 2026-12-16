@@ -455,7 +455,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                         }
                         if(!erased && !cancelled && (n.isNull("job_id") || n.optString("state") in setOf("queued","running"))){
                             Button({pendingGraphAction=PendingGraphAction("cancel_node",view,n)},enabled=!busy){
-                                Text("Cancel node")
+                                Text(if(n.optBoolean("pending_continuation"))"Decline continuation and cancel node" else "Cancel node")
                             }
                         }
                         if(n.getString("id")!=(view.optString("final_node_id").ifEmpty{"finish"}))Button({pendingGraphAction=PendingGraphAction("cancel_branch",view,n)},enabled=!busy){

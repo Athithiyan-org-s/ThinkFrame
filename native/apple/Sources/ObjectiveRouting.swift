@@ -92,6 +92,7 @@ private struct RouteReport: Decodable {
         let after: [String]
         let max_output: Int
         let ready: Bool
+        let pending_continuation: Bool?
         let job_id: UUID?
         let tool, input, family, prompt: String?
         let seed: Int?
@@ -334,7 +335,7 @@ struct ObjectiveRouting: View {
                                 }
                                 if node.attempt_erased != true,node.cancellation_requested != true,node.state != "cancelled",
                                    node.job_id==nil || node.state=="queued" || node.state=="running" {
-                                    Button("Cancel node",role:.destructive) {
+                                    Button(node.pending_continuation==true ? "Decline continuation and cancel node" : "Cancel node",role:.destructive) {
                                         pendingGraphAction=PendingGraphAction(operation:"cancel_node",snapshot:snapshot,node:node,digest:proof)
                                     }
                                 }

@@ -909,3 +909,7 @@ Phases 18/19, AAI-08/09, S5-04. Migration 20261216002500 reads actor-scoped comm
 ## Unit 083 · Confirm continuation plans across clients
 
 AAI-03/04/06/09, S7-01–04. Five adaptation views show the source receipt and successor binding before consent. hybrid_routes.py resolves ambiguous acceptance only against the latest exact accepted proposal and graph history, preserving separate model authorization. No new migration. Runtime acceptance pending.
+
+## Unit 084 · Distinguish declined continuation and fenced recovery
+
+AAI-04/06/08/09, S7-01–04. All five clients label cancellation of an unapproved successor explicitly. Migration 20261216002600 records owner denial only before any grant or admission, and records pre-dispatch recovery only when the existing reservation history appends its recovery marker. No inferred denial from inactivity. Runtime acceptance pending.

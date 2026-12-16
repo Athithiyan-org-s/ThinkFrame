@@ -714,7 +714,7 @@ function routes(){
         if((n.grant_revocable??n.auto_authorized)===true)
           button(panel,"Revoke automatic authorization",()=>graphAction(root,report,n,"revoke_node_authorization"));
         if(!cancelled&&n.attempt_erased!==true&&(!n.job_id||n.state==="queued"||n.state==="running"))
-          button(panel,"Cancel node",()=>graphAction(root,report,n,"cancel_node"));
+          button(panel,n.pending_continuation?"Decline continuation and cancel node":"Cancel node",()=>graphAction(root,report,n,"cancel_node"));
         if(!finalNode)button(panel,"Cancel branch",()=>graphAction(root,report,n,"cancel_branch"));
       }
       if(n.job_id)text(panel,n.job_id);

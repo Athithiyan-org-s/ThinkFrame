@@ -272,6 +272,12 @@ def validate_snapshot(result, workspace, actor, root):
                         or sha256(canonical(manifest).encode()).hexdigest() != part["manifest_digest"]):
                     raise ValueError()
         projected = [execution_projection(node, bound=result["state"] == "bound") for node in nodes]
+        final = projected[-1]
+        if (parts and parts[-1]["finish_reason"] == "length" and parts[-1]["node"] != final["id"]
+                and not final.get("job_id") and not final.get("model_authorization")
+                and not final.get("attempt_erased") and not final.get("cancellation_requested")
+                and final.get("state") != "cancelled"):
+            final["pending_continuation"] = True
         return {**result, "nodes": projected, "objective_waits": objective_waits(result.get("objective_state"), projected),
                 "authorization_overview": authorization_overview(result["state"], projected, result.get("objective_state"))}
     except (KeyError, ValueError, TypeError, RecursionError):

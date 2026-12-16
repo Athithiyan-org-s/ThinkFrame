@@ -66,6 +66,7 @@ type GraphNode = {
   ready: boolean;
   state: string;
   execution_state?: string;
+  pending_continuation?: boolean;
   attempt_erased?: boolean;
   erased_attempt_state?: string | null;
   blocked_reason?: string | null;
@@ -660,7 +661,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                         }
                       }}
                     >
-                      Cancel node
+                      {node.pending_continuation ? 'Decline continuation and cancel node' : 'Cancel node'}
                     </button>
                   )}
                   {node.id !== (report.final_node_id ?? 'finish') && <button
