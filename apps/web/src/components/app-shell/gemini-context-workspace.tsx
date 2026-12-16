@@ -264,8 +264,26 @@ export default function GeminiContextWorkspace({
         <section className="feedback">
           <h3>Exact outgoing prompt</h3>
           <p>
-            {preview.model_id} · {preview.max_output} maximum output tokens
+            {preview.model_id} · {preview.max_output} maximum output tokens ·{' '}
+            {selection?.method ?? 'text'} retrieval · {preview.documents.length}{' '}
+            document excerpts · {preview.memory_ids.length} memories
           </p>
+          {(preview.documents.length > 0 || preview.memory_ids.length > 0) && (
+            <details>
+              <summary>Attributed private sources</summary>
+              <ul>
+                {preview.documents.map((doc) => (
+                  <li key={`${doc.document_id}:${doc.revision}:${doc.ordinal}`}>
+                    Document {doc.document_id} · rev {doc.revision.slice(0, 12)}
+                    … · chunk {doc.ordinal}
+                  </li>
+                ))}
+                {preview.memory_ids.map((memoryId) => (
+                  <li key={memoryId}>Memory {memoryId}</li>
+                ))}
+              </ul>
+            </details>
+          )}
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
             {preview.prompt}
           </pre>

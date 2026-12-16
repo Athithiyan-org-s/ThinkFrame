@@ -2453,7 +2453,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         for memory in memory_ids:
             uid(memory,upstream=True)
         content='<p>No inference has been requested. Review the exact saved and outgoing provider prompt below.</p>'
-        content+='<p>Model: '+e(preview['model_id'])+' · Maximum output tokens: '+e(preview['max_output'])+'</p>'
+        content+='<p>Model: '+e(preview['model_id'])+' · Maximum output tokens: '+e(preview['max_output'])+' · Retrieval: '+e(method)+' · '+str(len(documents))+' document excerpts · '+str(len(memory_ids))+' memories</p>'
+        if documents or memory_ids:
+            sources=['Document '+e(d['document_id'])+' · rev '+e(d['revision'][:12])+'… · chunk '+str(d['ordinal']) for d in documents]+['Memory '+e(m) for m in memory_ids]
+            content+='<details><summary>Attributed private sources</summary>'+listing(sources)+'</details>'
         content+='<pre>'+e(preview['prompt'])+'</pre><p>Request ID: '+e(identifier)+'</p>'
         fields=''.join(hidden(key,values[key]) for key in keys)+hidden('digest',preview['digest'])
         content+=action(request,workspace_path(workspace,'gemini-context/submit'),fields

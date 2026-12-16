@@ -80,7 +80,12 @@ fun PrivateContext(api:NativeApi,workspace:String,enabled:Boolean,submitted:(Str
         }
     }else{
         Text(row.getString("model_id")+" · up to "+row.getInt("max_output")+" output tokens")
-        Text(row.getJSONArray("documents").length().toString()+" excerpts · "+row.getJSONArray("memory_ids").length()+" memories")
+        val docs=row.getJSONArray("documents");val mems=row.getJSONArray("memory_ids")
+        Text("Retrieval: $method · ${docs.length()} excerpts · ${mems.length()} memories")
+        repeat(docs.length()){i->val d=docs.getJSONObject(i)
+            Text("Document ${d.getString("document_id")} · rev ${d.getString("revision").take(12)}… · chunk ${d.getInt("ordinal")}")
+        }
+        repeat(mems.length()){i->Text("Memory ${mems.getString(i)}")}
         SelectionContainer{Text(row.getString("prompt"))}
         Text("This exact prompt goes to Google Gemini. Copies remain in retained requests even if you delete a source. Objective follow-ups require separate authorization.")
         if(uncertain){

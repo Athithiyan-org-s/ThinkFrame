@@ -613,6 +613,11 @@ def install_library(app, *, invoke, access, ui, action, hidden, read_form, redir
                 content+="<p>Objective "+e(item["objective_id"])+" · task "+e(item["agent_id"])+"</p><p>Action binding "+e(item["binding_digest"])+"</p>"
             if item.get("receipt_outcome"):
                 content+="<p>Authenticated receiver receipt: "+e(item["receipt_outcome"])+" · "+e(item["receipt_observed_at"])+". No replay authorized.</p>"
+                if item.get("receipt_id") and item.get("receipt_digest"):
+                    content+="<p>Receipt "+e(item["receipt_id"])+" · SHA-256 "+e(item["receipt_digest"])+"</p>"
+            timeline=[f"{label} {item[key]}" for key,label in (("created_at","Created"),("decided_at","Decided"),("queued_at","Queued"),("sent_at","Sent"),("closed_at","Closed")) if item.get(key)]
+            if timeline:
+                content+="<p>"+e(" · ".join(timeline))+"</p>"
             if state=="accepted" and not item.get("receipt_outcome"):
                 content+="<p>The endpoint returned HTTP success. Downstream processing is unconfirmed.</p>"
             if state=="unknown":

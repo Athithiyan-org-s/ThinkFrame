@@ -896,3 +896,8 @@ AAI-04/06/08/09, S5-04. Migration 20261216002300 signs the graph revision, confi
 ## Unit 080 · Recover final neural publication across media modes
 
 Phase 16, AAI-07/08/09, S5-04. Migration 20261216002400 and neural_worker.py retain the original publication and process settlement routines. Terminal recovery sends no artifact bytes and requires the same worker, attempt, dispatch, contract and stored artifact hash. Missing proof remains uncertain. Apply SQL before worker rollout. Runtime acceptance pending.
+
+
+## Unit 081 · surface private-context provenance and delivery receipt history across clients
+
+Phases 11/12/15/18/20/21, AAI-06/08/09, S7-01–S7-04. Displays attributed private document IDs, revisions, chunk ordinals, memory IDs and retrieval method (`text`/`vector`/`hybrid`) on Gemini private-context previews across Next.js (`gemini-context-workspace.tsx`), Python compatibility (`web_ai.py`), SwiftUI (`PrivateContext.swift`) and Compose (`PrivateContext.kt`) prior to transfer consent. Hardens Tauri `native/desktop/src/workspace-delivery.ts` receipt validation (all-or-nothing `receipt_id`/`receipt_digest`/`receipt_outcome`/`receipt_observed_at` invariants) and surfaces receipt digests and durable lifecycle timestamps across Tauri and Python compatibility (`web_library.py`). No migration added; runtime acceptance pending.

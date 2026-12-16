@@ -3017,3 +3017,5 @@ AAI-04/06/08/09, S5-04. Migration 20261216002300 signs the graph revision, confi
 ## Unit 080 · Recover final neural publication across media modes
 
 Phase 16, AAI-07/08/09, S5-04. Migration 20261216002400 and neural_worker.py retain the original publication and process settlement routines. Terminal recovery sends no artifact bytes and requires the same worker, attempt, dispatch, contract and stored artifact hash. Missing proof remains uncertain. Apply SQL before worker rollout. Runtime acceptance pending.
+
+- `Unit 081`: Added Gemini private-context source attribution across Next.js, Python compatibility, SwiftUI and Compose, plus Tauri and Python compatibility delivery receipt/history validation and display.

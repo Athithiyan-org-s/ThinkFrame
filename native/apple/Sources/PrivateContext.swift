@@ -28,7 +28,17 @@ struct PrivateContext: View {
             DisclosureGroup("New chat with private context") {
                 if let preview {
                     Text(preview.model_id + " · up to \(preview.max_output) output tokens")
-                    Text("\(preview.documents.count) document excerpts · \(preview.memory_ids.count) memories")
+                    Text("Retrieval: \(method) · \(preview.documents.count) document excerpts · \(preview.memory_ids.count) memories")
+                    if !preview.documents.isEmpty || !preview.memory_ids.isEmpty {
+                        DisclosureGroup("Attributed private sources") {
+                            ForEach(Array(preview.documents.enumerated()),id:\.offset) { _,doc in
+                                Text("Document \(doc.document_id.uuidString) · rev \(String(doc.revision.prefix(12)))… · chunk \(doc.ordinal)").font(.caption)
+                            }
+                            ForEach(preview.memory_ids,id:\.self) { memoryId in
+                                Text("Memory \(memoryId.uuidString)").font(.caption)
+                            }
+                        }
+                    }
                     Text(verbatim:preview.prompt).textSelection(.enabled)
                     Text("This exact prompt goes to Google Gemini. Copies remain in retained requests even if you delete a source. Each objective follow-up needs separate authorization.")
                     if uncertain {

@@ -51,6 +51,12 @@ async function validateInbox(
         typeof item.binding_digest !== 'string' || !DIGEST_RE.test(item.binding_digest))) throw Error();
     if (item.external_action != null && (typeof item.external_action !== 'string' ||
         !(item.external_action in EXTERNAL_ACTION_PATHS) || !hasObjective)) throw Error();
+    const receiptFlags = [item.receipt_id != null, item.receipt_digest != null, item.receipt_outcome != null, item.receipt_observed_at != null];
+    if (receiptFlags.some(Boolean) && !receiptFlags.every(Boolean)) throw Error();
+    if (item.receipt_id != null && (!UUID_RE.test(String(item.receipt_id)) ||
+        typeof item.receipt_digest !== 'string' || !DIGEST_RE.test(item.receipt_digest) ||
+        !['applied', 'not_applied'].includes(String(item.receipt_outcome)) ||
+        typeof item.receipt_observed_at !== 'string' || !['accepted', 'unknown'].includes(item.state))) throw Error();
   }
   if (target) {
     if (raw.entries.length !== 1) throw Error();
@@ -275,9 +281,15 @@ export function workspaceDelivery(
         if (row.objective_id) el(card, 'p', `Objective ${row.objective_id} · task ${row.agent_id}`);
         if (row.binding_digest) el(card, 'p', `Action binding ${row.binding_digest}`);
         if (row.reviewer) el(card, 'p', `Reviewed by ${row.reviewer}`);
-        if (row.receipt_outcome) el(card, 'p', `Authenticated receiver receipt: ${row.receipt_outcome.replace('_', ' ')} · ${row.receipt_observed_at ?? ''}. No replay authorized.`);
+        if (row.receipt_outcome) {
+          el(card, 'p', `Authenticated receiver receipt: ${row.receipt_outcome.replace('_', ' ')} · ${row.receipt_observed_at ?? ''}. No replay authorized.`);
+          el(card, 'p', `Receipt ${row.receipt_id} · SHA-256 ${row.receipt_digest}`);
+        }
         else if (row.state === 'unknown') el(card, 'p', 'Receipt uncertain. Delivery will not be retried.');
         else if (row.state === 'accepted') el(card, 'p', 'The endpoint returned HTTP success. Downstream processing is unconfirmed.');
+        const history = [row.created_at && `Created ${row.created_at}`, row.decided_at && `Decided ${row.decided_at}`,
+          row.queued_at && `Queued ${row.queued_at}`, row.sent_at && `Sent ${row.sent_at}`, row.closed_at && `Closed ${row.closed_at}`].filter(Boolean);
+        if (history.length) el(card, 'p', history.join(' · '));
         if (active) el(card, 'p', `Expires ${row.expires_at}`);
 
         const decide = (actionName: 'approve' | 'reject' | 'queue' | 'revoke') => {
