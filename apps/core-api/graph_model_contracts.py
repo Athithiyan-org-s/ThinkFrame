@@ -51,6 +51,7 @@ class LocalGraphAuthorization(GraphModelAuthorization):
     action: Literal["local"]
     request: LocalChatRequest = Field(repr=False)
     prompt_measurement: PromptMeasurement = Field(repr=False)
+    prior_output_digests: list[Digest] | None = Field(default=None, min_length=1, max_length=7)
 
     @model_validator(mode="after")
     def exact_prompt(self):
@@ -62,6 +63,15 @@ class LocalGraphAuthorization(GraphModelAuthorization):
                 or build_prompt_measurement(measurement.route, measurement.profile,
                                             self.request, measurement.input_tokens) != measurement):
             raise ValueError("Invalid exact local graph request")
+        payload = json.loads(self.request.messages[0].content)
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid graph payload")
+        if "prior_parts" in payload or self.prior_output_digests is not None:
+            parts = payload.get("prior_parts")
+            if (not isinstance(parts, list) or not 1 <= len(parts) <= 7
+                    or any(not isinstance(part, str) or not part.strip() for part in parts)
+                    or [sha256(part.encode("utf-8")).hexdigest() for part in parts] != self.prior_output_digests):
+                raise ValueError("Prior synthesis releases changed")
         return self
 
 

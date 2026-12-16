@@ -1265,3 +1265,7 @@ Phases 11/18/20/21, AAI-06/08/09, S7-01. Adds `native/desktop/src/workspace-deli
 ## Unit 071 · Independently reviewed synthesis continuation
 
 AAI-03/04/06/08/09, S5-04/S7-01–04. Migration 20261216001500 and graph_adaptation.py, graph_routing.py and hybrid_routes.py bind the prior release and receipt to a targeted revision. Five graph clients display ordered releases and usage. Acceptance requires exact prior evidence, no inherited approval, a fresh measured local grant, separate fenced admission and preserved original receipts. Full prompt must fit 2,000 bytes. Migration application and runtime acceptance pending.
+
+## Unit 072 · Check prior releases at the worker boundary
+
+AAI-06/08/09, S5-04. Migration 20261216001600 projects ordered release hashes from the fenced grant read and audits synthesis dispatch, interruption and actual settlement transitions. graph_model_contracts.py rejects missing, reordered or changed parts before inference. Deploy worker and SQL together. Runtime acceptance pending.
