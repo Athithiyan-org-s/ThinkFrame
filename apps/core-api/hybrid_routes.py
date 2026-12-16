@@ -447,6 +447,22 @@ async def review_model_candidate(body, actor, route, upstream, headers):
             or result.get("review_digest") != sha256(json.dumps(reviewed, sort_keys=True,
                 separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()):
         raise HTTPException(502, "Exact graph model review mismatch")
+    if route["provider"] == "local":
+        budget = reviewed.get("local_budget")
+        if (not isinstance(budget, dict) or any(type(budget.get(key)) is not int or budget[key] < 0
+                for key in ("input_limit", "input_reserved", "output_limit", "output_reserved", "revision"))
+                or not 1 <= budget["input_limit"] <= 65536 or not 1 <= budget["output_limit"] <= 5120):
+            raise HTTPException(502, "Local graph budget unavailable")
+        available_input = budget["input_limit"] - budget["input_reserved"]
+        available_output = budget["output_limit"] - budget["output_reserved"]
+        measured = route["prompt_measurement"]["input_tokens"]
+        route = {**route, "allocation": (
+            f"Budget revision {budget['revision']} · input {measured} requested, "
+            f"{max(0, available_input)} of {budget['input_limit']} remaining · "
+            f"output {route['max_output']} requested, {max(0, available_output)} of {budget['output_limit']} remaining")}
+        if measured > available_input or route["max_output"] > available_output:
+            return {**route, "state": "blocked", "decision": None,
+                    "reason": "Measured call exceeds remaining objective tokens. Review the objective budget."}
     return {**route, "decision": result["review_digest"], "model_review": reviewed,
             "authorization_scope": "exact_graph_operation",
             "reason": "Authorize this complete Gemini request and its context transfer" if route["provider"] == "gemini"
