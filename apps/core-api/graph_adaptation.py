@@ -300,6 +300,7 @@ def propose_alternative(context, *, target=None):
         if final_budget is not None:
             return final_budget
     definitions = context["plan"]["tasks"]
+    budget_blocked = False
     for original in definitions[:-1]:
         identity = original["id"]
         if target is not None and identity != target:
@@ -323,15 +324,18 @@ def propose_alternative(context, *, target=None):
         if any(not observed[dependency]["released"] or not observed[dependency]["retained"]
                or observed[dependency]["unresolved"] for dependency in original["after"]):
             continue
-        if original["action"] == "gemini" and "QUOTA" in reason_code:
+        resize_local = (original["action"] == "local" and not status.get("job_id")
+                        and reason_code == "LOCAL_OBJECTIVE_TOKEN_CAPACITY")
+        if resize_local:
+            budget_blocked = True
+            reason = "budget_changed"
+        elif original["action"] == "gemini" and "QUOTA" in reason_code:
             # A provider quota refusal does not exhaust independent local
             # resources. Suggest a locally reviewed replacement, not another
             # hosted call or paid fallback.
             reason = "capability_unavailable"
         elif "TOKEN_CAPACITY" in reason_code or "ATTEMPT" in reason_code or "BUDGET" in reason_code or "QUOTA" in reason_code:
-            partial = _partial_plan(context, "budget_changed")
-            if partial is not None:
-                return partial
+            budget_blocked = True
             continue
         elif "CONTEXT" in reason_code or "MODEL_CONTRACT" in reason_code:
             reason = "context_changed"
@@ -354,6 +358,11 @@ def propose_alternative(context, *, target=None):
             output_budget = _replacement_output_budget(context, identity)
             if not output_budget:
                 continue
+            if resize_local and output_budget >= original["max_output"]:
+                # The ledger does not say whether the reviewed prompt fits
+                # the remaining input capacity. A smaller output cannot
+                # resolve input exhaustion on its own.
+                continue
             options = _local_options(
                 context, previous=status.get("model_id"), previous_device=status.get("device"),
                 previous_capacity=status.get("context_capacity"),
@@ -369,6 +378,17 @@ def propose_alternative(context, *, target=None):
             updated["max_output"] = min(updated["max_output"], choice["route"]["max_output"],
                                         max(1, choice["context_profile"]["effective"] // 4),
                                         output_budget, 160)
+            if resize_local:
+                # This definition has never been admitted. Retain its node
+                # and dependency identities and require exact renewed review.
+                tasks = [updated if node["id"] == identity else node for node in definitions]
+                plan = {"version": 1, "tasks": tasks}
+                if _within_remaining(context, plan):
+                    return Alternative(validate_plan(plan), reason, {}, [{
+                        "node": identity, "action": "local", "model": choice["route"]["alias"],
+                        "device": choice["device"], "reason": reason,
+                    }])
+                continue
             alternatives = [{"node": "", "action": "local", "model": choice["route"]["alias"],
                              "device": choice["device"], "reason": reason}]
         elif not failure or not status["pre_dispatch_failure"]:
@@ -396,6 +416,8 @@ def propose_alternative(context, *, target=None):
         plan = {"version": 1, "tasks": tasks}
         if _within_remaining(context, plan):
             return Alternative(validate_plan(plan), reason, {identity: replacement}, alternatives)
+    if budget_blocked:
+        return _partial_plan(context, "budget_changed")
     if any(node["released"] for node in observed.values()) and any(
             node.get("state") in {"failed", "cancelled", "unavailable", "blocked"} and not node["unresolved"]
             for node in observed.values()):
