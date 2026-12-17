@@ -2848,6 +2848,13 @@ async def deterministic_output_aggregation(plan, join_node_id):
     return {"aggregated": aggregated, "reason": "Deterministic concatenation", "source_count": len(outputs)}
 
 
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
 async def record_specialist_reassignment(upstream, headers, actor, workspace, objective_id, intake_version, original_task_id, new_specialist_id, reason):
     """Record specialist reassignment for audit trail.
 
@@ -2865,3 +2872,6 @@ async def record_specialist_reassignment(upstream, headers, actor, workspace, ob
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+async def measure_resource_usage(upstream, headers, workspace, actor, objective_id, intake_version):

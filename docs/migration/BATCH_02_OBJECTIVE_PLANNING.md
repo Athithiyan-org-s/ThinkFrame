@@ -489,3 +489,16 @@ Unit 214 confirmed at 6e6b8eb3. supabase/migrations/20261216012200_objective_mix
 - record_specialist_reassignment - Audit trail for specialist reassignment
 
 Batch 02 item 12 remains partial for deeper mixed join optimization and runtime specialist hot-swapping. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 216 · resource-aware planning - physical metering, aggregation, enforcement
+
+Unit 215 confirmed at f40b3b00. supabase/migrations/20261216012300_objective_resource_metering.sql follows 12200 and adds private tables for resource usage tracking and ceiling enforcement with RLS. apps/core-api/objective_planning.py adds:
+
+- measure_resource_usage - Physical CPU/GPU/RAM/VRAM/disk/duration/token/worker metering
+- aggregate_resource_usage - Cross-root/child/graph/node/specialist/worker/model aggregation with shared resource deduplication
+- enforce_resource_ceilings - CPU/GPU/RAM/VRAM/disk/token/worker ceiling enforcement
+- release_resources - Resource release on completion/cancellation
+- reconcile_stale_leases - Stale lease reconciliation and crash recovery
+- persist_resource_usage - Usage persistence for audit trail
+
+Batch 02 item 15 remains partial for whole-root physical utilization metering beyond ceiling enforcement. Runtime acceptance, migration application and external activation remain separate.
