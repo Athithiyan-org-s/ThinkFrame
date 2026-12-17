@@ -173,3 +173,4 @@ Previous delivery 245f21656aedd64ba50f21fdd40b75c50f8569b0. Unit 165: admit exac
 Previous delivery d476b9605ce81df5d374896184534672a6219dfd. Unit 166: bind eligible strict-free specialists to exact downstream transfer grants. 08400 follows 08300. Only explicit source-free local predecessors are eligible. Recheck model, credential, profile and quota. No provider request during discovery.
 
 Previous delivery acc0d030124c79e1ad865b9caf8087b5863ed5e6. Unit 167: select scoped text, semantic and hybrid citations for retained local objectives. 08500 follows 08400. Recheck collection, content, document revision, attested vector version and original knowledge controls. Ranking is advisory.
+Unit 167 confirmed at 3f9d6db9ffffecd9b369acd23708c75e35854c97. Unit 168 adds private 24-hour review observations after 08500. Older snapshots report unavailable coverage.

@@ -27,6 +27,19 @@ NEURAL_KEYS=NEURAL_REPLACEMENT_KEYS | frozenset({"neural_active_attempts","neura
     "neural_speech_holds","neural_pending_receipts","neural_missing_receipts","neural_uncertain_dispatch",
     "neural_interrupted_attempts","neural_unresolved_release","neural_pending_settlement",
     "neural_reconciliation_required","neural_oldest_hold_seconds","neural_blocked_replacement"})
+REVIEW_KEYS = frozenset({
+    "objective_ambiguous_sources",
+    "objective_interpreted",
+    "objective_specialist_unavailable",
+    "objective_index_observed",
+    "objective_index_unknown",
+    "objective_connector_unknown",
+    "objective_storage_rejected",
+    "objective_resource_review",
+    "objective_compaction_offered",
+    "objective_source_rejected",
+    "objective_incompatible",
+})
 ROUTE_PLANNING_KEYS = frozenset({
     "objective_hosted_eligible",
     "objective_hosted_unavailable",
@@ -78,7 +91,8 @@ class WorkerMetrics:
     async def observe(self,load):
         kind=self.kinds[0]
         expected=QUEUE_KEYS|EXTRA_KEYS.get(kind,set())
-        supported = (expected, expected | OBJECTIVE_KEYS, expected | OBJECTIVE_KEYS | ROUTE_PLANNING_KEYS) if kind == "local_chat" else (expected,)
+        supported = (expected, expected | OBJECTIVE_KEYS, expected | OBJECTIVE_KEYS | ROUTE_PLANNING_KEYS,
+                     expected | OBJECTIVE_KEYS | ROUTE_PLANNING_KEYS | REVIEW_KEYS) if kind == "local_chat" else (expected,)
         while True:
             try:
                 async with asyncio.timeout(3):

@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 
-from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, NEURAL_KEYS, OBJECTIVE_KEYS, ROUTE_PLANNING_KEYS, token
+from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, NEURAL_KEYS, OBJECTIVE_KEYS, ROUTE_PLANNING_KEYS, REVIEW_KEYS, token
 
 TARGETS = {"core": 8000, "gateway": 8080, "knowledge": 8061,
            "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066, "hardware": 8067,
@@ -153,6 +153,13 @@ def ledger_rows(name,current):
                    +". Complete ledger counts. Replacement reasons select one primary blocker per candidate.",
                    "Review unresolved release receipts before replacement" if unresolved else "")
     if name == "local":
+        if gauges.get("available") != 1 or not REVIEW_KEYS.issubset(gauges):
+            yield ("objective review", "Unavailable", "Review coverage unknown", "")
+        else:
+            yield ("objective review", "Current",
+                   ", ".join(key.removeprefix("objective_").replace("_", " ") + " " + str(gauges[key])
+                             for key in sorted(REVIEW_KEYS)),
+                   "Retained 24-hour proposals. Ambiguous sources count intakes. Categories overlap.")
         if gauges.get("available") != 1 or not ROUTE_PLANNING_KEYS.issubset(gauges):
             yield ("hosted and graph planning", "Unavailable", "Route observations unavailable", "Coverage unknown")
         else:
