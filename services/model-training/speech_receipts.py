@@ -82,7 +82,7 @@ class SpeechAuthority:
         self.sync()
         return deadline, input_sha
 
-    def release(self, binding, input_sha, result, reason):
+    def release(self, binding, input_sha, result, reason, observed_ms=0):
         outcome = ("not_started" if input_sha is None else
                    "completed" if result else "stopped_without_output")
         body = canonical({
@@ -93,6 +93,7 @@ class SpeechAuthority:
             "output_sha256": hashlib.sha256(result).hexdigest() if result else None,
             "process_group_reaped": input_sha is not None,
             "interruption_reason": None if outcome == "completed" else reason,
+            "supervisor_elapsed_ms": observed_ms,
         })
         envelope = canonical({"body": body.decode("ascii"),
                               "signature": hmac.digest(self.key, DOMAIN + body, "sha256").hex()})

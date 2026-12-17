@@ -5,6 +5,7 @@ process group has been reaped. The separately configured resident CUDA path
 keeps its existing device lease and never becomes an implicit CPU fallback.
 """
 import asyncio
+from time import monotonic
 import contextlib
 import ctypes
 import io
@@ -603,7 +604,11 @@ class CPURecognizer:
                     if seconds<=0:
                         self.authority.release(binding, None, None, "deadline_before_start")
                         raise TimeoutError("Delegated speech deadline elapsed")
-                    on_release=lambda result, reason: self.authority.release(binding, input_sha, result, reason)
+                    process_started = monotonic()
+
+                    def on_release(result, reason):
+                        observed_ms = int((monotonic() - process_started) * 1000)
+                        self.authority.release(binding, input_sha, result, reason, observed_ms)
                 _,result=await self.child("recognize",flags.to_bytes(4,"big")+raw,closed,
                                           on_release=on_release,seconds=seconds)
                 if self.poisoned or len(result)>(CAPTION_LIMIT if timed else 4096):

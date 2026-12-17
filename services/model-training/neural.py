@@ -646,8 +646,11 @@ async def serve():
                 if binding is not None:
                     bound=authority.admit(binding,raw,selected)
                     deadline=min(deadline,monotonic()+(bound-datetime.now(timezone.utc)).total_seconds()-REAP_SECONDS)
+                    process_started = monotonic()
+
                     def on_release(result, reason, reaped):
-                        authority.release(binding, result, output_limit, reason, reaped)
+                        observed_ms = int((monotonic() - process_started) * 1000) if reaped else 0
+                        authority.release(binding, result, output_limit, reason, reaped, observed_ms)
                         if binding["allocation"].get("speech") is not None:
                             seal_unused_speech(binding)
                 code,output=await process.run(raw,reader,__file__,pcm=pcm,

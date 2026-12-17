@@ -126,7 +126,7 @@ class ReceiptAuthority:
         finally:
             os.close(fd)
 
-    def release(self, binding, result, output_limit, reason, reaped):
+    def release(self, binding, result, output_limit, reason, reaped, observed_ms):
         valid = result is not None and result[0] == 0 and 44 <= len(result[1]) <= output_limit
         body = canonical({
             "schema": "thinkframe.neural-process-release.v1",
@@ -138,6 +138,7 @@ class ReceiptAuthority:
             "output_sha256": hashlib.sha256(result[1]).hexdigest() if valid else None,
             "process_group_reaped": reaped,
             "interruption_reason": None if valid else reason,
+            "supervisor_elapsed_ms": observed_ms,
         })
         signature = hmac.digest(self.key, DOMAIN + body, "sha256").hex()
         envelope = canonical({"body": body.decode("ascii"), "signature": signature})
