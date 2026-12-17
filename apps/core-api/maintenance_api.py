@@ -1,4 +1,5 @@
-"""Fixed, bounded operator operations, isolated from user-facing Python APIs.
+"""Fixed, bounded operator operations, isolated from neural_receipt_recovery import import_neural_receipt_page, read_release_envelope
+from user-facing Python APIs.
 
 Run this module in a separate private process with its own server-only
 configuration. No arbitrary RPC, storage bucket, object path, provider
@@ -17,7 +18,6 @@ from urllib.parse import urlsplit
 from typing import Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
-import stat
 
 import httpx
 from fastapi import FastAPI, Request
@@ -43,7 +43,7 @@ RPC_NAMES = frozenset({
     "expire_due_ai_free_executions", "reap_durable_jobs", "purge_expired_local_ai_runs",
     "purge_expired_knowledge",
     "reconcile_neural_invocations", "neural_release_review", "record_neural_release_decision",
-    "record_neural_supervisor_release", "record_neural_speech_release",
+    "record_neural_supervisor_release", "record_neural_speech_release", "pending_neural_receipt_import",
     "store_ai_catalog_snapshot", "store_ai_direct_catalog_snapshot",
 })
 
@@ -153,12 +153,9 @@ async def reap_jobs(db: MaintenanceRPC) -> DurableReapReport:
 
 
 async def reconcile_neural(db: MaintenanceRPC) -> NeuralReconciliationReport:
-    # A reconciled invocation is terminal and never becomes a generation. The
-    # local process release is asserted only after the supervisor itself
-    # confirms that its process group is gone.
+    await import_neural_receipt_page(db.rpc)
     return NeuralReconciliationReport.replayed(await db.rpc(
-        "reconcile_neural_invocations", "neural_release_review", "record_neural_release_decision",
-    "record_neural_supervisor_release", "record_neural_speech_release", {"p_limit": NEURAL_RECONCILIATION_BATCH}))
+        "reconcile_neural_invocations", {"p_limit": NEURAL_RECONCILIATION_BATCH}))
 
 
 async def purge_local_runs(db: MaintenanceRPC) -> LocalRetentionReport:
@@ -182,28 +179,6 @@ class NeuralReleaseDecision(BaseModel):
     fence: int = Field(strict=True,ge=1,le=2**53-1)
     device: str = Field(pattern=r"^(cpu|GPU-[a-f0-9-]{36})$")
     decision: Literal["retain","confirm_release"]
-
-
-def read_release_envelope(dispatch: UUID, *, speech: bool):
-    # Fixed read-only spool only; the operator cannot select a storage path.
-    directory = "speech" if speech else "neural"
-    path = "/run/thinkframe/"+directory+"/receipts/"+str(dispatch)+".receipt"
-    try:
-        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-        with os.fdopen(fd,"rb") as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError()
-            raw=stream.read(16385)
-        if len(raw)>16384:
-            raise ValueError()
-        value=json.loads(raw)
-        if not isinstance(value,dict) or set(value)!={"body","signature"}:
-            raise ValueError()
-        if json.loads(value["body"])["binding"]["dispatch_id"]!=str(dispatch):
-            raise ValueError()
-        return {"p_body":value["body"],"p_signature":value["signature"]}
-    except (OSError,ValueError,TypeError,KeyError,RecursionError):
-        return None
 
 
 def create_app() -> FastAPI:
@@ -249,7 +224,7 @@ def create_app() -> FastAPI:
             if operation is recover_executions:
                 payload["inferenceEnabled"] = False
             return success(payload, request_id)
-        except (MaintenanceUnavailable, ValidationError, TimeoutError, httpx.HTTPError):
+        except (MaintenanceUnavailable, ValidationError, TimeoutError, ValueError, httpx.HTTPError):
             message = "Cleanup unavailable." if legacy_cleanup else (
                 "Recovery unavailable." if operation is recover_executions else "Job recovery unavailable.")
             return reject("UNAVAILABLE", message, 503)
@@ -325,7 +300,7 @@ def create_app() -> FastAPI:
                     # turn absence, a worker flag or a decision into release.
                     if choice.decision=="confirm_release":
                         for speech in (False,True):
-                            envelope=read_release_envelope(dispatch,speech=speech)
+                            envelope=read_release_envelope(str(dispatch),speech=speech)
                             if envelope is not None:
                                 await db.rpc("record_neural_speech_release" if speech else
                                              "record_neural_supervisor_release",envelope)
@@ -396,7 +371,7 @@ def create_app() -> FastAPI:
                 code = "CATALOG_COOLDOWN" if provider == "openrouter" else "PROVIDER_RATE_LIMITED"
                 return reject(code, "Catalog refresh rate limited.", 429)
             return reject("CATALOG_UNAVAILABLE", "Catalog refresh unavailable.", 503)
-        except (MaintenanceUnavailable, ValidationError, TimeoutError, httpx.HTTPError):
+        except (MaintenanceUnavailable, ValidationError, TimeoutError, ValueError, httpx.HTTPError):
             return reject("CATALOG_UNAVAILABLE", "Catalog refresh unavailable.", 503)
 
     @app.post("/internal/ai/catalog/refresh")

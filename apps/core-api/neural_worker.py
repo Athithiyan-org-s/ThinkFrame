@@ -8,6 +8,7 @@ import signal
 import re
 import os
 from uuid import uuid4
+from neural_receipt_recovery import import_neural_receipt_page, read_release_envelope
 
 import httpx
 
@@ -25,7 +26,7 @@ class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt",
         "begin_neural_invocation","interrupt_neural_invocation",
         "prepare_neural_bound_release","record_neural_supervisor_release","record_neural_speech_release",
-        "record_neural_termination_request",
+        "record_neural_termination_request","pending_neural_receipt_import",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
@@ -129,29 +130,41 @@ async def generate(payload, *, seconds=240, maximum_bytes=524288, release_bindin
 
 
 async def record_supervisor_release(rpc, dispatch_id, *, speech=False):
-    # Read-only supervisor spool; the database authenticates the exact body.
-    # Missing/invalid evidence never releases a compute hold.
-    if not re.fullmatch(r"[0-9a-f-]{36}",dispatch_id):
+    envelope = await asyncio.to_thread(read_release_envelope, dispatch_id, speech=speech)
+    if envelope is None:
         raise JobOutcomeUnknown()
-    path="/run/thinkframe/"+("speech" if speech else "neural")+"/receipts/"+dispatch_id+".receipt"
     try:
-        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
-        with os.fdopen(fd,"rb") as stream:
-            import stat
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError()
-            data=stream.read(16385)
-        if len(data)>16384:
-            raise ValueError()
-        envelope=json.loads(data)
-        if not isinstance(envelope,dict) or set(envelope)!={"body","signature"}:
-            raise ValueError()
-        status=json.loads(await rpc("record_neural_speech_release" if speech else "record_neural_supervisor_release",{
-            "p_body":envelope["body"],"p_signature":envelope["signature"]}))
-        if status not in ("RECORDED","ALREADY_RECORDED"):
-            raise ValueError()
-    except (OSError,ValueError,TypeError,WorkerUnavailable,RecursionError):
+        operation = "record_neural_speech_release" if speech else "record_neural_supervisor_release"
+        status = json.loads(await rpc(operation, envelope))
+        if status not in ("RECORDED", "ALREADY_RECORDED"):
+            raise ValueError("Unexpected neural receipt acknowledgement")
+    except (ValueError, WorkerUnavailable, RecursionError):
         raise JobOutcomeUnknown() from None
+
+
+async def recover_neural_receipts(rpc, stop):
+    cursor = None
+
+    async def read(operation, body):
+        # Bad, revoked, or not-yet-confirmed evidence must not starve a later
+        # dispatch on the same page. Candidate discovery failures retry.
+        try:
+            async with asyncio.timeout(2):
+                return json.loads(await rpc(operation, body))
+        except (WorkerUnavailable, TimeoutError, ValueError, RecursionError):
+            if operation == "pending_neural_receipt_import":
+                raise
+
+    while not stop.is_set():
+        try:
+            cursor = await import_neural_receipt_page(read, cursor)
+        except (WorkerUnavailable, TimeoutError, ValueError, RecursionError):
+            cursor = None
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=5 if cursor is not None else 15)
+        except TimeoutError:
+            pass
+
 
 
 async def vision_input(client, job, source):
@@ -413,8 +426,13 @@ async def main():
     async with httpx.AsyncClient(base_url=origin,headers={"apikey":key,"Authorization":"Bearer "+key},
                                   trust_env=False,follow_redirects=False,timeout=10) as client:
         rpc=NeuralRPC(client)
-        await DurableWorker(Store(rpc),{"neural_media":handler(rpc,worker,client)},
-                            lease_seconds=15,worker_id=worker).serve(stop)
+        recovery = asyncio.create_task(recover_neural_receipts(rpc, stop))
+        try:
+            await DurableWorker(Store(rpc),{"neural_media":handler(rpc,worker,client)},
+                                lease_seconds=15,worker_id=worker).serve(stop)
+        finally:
+            recovery.cancel()
+            await asyncio.gather(recovery, return_exceptions=True)
 
 
 if __name__ == "__main__":
