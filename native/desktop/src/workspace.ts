@@ -153,6 +153,13 @@ function objectiveIntake(){
     for(const prior of result.intake_history??[])details(view,"Earlier revision "+prior.previous_version,prior.intake??{state:"unavailable"});
     if(result.intake)text(view,result.intake.instructions);
     if(result.intake&&["ready_for_planning","clarification_required"].includes(result.state)){
+      if(result.state==="ready_for_planning"&&result.can_interpret&&result.can_continue_interpretation)
+        button(view,"Prepare interpretation and reviewed follow-up",async()=>{
+          if(id.value!==result.id)return;
+          await request("revise",{version:result.version,request_id:uuid(),
+            intake:{...result.intake,interpretation_only:true,continue_after_interpretation:true}});
+          await refresh();
+        });
       const editor=document.createElement("textarea");editor.value=JSON.stringify(result.intake,null,2);
       text(view,"Edit objective contract including sources and deliverables","label").append(editor);
       button(view,"Save new revision",async()=>{

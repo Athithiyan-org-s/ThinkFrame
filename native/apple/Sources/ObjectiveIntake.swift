@@ -62,6 +62,7 @@ private struct IntakeSnapshot: Decodable {
     let evaluations: [Evaluation]?
     let id, actor_id, workspace_id: UUID
     let execution_authorized: Bool
+    let can_interpret, can_continue_interpretation: Bool?
     let state: String?
     let version: Int?
     struct Previous: Decodable {
@@ -77,6 +78,7 @@ private struct IntakeSnapshot: Decodable {
 struct ObjectiveIntake: View {
     let api: NativeAPI
     let workspace: UUID
+    @State private var retainedContract = ""
     @State private var revisionText = ""
     @State private var instructions = ""
     @State private var missing = ""
@@ -128,6 +130,15 @@ struct ObjectiveIntake: View {
                 }
                 if let intake = view.intake {
                     if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") {
+                        if view.state == "ready_for_planning", view.can_interpret == true, view.can_continue_interpretation == true {
+                            Button("Prepare interpretation and reviewed follow-up") {
+                                guard var draft = try? JSONSerialization.jsonObject(with: Data(retainedContract.utf8)) as? [String: Any]
+                                else { notice = "Reload this objective before revising."; return }
+                                draft["interpretation_only"] = true
+                                draft["continue_after_interpretation"] = true
+                                send("revise", ["intake": draft, "version": version, "request_id": UUID().uuidString.lowercased()])
+                            }
+                        }
                         DisclosureGroup("Edit objective contract and sources") {
                             TextEditor(text: $revisionText).frame(minHeight: 160)
                             Button("Save new revision for review") {
@@ -301,6 +312,7 @@ struct ObjectiveIntake: View {
                 }
                 try Task.checkCancellation()
                 guard generation == epoch, try await api.approvalIdentity() == actor else { return }
+                retainedContract = rawContract
                 revisionText = rawContract
                 view = intake; proposals = history.proposals ?? []; evaluations = history.evaluations ?? []
                 answers = [:]; notice = ""

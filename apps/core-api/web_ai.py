@@ -2084,6 +2084,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         for item in rows((result.get('assessment') or {}).get('deliverables', []), 2400):
             content += '<p>' + e(item['clause']) + ' · ' + e(item['intent'].replace('_', ' ')) + '</p>'
         if result['state'] == 'ready_for_planning':
+            if result.get("can_interpret") and result.get("can_continue_interpretation"):
+                revised = {**result["intake"], "interpretation_only": True, "continue_after_interpretation": True}
+                content += action(request, path, fields_for("revise") + with_version + hidden("request_id", str(uuid4()))
+                                  + hidden("contract", json.dumps(revised)), "Prepare interpretation and reviewed follow-up")
             content += action(request, path, fields_for('propose') + with_version
                               + hidden('proposal_id', str(uuid4())), 'Propose plan')
         if result['state'] in ('ready_for_planning', 'clarification_required') or (

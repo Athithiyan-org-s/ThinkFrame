@@ -127,6 +127,15 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                     (prior.optJSONObject("intake")?.optString("instructions") ?: "Unavailable"))
             val contract = retained.optJSONObject("intake")
             if (contract != null && state in setOf("ready_for_planning", "clarification_required")) {
+                if (state == "ready_for_planning" && retained.optBoolean("can_interpret") &&
+                    retained.optBoolean("can_continue_interpretation")) {
+                    Button({
+                        val draft = JSONObject(contract.toString()).put("interpretation_only", true)
+                            .put("continue_after_interpretation", true)
+                        send("revise", JSONObject().put("version", version)
+                            .put("request_id", UUID.randomUUID().toString()).put("intake", draft))
+                    }, enabled = !pending) { Text("Prepare interpretation and reviewed follow-up") }
+                }
                 var revision by remember(id, version) { mutableStateOf(contract.toString(2)) }
                 OutlinedTextField(revision, { revision = it }, enabled = !pending,
                     label = { Text("Edit objective contract and sources") })

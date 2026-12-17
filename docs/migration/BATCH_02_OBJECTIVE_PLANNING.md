@@ -255,3 +255,7 @@ Units 171–173 add opt-in interpretation for compound text, reviewed output sug
 ### Unit 175 · AAI-02/03 · same-root text continuation
 
 For new short compound text requests, apps/core-api/objective_intake.py and apps/core-api/objective_planning.py bind interpretation, original work and synthesis to one accepted graph. apps/web/src/components/app-shell/objective-intake-panel.tsx offers this revision separately from historical interpretation-only behavior. supabase/migrations/20261216008900_interpretation_graph_gate.sql follows 08700/08800 and checks current released structure on graph grant and child admission. Existing route workers, independent operation review, actor checks and root ceilings remain authoritative. No re-opening or budget reset. Acceptance for 05/06 still needs semantic conflict handling, broader sources, engine coverage and client parity.
+
+### Unit 176 · continuation controls
+
+Unit 175 delivered as bc6749711be7a90e78a2b31d9c11421d85c35695. apps/core-api/web_ai.py, native/desktop/src/workspace.ts, native/apple/Sources/ObjectiveIntake.swift and native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveIntake.kt use the same server eligibility flags and versioned revision command as Next.js. The action only prepares review. All surfaces use existing shared review notes and session boundaries. Depends on 08900. No change to completion totals.
