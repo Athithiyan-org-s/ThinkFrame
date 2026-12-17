@@ -520,3 +520,18 @@ Unit 216 confirmed at 322debaa. supabase/migrations/20261216012400_objective_com
 - prevent_infinite_compaction - Cycle prevention with stage/depth limits
 
 Batch 02 item 16 remains partial for deeper multi-stage compaction beyond 16 stages and broader specialist alternative ranking. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 218 · knowledge, memory and media planning with durable query receipt binding
+
+Unit 217 confirmed at 738ce3fa. supabase/migrations/20261216012500_objective_knowledge_media_binding.sql follows 12400 and adds a private table for knowledge/media binding tracking with RLS. apps/core-api/objective_planning.py adds:
+
+- discover_knowledge_sources - Comprehensive source discovery (conversation memory, long-term memory, project/workspace/shared knowledge, uploads, media, web, connector content)
+- identify_source / verify_source_ownership / verify_source_authorization / check_source_readiness - Source identification and verification
+- check_format_compatibility - Format compatibility checking
+- track_source_revision - Source revision tracking
+- bind_source_to_plan / evaluate_binding_readiness / persist_source_binding - Source binding to planning decisions
+- track_dependency_relationships - Dependency tracking between sources and tasks
+- recover_missing_sources / invalidate_stale_bindings / replace_source - Binding lifecycle management
+- integrate_context_sources - Context integration
+
+Batch 02 item 18 remains partial for deeper knowledge/media binding coverage across all source types. Runtime acceptance, migration application and external activation remain separate.

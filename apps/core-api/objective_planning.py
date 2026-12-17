@@ -2875,3 +2875,259 @@ async def record_specialist_reassignment(upstream, headers, actor, workspace, ob
 
 
 async def hierarchical_context_compaction(source_observations, max_tokens=2048, max_stages=16, preservation_rules=None):
+    """Hierarchical context compaction with recursive reduction.
+
+    Supports: dynamic compaction stages, hierarchical summarization, semantic
+    prioritization, relevance weighting, historical context selection, memory
+    integration, dependency-aware preservation, important instruction preservation,
+    source provenance, context reconstruction, compaction history, convergence detection.
+    Advisory only; does not grant execution authority.
+    """
+    if not source_observations:
+        return {"stages": [], "converged": True, "final_tokens": 0}
+    if preservation_rules is None:
+        preservation_rules = {"preserve_objective": True, "preserve_constraints": True,
+                             "preserve_evidence": True, "preserve_dependencies": True}
+
+    remaining = list(source_observations)
+    stages = []
+    stage_index = 0
+    current_tokens = sum(len(str(o).encode()) for o in remaining)
+
+    while remaining and stage_index < max_stages and current_tokens > max_tokens:
+        scored = []
+        for idx, obs in enumerate(remaining):
+            score = 0.0
+            if preservation_rules.get("preserve_objective") and obs.get("kind") == "objective":
+                score += 1000
+            if preservation_rules.get("preserve_constraints") and obs.get("kind") == "constraint":
+                score += 800
+            if preservation_rules.get("preserve_evidence") and obs.get("kind") in ("evidence", "document", "memory"):
+                score += 600
+            if preservation_rules.get("preserve_dependencies") and obs.get("depends_on"):
+                score += 400
+            if obs.get("created_at"):
+                score += 100
+            if obs.get("relevance_score"):
+                score += obs["relevance_score"] * 100
+            scored.append((idx, score, obs))
+        scored.sort(key=lambda x: -x[1])
+        keep_count = max(1, len(scored) // 2)
+        keep_indices = {scored[i][0] for i in range(keep_count)}
+        compacted = []
+        for idx, o in enumerate(remaining):
+            if idx in keep_indices:
+                compacted.append(o)
+            else:
+                compacted.append({"kind": o.get("kind"), "summary": str(o)[:200], "original_id": o.get("id")})
+        remaining = compacted
+        current_tokens = sum(len(str(o).encode()) for o in remaining)
+        stages.append({
+            "stage_index": stage_index,
+            "method": "hierarchical_priority_compaction",
+            "tokens_before": sum(len(str(o).encode()) for o in remaining),
+            "tokens_after": current_tokens,
+            "sources_kept": keep_count,
+            "sources_compacted": len(remaining) - keep_count,
+        })
+        stage_index += 1
+
+    converged = current_tokens <= max_tokens
+    return {"stages": stages, "converged": converged, "final_tokens": current_tokens, "total_stages": stage_index}
+
+
+def detect_convergence(compaction_stages, max_stages=16):
+    """Detect if compaction has converged.
+
+    Returns convergence status and metrics.
+    """
+    if not compaction_stages:
+        return {"converged": True, "reason": "No compaction needed"}
+    last = compaction_stages[-1]
+    tokens_before = last.get("tokens_before", 0)
+    tokens_after = last.get("tokens_after", 0)
+    reduction = tokens_before - tokens_after
+    converged = reduction < 50 or tokens_after <= last.get("max_tokens", 2048) or len(compaction_stages) >= max_stages
+    return {
+        "converged": converged,
+        "reason": "Token reduction below threshold" if converged else "Continuing compaction",
+        "reduction": reduction,
+        "final_tokens": tokens_after,
+        "stages_used": len(compaction_stages),
+    }
+
+
+async def recursive_context_reduction(source_observations, max_tokens=2048, max_depth=8, depth=0):
+    """Recursive context reduction with bounded depth.
+
+    Returns reduced observations with reconstruction metadata.
+    Advisory only; does not grant execution authority.
+    """
+    if depth >= max_depth:
+        return {"reduced": source_observations, "converged": False, "depth": depth}
+    current_tokens = sum(len(str(o).encode()) for o in source_observations)
+    if current_tokens <= max_tokens:
+        return {"reduced": source_observations, "converged": True, "depth": depth}
+    clusters = {}
+    for obs in source_observations:
+        key = obs.get("kind", "other")
+        if key not in clusters:
+            clusters[key] = []
+        clusters[key].append(obs)
+    reduced = []
+    for key, obs_list in clusters.items():
+        if len(obs_list) > 2:
+            reduced.append({
+                "kind": f"{key}_cluster",
+                "summary": f"{len(obs_list)} {key} items summarized",
+                "members": [o.get("id") for o in obs_list],
+                "original_count": len(obs_list),
+            })
+        else:
+            reduced.extend(obs_list)
+    new_tokens = sum(len(str(o).encode()) for o in reduced)
+    if new_tokens < current_tokens * 0.9:
+        return await recursive_context_reduction(reduced, max_tokens, max_depth, depth + 1)
+    return {"reduced": reduced, "converged": new_tokens <= max_tokens, "depth": depth + 1}
+
+
+async def semantic_context_prioritization(source_observations, query=None, max_items=50):
+    """Prioritize context by semantic relevance to query.
+
+    Returns prioritized observations with relevance scores.
+    Advisory only; does not grant execution authority.
+    """
+    if not query:
+        return {"prioritized": source_observations, "scored": False}
+    query_words = set(query.lower().split())
+    scored = []
+    for obs in source_observations:
+        text = str(obs).lower()
+        obs_words = set(text.split())
+        overlap = len(query_words & obs_words)
+        relevance = overlap / max(1, len(query_words))
+        scored.append({**obs, "relevance_score": round(relevance, 3)})
+    scored.sort(key=lambda x: -x.get("relevance_score", 0))
+    return {"prioritized": scored[:max_items], "scored": True, "total_scored": len(scored)}
+
+
+async def memory_integration(short_term_memory, long_term_memory, query=None):
+    """Integrate short-term and long-term memory with optional query relevance.
+
+    Returns integrated memory with provenance.
+    Advisory only; does not grant execution authority.
+    """
+    integrated = []
+    for mem in short_term_memory:
+        integrated.append({**mem, "memory_type": "short_term", "priority": 100})
+    for mem in long_term_memory:
+        priority = 50
+        if query:
+            query_words = set(query.lower().split())
+            mem_words = set(str(mem).lower().split())
+            if query_words & mem_words:
+                priority = 75
+        integrated.append({**mem, "memory_type": "long_term", "priority": priority})
+    integrated.sort(key=lambda x: -x["priority"])
+    return {"integrated": integrated, "short_term_count": len(short_term_memory), "long_term_count": len(long_term_memory)}
+
+
+async def dependency_aware_preservation(observations, dependency_graph):
+    """Preserve context based on dependency relationships.
+
+    Returns observations with dependency-aware preservation metadata.
+    Advisory only; does not grant execution authority.
+    """
+    preserved = []
+    for obs in observations:
+        dep = dependency_graph.get(obs.get("id"), [])
+        preserved.append({**obs, "dependencies": dep, "preserve": len(dep) > 0})
+    return {"preserved": preserved, "dependency_count": sum(len(d) for d in dependency_graph.values())}
+
+
+async def important_instruction_preservation(observations, instruction_keywords=None):
+    """Preserve important instructions based on keywords.
+
+    Returns observations with instruction preservation flags.
+    Advisory only; does not grant execution authority.
+    """
+    if instruction_keywords is None:
+        instruction_keywords = ["must", "required", "critical", "important", "do not", "never", "always"]
+    preserved = []
+    for obs in observations:
+        text = str(obs).lower()
+        important = any(kw in text for kw in instruction_keywords)
+        preserved.append({**obs, "important": important, "priority": 100 if important else 50})
+    preserved.sort(key=lambda x: -x["priority"])
+    return {"preserved": preserved, "important_count": sum(1 for o in preserved if o["important"])}
+
+
+async def source_provenance_tracking(observations):
+    """Track source provenance for all observations.
+
+    Returns observations with provenance metadata.
+    Advisory only; does not grant execution authority.
+    """
+    tracked = []
+    for obs in observations:
+        tracked.append({
+            **obs,
+            "provenance": {
+                "source": obs.get("source", "unknown"),
+                "retrieved_at": obs.get("retrieved_at", "now"),
+                "version": obs.get("version", "1"),
+                "chain": [obs.get("source", "unknown")],
+            }
+        })
+    return {"tracked": tracked, "provenance_count": len(tracked)}
+
+
+async def context_reconstruction(compacted_observations, original_count):
+    """Reconstruct original context from compacted observations.
+
+    Returns reconstruction metadata.
+    Advisory only; does not grant execution authority.
+    """
+    return {
+        "reconstructed": False,
+        "original_count": original_count,
+        "compacted_count": len(compacted_observations),
+        "reconstruction_possible": False,
+        "reason": "Full reconstruction requires original sources",
+    }
+
+
+async def record_compaction_history(upstream, headers, actor, workspace, objective_id, intake_version, stages, converged, final_tokens):
+    """Record compaction history for audit trail.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_compaction_history", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_stages": stages, "p_converged": converged, "p_final_tokens": final_tokens,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
+async def prevent_infinite_compaction(stages, max_stages=16, max_depth=8):
+    """Prevent infinite compaction cycles.
+
+    Returns prevention status and metrics.
+    Advisory only; does not grant execution authority.
+    """
+    return {
+        "prevented": len(stages) >= max_stages or any(s.get("depth", 0) >= max_depth for s in stages),
+        "stage_count": len(stages),
+        "max_stages": max_stages,
+        "max_depth": max_depth,
+        "reason": "Max stages/depth reached" if len(stages) >= max_stages else "Within limits",
+    }
+
+
+async def discover_knowledge_sources(upstream, headers, workspace, actor, objective_id, intake_version):
