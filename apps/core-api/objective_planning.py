@@ -680,7 +680,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     wants_hosted = intake.privacy == "review_hosted"
     allow_hosted = (wants_hosted and not intake.sources and caller_allowed(actor, workspace)
                     and (plan["strategy"] == "direct" or
-                         (intake.continue_after_interpretation and route_graph and not hosted_nodes)))
+                         (intake.continue_after_interpretation and route_graph is not None)))
     if hosted_nodes and (not caller_allowed(actor, workspace) or not route_graph or intake.sources or seconds < 35):
         blockers.append("hosted_specialist_review_unavailable")
     if wants_hosted:
@@ -747,6 +747,10 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             hosted_body = body.model_copy(update={"preference": "auto", "aggregate_total_limit": intake.ceilings.hosted_tokens})
             for candidate in await hosted_candidates(hosted_body, actor, prompt, inventory, True, upstream, headers, direct_only=True):
                 if intake.models and candidate["model"] not in intake.models:
+                    continue
+                remaining = (intake.ceilings.hosted_tokens or 4001280) - sum(
+                    entry["ceiling"] for entry in plan.get("specialist_routes", {}).values())
+                if candidate.get("decision") and candidate["hosted_tokens"] > remaining:
                     continue
                 hosted_routes.append({
                     "model": candidate["model"], "state": candidate["state"], "reason": candidate["reason"],
@@ -880,7 +884,7 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
             raise HTTPException(409, "The exact approved source context changed")
     hosted = (intake.privacy == "review_hosted" and not intake.sources and (
                   binding["plan"]["strategy"] == "direct" or
-                  (intake.continue_after_interpretation and binding["plan"].get("route_graph") and not intake.followup_model))
+                  (intake.continue_after_interpretation and binding["plan"].get("route_graph") is not None))
               and caller_allowed(actor, body.workspace_id) and body.seconds >= 35)
     inventory = await rpc(upstream, headers, "intelligence_inventory", {
         "p_workspace": str(body.workspace_id), "p_hosted": hosted, "p_source": None,

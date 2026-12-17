@@ -373,7 +373,8 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
                 reason = graph_restriction
             elif not entry["primary_model"] or model != os.getenv("AI_GEMINI_MODEL_ID"):
                 reason = "Separate comparison or reroute consent required"
-            elif inventory["source"] and inventory["source"]["kind"] not in ("local_chat", "workflow_run"):
+            elif (inventory["source"] and inventory["source"]["kind"] not in ("local_chat", "workflow_run")
+                  and not inventory.get("reviewed_interpretation_source")):
                 reason = "Select a completed local result for Gemini transfer"
             elif inventory["hosted_active"] and not body.graph_node:
                 reason = "Active or unresolved hosted request"
@@ -809,7 +810,13 @@ def install_hybrid(app, credentials, authenticated_user, client):
                     if (not current or current.get("digest") != sources[0]["digest"]
                             or current.get("kind") != sources[0]["kind"]):
                         raise HTTPException(409, "Graph predecessor changed after review")
-                    if body.preference == "gemini" and any(item["kind"] != "local_chat" for item in sources):
+                    if (body.preference == "gemini" and body.graph_node == "work_1" and len(sources) == 1
+                            and sources[0]["kind"] == "gemini_chat" and sources[0]["node"] == "planner"
+                            and sources[0]["id"] == str(body.graph_root)):
+                        # Advisory only. SQL rechecks the actual retained structure and exact new grant.
+                        snapshot["reviewed_interpretation_source"] = True
+                    if (body.preference == "gemini" and any(item["kind"] != "local_chat" for item in sources)
+                            and not snapshot.get("reviewed_interpretation_source")):
                         raise HTTPException(403, "This hosted route requires separately reviewed local-model source evidence")
                     peers = [{key: item[key] for key in ("id", "digest", "kind", "excerpt")} for item in sources[1:]]
                     snapshot["peers"] = peers
