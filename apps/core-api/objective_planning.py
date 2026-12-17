@@ -231,6 +231,14 @@ async def knowledge_prompt(upstream, headers, actor, workspace, root, version, p
     return context, result["digest"]
 
 
+def hosted_payload(candidate):
+    from provider_contracts import Message
+    from provider_runtime import prepare_gemini_payload
+
+    return prepare_gemini_payload(candidate["model"], [Message(role="user", content=candidate["prompt"])],
+                                  candidate["max_output"])
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities
@@ -297,7 +305,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     routes, hosted_routes = [], []
     gemini = "privacy_restricted"
     wants_hosted = intake.privacy == "review_hosted"
-    allow_hosted = wants_hosted and not intake.sources and caller_allowed(actor, workspace)
+    allow_hosted = wants_hosted and plan["strategy"] == "direct" and not intake.sources and caller_allowed(actor, workspace)
     if wants_hosted:
         gemini = ("source_transfer_review_required" if intake.sources else
                   "authorization_unavailable" if not allow_hosted else "separate_review_required")
@@ -328,16 +336,20 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             # This reads local eligibility and quota evidence. No payload leaves
             # the private service. Actual Gemini consent is a separate route.
             hosted_body = body.model_copy(update={"preference": "auto", "aggregate_total_limit": intake.ceilings.hosted_tokens})
-            for candidate in await hosted_candidates(hosted_body, actor, prompt, inventory, True, upstream, headers):
+            for candidate in await hosted_candidates(hosted_body, actor, prompt, inventory, True, upstream, headers, direct_only=True):
                 if intake.models and candidate["model"] not in intake.models:
                     continue
                 hosted_routes.append({
                     "model": candidate["model"], "state": candidate["state"], "reason": candidate["reason"],
+                    "credential_binding": candidate.get("binding"), "profile": candidate.get("evidence"),
+                    "payload_digest": hosted_payload(candidate).payload_digest if candidate.get("decision") else None,
                     "strict_free": candidate.get("strict_free") is True,
                     "input_upper_bound": candidate.get("input_bound"), "reserved_token_ceiling": candidate.get("hosted_tokens"),
                 })
             gemini = ("eligible_requires_transfer_consent" if any(item["state"] == "eligible" for item in hosted_routes)
                       else "unavailable")
+    if any(item["state"] == "eligible" for item in hosted_routes):
+        blockers = [reason for reason in blockers if reason not in {"no_eligible_local_route", "local_text_unavailable"}]
     plan.update(
         capabilities={
             "local_text": "available_for_review" if any(route["state"] == "eligible" for route in routes)
@@ -365,7 +377,8 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
 
 async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
     """Repeat current exact measurement and admit through the existing route transaction."""
-    from hybrid_routes import RouteCommand, local_candidates
+    from hybrid_routes import RouteCommand, local_candidates, hosted_candidates
+    from gemini_chat_contracts import caller_allowed
     from neural_media import capacity_view
     from redis_coordination import signal_job
 
@@ -399,8 +412,10 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
         )
         if digest != binding["plan"].get("context_digest") or len(measured_prompt.encode()) > 2000:
             raise HTTPException(409, "The exact approved source context changed")
+    hosted = (intake.privacy == "review_hosted" and not intake.sources and binding["plan"]["strategy"] == "direct"
+              and caller_allowed(actor, body.workspace_id) and body.seconds >= 35)
     inventory = await rpc(upstream, headers, "intelligence_inventory", {
-        "p_workspace": str(body.workspace_id), "p_hosted": False, "p_source": None,
+        "p_workspace": str(body.workspace_id), "p_hosted": hosted, "p_source": None,
     }, dict)
     if (inventory.get("workspace_id"), inventory.get("actor_id")) != (str(body.workspace_id), str(actor)):
         raise HTTPException(502, "Objective route discovery scope changed")
@@ -424,19 +439,48 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
                        "output_ceiling": maximum, "context": candidate["context"], "processor": candidate["deployment"]["device"]})
         if decision == body.decision:
             selected = candidate
+    if hosted:
+        cloud = command.model_copy(update={"preference": "auto", "aggregate_total_limit": intake.ceilings.hosted_tokens})
+        for candidate in await hosted_candidates(cloud, actor, prompt, inventory, True, upstream, headers, direct_only=True):
+            if not candidate.get("decision") or candidate.get("strict_free") is not True:
+                continue
+            payload = hosted_payload(candidate)
+            if not any(item["state"] == "eligible" and item["model"] == candidate["model"]
+                       and item.get("profile") == candidate["evidence"] and item.get("credential_binding") == candidate["binding"]
+                       and item.get("payload_digest") == payload.payload_digest
+                       and item.get("reserved_token_ceiling") == candidate["hosted_tokens"]
+                       for item in binding["plan"].get("hosted_routes", [])):
+                continue
+            decision = sha256(canonical([body.digest, candidate["decision"], payload.payload_digest]).encode()).hexdigest()
+            routes.append({"model": candidate["model"], "processor": "Gemini strict-free", "decision": decision,
+                           "input_tokens": candidate["input_bound"], "output_ceiling": maximum,
+                           "transfer": canonical({"url": payload.url, "body": payload.body,
+                                                  "token_ceiling": candidate["hosted_tokens"]})})
+            if decision == body.decision:
+                selected = candidate
     if body.operation == "launch_preview":
         return {**response, "execution_authorized": False, "routes": routes,
                 "prompt": measured_prompt, "seconds": body.seconds, "job": None}
     if selected is None:
         raise HTTPException(409, "Current exact route no longer matches the review")
-    result = await rpc(upstream, headers, "launch_objective_intake", {
-        **scope, **proposal, "p_prompt": prompt, "p_maximum": maximum, "p_decision": body.decision,
-        "p_route": selected["deployment"], "p_model": selected["model"], "p_context": selected["context"],
-        "p_context_profile": selected["context_profile"], "p_seconds": body.seconds, "p_consent": True,
-    }, dict)
+    if body.transfer_confirmed != (selected["provider"] == "gemini"):
+        raise HTTPException(403, "Confirm only the exact reviewed Gemini transfer separately")
+    if body.transfer_confirmed:
+        result = await rpc(upstream, headers, "launch_objective_gemini", {
+            **scope, **proposal, "p_prompt": selected["prompt"], "p_maximum": selected["max_output"],
+            "p_model": selected["model"], "p_binding": selected["binding"], "p_evidence": selected["evidence"],
+            "p_tokens": selected["hosted_tokens"], "p_decision": body.decision, "p_seconds": body.seconds,
+            "p_consent": body.confirmed, "p_transfer": body.transfer_confirmed,
+        }, dict)
+    else:
+        result = await rpc(upstream, headers, "launch_objective_intake", {
+            **scope, **proposal, "p_prompt": prompt, "p_maximum": maximum, "p_decision": body.decision,
+            "p_route": selected["deployment"], "p_model": selected["model"], "p_context": selected["context"],
+            "p_context_profile": selected["context_profile"], "p_seconds": body.seconds, "p_consent": True,
+        }, dict)
     if (result.get("id"), result.get("workspace_id"), result.get("actor_id"), result.get("proposal_id"),
             result.get("decision"), result.get("kind")) != (
-        str(body.id), str(body.workspace_id), str(actor), str(body.proposal_id), body.decision, "local_chat"
+        str(body.id), str(body.workspace_id), str(actor), str(body.proposal_id), body.decision, "gemini_chat" if body.transfer_confirmed else "local_chat"
     ):
         raise HTTPException(502, "Objective admission receipt scope changed")
     await signal_job()

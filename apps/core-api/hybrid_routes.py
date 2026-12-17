@@ -343,7 +343,7 @@ async def local_candidates(body, actor, task, inventory, local):
                               "No approved local deployment for this workspace")]
 
 
-async def hosted_candidates(body, actor, task, inventory, allowed, upstream, headers):
+async def hosted_candidates(body, actor, task, inventory, allowed, upstream, headers, *, direct_only=False):
     rows = []
     graph_restriction = restriction_reason(inventory, "agents") if (body.graph_outline or body.graph_node) else None
     for entry in inventory["models"] if allowed else []:
@@ -353,7 +353,7 @@ async def hosted_candidates(body, actor, task, inventory, allowed, upstream, hea
         details = {"budget": budget}
         try:
             profile = profile_for(model)
-            policy = GRAPH_CALL if body.graph_node else "auto"
+            policy = GRAPH_CALL if body.graph_node or direct_only else "auto"
             initial, _ = root_request(body.id, task, body.max_output, adaptive=policy)
             manifest = json.loads(initial)
             support = manifest.get("support_budget", 0)

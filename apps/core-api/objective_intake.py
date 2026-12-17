@@ -147,13 +147,14 @@ class Launch(Command):
     digest: Digest
     decision: Digest | None = None
     confirmed: bool = Field(default=False, strict=True)
+    transfer_confirmed: bool = Field(default=False, strict=True)
     seconds: StrictInt = Field(default=30, ge=30, le=300)
 
     @model_validator(mode="after")
     def exact_consent(self):
         if (self.operation == "launch") != (self.confirmed and self.decision is not None):
             raise ValueError("Confirm the exact route before launch")
-        if self.operation == "launch_preview" and (self.confirmed or self.decision):
+        if self.operation == "launch_preview" and (self.confirmed or self.transfer_confirmed or self.decision):
             raise ValueError("Preview cannot authorize launch")
         return self
 
