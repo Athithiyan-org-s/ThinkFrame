@@ -10,21 +10,21 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 2. [x] **Unified objective intake** — Units 122, 124–125, 140, 142, 148 and 152 use a single private Python intake and versioned revision contract. Dashboard handoffs copy drafts explicitly. Attachments need explicit references. Legacy direct submissions remain independent.
 3. [x] **Durable root identity** — Units 122 and 126 persist a unique caller- and workspace-bound intake ID. The exact direct admission carries that same identity into the existing durable job and route root, holds the intake lock and binds one accepted proposal. Existing reviewed graphs and hosted jobs retain their own scoped durable roots.
 4. [x] **Objective lifecycle** — Units 122, 126 and 131 implement scoped submission, read, cancellation and resumption from clarification, explicit revision, linked durable admission and cancellation once admitted, and authoritative job state. Existing job and graph lifecycles remain in service.
-5. [~] **Structured intent assessment** — Units 121, 133, 143 and 156 bind typed outcomes, action clauses, evidence and operation modalities. Extend grounded model interpretation to pre-execution intake without invoking a planner for routine requests.
-6. [~] **Multi-intent interpretation** — Units 133, 143 and 156 retain mixed intents, lists, dependencies and grounded local interpretations. Unstructured requests still need semantic coverage across engines.
+5. [~] **Structured intent assessment** — 158 binds verbatim spans and formats. Grounded model assessment before execution is still needed.
+6. [~] **Multi-intent interpretation** — 158 and 169 preserve inferred dependencies. Cross-engine model interpretation remains open.
 7. [x] **Dynamic complexity assessment** — Units 121, 128, 132, 143, 151–153 evaluate dependency depth, independent demand, evidence, operation boundaries, coordination cost, context, capacity, deadlines and shared ceilings. Worker grouping uses observed parallel capacity.
-8. [~] **Intelligent clarification** — Units 122, 131, 143, 152 and 156 retain questions and answers, recompute missing arguments on edits and require revisions for source and exclusion conflicts. Broader semantic conflicts and ambiguous references need resolution.
-9. [~] **Dynamic capability discovery** — Units 130, 143, 145 and 149 combine registered candidates, readiness, source catalogs, tool contracts, connectors, schedules and productivity profiles. Persistent offline definitions are synthetic. Live specialist discovery and semantic index availability remain.
-10. [~] **Capability eligibility and policy** — Units 137–139, 144 and 149 enforce current scope, policy, registration, entitlement and independent approvals on supported routes. Unobserved capacity and connector execution eligibility need more granular projections.
+8. [~] **Intelligent clarification** — 159 and 169 add exact references, retained answers and conflict handling. Conversation-relative candidate choice remains.
+9. [~] **Dynamic capability discovery** — 160 adds scoped index observations and fixture exclusions. Live specialist registry coverage remains.
+10. [~] **Capability eligibility and policy** — 160 and 169 recheck current permissions and deployment availability. Full connector-specific authorization and quota observation remain.
 11. [x] **Single-agent fast path** — Units 126, 136, 139, 150 and 152 retain direct measured local and separately reviewed single-call strict-free Gemini execution. A direct answer has no specialist or synthesis reservation.
-12. [~] **Dynamic specialist selection** — Units 128, 138, 147, 151 and 153 group compatible obligations into the smallest supported local team and bind mixed graph operations. Extend beyond local-first teams to operation-first objectives, broader joins and hosted specialists.
+12. [~] **Dynamic specialist selection** — 165 and 166 add tool-only admission and separately reviewed hosted nodes. Broader mixed joins and conditional assignments remain.
 13. [x] **Structured task decomposition** — Units 132, 143, 147, 151 and 156 bind task IDs to root and revision, inputs, dependencies, criteria, required status, authorization, resource and model constraints, failure handling and typed outputs.
 14. [x] **Dependency and deliverable coverage** — Units 144, 151, 153 and 156 enforce task mapping, ordered dependencies, exact grouped assignments, terminal coverage and mandatory/optional boundaries for the declared contract. Unsupported graphs remain blocked.
-15. [~] **Resource-aware planning** — Units 136, 138–139, 150 and 152 bind shared token ceilings, device observations and quota reservations. Whole-root CPU/GPU time and artifact bytes still require accounting before capped objectives may run.
-16. [~] **Context-aware planning** — Units 130, 134, 143 and 145 measure exact local prompts and preserve retained evidence. Add reviewed compaction with provenance for oversized inputs and alternative decomposition under context pressure.
+15. [~] **Resource-aware planning** — 162 binds generated output storage to the root ledger. Physical time caps remain blocked and staged bytes need attribution.
+16. [~] **Context-aware planning** — 161 adds reviewed exact text ranges. Multi-stage compaction and specialist alternatives remain.
 17. [x] **Governed model route proposals** — Units 130, 139–140 and 149 use local measured fit and strict-free Gemini for eligible source-free intake with exact payload review, credential binding, transfer and launch consent, shared quota and existing provider accounting. No automatic evidence transfer.
-18. [~] **Knowledge, memory and media planning** — Units 134, 138, 145 and 154 recheck document, memory, project artifact and complete released evidence. Upload tokens identify storage versions. Bind authorized byte-level media inputs and semantic retrieval to graph operations.
-19. [~] **Strict plan validation** — Units 144, 147, 151, 153 and 154 enforce declared coverage and operation/release authority. Complete cross-operation input compatibility and aggregate feasibility checks for the remaining routes before admitting them.
+18. [~] **Knowledge, memory and media planning** — 163 and 167 bind upload measurements and selected citations. Retrieval metadata is advisory. Independent durable query receipt binding and complete specialist isolation remain.
+19. [~] **Strict plan validation** — 164 and 169 validate tool payloads and current capacity. Whole-plan feasibility and complete type compatibility remain.
 20. [x] **Plan review and revision** — Units 123, 126, 128 and 131 expose proposal alternatives, exact owner acceptance and rejection, intake edits, supersession and historical review. Separate confirmation is required for local execution.
 21. [x] **Durable planning persistence** — Units 122, 123, 127 and 131 retain intake, clarification, assessment, capability observations, strategy, proposals, review and bounded evaluation recovery state under objective identity. Existing local and graph checkpoints retain execution facts.
 22. [x] **Recovery and idempotency** — Units 127, 135, 138–139 and 148 combine fenced advisory retry with accepted proposal identity, atomic one-root admission, current route rechecks and graph activity. Recover launch uncertainty by reading durable state. Never replay an uncertain provider call.
@@ -105,7 +105,7 @@ Unit 156 confirmed at `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`. Unit 157 recon
 
 Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
 
-Resume at Unit 158 on PR #90 after fetching the current branch. Start with grounded pre-execution interpretation and durable ambiguous-reference resolution in apps/core-api/objective_assessment.py and apps/core-api/objective_intake.py. Keep routine direct work planner-free. Then address the remaining partial items before Batch 03.
+Historical handoff at Unit 158 on PR #90 after fetching the current branch. Start with grounded pre-execution interpretation and durable ambiguous-reference resolution in apps/core-api/objective_assessment.py and apps/core-api/objective_intake.py. Keep routine direct work planner-free. Then address the remaining partial items before Batch 03.
 
 The existing authentication, model registrations, local tokenizer, workers, private observer, approved strict-free credentials and quotas must be available for their respective routes. No service was activated. Native and compatibility advanced revisions use full JSON contracts.
 
@@ -175,3 +175,59 @@ Previous delivery d476b9605ce81df5d374896184534672a6219dfd. Unit 166: bind eligi
 Previous delivery acc0d030124c79e1ad865b9caf8087b5863ed5e6. Unit 167: select scoped text, semantic and hybrid citations for retained local objectives. 08500 follows 08400. Recheck collection, content, document revision, attested vector version and original knowledge controls. Ranking is advisory.
 Unit 167 confirmed at 3f9d6db9ffffecd9b369acd23708c75e35854c97. Unit 168 adds private 24-hour review observations after 08500. Older snapshots report unavailable coverage.
 Unit 168 confirmed at 6d5dabd0f5b77b2c60940b62469346ec9a0f9d7b. Unit 169 checks current execution policy, tool gates and reviewed deployment capacity on acceptance and launch. Clarification now covers earlier versions and conflicting resource minima.
+
+## Unit 170 · Batch 02 checkpoint
+
+20/30 source complete (66.7%), 10 partial, none pending or wholly blocked. No credit for incomplete extensions. Preserve Batch 01. No migration execution or runtime acceptance. Live model registrations, authorized credentials, retrieval service and workers remain deployment dependencies.
+
+Resume Unit 171 after fetching PR #90. Start with grounded model output validation in objective_assessment.py and the approved local and hosted planner contracts. Keep the simple path free of planner calls. Do not start Batch 03.
+
+Functional deliveries from `f7f51433bd311f945e0efd83c3c093af6c74a94e` and exact file inventory follow. SQL files depend on the preceding identity in sequence after 07600.
+
+```text
+5148b9e9444e27069160205f3a92f63a3c66fb60 Unit 158: ground mixed objective interpretation in immutable instruction spans
+33cce724d5c6e01a17e9c807843b89ee2fca8bf7 Unit 159: retain applicable answers and require exact revisions for ambiguous targets and privacy conflicts
+aaeff366979160634b62bb2774d22d7e6e0c5d6f Unit 160: distinguish attested index coverage, connector readiness and synthetic agent scope
+8544b01327ddc16d06c7ea228137bf00f17177bd Unit 161: bind explicit evidence ranges to original source digests at review, admission and worker read
+f2ddd3f2af1b4b521cccc235444fc9d6ed77727a Unit 162: constrain aggregate output storage and project parallel media allocation by device
+cdaf6aad59d8b3bdee0b0882990d665a93b009e3 Unit 163: measure scoped uploads and bind exact media evidence to independent graph grants
+245f21656aedd64ba50f21fdd40b75c50f8569b0 Unit 164: validate deterministic inputs and guard each independently appended media grant
+d476b9605ce81df5d374896184534672a6219dfd Unit 165: admit exact deterministic objectives through the existing sandbox worker without inference
+acc0d030124c79e1ad865b9caf8087b5863ed5e6 Unit 166: bind eligible strict-free specialists to exact downstream transfer grants
+3f9d6db9ffffecd9b369acd23708c75e35854c97 Unit 167: select scoped text, semantic and hybrid citations for retained local objectives
+6d5dabd0f5b77b2c60940b62469346ec9a0f9d7b Unit 168: distinguish missing planning observations from retained review activity
+34b47520d7b337d80f120c4340e322697fda8aa9 Unit 169: recheck planning authority and clarify contradictory resource demands
+
+apps/core-api/objective_assessment.py
+apps/core-api/objective_intake.py
+apps/core-api/objective_planning.py
+apps/core-api/offline_api.py
+apps/core-api/ops_dashboard.py
+apps/core-api/web_ai.py
+apps/core-api/worker_observability.py
+apps/web/src/app/api/ai/objectives/route.ts
+apps/web/src/components/app-shell/objective-intake-panel.tsx
+docs/AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md
+docs/PROMPT-STAGE-CHECKLIST.md
+docs/ROADMAP.md
+docs/migration/BATCH_02_OBJECTIVE_PLANNING.md
+docs/migration/CONTINUATION_FILES.md
+docs/migration/GRAPH_OPERATION_CONTINUATION.md
+docs/migration/INTEGRATION_IMPLEMENTATION.md
+docs/migration/MIGRATION_66000_RECONCILIATION.md
+docs/migration/REPOSITORY_AUDIT.md
+docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md
+docs/operations/GRAPH_OBSERVABILITY.md
+docs/roadmap.md
+native/desktop/src/workspace.ts
+supabase/migrations/20261216007700_intake_answer_continuity.sql
+supabase/migrations/20261216007800_objective_index_readiness.sql
+supabase/migrations/20261216007900_objective_reviewed_excerpts.sql
+supabase/migrations/20261216008000_intake_storage_ceiling.sql
+supabase/migrations/20261216008100_intake_media_evidence.sql
+supabase/migrations/20261216008200_intake_operation_inputs.sql
+supabase/migrations/20261216008300_intake_sandbox_admission.sql
+supabase/migrations/20261216008400_intake_hosted_specialists.sql
+supabase/migrations/20261216008500_intake_retrieval_scope.sql
+supabase/migrations/20261216008600_objective_review_pressure.sql
+```

@@ -136,3 +136,9 @@ The generated database type repair #60 and activity candidate #61 require
 combined exact-head acceptance. Production, Phase 04 hosted inbox/Auth,
 Phase 05 release, Model Hub application integration and later AI runtime
 gates remain outstanding. PR #49 stays open and draft.
+
+## Batch 02 · Units 158–170
+
+The linked path inventory covers the changes since Unit 157. No new runtime or agent registry was introduced.
+
+[AAI-02 and AAI-03 evidence](BATCH_02_OBJECTIVE_PLANNING.md) through `34b47520d7b337d80f120c4340e322697fda8aa9`. Source remains partial. No runtime acceptance, activation or deployment.

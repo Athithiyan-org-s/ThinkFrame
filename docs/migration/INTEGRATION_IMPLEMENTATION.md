@@ -275,3 +275,9 @@ Use objective_intake.py for intake and objective_planning.py for current candida
 Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
 
 [Source inventory and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.
+
+## Batch 02 · Units 158–170
+
+Objective review uses the existing graph, knowledge, media and workflow workers. Direct deterministic submissions require separate confirmation.
+
+[AAI-02 and AAI-03 evidence](BATCH_02_OBJECTIVE_PLANNING.md) through `34b47520d7b337d80f120c4340e322697fda8aa9`. Source remains partial. No runtime acceptance, activation or deployment.

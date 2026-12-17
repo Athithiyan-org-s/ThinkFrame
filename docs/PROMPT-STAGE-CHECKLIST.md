@@ -683,3 +683,9 @@ Phases 06, 08–10, 13, 16 and 20 gained governed routing, task coverage, mixed 
 Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
 
 [Source inventory and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.
+
+## Batch 02 · Units 158–170
+
+Phases 06, 08–10, 13, 16 and 20 gained source review, admission and observability controls. Existing acceptance gates remain.
+
+[AAI-02 and AAI-03 evidence](migration/BATCH_02_OBJECTIVE_PLANNING.md) through `34b47520d7b337d80f120c4340e322697fda8aa9`. Source remains partial. No runtime acceptance, activation or deployment.
