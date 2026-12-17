@@ -566,7 +566,8 @@ class CPURecognizer:
             if self.poisoned or self.slot.locked():
                 raise ValueError("Speech worker is unavailable")
             if identity==STATUS and flags==0:
-                status=json.dumps({**self.status,"delegated_receipts_v1":self.authority is not None},separators=(",",":"),ensure_ascii=False).encode()
+                status=json.dumps({**self.status,"delegated_receipts_v1":self.authority is not None,
+                    "signed_admission_v1":self.authority is not None},separators=(",",":"),ensure_ascii=False).encode()
                 writer.write((0xffffffff).to_bytes(4,"big")+len(status).to_bytes(4,"big")+status)
                 async with asyncio.timeout(5):
                     await writer.drain()

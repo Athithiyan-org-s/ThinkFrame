@@ -239,9 +239,10 @@ def speech_status():
             if not 1<=length<=1024:
                 return None
             value=json.loads(_socket_read(client,length))
-            if (not isinstance(value,dict) or set(value)!={"model","revision","digest","device","workspace","caption_offsets","delegated_receipts_v1"}
+            if (not isinstance(value,dict) or set(value)!={"model","revision","digest","device","workspace","caption_offsets","delegated_receipts_v1","signed_admission_v1"}
                     or not re.fullmatch(r"[a-f0-9]{64}",value["digest"])
-                    or value.get("delegated_receipts_v1") is not True or value["device"] not in ("cpu","cuda") or type(value["caption_offsets"]) is not bool):
+                    or value.get("delegated_receipts_v1") is not True or value.get("signed_admission_v1") is not True
+                    or value["device"] not in ("cpu","cuda") or type(value["caption_offsets"]) is not bool):
                 return None
             return value
     except (OSError,ValueError,TimeoutError,UnicodeError,RecursionError,TypeError):

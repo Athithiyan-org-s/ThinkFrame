@@ -55,6 +55,8 @@ async def healthy_routes(*, operation_report=False):
             or status.get("registry") != os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]):
         return ([],[]) if operation_report else []
     speech=status.get("speech")
+    if not isinstance(speech, dict) or speech.get("signed_admission_v1") is not True:
+        speech = None
     available=[]
     operations=[]
     for route in routes:
