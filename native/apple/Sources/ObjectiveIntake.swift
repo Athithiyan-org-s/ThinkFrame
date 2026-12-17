@@ -40,6 +40,14 @@ private struct IntakeSnapshot: Decodable {
     let routes: [ExecutionRoute]?
     let job: Job?
     let execution: Job?
+    struct Evaluation: Decodable, Identifiable {
+        var id: UUID { proposal_id }
+        let proposal_id: UUID
+        let intake_version: Int
+        let state: String
+        let retryable: Bool
+    }
+    let evaluations: [Evaluation]?
     let id, actor_id, workspace_id: UUID
     let execution_authorized: Bool
     let state: String?
@@ -57,6 +65,7 @@ struct ObjectiveIntake: View {
     @State private var id = ""
     @State private var view: IntakeSnapshot?
     @State private var proposals: [IntakeSnapshot.Proposal] = []
+    @State private var evaluations: [IntakeSnapshot.Evaluation] = []
     @State private var answers: [String: String] = [:]
     @State private var notice = ""
     @State private var pending: Task<Void, Never>?
@@ -79,7 +88,7 @@ struct ObjectiveIntake: View {
                 send("submit", ["intake": ["instructions": instructions, "surface": "chat", "missing_inputs": inputs]])
             }.disabled(!id.isEmpty || instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || missing.count > 400)
             TextField("Saved objective ID", text: $id)
-                .onChange(of: id) { _, _ in view = nil; proposals = []; answers = [:]; launch = nil }
+                .onChange(of: id) { _, _ in view = nil; proposals = []; evaluations = []; answers = [:]; launch = nil }
             Button("Read objective and history") { send("read") }.disabled(UUID(uuidString: id) == nil)
             if !notice.isEmpty { Text(notice) }
             if let view, view.id == UUID(uuidString: id), let version = view.version {
@@ -112,6 +121,15 @@ struct ObjectiveIntake: View {
                 if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") ||
                     (view.state == "admitted" && ["queued", "running"].contains(view.execution?.state ?? "")) {
                     Button("Cancel objective", role: .destructive) { confirmation = "cancel" }
+                }
+                ForEach(evaluations.filter { $0.state != "completed" }) { evaluation in
+                    Text("Planning evaluation · " + label(evaluation.state))
+                    if evaluation.retryable && view.state == "ready_for_planning" {
+                        Button("Resume planning evaluation") {
+                            send("propose", ["proposal_id": evaluation.proposal_id.uuidString.lowercased(),
+                                             "version": evaluation.intake_version])
+                        }
+                    }
                 }
                 ForEach(proposals) { proposal in
                     DisclosureGroup("Plan " + String(proposal.revision) + " · " + label(proposal.state)) {
@@ -221,11 +239,12 @@ struct ObjectiveIntake: View {
                 }
                 try Task.checkCancellation()
                 guard generation == epoch, try await api.approvalIdentity() == actor else { return }
-                view = intake; proposals = history.proposals ?? []; answers = [:]; notice = ""
+                view = intake; proposals = history.proposals ?? []; evaluations = history.evaluations ?? []
+                answers = [:]; notice = ""
                 launch = isLaunch ? result : nil
             } catch {
                 if generation == epoch && !Task.isCancelled {
-                    view = nil; proposals = []; answers = [:]; launch = nil
+                    view = nil; proposals = []; evaluations = []; answers = [:]; launch = nil
                     notice = "Objective state unconfirmed. Read the saved ID and history before another action."
                 }
             }

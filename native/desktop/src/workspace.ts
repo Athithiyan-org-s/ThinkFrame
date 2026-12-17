@@ -172,6 +172,15 @@ function objectiveIntake(){
         await request("cancel");await refresh();
       }
     });
+    for(const evaluation of history.evaluations??[]){
+      if(evaluation.state==="completed")continue;
+      text(view,"Planning evaluation · "+evaluation.state.replaceAll("_"," "));
+      if(evaluation.retryable&&result.state==="ready_for_planning")button(view,"Resume planning evaluation",async()=>{
+        if(id.value!==result.id)throw Error();
+        await request("propose",{version:evaluation.intake_version,proposal_id:evaluation.proposal_id});
+        await refresh();
+      });
+    }
     for(const proposal of history.proposals){
       details(view,"Plan "+proposal.revision+" · "+proposal.state.replaceAll("_"," "),{
         strategy:proposal.plan?.strategy,requirements:proposal.plan?.requirements,tasks:proposal.plan?.tasks,

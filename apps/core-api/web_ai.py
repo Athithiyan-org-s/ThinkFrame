@@ -2068,6 +2068,12 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content += action(request, path, fields_for('cancel')
                               + '<label><input type="checkbox" name="confirm" value="yes" required>Confirm cancellation</label>',
                               'Cancel objective')
+        for evaluation in rows(plans.get('evaluations', []), 16):
+            if evaluation['state'] != 'completed':
+                content += '<p>Planning evaluation · ' + e(evaluation['state'].replace('_', ' ')) + '</p>'
+                if evaluation.get('retryable') is True and result['state'] == 'ready_for_planning':
+                    content += action(request, path, fields_for('propose') + hidden('version', str(evaluation['intake_version']))
+                                      + hidden('proposal_id', evaluation['proposal_id']), 'Resume planning evaluation')
         for proposal in rows(plans.get('proposals', []), 8):
             content += '<details><summary>Plan ' + e(proposal['revision']) + ' · ' + e(
                 proposal['state'].replace('_', ' ')) + '</summary>'

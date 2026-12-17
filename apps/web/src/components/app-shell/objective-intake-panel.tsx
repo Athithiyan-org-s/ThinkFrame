@@ -23,6 +23,7 @@ type Proposal = {
     capabilities: { local_text: string; gemini: string; workflow: boolean; approved_tools: boolean; knowledge: boolean };
   } | null;
 };
+type Evaluation = { proposal_id: string; intake_version: number; state: string; retryable: boolean };
 type Launch = {
   proposal_id: string; digest: string; prompt?: string; seconds?: number;
   job: { id: string; state: string; deadline: string } | null;
@@ -41,6 +42,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
   const [id, setId] = useState('');
   const [view, setView] = useState<Intake>();
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [launch, setLaunch] = useState<Launch>();
   const [notice, setNotice] = useState('');
@@ -72,15 +74,21 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
       const result = await call(operation, extra);
       if (controller.signal.aborted) return;
       if (operation === 'launch' || operation === 'launch_preview') setLaunch(result);
-      else if (Array.isArray(result.proposals)) setProposals(result.proposals);
+      else if (Array.isArray(result.proposals)) {
+        setProposals(result.proposals);
+        setEvaluations(result.evaluations ?? []);
+      }
       else {
         setView(result);
         setRevisionText(undefined);
         setSource({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
         setAnswers({});
-        if (operation === 'read') {
+        if (operation === 'read' || operation === 'revise' || operation === 'cancel') {
           const history = await call('plans');
-          if (!controller.signal.aborted) setProposals(history.proposals);
+          if (!controller.signal.aborted) {
+            setProposals(history.proposals);
+            setEvaluations(history.evaluations ?? []);
+          }
         }
       }
       setNotice('');
@@ -88,6 +96,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
       if (!controller.signal.aborted) {
         setView(undefined);
         setProposals([]);
+        setEvaluations([]);
         setAnswers({});
         setLaunch(undefined);
         setNotice('Objective state could not be confirmed. Read the saved ID and proposal history before trying again.');
@@ -119,11 +128,11 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
         missing_inputs: missing.trim() ? [{ id: 'details', question: missing }] : [] } }, target);
     }}>Save objective</button>
     <label>Saved objective ID<input maxLength={36} value={id} disabled={busy} onChange={(event) => {
-      setId(event.target.value.trim().toLowerCase()); setView(undefined); setProposals([]); setAnswers({}); setLaunch(undefined);
+      setId(event.target.value.trim().toLowerCase()); setView(undefined); setProposals([]); setEvaluations([]); setAnswers({}); setLaunch(undefined);
     }} /></label>
     <button type="button" disabled={busy || !uuid.test(id)} onClick={() => void send('read')}>Read objective and history</button>
     <button type="button" disabled={busy || !id} onClick={() => {
-      setId(''); setView(undefined); setProposals([]); setAnswers({}); setLaunch(undefined); setNotice('');
+      setId(''); setView(undefined); setProposals([]); setEvaluations([]); setAnswers({}); setLaunch(undefined); setNotice('');
     }}>Clear selection</button>
     <p role="status">{notice}</p>
     {open && <>
@@ -177,6 +186,14 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
         <summary>Previous objective revision {entry.previous_version}</summary>
         <p>{entry.intake?.instructions ?? 'Objective text unavailable'}</p>
       </details>)}
+      {evaluations.filter((evaluation) => evaluation.state !== 'completed').map((evaluation) =>
+        <div key={evaluation.proposal_id}>
+          <p>Planning evaluation · {label(evaluation.state)}</p>
+          {evaluation.retryable && open.state === 'ready_for_planning' &&
+            <button type="button" disabled={busy} onClick={() => void send('propose', {
+              proposal_id: evaluation.proposal_id, version: evaluation.intake_version,
+            })}>Resume planning evaluation</button>}
+        </div>)}
       {proposals.map((proposal) => <details key={proposal.id}>
         <summary>Plan {proposal.revision} · {label(proposal.state)}{proposal.plan ? ' · ' + label(proposal.plan.strategy) : ''}</summary>
         {proposal.plan && <>

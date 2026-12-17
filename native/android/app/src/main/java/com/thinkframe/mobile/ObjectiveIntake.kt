@@ -140,6 +140,14 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                 (state == "admitted" && execution?.optString("state") in setOf("queued", "running")))
                 Button({ confirmation = "cancel" to null }, enabled = !pending) { Text("Cancel objective") }
 
+            for (evaluation in history?.optJSONArray("evaluations").objects()) {
+                if (evaluation.getString("state") == "completed") continue
+                Text("Planning evaluation · " + label(evaluation.getString("state")))
+                if (evaluation.getBoolean("retryable") && state == "ready_for_planning") Button({
+                    send("propose", JSONObject().put("version", evaluation.getInt("intake_version"))
+                        .put("proposal_id", evaluation.getString("proposal_id")))
+                }, enabled = !pending) { Text("Resume planning evaluation") }
+            }
             for (proposal in history?.optJSONArray("proposals").objects()) {
                 Text("Plan " + proposal.getInt("revision") + " · " + label(proposal.getString("state")))
                 val plan = proposal.optJSONObject("plan")
