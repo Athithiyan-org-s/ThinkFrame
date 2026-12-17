@@ -72,7 +72,21 @@ class KnowledgeForget(KnowledgeCommand):
     id: UUID
 
 
-Command = Annotated[OfficePreview | FileDocument | KnowledgeList | KnowledgeIngest | KnowledgeReindex | KnowledgeSearch | KnowledgeRemember | KnowledgeForget,
+class KnowledgeConsolidate(KnowledgeCommand):
+    """Consolidate similar memories and documents, deduplicating redundant content."""
+    operation: Literal["consolidate"]
+    similarity_threshold: float = Field(default=0.85, ge=0, le=1)
+    max_results: int = Field(default=50, ge=1, le=200)
+
+
+class KnowledgeInvalidate(KnowledgeCommand):
+    """Mark stale index entries for invalidation and recovery."""
+    operation: Literal["invalidate_index"]
+    document_id: UUID | None = None
+    revision: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+Command = Annotated[OfficePreview | FileDocument | KnowledgeList | KnowledgeIngest | KnowledgeReindex | KnowledgeSearch | KnowledgeRemember | KnowledgeForget | KnowledgeConsolidate | KnowledgeInvalidate,
                     Field(discriminator="operation")]
 
 
@@ -233,6 +247,25 @@ def install_knowledge_routes(app,credentials,authenticated_user,client):
                 elif isinstance(body, KnowledgeForget) and op == "forget_memory":
                     name, shape = "forget_preference", bool
                     params["p_memory"] = str(body.id)
+                elif isinstance(body, KnowledgeConsolidate):
+                    if not semantic_enabled():
+                        raise HTTPException(404,"NOT_FOUND")
+                    from knowledge_context import authorize_workspace
+                    from workspace_entitlements import require_execution_entitlement
+                    await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                    await require_execution_entitlement(upstream, headers, body.workspace_id, actor, "knowledge")
+                    name, shape = "consolidate_knowledge", list[Document]
+                    params.update(p_threshold=body.similarity_threshold, p_max_results=body.max_results)
+                elif isinstance(body, KnowledgeInvalidate):
+                    if not semantic_enabled():
+                        raise HTTPException(404,"NOT_FOUND")
+                    from knowledge_context import authorize_workspace
+                    from workspace_entitlements import require_execution_entitlement
+                    await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                    await require_execution_entitlement(upstream, headers, body.workspace_id, actor, "knowledge")
+                    name, shape = "invalidate_knowledge_index", bool
+                    params.update(p_document=str(body.document_id) if body.document_id else None,
+                                  p_revision=body.revision)
                 else:
                     raise HTTPException(400, "Unsupported knowledge operation")
                 data=await rpc(upstream,headers,name,params,shape)
