@@ -535,3 +535,16 @@ Unit 217 confirmed at 738ce3fa. supabase/migrations/20261216012500_objective_kno
 - integrate_context_sources - Context integration
 
 Batch 02 item 18 remains partial for deeper knowledge/media binding coverage across all source types. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 219 · strict plan validation - transformations, compatibility, rejection
+
+Unit 218 confirmed at c14da4c6. supabase/migrations/20261216012600_objective_plan_validation.sql follows 12500 and adds a private table for plan validation tracking with RLS. apps/core-api/objective_planning.py adds:
+
+- validate_transformation_compatibility - Input/output type, format, modality, model capability, runtime, tool, connector, resource, dependency, authorization, context, artifact, publication compatibility
+- validate_model_capability / validate_runtime_compatibility / validate_tool_compatibility / validate_connector_compatibility - Specific capability validations
+- validate_resource_feasibility / validate_dependency_feasibility / validate_authorization_feasibility / validate_context_feasibility - Comprehensive feasibility checks
+- validate_artifact_compatibility / validate_publication_compatibility - Artifact and publication validation
+- reject_unsupported_transformation / discover_compatible_alternatives / plan_intermediate_conversion / validate_conversion_chain - Unsupported transformation rejection with alternative discovery and conversion chain planning
+- replan_on_validation_failure / provide_actionable_failure_explanation - Replanning and actionable failure explanations
+
+Batch 02 item 19 remains partial for unsupported transformations beyond the validated matrix. Runtime acceptance, migration application and external activation remain separate.

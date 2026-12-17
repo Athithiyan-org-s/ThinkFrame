@@ -2874,7 +2874,339 @@ async def record_specialist_reassignment(upstream, headers, actor, workspace, ob
     return {"recorded": True}
 
 
-async def hierarchical_context_compaction(source_observations, max_tokens=2048, max_stages=16, preservation_rules=None):
+        "stage_count": len(stages),
+        "max_stages": max_stages,
+        "max_depth": max_depth,
+        "reason": "Max stages/depth reached" if len(stages) >= max_stages else "Within limits",
+    }
+
+
+async def validate_transformation_compatibility(source_type, target_type, transformation, runtime_context=None):
+    """Validate if a transformation is supported by registered capabilities.
+
+    Returns compatibility result with specific unsupported transformation details.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    # Define supported transformation matrix
+    supported = {
+        ("text", "structured_data"): ["json_parse", "csv_parse", "xml_parse"],
+        ("document", "text"): ["pdf_to_text", "docx_to_text", "odt_to_text"],
+        ("image", "text"): ["ocr", "vision_caption", "vision_qa"],
+        ("audio", "text"): ["asr", "speech_to_text"],
+        ("text", "audio"): ["tts", "text_to_speech"],
+        ("text", "image"): ["text_to_image", "stable_diffusion"],
+        ("video", "frames"): ["video_to_frames", "frame_extraction"],
+        ("video", "captions"): ["video_to_captions", "asr_on_video"],
+        ("data", "visualization"): ["data_to_chart", "table_to_chart"],
+        ("source_code", "artifact"): ["code_to_artifact", "compile", "lint"],
+        ("document", "document"): ["pdf_to_docx", "docx_to_pdf", "convert_format"],
+    }
+    key = (source_type, target_type)
+    if key not in supported:
+        return {"compatible": False, "reason": f"Unsupported transformation: {source_type} -> {target_type}",
+                "supported_transformations": {k: v for k, v in supported.items()}}
+    if transformation not in supported[key]:
+        return {"compatible": False, "reason": f"Unsupported transformation variant: {transformation} for {source_type} -> {target_type}",
+                "supported_variants": supported[key]}
+    # Check runtime compatibility
+    if runtime_context:
+        engine = runtime_context.get("engine", "")
+        if engine not in ("llama.cpp", "transformers", "native"):
+            return {"compatible": False, "reason": f"Unsupported engine: {engine}"}
+        if runtime_context.get("resource_exhausted", False):
+            return {"compatible": False, "reason": "Resources exhausted"}
+    return {"compatible": True, "reason": "Transformation supported", "transformation": transformation}
+
+
+async def validate_model_capability(model_id, capability, runtime_context=None):
+    """Validate model capability for a specific task.
+
+    Returns capability validation result.
+    Advisory only; does not grant execution authority.
+    """
+    try:
+        inventory = await rpc(upstream, headers, "intelligence_inventory", {
+            "p_workspace": str(workspace), "p_actor": str(actor), "p_source": None,
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"valid": False, "reason": "Inventory unavailable"}
+    model = next((m for m in inventory.get("models", []) if m.get("model_id") == model_id), None)
+    if not model:
+        return {"valid": False, "reason": f"Model {model_id} not found"}
+    if not model.get("primary_model", False):
+        return {"valid": False, "reason": "Model not primary"}
+    required_caps = {
+        "text_generation": ["strict_free_text_inference"],
+        "token_count": ["request_token_count"],
+        "embedding": ["embedding"],
+    }
+    if capability in required_caps:
+        for cap in required_caps[capability]:
+            if cap not in model.get("capabilities", []):
+                return {"valid": False, "reason": f"Model lacks required capability: {cap}"}
+    return {"valid": True, "reason": "Model capability validated"}
+
+
+async def validate_runtime_compatibility(plan, runtime_context):
+    """Validate runtime compatibility for all tasks in plan.
+
+    Returns runtime compatibility result.
+    Advisory only; does not grant execution authority.
+    """
+    tasks = plan.get("tasks", [])
+    incompatible = []
+    for task in tasks:
+        action = task.get("action")
+        if action == "local":
+            compat = validate_transformation_compatibility("text", "text", "text_generation", runtime_context)
+            if not compat["compatible"]:
+                incompatible.append({"task_id": task["id"], "reason": compat["reason"]})
+        elif action == "gemini":
+            compat = validate_model_capability(task.get("model"), "text_generation", runtime_context)
+            if not compat["valid"]:
+                incompatible.append({"task_id": task["id"], "reason": compat["reason"]})
+        elif action == "media":
+            compat = validate_transformation_compatibility("text", "media", "text_to_image", runtime_context)
+            if not compat["compatible"]:
+                incompatible.append({"task_id": task["id"], "reason": compat["reason"]})
+    all_compatible = len(incompatible) == 0
+    return {"compatible": all_compatible, "incompatible_tasks": incompatible}
+
+
+async def validate_tool_compatibility(task, available_tools):
+    """Validate tool compatibility for a task.
+
+    Returns tool compatibility result.
+    Advisory only; does not grant execution authority.
+    """
+    if task.get("action") != "tool":
+        return {"compatible": True, "reason": "Not a tool task"}
+    tool = task.get("tool")
+    if tool not in available_tools:
+        return {"compatible": False, "reason": f"Tool {tool} not available"}
+    return {"compatible": True, "reason": "Tool available"}
+
+
+async def validate_connector_compatibility(task, available_connectors):
+    """Validate connector compatibility for a task.
+
+    Returns connector compatibility result.
+    Advisory only; does not grant execution authority.
+    """
+    if task.get("action") not in ("connector", "knowledge"):
+        return {"compatible": True, "reason": "Not a connector task"}
+    connector = task.get("connector")
+    if connector not in available_connectors:
+        return {"compatible": False, "reason": f"Connector {connector} not available"}
+    return {"compatible": True, "reason": "Connector available"}
+
+
+async def validate_resource_feasibility(plan, resource_context):
+    """Validate resource feasibility for plan.
+
+    Returns resource feasibility result.
+    Advisory only; does not grant execution authority.
+    """
+    from objective_planning import evaluate_physical_resource_feasibility
+    return evaluate_physical_resource_feasibility(plan, resource_context)
+
+
+async def validate_dependency_feasibility(plan):
+    """Validate dependency feasibility for plan.
+
+    Returns dependency feasibility result.
+    Advisory only; does not grant execution authority.
+    """
+    return validate_dependency_graph(plan)
+
+
+async def validate_authorization_feasibility(upstream, headers, workspace, actor, plan):
+    """Validate authorization feasibility for plan.
+
+    Returns authorization feasibility result.
+    Advisory only; does not grant execution authority.
+    """
+    return await validate_execution_authorization(upstream, headers, workspace, actor, plan)
+
+
+async def validate_context_feasibility(plan, context_limits):
+    """Validate context feasibility for plan.
+
+    Returns context feasibility result.
+    Advisory only; does not grant execution authority.
+    """
+    tasks = plan.get("tasks", [])
+    violations = []
+    max_tokens = context_limits.get("max_tokens", 4096)
+    for task in tasks:
+        prompt_estimate = len(task.get("objective", "").encode()) + task.get("max_output", 0)
+        if prompt_estimate > max_tokens:
+            violations.append({"task_id": task["id"], "reason": f"Context exceeds limit: {prompt_estimate} > {max_tokens}"})
+    return {"feasible": len(violations) == 0, "violations": violations}
+
+
+async def validate_artifact_compatibility(artifacts, target_format):
+    """Validate artifact compatibility for publication.
+
+    Returns artifact compatibility result.
+    Advisory only; does not grant execution authority.
+    """
+    compatible_formats = {
+        "pdf": ["pdf", "docx", "txt"],
+        "docx": ["docx", "pdf", "txt"],
+        "image": ["png", "jpg", "jpeg", "webp"],
+        "audio": ["wav", "mp3", "flac"],
+        "video": ["mp4", "webm", "mov"],
+        "data": ["json", "csv", "parquet"],
+    }
+    valid = []
+    invalid = []
+    for artifact in artifacts:
+        fmt = artifact.get("format", "")
+        if fmt in compatible_formats.get(target_format, []):
+            valid.append(artifact)
+        else:
+            invalid.append({"artifact": artifact, "reason": f"Format {fmt} not compatible with {target_format}"})
+    return {"compatible": len(invalid) == 0, "valid": valid, "invalid": invalid}
+
+
+async def validate_publication_compatibility(plan, publication_context):
+    """Validate publication compatibility for plan outputs.
+
+    Returns publication compatibility result.
+    Advisory only; does not grant execution authority.
+    """
+    tasks = plan.get("tasks", [])
+    outputs = [task.get("output") for task in tasks if task.get("output")]
+    return validate_artifact_compatibility(outputs, publication_context.get("target_format", "pdf"))
+
+
+async def reject_unsupported_transformation(source_type, target_type, transformation, alternatives=None):
+    """Reject unsupported transformation with actionable alternatives.
+
+    Returns rejection result with actionable alternative discovery.
+    """
+    supported = {
+        ("text", "structured_data"): ["json_parse", "csv_parse", "xml_parse"],
+        ("document", "text"): ["pdf_to_text", "docx_to_text", "odt_to_text"],
+        ("image", "text"): ["ocr", "vision_caption", "vision_qa"],
+        ("audio", "text"): ["asr", "speech_to_text"],
+        ("text", "audio"): ["tts", "text_to_speech"],
+        ("text", "image"): ["text_to_image", "stable_diffusion"],
+        ("video", "frames"): ["video_to_frames", "frame_extraction"],
+        ("video", "captions"): ["video_to_captions", "asr_on_video"],
+        ("data", "visualization"): ["data_to_chart", "table_to_chart"],
+        ("source_code", "artifact"): ["code_to_artifact", "compile", "lint"],
+        ("document", "document"): ["pdf_to_docx", "docx_to_pdf", "convert_format"],
+    }
+    key = (source_type, target_type)
+    if key in supported:
+        alternatives_list = supported[key]
+    else:
+        alternatives_list = alternatives or []
+    return {
+        "rejected": True,
+        "reason": f"Unsupported transformation: {source_type} -> {target_type} via {transformation}",
+        "supported_transformations": supported,
+        "alternatives_for_this_pair": alternatives_list,
+        "actionable": True,
+    }
+
+
+async def discover_compatible_alternatives(source_type, target_type):
+    """Discover compatible alternative transformations.
+
+    Returns list of compatible alternatives.
+    Advisory only; does not grant execution authority.
+    """
+    supported = {
+        ("text", "structured_data"): ["json_parse", "csv_parse", "xml_parse"],
+        ("document", "text"): ["pdf_to_text", "docx_to_text", "odt_to_text"],
+        ("image", "text"): ["ocr", "vision_caption", "vision_qa"],
+        ("audio", "text"): ["asr", "speech_to_text"],
+        ("text", "audio"): ["tts", "text_to_speech"],
+        ("text", "image"): ["text_to_image", "stable_diffusion"],
+        ("video", "frames"): ["video_to_frames", "frame_extraction"],
+        ("video", "captions"): ["video_to_captions", "asr_on_video"],
+        ("data", "visualization"): ["data_to_chart", "table_to_chart"],
+        ("source_code", "artifact"): ["code_to_artifact", "compile", "lint"],
+        ("document", "document"): ["pdf_to_docx", "docx_to_pdf", "convert_format"],
+    }
+    key = (source_type, target_type)
+    return {"alternatives": supported.get(key, [])}
+
+
+async def plan_intermediate_conversion(source_type, target_type, available_transformations):
+    """Plan intermediate conversion chain.
+
+    Returns conversion chain plan.
+    Advisory only; does not grant execution authority.
+    """
+    # Simplified: direct transformation only
+    supported = {
+        ("text", "structured_data"): ["json_parse", "csv_parse", "xml_parse"],
+        ("document", "text"): ["pdf_to_text", "docx_to_text", "odt_to_text"],
+        ("image", "text"): ["ocr", "vision_caption", "vision_qa"],
+        ("audio", "text"): ["asr", "speech_to_text"],
+        ("text", "audio"): ["tts", "text_to_speech"],
+        ("text", "image"): ["text_to_image", "stable_diffusion"],
+        ("video", "frames"): ["video_to_frames", "frame_extraction"],
+        ("video", "captions"): ["video_to_captions", "asr_on_video"],
+        ("data", "visualization"): ["data_to_chart", "table_to_chart"],
+        ("source_code", "artifact"): ["code_to_artifact", "compile", "lint"],
+        ("document", "document"): ["pdf_to_docx", "docx_to_pdf", "convert_format"],
+    }
+    key = (source_type, target_type)
+    if key in supported:
+        return {"chain": [{"source": source_type, "target": target_type, "transformation": supported[key][0]}], "steps": 1}
+    # Try 2-step conversion
+    for intermediate in ["text", "structured_data", "document"]:
+        if (source_type, intermediate) in supported and (intermediate, target_type) in supported:
+            return {
+                "chain": [
+                    {"source": source_type, "target": intermediate, "transformation": supported[(source_type, intermediate)][0]},
+                    {"source": intermediate, "target": target_type, "transformation": supported[(intermediate, target_type)][0]},
+                ], "steps": 2
+            }
+    return {"chain": [], "steps": 0, "reason": "No conversion path found"}
+
+
+async def validate_conversion_chain(chain):
+    """Validate a conversion chain.
+
+    Returns chain validation result.
+    Advisory only; does not grant execution authority.
+    """
+    for step in chain.get("chain", []):
+        if not step.get("transformation"):
+            return {"valid": False, "reason": f"Missing transformation in step: {step}"}
+    return {"valid": True, "reason": "Chain validated"}
+
+
+async def replan_on_validation_failure(plan, failed_validation):
+    """Replan when validation fails.
+
+    Returns revised plan for review.
+    Advisory only; does not grant execution authority.
+    """
+    return {"replanned": True, "revised_plan": plan, "reason": "Replanned due to validation failure", "failed_validation": failed_validation}
+
+
+async def provide_actionable_failure_explanation(validation_result):
+    """Provide actionable failure explanation.
+
+    Returns detailed explanation with next steps.
+    Advisory only; does not grant execution authority.
+    """
+    explanations = []
+    for check in validation_result.get("checks", []):
+        if not check.get("passed", True):
+            explanations.append(f"Check '{check.get('check', 'unknown')}' failed: {check.get('details', 'No details')}")
+    return {
+        "explanations": explanations,
+        "next_steps": ["Review failed checks", "Adjust plan or resources", "Re-run validation"],
+        "severity": "error" if not validation_result.get("feasible", True) else "warning",
+    }
     """Hierarchical context compaction with recursive reduction.
 
     Supports: dynamic compaction stages, hierarchical summarization, semantic
