@@ -228,3 +228,23 @@ Phases 16/17/20/21, AAI-06/07/09, S5-07/S6-01/S6-03. Source increment: `supabase
 ## Unit 091 — continuously fenced neural work and non-replay (Batch 01)
 
 Phases 16/17/20/21; AAI-06/07/09; S5-07/S6-01/S6-03. `apps/core-api/neural_worker.py` now reuses the existing bounded source-authority monitor for private source transfers and single-invocation, video-interval and long-form computation. It recomputes the remaining original deadline before socket transfer; a lost grant, fence, source version or unavailable context after admission is treated as uncertain. Existing streaming PCM already uses the same monitor. `supabase/migrations/20261216003000_longform_dispatch_no_replay.sql` prevents an existing unresolved long-form dispatch from being returned as fresh admission, including on the same fence. Unit 090 (`7bdacec`) adds retained primary device holds in `20261216002900_neural_compute_holds.sql`. Independent supervisor receipts, delegated CPU holds, safe operator release and remaining client/metrics parity are still open. Runtime acceptance and migration application remain pending. No tests, verification commands or CI actions were performed.
+
+
+## Batch 01 continuation — Units 093–101 (17 December 2026)
+
+Phases 16/17/20/21; AAI-06/07/09; S5-07/S6-01/S6-03. The concurrent Unit 092 at `48ede16f320ce080fd786a2a1e442496f4d6bf24` was preserved. Delivered Units 093–100 through `2bb9456a93a745cc4d5d12001e3e65bcd7613d56`: authenticated checkpoint receipts, separately retained delegated CPU speech holds, restricted evidence-based operator reconciliation, common lifecycle/termination and erased-history facts, private complete hold counts, all five applications, and explicit new-job replacement only for eligible standalone execution. Unit 098 restores the complete Python source after connector truncation. Six new forward SQL files 20261216003200–20261216003700; no historical SQL changed.
+
+[Authoritative Batch 01 checklist, exact files/commits, dependencies and Unit 102 resume](BATCH_01_NEURAL_EXECUTION.md). Source status: 16/23 (69.6%) complete, 7 partial; graph-bound and multi-checkpoint replacement remain fail-closed, not completed. Runtime acceptance, activation and production deployment remain pending. No owner-prohibited validation, CI inspection, migration application or deployment performed.
+
+| Unit | Remote SHA | Scope |
+| --- | --- | --- |
+| 093 | `a4781a0ed2c10c39ec0a8c8fd6fc447233d8de7d` | Checkpoint receipts and publication fencing |
+| 094 | `e8b432afd33acc360b56b4841cedfbb9e94e3711` | Independent delegated speech receipts and retained CPU allocations |
+| 095 | `01fb030d9f5fc0be91afe6f88441bb0a10178b91` | Restricted release reconciliation and receipt recovery |
+| 096 | `fc8f55e607155a6865698dc2a4efa8cc9037fd45` | Shared private execution projections and worker pressure |
+| 097 | `2dd676d62b20b55027f78753eb0ee2f0371da6ab` | Five application surfaces and maintenance mounts |
+| 098 | `0ea1f1a7011266cda358ca8dd034aa45e0ec6e53` | Restore complete Python source after connector truncation |
+| 099 | `e86ea19e877218f406ac5c8181c33271d53dd269` | Fresh standalone replacement authorization and five-client review controls |
+| 100 | `2bb9456a93a745cc4d5d12001e3e65bcd7613d56` | Termination intent and erased execution history |
+
+Unit 101 owns this documentation checkpoint. Exact changed filenames and next resume are in the single linked checklist.

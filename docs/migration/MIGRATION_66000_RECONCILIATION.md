@@ -122,3 +122,19 @@ Prepared15002200 integrates independently registered training with the existing 
 
 
 Prepared15002300 extends the existing internal billing records after013 entitlements and the006 canonical JSON digest helper. It adds immutable invoice/source protection, append-only adjustment/reversal events, exact review-bound lifecycle actions and complete bounded administrative/invoice reads. Existing snapshots and event history remain preserved; missing old approval evidence is not synthesized. Neither66000 original, reserved15000100 nor any earlier migration is changed.024 remains a distinct subsequent knowledge source unit. No staging, replay, target-history query or database application occurred.
+
+
+## Batch 01 continuation — Units 093–101 (17 December 2026)
+
+Phases 16/17/20/21; AAI-06/07/09; S5-07/S6-01/S6-03. The concurrent Unit 092 at `48ede16f320ce080fd786a2a1e442496f4d6bf24` was preserved. Delivered Units 093–100 through `2bb9456a93a745cc4d5d12001e3e65bcd7613d56`: authenticated checkpoint receipts, separately retained delegated CPU speech holds, restricted evidence-based operator reconciliation, common lifecycle/termination and erased-history facts, private complete hold counts, all five applications, and explicit new-job replacement only for eligible standalone execution. Unit 098 restores the complete Python source after connector truncation. Six new forward SQL files 20261216003200–20261216003700; no historical SQL changed.
+
+[Authoritative Batch 01 checklist, exact files/commits, dependencies and Unit 102 resume](BATCH_01_NEURAL_EXECUTION.md). Source status: 16/23 (69.6%) complete, 7 partial; graph-bound and multi-checkpoint replacement remain fail-closed, not completed. Runtime acceptance, activation and production deployment remain pending. No owner-prohibited validation, CI inspection, migration application or deployment performed.
+
+Tracked migration inventory at Unit 100: 222 SQL files; both original 20261214066000 files and reserved staging identity 20261215000100 unchanged. Existing 20261216000700 governance audit, 20261216000900 synthesis lineage, and 02800/02900/03000/03100 units preserved. New identities were selected after inspecting the full tracked inventory:
+- `supabase/migrations/20261216003200_neural_checkpoint_receipts.sql`
+- `supabase/migrations/20261216003300_neural_delegated_speech_release.sql`
+- `supabase/migrations/20261216003400_neural_release_reconciliation.sql`
+- `supabase/migrations/20261216003500_neural_execution_projection.sql`
+- `supabase/migrations/20261216003600_neural_safe_replacement.sql`
+- `supabase/migrations/20261216003700_neural_termination_history.sql`
+No staging, applied-history query or replay.

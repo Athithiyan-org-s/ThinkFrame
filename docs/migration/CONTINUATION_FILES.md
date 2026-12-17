@@ -3049,3 +3049,23 @@ AAI-02/03/04/05/08, Phases 08/10/13. local_agent.py bypasses unused planner byte
 ## Unit 090 — attempt-bound neural compute holds (Batch 01)
 
 Phases 16/17/20/21; AAI-06/07/09; S5-07/S6-01/S6-03. Forward migration `supabase/migrations/20261216002900_neural_compute_holds.sql` adds private dispatch-bound holds for the registered primary CPU/GPU allocation, including each streaming, long-form and video checkpoint. Admission and new dispatch refuse unresolved holds; expired leases, interruption, reconciliation and job erasure do not release them. Existing successful publication transitions release only their matching hold; independently authenticated release evidence still requires implementation. Historical surviving unresolved attempts are backfilled, but erased history is not reconstructed. Delegated speech device accounting, operator release reconciliation, UI/metrics coverage and runtime acceptance remain outstanding. This is cooperative admission accounting, not hardware utilization. Unit 089 (`6afe4b1`) prepared `20261216002800_neural_publication_boundary.sql` and tightened `apps/core-api/neural_worker.py` dispatch acknowledgements. Both original 66000 migrations and reserved 15000100 are untouched; reserved continuations 029/030 were delivered under 20261216000900 and 20261216000700 respectively, not recreated. No validation, migration replay, activation or deployment was performed.
+
+
+## Batch 01 continuation — Units 093–101 (17 December 2026)
+
+Phases 16/17/20/21; AAI-06/07/09; S5-07/S6-01/S6-03. The concurrent Unit 092 at `48ede16f320ce080fd786a2a1e442496f4d6bf24` was preserved. Delivered Units 093–100 through `2bb9456a93a745cc4d5d12001e3e65bcd7613d56`: authenticated checkpoint receipts, separately retained delegated CPU speech holds, restricted evidence-based operator reconciliation, common lifecycle/termination and erased-history facts, private complete hold counts, all five applications, and explicit new-job replacement only for eligible standalone execution. Unit 098 restores the complete Python source after connector truncation. Six new forward SQL files 20261216003200–20261216003700; no historical SQL changed.
+
+[Authoritative Batch 01 checklist, exact files/commits, dependencies and Unit 102 resume](BATCH_01_NEURAL_EXECUTION.md). Source status: 16/23 (69.6%) complete, 7 partial; graph-bound and multi-checkpoint replacement remain fail-closed, not completed. Runtime acceptance, activation and production deployment remain pending. No owner-prohibited validation, CI inspection, migration application or deployment performed.
+
+| Unit | Remote SHA | Scope |
+| --- | --- | --- |
+| 093 | `a4781a0ed2c10c39ec0a8c8fd6fc447233d8de7d` | Checkpoint receipts and publication fencing |
+| 094 | `e8b432afd33acc360b56b4841cedfbb9e94e3711` | Independent delegated speech receipts and retained CPU allocations |
+| 095 | `01fb030d9f5fc0be91afe6f88441bb0a10178b91` | Restricted release reconciliation and receipt recovery |
+| 096 | `fc8f55e607155a6865698dc2a4efa8cc9037fd45` | Shared private execution projections and worker pressure |
+| 097 | `2dd676d62b20b55027f78753eb0ee2f0371da6ab` | Five application surfaces and maintenance mounts |
+| 098 | `0ea1f1a7011266cda358ca8dd034aa45e0ec6e53` | Restore complete Python source after connector truncation |
+| 099 | `e86ea19e877218f406ac5c8181c33271d53dd269` | Fresh standalone replacement authorization and five-client review controls |
+| 100 | `2bb9456a93a745cc4d5d12001e3e65bcd7613d56` | Termination intent and erased execution history |
+
+Unit 101 owns this documentation checkpoint. Exact changed filenames and next resume are in the single linked checklist.
