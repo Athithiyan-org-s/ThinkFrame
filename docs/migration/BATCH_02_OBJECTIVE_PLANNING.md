@@ -10,8 +10,8 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 2. [x] **Unified objective intake** — Units 122, 124–125, 140, 142, 148 and 152 use a single private Python intake and versioned revision contract. Dashboard handoffs copy drafts explicitly. Attachments need explicit references. Legacy direct submissions remain independent.
 3. [x] **Durable root identity** — Units 122 and 126 persist a unique caller- and workspace-bound intake ID. The exact direct admission carries that same identity into the existing durable job and route root, holds the intake lock and binds one accepted proposal. Existing reviewed graphs and hosted jobs retain their own scoped durable roots.
 4. [x] **Objective lifecycle** — Units 122, 126 and 131 implement scoped submission, read, cancellation and resumption from clarification, explicit revision, linked durable admission and cancellation once admitted, and authoritative job state. Existing job and graph lifecycles remain in service.
-5. [~] **Structured intent assessment** — 158 binds verbatim spans and formats. Grounded model assessment before execution is still needed.
-6. [~] **Multi-intent interpretation** — 158 and 169 preserve inferred dependencies. Cross-engine model interpretation remains open.
+5. [~] **Structured intent assessment** — 158 binds verbatim spans and formats. 171–173 validate reviewed model assessments. Same-root continuation and semantic conflict handling remain.
+6. [~] **Multi-intent interpretation** — 158 and 169 preserve inferred dependencies. 171–173 add separate text-only interpretation requests. Mixed inputs and same-root review remain open.
 7. [x] **Dynamic complexity assessment** — Units 121, 128, 132, 143, 151–153 evaluate dependency depth, independent demand, evidence, operation boundaries, coordination cost, context, capacity, deadlines and shared ceilings. Worker grouping uses observed parallel capacity.
 8. [~] **Intelligent clarification** — 159 and 169 add exact references, retained answers and conflict handling. Conversation-relative candidate choice remains.
 9. [~] **Dynamic capability discovery** — 160 adds scoped index observations and fixture exclusions. Live specialist registry coverage remains.
@@ -243,3 +243,11 @@ Unit 171 confirmed at 659c3ba928f5b29379fff345f5e4a382cd539560. apps/core-api/ob
 ### Unit 173 · structural receipt recovery
 
 Unit 172 confirmed at 34e7940610149572056af1130113cb59d9152023. apps/core-api/objective_intake.py and apps/core-api/offline_api.py call supabase/migrations/20261216008800_interpretation_structure.sql after 08700. Re-read the exact release and compare reviewed anchors, dependencies and ambiguity before returning the retained timestamp. First observation wins. Erasure removes the metadata. An observation never replaces independent Python validation or grants execution. Same-root continuation and semantic conflict review remain open.
+
+Unit 173 confirmed at b352a420dc6ae65901ce299f2e0b997559ae5dcd. Unit 174 synchronizes docs/AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md, docs/PROMPT-STAGE-CHECKLIST.md, docs/ROADMAP.md, docs/migration/BATCH_02_OBJECTIVE_PLANNING.md, docs/migration/CONTINUATION_FILES.md, docs/migration/GRAPH_OPERATION_CONTINUATION.md, docs/migration/INTEGRATION_IMPLEMENTATION.md, docs/migration/MIGRATION_66000_RECONCILIATION.md, docs/migration/REPOSITORY_AUDIT.md, docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md, docs/operations/GRAPH_OBSERVABILITY.md, docs/roadmap.md.
+
+### Batch 02 · Unit 174 · AAI-02/03
+
+Units 171–173 add opt-in interpretation for compound text, reviewed output suggestions and a digest-bound structural observation. The dedicated request consumes the objective. No automatic task launch, new telemetry dimensions or model authority. Resume with same-root continuation and semantic conflict review under 05/06 in docs/migration/BATCH_02_OBJECTIVE_PLANNING.md. Source remains 20/30. Runtime acceptance, activation and deployment remain separate.
+
+273 tracked migration files. After 08600, stage 20261216008700_objective_interpretation_release.sql then 20261216008800_interpretation_structure.sql using the existing target history procedure. Neither applied here.

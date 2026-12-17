@@ -99,3 +99,9 @@ Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/2
 08600 extends local worker pressure with 24-hour retained proposal counts and ambiguous intake counts. Categories overlap. Unsupported snapshots show missing coverage, never a fabricated zero.
 
 [AAI-02 and AAI-03 evidence](../migration/BATCH_02_OBJECTIVE_PLANNING.md) through `34b47520d7b337d80f120c4340e322697fda8aa9`. Source remains partial. No runtime acceptance, activation or deployment.
+
+### Batch 02 · Unit 174 · AAI-02/03
+
+Units 171–173 add opt-in interpretation for compound text, reviewed output suggestions and a digest-bound structural observation. The dedicated request consumes the objective. No automatic task launch, new telemetry dimensions or model authority. Resume with same-root continuation and semantic conflict review under 05/06 in docs/migration/BATCH_02_OBJECTIVE_PLANNING.md. Source remains 20/30. Runtime acceptance, activation and deployment remain separate.
+
+273 tracked migration files. After 08600, stage 20261216008700_objective_interpretation_release.sql then 20261216008800_interpretation_structure.sql using the existing target history procedure. Neither applied here.
