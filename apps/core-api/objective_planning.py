@@ -284,10 +284,18 @@ async def measure_uploads(upstream, headers, workspace, actor, sources):
     return facts
 
 
-async def inspect_sources(upstream, headers, workspace, actor, sources):
+async def inspect_sources(upstream, headers, workspace, actor, sources, root, version):
     """Check an exact scoped reference without placing its contents in any plan."""
     from knowledge_lifecycle import exact_references
 
+    turns = []
+    if any(s.kind == "conversation_turn" for s in sources):
+        history = await rpc(upstream, headers, "objective_turn_choices", {
+            "p_workspace": str(workspace), "p_id": str(root), "p_version": version}, dict)
+        if (history.get("actor_id"), history.get("workspace_id"), history.get("id"), history.get("version")) != (
+                str(actor), str(workspace), str(root), version):
+            raise HTTPException(409, "Review the saved conversation scope")
+        turns = [entry["reference"] for entry in history["choices"]]
     catalog = []
     catalog_kinds = {*EXTRACTION_KINDS, "artifact", "image", "audio", "video", "attachment"}
     if any(source.kind in catalog_kinds for source in sources):
@@ -325,6 +333,9 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
                     status = "retained_exact_reference" if source.kind in {"artifact", *EXTRACTION_KINDS} else "storage_version_confirmed"
                 else:
                     status = "not_in_current_catalog"
+            elif source.kind == "conversation_turn":
+                status = ("retained_exact_reference" if source.model_dump(mode="json", exclude_none=True) in turns
+                          else "reference_unavailable")
             elif source.kind in ("released_evidence", "workflow"):
                 snapshot = await rpc(upstream, headers, "intelligence_inventory", {
                     "p_workspace": str(workspace), "p_hosted": False, "p_source": str(source.id),
@@ -541,7 +552,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         blockers.append("required_work_depends_on_optional_output")
     if len(plan["requirements"]) > 12:
         blockers.append("deliverable_review_required")
-    source_observations = await inspect_sources(upstream, headers, workspace, actor, intake.sources)
+    source_observations = await inspect_sources(upstream, headers, workspace, actor, intake.sources, root, version)
     from neural_media import SOURCES, SUBTITLES
     uploaded = [s for s in intake.sources if s.kind in UPLOAD_KINDS]
     requests = [row["operation"] for row in plan["requirements"]
@@ -873,7 +884,7 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
     measured_prompt = prompt
     if intake.sources:
         if any(s.retrieval for s in intake.sources):
-            citations = await inspect_sources(upstream, headers, body.workspace_id, actor, intake.sources)
+            citations = await inspect_sources(upstream, headers, body.workspace_id, actor, intake.sources, body.id, binding["intake_version"])
             if any(item.get("retrieval") and item["state"] != "retained_exact_reference" for item in citations):
                 raise HTTPException(409, "Select current retrieval evidence")
         if await measure_uploads(upstream, headers, body.workspace_id, actor, intake.sources) != binding["plan"].get("media_inputs", []):

@@ -2070,7 +2070,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if result['state'] in ('ready_for_planning', 'clarification_required'):
                 if result.get("reference_notice"):
                     content += "<p>" + e(result["reference_notice"]) + "</p>"
-                for choice in rows(result.get("reference_choices", []), 16):
+                for choice in rows(result.get("reference_choices", []), 52):
                     revised = {**intake, "sources": [*intake.get("sources", []), json.loads(choice["reference"])]}
                     content += action(request, path, fields_for("revise") + with_version + hidden("request_id", str(uuid4()))
                                       + hidden("contract", json.dumps(revised, ensure_ascii=False, separators=(",", ":"))),

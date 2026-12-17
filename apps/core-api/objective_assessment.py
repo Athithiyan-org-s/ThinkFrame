@@ -240,20 +240,25 @@ def revision_questions(intake):
     questions = {}
     kinds = {
         "document": {"document"}, "project": {"artifact"}, "workflow": {"workflow"},
-        "result": {"released_evidence", "workflow"}, "analysis": {"released_evidence", "artifact"},
+        "result": {"released_evidence", "conversation_turn", "workflow"},
+        "analysis": {"released_evidence", "artifact", "conversation_turn"},
+        "answer": {"conversation_turn", "released_evidence"}, "report": {"artifact", "document", "conversation_turn"},
+        "dataset": {"artifact", "document", "attachment"},
         "file": {"attachment", "document", "image", "audio", "video"},
         "data": {"document", "attachment"}, "recording": {"audio", "video"}, "video": {"video"}, "image": {"image"}, "audio": {"audio"},
     }
     for kind in EXTRACTION_KINDS:
         kinds[kind.removesuffix("_extraction")].add(kind)
         kinds["file"].add(kind)
-    pattern = (r"\b(this|that|the previous|the earlier|the current|the latest|the second|the selected|"
-               r"an?|the|my)\s+(?:(attached|uploaded)\s+)?(document|project|workflow|result|analysis|file|video|image|audio|data|recording)\b")
+    pattern = (r"\b(this|that|the previous|the earlier|the current|the latest|my latest|my previous|the first|the second|the selected|"
+               r"an?|the|my)\s+(?:(attached|uploaded)\s+)?(document|project|workflow|result|analysis|file|video|image|audio|data|dataset|report|answer|recording)\b")
     for match in re.finditer(pattern, text, re.I):
         qualifier, uploaded, noun = match.groups()
         if qualifier.lower() in {"the", "my", "a", "an"} and not uploaded:
             continue
         refs = {(s.id, s.version) for s in intake.sources if s.kind in kinds[noun.lower()]}
+        if intake.conversation_anchor and noun.lower() in ("answer", "analysis", "result"):
+            refs = {(s.id, s.version) for s in intake.sources if s.kind == "conversation_turn"}
         ordinal = qualifier.lower() == "the second"
         if len(refs) != (2 if ordinal else 1):
             questions["source_evidence"] = (

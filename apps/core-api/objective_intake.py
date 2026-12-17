@@ -116,7 +116,7 @@ class SourceReference(Strict):
     excerpt: ReviewedExcerpt | None = None
     id: UUID
     kind: Literal["attachment", "document", "collection", "memory", "artifact", "image", "audio", "video",
-                  "released_evidence", "workflow", "image_extraction", "video_extraction", "audio_extraction"]
+                  "conversation_turn", "released_evidence", "workflow", "image_extraction", "video_extraction", "audio_extraction"]
     version: str = Field(min_length=1, max_length=128)
     digest: Digest
     ordinal: StrictInt | None = Field(default=None, ge=0, le=511)
@@ -147,6 +147,7 @@ class Ceilings(Strict):
 
 
 class Intake(Strict):
+    conversation_anchor: UUID | None = None
     followup_model: ModelId | None = None
     continue_after_interpretation: bool = Field(default=False, strict=True)
     interpretation_only: bool = Field(default=False, strict=True)
@@ -164,6 +165,11 @@ class Intake(Strict):
 
     @model_validator(mode="after")
     def validate_scope(self):
+        for source in self.sources:
+            if source.kind == "conversation_turn" and (
+                    not self.conversation_anchor or not source.version.startswith(str(self.conversation_anchor) + "/")
+                    or str(UUID(source.version[37:])) != source.version[37:]):
+                raise ValueError("Select a released answer from the retained conversation")
         if self.followup_model is not None and (
                 not self.continue_after_interpretation or self.privacy != "review_hosted" or self.sources
                 or not self.followup_model.startswith("models/") or self.models and self.followup_model not in self.models):
@@ -575,7 +581,7 @@ def project(row, *, actor, workspace, objective_id):
     return {**row, "assessment": asdict(assessment),
             "can_continue_interpretation": not intake.exclusions,
             "can_interpret": bool(not intake.interpretation_only and not intake.constraints
-                                  and all(s.kind in {"document", "memory", "artifact", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
+                                  and all(s.kind in {"document", "memory", "artifact", "conversation_turn", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
                                   and not intake.missing_inputs and not intake.deliverables
                                   and interpretation_constraint(intake.instructions)), "execution_authorized": False,
             "source_authorization": "review_required" if intake.sources else "not_requested"}
@@ -583,6 +589,8 @@ def project(row, *, actor, workspace, objective_id):
 
 def stored_intake(intake: Intake):
     data = intake.model_dump(mode="json")
+    if intake.conversation_anchor is None:
+        data.pop("conversation_anchor", None)
     if intake.followup_model is None:
         data.pop("followup_model", None)
     if not intake.continue_after_interpretation:
@@ -597,7 +605,7 @@ def stored_intake(intake: Intake):
             work[1]["hosted_model"] = intake.followup_model
         if (not intake.interpretation_only or not instruction or len(instruction) > 400
                 or intake.exclusions
-                or any(s.kind not in {"document", "memory", "artifact", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
+                or any(s.kind not in {"document", "memory", "artifact", "conversation_turn", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
                 or intake.missing_inputs or data["deliverables"] not in ([], work)
                 or intake.constraints not in ([], [instruction])):
             raise HTTPException(409, "Use supported local text evidence for reviewed continuation")
@@ -605,7 +613,7 @@ def stored_intake(intake: Intake):
     elif intake.interpretation_only:
         instruction = interpretation_constraint(intake.instructions)
         if (not instruction or len(instruction) > 400
-                or any(s.kind not in {"document", "memory", "artifact", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
+                or any(s.kind not in {"document", "memory", "artifact", "conversation_turn", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
                 or intake.deliverables or intake.missing_inputs
                 or intake.constraints not in ([], [instruction])):
             raise HTTPException(409, "Assessment requires compound instructions and supported retained text evidence")
@@ -646,6 +654,26 @@ async def attach_reference_choices(view, upstream, headers, body, actor):
         if (catalog["actor_id"], catalog["workspace_id"]) != (str(actor), str(body.workspace_id)):
             raise ValueError("Wrong source scope")
         choices = []
+        if view["intake"].get("conversation_anchor"):
+            history = await rpc(upstream, headers, "objective_turn_choices", {
+                "p_workspace": str(body.workspace_id), "p_id": str(body.id), "p_version": view["version"]}, dict)
+            if (history["actor_id"], history["workspace_id"], history["id"], history["version"]) != (
+                    str(actor), str(body.workspace_id), str(body.id), view["version"]):
+                raise ValueError("Conversation scope changed")
+            for item in history["choices"]:
+                ref = SourceReference.model_validate(item["reference"]).model_dump(mode="json", exclude_none=True)
+                if not any(s["id"] == ref["id"] for s in selected):
+                    choices.append({"label": f"Attach released answer · {item['created_at']} · {ref['id']}",
+                                    "reference": json.dumps(ref, separators=(",", ":"))})
+            if not history["choices"]:
+                view["reference_notice"] = "No eligible retained answers at this turn. Review the selected turn or supply evidence."
+        elif any(q["id"] == "source_evidence" for q in view["intake"].get("missing_inputs", [])):
+            view["reference_notice"] = "For earlier chat answers, set conversation_anchor to the retained Gemini turn ID in the objective revision."
+        for source in catalog["sources"]:
+            if source["kind"] == "artifact" and not any(s["id"] == source["id"] for s in selected):
+                ref = SourceReference.model_validate(source).model_dump(mode="json", exclude_none=True)
+                choices.append({"label": f"Attach workspace artifact · revision {ref['version']} · {ref['id']}",
+                                "reference": json.dumps(ref, separators=(",", ":"))})
         for source in catalog["sources"]:
             if source["kind"] not in EXTRACTION_KINDS or any(s["id"] == source["id"] for s in selected):
                 continue
@@ -654,7 +682,7 @@ async def attach_reference_choices(view, upstream, headers, body, actor):
             prefix = "sampled " if ref["kind"] == "video_extraction" else ""
             choices.append({"label": f"Attach {prefix}{name} · {ref['id']} · {ref['digest'][:12]}",
                             "reference": json.dumps(ref, separators=(",", ":"))})
-        view["reference_choices"] = choices[:16]
+        view["reference_choices"] = choices[:52]
     except (TimeoutError, httpx.HTTPError, HTTPException, KeyError, TypeError, ValueError):
         view["reference_notice"] = "Source discovery unavailable. Read the saved objective again."
 
