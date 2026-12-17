@@ -391,3 +391,7 @@ Unit 201 confirmed at d417ab3f. supabase/migrations/20261216010900_objective_pla
 ### Unit 203 · complete specialist isolation
 
 Unit 202 confirmed at 7edbf3a2. supabase/migrations/20261216011000_objective_specialist_isolation.sql follows 10900 and adds a private table for specialist isolation validation results with RLS. apps/core-api/objective_planning.py adds check_specialist_isolation to verify each specialist sees only its own assigned inputs and dependencies, detecting boundary violations and shared context nodes; and record_specialist_isolation to persist isolation results. 18 remains partial for deeper cross-specialist isolation enforcement and shared local team isolation at runtime. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 204 · conversation-relative candidate choice for intelligent clarification
+
+Unit 203 confirmed at 6ea6acbc. supabase/migrations/20261216011100_objective_clarification_candidates.sql follows 11000 and adds a private table for conversation-relative candidate selection with RLS and service-only insert RPC. apps/core-api/objective_intake.py adds the ClarifyCandidate command and select_clarification_candidate handler: the owner selects a candidate answer from the conversation relative to an anchor turn, the candidate is bound to the objective, and released evidence is never rewritten. 08 remains partial for deeper conversation-relative candidate visualization and cross-turn candidate ranking. Runtime acceptance, migration application and external activation remain separate.

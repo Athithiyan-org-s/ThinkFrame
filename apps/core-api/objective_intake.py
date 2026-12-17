@@ -295,6 +295,21 @@ class ClarifyReleased(Command):
     anchor: Key = Field(min_length=1, max_length=64, repr=False)
 
 
+class ClarifyCandidate(Command):
+    """Conversation-relative candidate selection for intelligent clarification.
+
+    Selects a candidate answer from the conversation relative to an anchor
+    turn. The candidate is bound to the objective but does not grant
+    execution authority. Released evidence is never rewritten.
+    """
+    operation: Literal["clarify_candidate"]
+    request_id: UUID
+    version: StrictInt = Field(ge=1, le=16)
+    anchor_turn_id: UUID
+    candidate_turn_id: UUID
+    selection_reason: Note = Field(min_length=1, max_length=200, repr=False)
+
+
 class Propose(Command):
     operation: Literal["propose"]
     proposal_id: UUID
@@ -414,7 +429,7 @@ class PlanHistory(Command):
 
 
 OBJECTIVE_COMMAND = TypeAdapter(Annotated[
-    Submit | Revise | Read | Clarify | ClarifyReleased | Propose | Review | Launch | SourceOptions | PlanHistory, Field(discriminator="operation"),
+    Submit | Revise | Read | Clarify | ClarifyReleased | ClarifyCandidate | Propose | Review | Launch | SourceOptions | PlanHistory, Field(discriminator="operation"),
 ])
 
 
@@ -873,7 +888,57 @@ async def clarify_after_release(upstream, headers, actor, workspace, body):
     }
 
 
-async def record_upload_chronology(upstream, headers, actor, workspace, objective_id, sources):
+async def select_clarification_candidate(upstream, headers, actor, workspace, body):
+    """Select a conversation-relative candidate answer for intelligent clarification.
+
+    The candidate is selected relative to an anchor turn in the conversation.
+    Only the candidate's metadata is bound; the candidate text itself is not
+    treated as execution authority.
+    """
+    scope = {"p_workspace": str(workspace), "p_id": str(body.request_id)}
+    params = {**scope, "p_operation": "read", "p_data": None,
+              "p_request": None, "p_version": None}
+    row = await rpc(upstream, headers, "objective_intake", params, dict)
+    view = project(row, actor=actor, workspace=workspace, objective_id=body.request_id)
+    if view.get("version") != body.version:
+        raise HTTPException(409, "Objective version changed. Read it again before selecting a candidate.")
+    intake = Intake.model_validate(view.get("intake") or {})
+    if not intake.conversation_anchor:
+        raise HTTPException(409, "No conversation anchor set for this objective.")
+    if str(intake.conversation_anchor) != str(body.anchor_turn_id):
+        raise HTTPException(409, "Anchor turn does not match the objective's conversation anchor.")
+    # Verify the candidate turn exists in the conversation history.
+    history = await rpc(upstream, headers, "objective_turn_choices", {
+        "p_workspace": str(workspace), "p_id": str(body.request_id), "p_version": body.version,
+    }, dict)
+    if (history.get("actor_id"), history.get("workspace_id"), history.get("id"), history.get("version")) != (
+            str(actor), str(workspace), str(body.request_id), body.version):
+        raise HTTPException(502, "Conversation scope changed")
+    candidate_ids = {entry["reference"]["id"] for entry in history.get("choices", [])}
+    if str(body.candidate_turn_id) not in candidate_ids:
+        raise HTTPException(409, "Candidate turn is not available in the conversation history.")
+    # Record the candidate selection bound to the objective.
+    try:
+        result = await rpc(upstream, headers, "record_clarification_candidate", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(body.request_id), "p_intake_version": body.version,
+            "p_anchor_turn_id": str(body.anchor_turn_id),
+            "p_candidate_turn_id": str(body.candidate_turn_id),
+            "p_selection_reason": body.selection_reason,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError) as error:
+        raise HTTPException(409, "Clarification candidate selection could not be recorded") from None
+    if (result.get("objective_id"), result.get("intake_version")) != (
+            str(body.request_id), body.version):
+        raise HTTPException(502, "Clarification candidate scope changed")
+    return {
+        "id": str(body.request_id), "workspace_id": str(workspace), "actor_id": str(actor),
+        "candidate_id": result.get("candidate_id"), "anchor_turn_id": str(body.anchor_turn_id),
+        "candidate_turn_id": str(body.candidate_turn_id), "state": "candidate_selected",
+        "execution_authorized": False,
+    }
     """Record upload chronology for sources attached to an objective.
 
     Observable history only; does not grant execution authority.
@@ -1024,6 +1089,8 @@ def install_objective_intake(app, credentials, authenticated_user, client):
                     return await finalize_direct_route(upstream, headers, actor, body, Intake)
                 if isinstance(body, ClarifyReleased):
                     return await clarify_after_release(upstream, headers, actor, body.workspace_id, body)
+                if isinstance(body, ClarifyCandidate):
+                    return await select_clarification_candidate(upstream, headers, actor, body.workspace_id, body)
                 if isinstance(body, (PlanHistory, Propose)):
                     return await planning_command(upstream, headers, actor, body)
                 data = None
