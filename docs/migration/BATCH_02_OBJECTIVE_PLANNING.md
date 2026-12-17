@@ -464,3 +464,14 @@ Unit 212 confirmed at 5ffb7873. supabase/migrations/20261216012000_objective_cap
 - record_capability_observation / record_capability_lifecycle_event - Persistence
 
 Batch 02 item 09 remains partial for deeper capability provenance and cross-source capability federation. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 214 · capability eligibility and policy - auth, quota, consent, enforcement
+
+Unit 213 confirmed at 32e8675a. supabase/migrations/20261216012100_objective_authorization_decision.sql follows 12000 and adds a private table for authorization decisions with RLS. apps/core-api/objective_planning.py adds:
+
+- evaluate_capability_eligibility - Full eligibility evaluation across all policy dimensions (auth state, authorization scope, user/workspace/org permissions, consent, credential availability/expiration, rate limits, quota, token/resource budgets, free-tier eligibility, cost restrictions, provider availability, revocation)
+- enforce_capability_policy - Policy enforcement at planning, specialist selection, dispatch, execution, retry, continuation, publication
+- validate_execution_authorization - Full plan execution authorization validation
+- record_authorization_decision - Audit trail persistence
+
+Batch 02 item 10 remains partial for deeper connector-specific quota observation and runtime revalidation. Runtime acceptance, migration application and external activation remain separate.

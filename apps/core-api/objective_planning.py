@@ -2553,3 +2553,6 @@ async def record_capability_lifecycle_event(upstream, headers, actor, workspace,
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+async def evaluate_capability_eligibility(upstream, headers, workspace, actor, capability_type, capability_id):
