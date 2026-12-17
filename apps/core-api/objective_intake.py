@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model_serializer, model_validator
 
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
@@ -26,12 +26,47 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class ToolOutput(Strict):
+    action: Literal["tool"]
+    tool: Literal["text_stats", "sha256", "json_keys", "line_diff", "media_info"]
+    input: str = Field(min_length=1, max_length=512, repr=False)
+
+    @model_validator(mode="after")
+    def valid_input(self):
+        from workflow_runtime import Node
+        Node(id="result", tool=self.tool, input=self.input)
+        if self.tool == "media_info" and not re.fullmatch(r"(?:[a-f0-9]{2}){8,256}", self.input):
+            raise ValueError("Expected an exact bounded hexadecimal sample")
+        return self
+
+
+class GeneratedOutput(Strict):
+    action: Literal["media"]
+    family: Literal["stable-diffusion", "musicgen", "vits", "text-to-video"]
+    prompt: str = Field(min_length=1, max_length=256, repr=False)
+    seed: StrictInt = Field(ge=0, le=2147483647)
+
+    @model_validator(mode="after")
+    def valid_prompt(self):
+        if not self.prompt.strip() or not self.prompt.isprintable() or len(self.prompt.encode()) > 256:
+            raise ValueError("A bounded single-line media request is required")
+        return self
+
+
 class RequestedDeliverable(Strict):
     id: Key
     outcome: Note = Field(repr=False)
     completion: Note = Field(repr=False)
     required: bool = Field(default=True, strict=True)
     after: list[Key] = Field(default_factory=list, max_length=8)
+    operation: ToolOutput | GeneratedOutput | None = None
+
+    @model_serializer(mode="wrap")
+    def retained_contract(self, handler):
+        data = handler(self)
+        if self.operation is None:
+            data.pop("operation", None)
+        return data
 
 
 class SourceReference(Strict):

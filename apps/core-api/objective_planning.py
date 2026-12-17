@@ -12,7 +12,7 @@ from fastapi import HTTPException
 
 from agent_plan import Plan
 from capability_policy import restriction_reason
-from graph_adaptation import canonical
+from graph_adaptation import canonical, validate_plan
 from local_agent import AgentPolicy, LocalGraph, Specialist
 from local_run_contracts import enabled
 from objective_assessment import DIRECT, assess_objective, explicit_requirement_conflict, requirement_evidence
@@ -36,7 +36,7 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
             for deliverable in assess_objective(item["outcome"], permit_specialists=False).deliverables
         } - {"unclassified", "question"}
         specialize = can_delegate and (len(required_domains) > 1 or any(
-            knowledge_query(item["outcome"]) for item in requirements if item["required"]
+            item.get("operation") or knowledge_query(item["outcome"]) for item in requirements if item["required"]
         ) or any(
             item["after"] for item in requirements if item["required"]
         ))
@@ -115,10 +115,10 @@ def knowledge_query(outcome):
     return match[1].strip() if match else None
 
 
-def reviewed_operations(plan, intake, maximum, knowledge_ready):
+def reviewed_operations(plan, intake, maximum, knowledge_ready, tools_ready, families):
     """Use real work as the root. Only downstream operations consume its released output."""
     items = plan["requirements"]
-    if not intake.deliverables or not 2 <= len(items) <= 5 or knowledge_query(items[0]["outcome"]):
+    if not intake.deliverables or not 2 <= len(items) <= 5 or items[0].get("operation") or knowledge_query(items[0]["outcome"]):
         return None
     aliases = {item["id"]: f"work_{index}" for index, item in enumerate(items)}
     nodes = []
@@ -133,7 +133,15 @@ def reviewed_operations(plan, intake, maximum, knowledge_ready):
             return None
         node = dict(id=aliases[item["id"]], objective=objective, after=deps,
                     action="local", max_output=min(160, maximum))
-        if query:
+        operation = item.get("operation")
+        if operation:
+            if operation["action"] == "media":
+                if operation["family"] not in families or intake.models:
+                    return None
+            elif not tools_ready:
+                return None
+            node.update(**operation, max_output=0)
+        elif query:
             payload = canonical({"query": query})
             if not knowledge_ready or len(payload.encode()) > 512:
                 return None
@@ -144,7 +152,12 @@ def reviewed_operations(plan, intake, maximum, knowledge_ready):
                       max_output=maximum, after=[node["id"] for node in nodes if node["id"] not in consumed]))
     for task, node in zip(plan["tasks"][1:], nodes, strict=True):
         task.update(action=node["action"], operation_id=node["id"], authorization="independent_operation_review")
-    return {"version": 1, "tasks": nodes}
+        if node["action"] == "media":
+            from neural_media import MIME
+            task["output"] = MIME[node["family"]]
+        elif node["action"] in ("tool", "knowledge"):
+            task["output"] = "workflow_receipt"
+    return validate_plan({"version": 1, "tasks": nodes})
 
 
 def exact_direct_prompt(intake: "Intake", answers, route_graph=None):
@@ -292,8 +305,10 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         blockers.append("exact_source_review_required")
         if any(item["state"] in ("reference_changed", "reference_unavailable") for item in source_observations):
             blockers.append("referenced_evidence_unavailable")
-    if (any(item["intent"] in NON_TEXT for item in plan["assessment"]["deliverables"])
-            or any(NON_TEXT.intersection(item["intents"]) for item in plan["obligations"] if item["required"])):
+    operations = {item["id"] for item in plan["requirements"] if item.get("operation")}
+    if (any(item["intent"] in NON_TEXT for item in plan["assessment"]["deliverables"]) and not operations
+            or any(NON_TEXT.intersection(item["intents"]) for item in plan["obligations"]
+                   if item["required"] and item["id"] not in operations)):
         blockers.append("specialized_operation_review_required")
     # Physical time and storage caps have no reservation in this advisory plan.
     if any(value is not None for value in (
@@ -307,17 +322,21 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     if seconds < 30:
         blockers.append("deadline_too_close")
     maximum = output_ceiling(plan, intake)
+    media = media_capabilities(workspace, True, capacity)
+    families = {item["name"].split(" - ", 1)[0] for item in media if item["state"] == "configured"}
+    tools_ready = workflow and tools_enabled() and not restriction_reason(capacity, "tools")
     execution_plan, policy, route_graph = None, None, None
     if plan["strategy"] != "direct":
         if not agents:
             blockers.append("workspace_restricts_agents")
-        if len(plan["requirements"]) > 3 or any(knowledge_query(item["outcome"]) for item in plan["requirements"]):
-            route_graph = reviewed_operations(plan, intake, maximum, workflow and not restriction_reason(capacity, "knowledge"))
+        if operations or len(plan["requirements"]) > 3 or any(knowledge_query(item["outcome"]) for item in plan["requirements"]):
+            route_graph = reviewed_operations(plan, intake, maximum, workflow and not restriction_reason(capacity, "knowledge"),
+                                              tools_ready, families)
         else:
             execution_plan, policy = local_team(plan, intake, maximum)
         if not execution_plan and not route_graph:
             blockers.append("graph_operation_review_required")
-    if not route_graph and any(knowledge_query(item["outcome"]) and item["required"] for item in plan["requirements"]):
+    if not route_graph and (operations or any(knowledge_query(item["outcome"]) and item["required"] for item in plan["requirements"])):
         if "graph_operation_review_required" not in blockers:
             blockers.append("graph_operation_review_required")
     prompt = exact_direct_prompt(intake, answers, route_graph)
@@ -407,7 +426,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             "gemini": gemini,
             "workflow": workflow, "approved_tools": workflow and tools_enabled() and not restriction_reason(capacity, "tools"),
             "knowledge": workflow and not restriction_reason(capacity, "knowledge"),
-            "media": media_capabilities(workspace, True, capacity),
+            "media": media,
         },
         routes=routes, hosted_routes=hosted_routes, sources=source_observations,
         local_token_budget={"input_ceiling": intake.ceilings.local_input_tokens or 65536,

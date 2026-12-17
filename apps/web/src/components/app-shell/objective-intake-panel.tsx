@@ -14,7 +14,7 @@ type Intake = {
 type Proposal = {
   id: string; digest: string; intake_version: number; revision: number; state: string;
   plan: {
-    strategy: string; blockers: string[];
+    route_graph?: { tasks: object[] }; strategy: string; blockers: string[];
     local_token_budget?: { input_ceiling: number; output_ceiling: number; final_output_ceiling: number; specialist_output_ceiling: number };
     hosted_routes?: { model: string; state: string; reason: string; reserved_token_ceiling?: number }[];
     sources?: { id: string; kind: string; state: string; ordinal?: number }[];
@@ -33,7 +33,11 @@ type Launch = {
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const label = (value: string) => value.replaceAll('_', ' ');
 
-type Output = { id: string; outcome: string; completion: string; required: boolean; after: string[] };
+const generators = ['stable-diffusion', 'musicgen', 'vits', 'text-to-video'];
+const tools = ['sha256', 'text_stats', 'line_diff', 'json_keys', 'media_info'];
+type Operation = { action: 'tool'; tool: string; input: string } |
+  { action: 'media'; family: string; prompt: string; seed: number };
+type Output = { operation?: Operation; id: string; outcome: string; completion: string; required: boolean; after: string[] };
 
 export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
   workspace: string; origin?: string; draft?: string;
@@ -146,6 +150,31 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
             onChange={event => updateOutput(index, { outcome: event.target.value })} /></label>
           <label>Completion criteria<input maxLength={400} value={item.completion}
             onChange={event => updateOutput(index, { completion: event.target.value })} /></label>
+          {index > 0 && <label>Separate operation<select value={
+            item.operation?.action === 'tool' ? item.operation.tool : item.operation?.family ?? ''
+          } onChange={event => {
+            const name = event.target.value;
+            updateOutput(index, { operation: !name ? undefined : tools.includes(name)
+              ? { action: 'tool', tool: name, input: '' }
+              : { action: 'media', family: name, prompt: '', seed: 0 } });
+          }}>
+            <option value="">Automatic text or knowledge planning</option>
+            {[...tools, ...generators].map(name => <option key={name} value={name}>{label(name)}</option>)}
+          </select></label>}
+          {item.operation?.action === 'tool' && <label>Exact tool input<textarea value={item.operation.input}
+            maxLength={512} onChange={event => {
+              if (item.operation?.action === 'tool') updateOutput(index, { operation: { ...item.operation, input: event.target.value } });
+            }} /></label>}
+          {item.operation?.action === 'media' && <>
+            <label>Exact generation prompt<input value={item.operation.prompt} maxLength={256}
+              onChange={event => {
+                if (item.operation?.action === 'media') updateOutput(index, { operation: { ...item.operation, prompt: event.target.value } });
+              }} /></label>
+            <label>Seed<input type="number" min={0} max={2147483647} value={item.operation.seed}
+              onChange={event => {
+                if (item.operation?.action === 'media') updateOutput(index, { operation: { ...item.operation, seed: Number(event.target.value) } });
+              }} /></label>
+          </>}
           <label><input type="checkbox" checked={item.required}
             onChange={event => updateOutput(index, { required: event.target.checked })} />Required</label>
           {outputs.slice(0, index).map((previous, i) => <label key={previous.id}>
@@ -263,6 +292,8 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
             {proposal.plan.local_token_budget.output_ceiling} output tokens ·{' '}
             {proposal.plan.local_token_budget.specialist_output_ceiling} for specialists
           </p>}
+          {proposal.plan.route_graph && <details><summary>Exact downstream requests · separate approvals required</summary>
+            <pre>{JSON.stringify(proposal.plan.route_graph.tasks, null, 2)}</pre></details>}
           {proposal.plan.tasks.map(task => <p key={task.id}>{task.id} · {task.action} · {label(task.authorization ?? "review required")}</p>)}
           {proposal.plan.routes.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
             {route.input_tokens !== null ? ' · ' + route.input_tokens + ' measured input tokens' : ''} · {route.output_ceiling} output ceiling</p>)}
