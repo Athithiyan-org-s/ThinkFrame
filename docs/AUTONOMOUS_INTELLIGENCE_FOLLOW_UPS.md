@@ -726,3 +726,9 @@ Units 104–119 complete the Batch 01 source checklist on PR #90 through functio
 Phases 16/17/20/21, AAI-06/07/09 and S5-07/S6-01/S6-03. Forward migrations 20261216003900–20261216005400 extend the existing neural dispatch and reviewed graph contracts. The source inventory now contains 239 SQL files. Historic migrations, both 66000 originals and reserved 15000100 are preserved. Runtime acceptance, external activation and production deployment remain separate. Historical attempts remain unresolved wherever exact evidence is unavailable.
 
 The [authoritative Batch 01 checklist](migration/BATCH_01_NEURAL_EXECUTION.md) records the 23 source-complete items, confirmed functional SHAs, exact changed files, migration filenames, and activation dependencies. Unit 120 is the source completion record. Batch 02 is the next assignment and remains unstarted.
+
+## Batch 02 AAI-02 and AAI-03 progress
+
+Durable caller-scoped intake and immutable proposal review now connect to exact local admission for direct and bounded reviewed teams. Required outputs and graph dependencies remain explicit. The local planner can retain model-generated interpretation grounded in verbatim objective text. Wider pre-execution semantics, resource feasibility and guarded cross-capability graph admission remain open.
+
+[Batch 02 checklist and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.

@@ -79,3 +79,9 @@ The [authoritative Batch 01 checklist](../migration/BATCH_01_NEURAL_EXECUTION.md
 ## Batch 02 intake and evaluation pressure
 
 Migration `20261216005800_objective_planning_recovery.sql` adds identity-free pressure through the existing service-only `worker_pressure` RPC for `local_chat`. The 24-hour ledger describes received objectives, clarification, direct and team proposals, unavailable route and context evidence, resource and review blockers, and interrupted, failed and recovered planning evaluations. Duration covers completed retained evaluations. Blocker categories can overlap. Expired private proposal payloads are counted as unavailable evidence. The local exporter and operator dashboard treat missing or incomplete coverage as unavailable. Planning evaluation performs read-only route discovery and exact direct prompt measurement. It uses a short durable fence and bounded recovery, independently of execution admission.
+
+## Batch 02 continuation through Unit 133
+
+Objective planning metrics describe pre-execution evaluation and related private planning pressure. Existing graph execution, neural release and hold metrics remain independent. For unavailable proposal payloads or stale collection, use the reported coverage state.
+
+[Batch 02 checklist and resume checkpoint](../migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.

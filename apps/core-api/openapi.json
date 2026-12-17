@@ -3030,6 +3030,27 @@
         ]
       }
     },
+    "/v1/intelligence/objectives": {
+      "post": {
+        "summary": "Objective Intake",
+        "operationId": "objective_intake_v1_intelligence_objectives_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SupabaseAccessToken": []
+          }
+        ]
+      }
+    },
     "/v1/intelligence/routes": {
       "post": {
         "summary": "Routes",
@@ -9278,6 +9299,54 @@
         ],
         "title": "Page"
       },
+      "IntentEvidence": {
+        "properties": {
+          "intent": {
+            "type": "string",
+            "enum": [
+              "question",
+              "reasoning",
+              "mathematics",
+              "writing",
+              "coding",
+              "debugging",
+              "research",
+              "document",
+              "data_analysis",
+              "image",
+              "audio",
+              "video",
+              "creative",
+              "workflow",
+              "mixed"
+            ],
+            "title": "Intent"
+          },
+          "anchor": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 4,
+            "title": "Anchor"
+          },
+          "task_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,23}$"
+            },
+            "type": "array",
+            "maxItems": 2,
+            "title": "Task Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "intent",
+          "anchor",
+          "task_ids"
+        ],
+        "title": "IntentEvidence"
+      },
       "PlanningUsage": {
         "properties": {
           "prompt_tokens": {
@@ -9291,6 +9360,22 @@
             "maximum": 256,
             "minimum": 1,
             "title": "Completion Tokens"
+          },
+          "interpretation": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/IntentEvidence"
+                },
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interpretation"
           }
         },
         "additionalProperties": false,

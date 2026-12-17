@@ -61,6 +61,13 @@ function Result({ result }: { result: DirectResult['result'] }) {
               used.
             </p>
           )}
+          {result.planning?.interpretation && <details>
+            <summary>Objective interpretation</summary>
+            <ul>{result.planning.interpretation.map((item) => <li key={item.anchor}>
+              {item.intent.replaceAll('_', ' ')} · {item.anchor}
+              {item.task_ids.length ? ' · ' + item.task_ids.join(', ') : ''}
+            </li>)}</ul>
+          </details>}
           {result.incomplete_tasks && (
             <p role="status">
               {result.incomplete_tasks.length} assignments could not be

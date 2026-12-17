@@ -299,6 +299,12 @@ const planned = result
       .object({
         prompt_tokens: z.number().int().min(0).max(4096),
         completion_tokens: z.number().int().min(1).max(256),
+        interpretation: z.array(z.object({
+          intent: z.enum(['question', 'reasoning', 'mathematics', 'writing', 'coding', 'debugging',
+            'research', 'document', 'data_analysis', 'image', 'audio', 'video', 'creative', 'workflow', 'mixed']),
+          anchor: z.string().min(4).max(100),
+          task_ids: z.array(taskId).max(2),
+        }).strict()).min(1).max(4).nullish(),
       })
       .strict()
       .optional(),
