@@ -261,20 +261,37 @@ def revision_questions(intake):
         minimum = re.search(r"\bat least ([0-9]{1,12}) " + label + r"\b", policy, re.I)
         if minimum and cap is not None and int(minimum[1]) > cap:
             questions["objective_conflict"] = f"Reduce the requested minimum or revise the ceiling for {label}."
-    for action in ("publish", "send", "deploy", "upload", "delegate"):
+    for metric in ("input tokens", "output tokens", "artifact bytes", "seconds", "minutes", "words"):
+        bounds = re.findall(r"\b(at least|at most|no more than|exactly) (\d{1,12}) " + metric + r"\b", policy, re.I)
+        lower = [int(n) for term, n in bounds if term.lower() in {"at least", "exactly"}]
+        upper = [int(n) for term, n in bounds if term.lower() != "at least"]
+        if lower and upper and max(lower) > min(upper) and (not intake.deliverables or intake.continue_after_interpretation):
+            questions["objective_conflict"] = f"Specify compatible {metric} limits or assign separate limits to each deliverable."
+    for action in ("publish", "send", "deploy", "upload", "delegate", "execute", "modify", "delete", "share", "translate"):
         if (re.search(r"(?:^|[.;\n])\s*(?:please )?" + action + r"\b", policy, re.I)
                 and re.search(r"\b(?:never|do not|don't) " + action + r"\b", policy, re.I)):
             questions["objective_conflict"] = f"Resolve contradictory instructions about whether to {action}."
 
     local = re.search(r"\b(?:local[- ]only|offline only|no cloud|never (?:upload|transfer)|do not use gemini)\b", policy, re.I)
     hosted = re.search(r"(?:^|\n)\s*(?:please )?(?:use|require) (?:only )?gemini\b", policy, re.I)
+    if intake.interpretation_only and re.search(r"\b(?:no planning call|answer directly|do not (?:delegate|interpret))\b", policy, re.I):
+        questions["objective_conflict"] = "Remove the interpretation step or revise the direct execution instruction."
+    if intake.continue_after_interpretation and re.search(r"\b(?:gemini only|only gemini|no local (?:models?|inference))\b", policy, re.I):
+        questions["objective_conflict"] = "This interpretation graph needs local inference. Choose a compatible route or revise the restriction."
+    for item in intake.deliverables:
+        if not item.required:
+            continue
+        formats = set(re.findall(r"\b(json|csv|pdf|markdown|html|tsv) only\b",
+                                 (item.outcome + " " + item.completion).casefold()))
+        if len(formats) > 1:
+            questions["objective_conflict"] = f"Choose one exclusive format for {item.id} or split the output."
     conflict = (local and intake.privacy != "local_only") or (hosted and intake.privacy == "local_only")
     if conflict:
         questions["objective_conflict"] = "Revise the privacy setting or conflicting model instruction. No hosted transfer is authorized."
     elif explicit_requirement_conflict(intake.deliverables, intake.exclusions) or (
             {t.casefold().strip() for t in intake.constraints} & {t.casefold().strip() for t in intake.exclusions}):
         questions["objective_conflict"] = "Revise the requirement that is also excluded."
-    elif len(set(re.findall(r"\b(json|csv|pdf|markdown|html) only\b", policy.casefold()))) > 1 and not intake.deliverables:
+    elif len(set(re.findall(r"\b(json|csv|pdf|markdown|html) only\b", policy.casefold()))) > 1 and (not intake.deliverables or intake.continue_after_interpretation):
         questions["objective_conflict"] = "Specify separate deliverables or choose one exclusive output format."
     return questions
 

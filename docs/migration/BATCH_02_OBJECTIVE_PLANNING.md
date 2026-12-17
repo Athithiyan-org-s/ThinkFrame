@@ -263,3 +263,7 @@ Unit 175 delivered as bc6749711be7a90e78a2b31d9c11421d85c35695. apps/core-api/we
 ### Unit 177 · AAI-03 · engine handoff and retained text
 
 Unit 176 confirmed at 22e082f5fb14e2b62f86fbbbafda7b301ee44627. apps/core-api/objective_intake.py and apps/web/src/components/app-shell/objective-intake-panel.tsx allow an explicit followup_model for local interpretation then separately reviewed Gemini work under 08400 and 08900. Dedicated interpretation may use local document, memory, artifact or released text through existing measured knowledge admission and 07600 release. No raw media, private hosted transfer, hosted-root graph or implicit consent. Mixed-source follow-up still requires exact downstream evidence binding.
+
+### Unit 178 · semantic conflict review
+
+Unit 177 confirmed at a247e29cccdf8d878ce12e78f9ea7302ba69237b. apps/core-api/objective_assessment.py checks conflicting quantity bounds, operation negations, exclusive output formats and direct or hosted-only instructions before proposal. apps/core-api/objective_intake.py surfaces unsupported operation tags as clarification instead of review-ready. The existing 08900 admission fence remains independent. 05 remains partial for post-release clarification and replanning, 06 for mixed-source continuation and hosted roots.

@@ -410,6 +410,8 @@ async def planning_command(upstream, headers, actor, body):
                     proposal["review_notes"].append("Interpretation unavailable or invalid. Specify the outputs explicitly.")
                 continue
             proposal["review_notes"].append(result["state"].replace("_", " "))
+            if result["state"] != "review_required":
+                proposal["review_notes"].append("Downstream work is blocked. Clarify the marked clauses before requesting execution.")
             for index, item in enumerate(result["rows"], 1):
                 parents = ", ".join(str(i + 1) for i in item["after"]) or "none"
                 proposal["review_notes"].append(
@@ -429,6 +431,12 @@ async def attach_assessment(view, upstream, headers, body):
             if sha256(output.encode()).hexdigest() != receipt["digest"]:
                 raise ValueError("Partial release")
             rows = validate_interpretation(contract["instructions"], output)
+            if contract.get("continue_after_interpretation"):
+                for item in rows:
+                    if item["intent"] in {"workflow", "audio", "image", "video", "unclassified"}:
+                        view["model_assessment"] = {"state": "operation_clarification_required",
+                                                    "proposal_id": receipt["proposal_id"], "rows": rows}
+                        return
             structure = await rpc(upstream, headers, "record_interpretation_structure", {
                 "p_workspace": str(body.workspace_id), "p_id": str(body.id),
                 "p_version": view["version"], "p_digest": receipt["digest"]}, dict)
