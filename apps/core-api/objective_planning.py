@@ -259,16 +259,20 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
 
     async def inspect(source):
         status = "source_review_required"
+        content = None
+        details = {}
         try:
             if source.kind == "document" and source.ordinal is not None:
                 references = await exact_references(upstream, headers, workspace, [
                     SimpleNamespace(document_id=source.id, revision=source.version, ordinal=source.ordinal)
                 ], [], actor=actor)
+                content = references.documents[0].content
                 status = ("retained_exact_reference" if references.documents[0].content_digest == source.digest
                           else "reference_changed")
             elif source.kind == "memory":
                 references = await exact_references(upstream, headers, workspace, [], [source], actor=actor)
                 memory = references.memories[0]
+                content = memory.content
                 current = (memory.created_at == datetime.fromisoformat(source.version)
                            and memory.content_digest == source.digest)
                 status = "retained_exact_reference" if current else "reference_changed"
@@ -296,7 +300,18 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
             status = "reference_unavailable" if error.status_code in (400, 401, 403, 404, 409) else "observation_unavailable"
         except (ValueError, KeyError, IndexError):
             status = "reference_changed"
-        return {**source.model_dump(mode="json"), "state": status}
+        if content and status == "retained_exact_reference":
+            details["characters"] = len(content)
+            if source.excerpt:
+                part = content[source.excerpt.start:source.excerpt.end]
+                if source.excerpt.end > len(content) or sha256(part.encode()).hexdigest() != source.excerpt.digest:
+                    status = "excerpt_changed"
+            else:
+                limit = max(64, 1050 // len(sources))
+                part = content.encode()[:limit].decode("utf-8", errors="ignore")
+                if part and len(part) < len(content):
+                    details["suggestion"] = {"start": 0, "end": len(part), "digest": sha256(part.encode()).hexdigest()}
+        return {**source.model_dump(mode="json"), **details, "state": status}
 
     return await asyncio.gather(*(inspect(source) for source in sources))
 
@@ -586,6 +601,13 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                       else "unavailable")
     if any(item["state"] == "eligible" for item in hosted_routes):
         blockers = [reason for reason in blockers if reason not in {"no_eligible_local_route", "local_text_unavailable"}]
+    if has_knowledge and ("context_payload_exceeds_route_limit" in blockers or "exact_source_review_required" in blockers
+                          or "no_eligible_local_route" in blockers):
+        excerpts = [row for row in source_observations if row.get("suggestion")]
+        if excerpts:
+            plan["compaction"] = {"method": "utf8_prefix_review_v1", "requires_revision": True,
+                                  "digest": sha256(canonical([str(workspace), str(root), version, excerpts]).encode()).hexdigest(),
+                                  "alternatives": ["select_exact_ranges", "review_smaller_source_groups"]}
     eligible = [item for item in routes if item["state"] == "eligible"]
     parallel_capacity = max((item.get("slots") or 0 for item in eligible), default=0)
     if policy and (parallel_capacity < 2 or plan["complexity"]["parallel_roots"] < 2):

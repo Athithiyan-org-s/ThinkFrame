@@ -69,7 +69,20 @@ class RequestedDeliverable(Strict):
         return data
 
 
+class ReviewedExcerpt(Strict):
+    start: StrictInt = Field(ge=0, le=65535)
+    end: StrictInt = Field(ge=1, le=65536)
+    digest: Digest
+
+    @model_validator(mode="after")
+    def bounded(self):
+        if not 1 <= self.end - self.start <= 1600:
+            raise ValueError("Choose a bounded nonempty character range")
+        return self
+
+
 class SourceReference(Strict):
+    excerpt: ReviewedExcerpt | None = None
     id: UUID
     kind: Literal["attachment", "document", "collection", "memory", "artifact", "image", "audio", "video",
                   "released_evidence", "workflow"]
@@ -79,6 +92,8 @@ class SourceReference(Strict):
 
     @model_validator(mode="after")
     def citation_scope(self):
+        if self.excerpt and self.kind not in ("document", "memory"):
+            raise ValueError("Only exact text references support reviewed excerpts")
         if self.ordinal is not None and self.kind != "document":
             raise ValueError("Chunk ordinal requires a document reference")
         return self
@@ -303,6 +318,12 @@ def review_notes(plan):
         evidence = " · evidence requested" if item.get("evidence_required") else ""
         notes.append(f"{scope} · {item['id']} · {', '.join(item['intents'])}{evidence}")
     for source in plan.get("sources", []):
+        if source.get("excerpt"):
+            notes.append(f"Reviewed selection · {source['id']} · {source['excerpt']['start']} to {source['excerpt']['end']} exclusive · all other characters omitted")
+        elif plan.get("compaction") and source.get("suggestion"):
+            import json
+            notes.append(f"Optional revision for {source['id']} chunk {source.get('ordinal')} · add excerpt " +
+                         json.dumps(source["suggestion"]) + f" · full length {source['characters']}. Review omitted evidence before accepting.")
         notes.append(f"{source['kind']} · {source['id']} · {source['state'].replace('_', ' ')}")
     for route in plan.get("hosted_routes", []):
         ceiling = route.get("reserved_token_ceiling")

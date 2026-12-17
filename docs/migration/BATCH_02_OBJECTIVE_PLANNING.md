@@ -159,3 +159,5 @@ Previous delivery f7f51433bd311f945e0efd83c3c093af6c74a94e. Unit 158: ground mix
 Previous delivery 5148b9e9444e27069160205f3a92f63a3c66fb60. Unit 159: retain applicable answers and require exact revisions for ambiguous targets and privacy conflicts. 07700 follows 07600. Revisions never infer authority from recency or free text.
 
 Previous delivery 33cce724d5c6e01a17e9c807843b89ee2fca8bf7. Unit 160: distinguish attested index coverage, connector readiness and synthetic agent scope. 07800 follows 07700. Scoped coverage is sampled at 32 documents and never asserts service readiness.
+
+Previous delivery aaeff366979160634b62bb2774d22d7e6e0c5d6f. Unit 161: bind explicit evidence ranges to original source digests at review, admission and worker read. 07900 extends 07000 after 07800. Omitted text requires an explicit intake edit and fresh proposal. No automatic truncation.
