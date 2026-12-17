@@ -10,8 +10,8 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 2. [x] **Unified objective intake** — Units 122, 124–125, 140, 142, 148 and 152 use a single private Python intake and versioned revision contract. Dashboard handoffs copy drafts explicitly. Attachments need explicit references. Legacy direct submissions remain independent.
 3. [x] **Durable root identity** — Units 122 and 126 persist a unique caller- and workspace-bound intake ID. The exact direct admission carries that same identity into the existing durable job and route root, holds the intake lock and binds one accepted proposal. Existing reviewed graphs and hosted jobs retain their own scoped durable roots.
 4. [x] **Objective lifecycle** — Units 122, 126 and 131 implement scoped submission, read, cancellation and resumption from clarification, explicit revision, linked durable admission and cancellation once admitted, and authoritative job state. Existing job and graph lifecycles remain in service.
-5. [~] **Structured intent assessment** — 158 binds verbatim spans and formats. 171–173 validate reviewed model assessments. Same-root continuation and semantic conflict handling remain.
-6. [~] **Multi-intent interpretation** — 158 and 169 preserve inferred dependencies. 171–173 add separate text-only interpretation requests. Mixed inputs and same-root review remain open.
+5. [x] **Structured intent assessment** — Units 158, 171–173 and 175–182. For eligible compound objectives the local interpretation job is the planning leg. Original anchored clauses, conflicts and dependencies are independently checked. The released structure gates independent work and synthesis on the same reviewed graph. See the bounded scope and source trace below.
+6. [~] **Multi-intent interpretation** — 158 and 169 preserve inferred dependencies. 175–182 add local evidence and local-to-Gemini review. Hosted-root handoff and authorized media extraction remain open.
 7. [x] **Dynamic complexity assessment** — Units 121, 128, 132, 143, 151–153 evaluate dependency depth, independent demand, evidence, operation boundaries, coordination cost, context, capacity, deadlines and shared ceilings. Worker grouping uses observed parallel capacity.
 8. [~] **Intelligent clarification** — 159 and 169 add exact references, retained answers and conflict handling. Conversation-relative candidate choice remains.
 9. [~] **Dynamic capability discovery** — 160 adds scoped index observations and fixture exclusions. Live specialist registry coverage remains.
@@ -283,3 +283,31 @@ Unit 180 delivered as eb7f6525d6a08193fa3f2310b78796a8b9278a8e. supabase/migrati
 ### Unit 182 · scoped local evidence continuation
 
 Unit 181 confirmed at 594d8bfb0c71e1a1ae839dc99c1bc5e0a037343c. apps/core-api/objective_intake.py, apps/core-api/hybrid_routes.py, apps/core-api/offline_api.py and apps/web/src/components/app-shell/objective-intake-panel.tsx use supabase/migrations/20261216009200_interpretation_local_evidence.sql after 09100. Resolve selected retained document, memory, artifact and released text again only for local work_1. Measure the complete prompt. PostgreSQL independently reconstructs it inside 02300 budget review, preserving 01500 model authorization. Source-bearing requests have no hosted route. No claim of raw media support or hosted-root continuation.
+
+### Requirement 05 source closure · AAI-02/03
+
+Acceptance is scoped to eligible model-assisted planning. The explicit continuation revision requires two to six grounded spans, an original instruction of at most 200 UTF-8 bytes and compatible text operations. It leaves simple direct execution and historical terminal jobs unchanged. The intake proposal binds the exact original follow-up before dispatch. The interpretation cannot insert operations. Unsupported output fails closed. Ambiguity requires an owner revision and an independent operation review.
+
+- Intake and conflict handling use objective_assessment.py and objective_intake.py. Proposal and direct launch use objective_planning.py. The existing local_run_worker.py dispatch and prompt ledger remain in service.
+- Existing 06500, 06600, 06900, 07200, 08000 and 08400 admission, cancellation, shared ceilings and graph lineage remain in effect. 08700–08800 bind the release. 08900–09200 gate grants and legs, review the clarification revision, recover remaining reservations and reconstruct authorized local evidence.
+- The same job cannot consume a second root slot. Reading or accepting a plan does not create a new execution grant. All five clients offer the reviewed continuation revision and owner clarification through the existing graph controls.
+- Remaining 06 boundaries are cross-engine and media support. 15 still covers unavailable physical utilization and staged storage. These are separate from shared token admission.
+- Runtime acceptance remains outstanding. No migration applied.
+
+Confirmed PR commits
+- bc6749711be7a90e78a2b31d9c11421d85c35695 Unit 175: gate same-root reviewed graph continuation on released interpretation evidence
+- 22e082f5fb14e2b62f86fbbbafda7b301ee44627 Unit 176: offer same-root interpretation revisions in all existing client sessions
+- a247e29cccdf8d878ce12e78f9ea7302ba69237b Unit 177: connect retained text assessment and reviewed local-to-Gemini graph handoff
+- 085187695f6fae31c0493cac4dc2dbf852091688 Unit 178: distinguish conflicting objective bounds and unsupported interpretation outcomes
+- 36f1038816e2893b1da03aa2872b131847d23ed3 Unit 179: resolve ambiguous interpretations through independently accepted graph revisions
+- eb7f6525d6a08193fa3f2310b78796a8b9278a8e Unit 180: submit bounded interpretation answers through native and compatibility graph reviews
+- 594d8bfb0c71e1a1ae839dc99c1bc5e0a037343c Unit 181: recover accepted clarification and distinguish task release from interpretation success
+- bf3ab28eb4bc171f9211f737397ffebfaceb6806 Unit 182: bind retained intake evidence to exact local follow-up measurement and authorization
+
+Unit 183 records updated in docs/AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md, docs/PROMPT-STAGE-CHECKLIST.md, docs/ROADMAP.md, docs/migration/BATCH_02_OBJECTIVE_PLANNING.md, docs/migration/CONTINUATION_FILES.md, docs/migration/GRAPH_OPERATION_CONTINUATION.md, docs/migration/INTEGRATION_IMPLEMENTATION.md, docs/migration/MIGRATION_66000_RECONCILIATION.md, docs/migration/REPOSITORY_AUDIT.md, docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md, docs/operations/GRAPH_OBSERVABILITY.md, docs/roadmap.md.
+
+### Unit 183 · Batch 02 · AAI-02/03
+
+21/30 source complete (70%). 05 now supports bounded local interpretation, conflict review and separately authorized work under the original graph budget. 06 remains partial. Resume at the hosted-root graph boundary and mixed media extraction. See docs/migration/BATCH_02_OBJECTIVE_PLANNING.md for the delivery ledger. No new monitoring payloads. Runtime acceptance, external activation and deployment remain separate.
+
+277 tracked SQL files. After 08800, preserve target-specific history and stage 20261216008900_interpretation_graph_gate.sql, 20261216009000_interpretation_clarification.sql, 20261216009100_interpretation_review_state.sql and 20261216009200_interpretation_local_evidence.sql in order.
