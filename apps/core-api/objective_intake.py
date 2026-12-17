@@ -68,7 +68,28 @@ class GeneratedOutput(Strict):
         return self
 
 
+class ReleasedCondition(Strict):
+    node: Key
+    field: Literal["kind", "text"]
+    op: Literal["exists", "equals", "not_equals", "contains"]
+    value: str | None = Field(default=None, min_length=1, max_length=240, repr=False)
+
+    @model_validator(mode="after")
+    def validate_predicate(self):
+        if (self.op == "exists") != (self.value is None):
+            raise ValueError("Only existence checks omit a comparison")
+        if self.value is not None and (not self.value.strip() or "\x00" in self.value or len(self.value.encode()) > 256):
+            raise ValueError("Invalid comparison")
+        if self.field == "text" and self.op not in ("exists", "contains"):
+            raise ValueError("A bounded released excerpt only supports positive matches")
+        if self.field == "kind" and self.value is not None and (
+                self.op == "contains" or self.value not in {"local_chat", "gemini_chat", "workflow_run", "neural_media"}):
+            raise ValueError("Choose a typed released outcome")
+        return self
+
+
 class RequestedDeliverable(Strict):
+    when: ReleasedCondition | None = None
     id: Key
     outcome: Note = Field(repr=False)
     completion: Note = Field(repr=False)
@@ -80,6 +101,10 @@ class RequestedDeliverable(Strict):
     @model_serializer(mode="wrap")
     def retained_contract(self, handler):
         data = handler(self)
+        if self.when is None:
+            data.pop("when", None)
+        elif self.when.value is None:
+            data["when"].pop("value", None)
         if self.hosted_model is None:
             data.pop("hosted_model", None)
         if self.operation is None:
@@ -193,6 +218,9 @@ class Intake(Strict):
                     or item.id in known or len(set(item.after)) != len(item.after) or set(item.after) - known
                     or item.required and set(item.after) - required):
                 raise ValueError("Invalid deliverable dependency")
+            if item.when and (item.required or item.when.node not in item.after
+                              or item.when.node == self.deliverables[0].id):
+                raise ValueError("Only optional work may depend on a typed released specialist condition")
             if item.hosted_model and (not known or item.operation or self.sources or self.privacy != "review_hosted"
                     or not item.hosted_model.startswith("models/") or self.models and item.hosted_model not in self.models):
                 raise ValueError("Hosted specialists require source-free, separately reviewed downstream model tasks")
@@ -529,6 +557,12 @@ def review_notes(plan):
                          f"{item['agent_grant']} · quota {item['quota']} · no write access".replace("_", " "))
     if registry.get("persistent_agents", {}).get("state") == "synthetic_only":
         notes.append("Saved fixture agents cannot execute live objectives.")
+    for task in (plan.get("route_graph") or {}).get("tasks", []):
+        parents = ", ".join(task["after"]) or "root"
+        notes.append(f"{task['id']} · {task['action']} · released dependencies {parents}")
+        if check := task.get("when"):
+            notes.append(f"Optional {task['id']} · {check['node']} {check['field']} {check['op']} "
+                         f"{check.get('value', '')} · only the first 240 released characters are compared")
     for node, route in plan.get("specialist_routes", {}).items():
         notes.append(f"{node} · {route['model']} · {route['ceiling']} proposed tokens · separate evidence transfer and exact request consent required")
     for upload in plan.get("media_inputs", []):

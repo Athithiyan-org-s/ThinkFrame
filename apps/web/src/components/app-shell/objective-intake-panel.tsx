@@ -42,7 +42,7 @@ const generators = ['stable-diffusion', 'musicgen', 'vits', 'text-to-video', 'bl
 const tools = ['sha256', 'text_stats', 'line_diff', 'json_keys', 'media_info'];
 type Operation = { action: 'tool'; tool: string; input: string } |
   { action: 'media'; family: string; prompt: string; seed: number };
-type Output = { hosted_model?: string; operation?: Operation; id: string; outcome: string; completion: string; required: boolean; after: string[] };
+type Output = { when?: {node: string; field: 'text' | 'kind'; op: 'exists' | 'contains'; value?: string}; hosted_model?: string; operation?: Operation; id: string; outcome: string; completion: string; required: boolean; after: string[] };
 
 export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
   workspace: string; origin?: string; draft?: string;
@@ -193,12 +193,27 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
               }} /></label>
           </>}
           <label><input type="checkbox" checked={item.required}
-            onChange={event => updateOutput(index, { required: event.target.checked })} />Required</label>
+            onChange={event => updateOutput(index, { required: event.target.checked, when: undefined })} />Required</label>
           {outputs.slice(0, index).map((previous, i) => <label key={previous.id}>
             <input type="checkbox" checked={item.after.includes(previous.id)}
-              onChange={event => updateOutput(index, { after: event.target.checked
+              onChange={event => updateOutput(index, { when: !event.target.checked && item.when?.node === previous.id ? undefined : item.when,
+                after: event.target.checked
                 ? [...item.after, previous.id] : item.after.filter(key => key !== previous.id) })} />
             Depends on output {i + 1}</label>)}
+          {!item.required && index > 1 && <>
+            <label>Optional condition<select value={item.when?.node ?? ''} onChange={event => updateOutput(index, {
+              when: event.target.value ? {node: event.target.value, field: 'kind', op: 'exists'} : undefined,
+            })}>
+              <option value="">No additional condition</option>
+              {outputs.slice(1, index).map((prev, pos) => item.after.includes(prev.id) &&
+                <option key={prev.id} value={prev.id}>Released output {pos + 2}</option>)}
+            </select></label>
+            {item.when && <label>Required text in the first 240 released characters (blank for existence only)
+              <input maxLength={240} value={item.when.value ?? ''} onChange={event => updateOutput(index, {
+                when: event.target.value ? {node: item.when!.node, field: 'text', op: 'contains', value: event.target.value}
+                  : {node: item.when!.node, field: 'kind', op: 'exists'},
+              })} /></label>}
+          </>}
         </fieldset>)}
         <button type="button" disabled={outputs.length >= 12} onClick={() => setOutputs([...outputs, {
           id: 'output_' + (outputs.length + 1), outcome: '', completion: '', required: true, after: [],

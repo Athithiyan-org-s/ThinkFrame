@@ -121,7 +121,7 @@ def knowledge_query(outcome):
 def reviewed_operations(plan, intake, maximum, knowledge_ready, tools_ready, families):
     """Use real work as the root. Only downstream operations consume its released output."""
     items = plan["requirements"]
-    if not intake.deliverables or not 2 <= len(items) <= 12 or items[0].get("operation") or knowledge_query(items[0]["outcome"]):
+    if not intake.deliverables or not items[0]["required"] or not 2 <= len(items) <= 12 or items[0].get("operation") or knowledge_query(items[0]["outcome"]):
         return None
     aliases = {item["id"]: f"work_{index}" for index, item in enumerate(items)}
     nodes = []
@@ -153,6 +153,11 @@ def reviewed_operations(plan, intake, maximum, knowledge_ready, tools_ready, fam
             if not knowledge_ready or len(payload.encode()) > 512:
                 return None
             node.update(action="knowledge", tool="knowledge_search", input=payload, max_output=0)
+        if condition := item.get("when"):
+            parent = aliases[condition["node"]]
+            if parent not in deps or item["required"]:
+                return None
+            node["when"] = {**condition, "node": parent}
         nodes.append(node)
         consumed.update(deps)
     nodes.append(dict(id="finish", action="local", objective="Synthesize the requested deliverables and report missing evidence.",
@@ -679,7 +684,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             blockers.append("referenced_evidence_unavailable")
     hosted_nodes = {f"work_{index}": item["hosted_model"] for index, item in enumerate(plan["requirements"])
                     if item.get("hosted_model")}
-    operations = {item["id"] for item in plan["requirements"] if item.get("operation") or item.get("hosted_model")}
+    operations = {item["id"] for item in plan["requirements"] if item.get("operation") or item.get("hosted_model") or item.get("when")}
     needs_runtime = NON_TEXT - extraction_domains(intake)
     if (any(item["intent"] in needs_runtime for item in plan["assessment"]["deliverables"]) and not operations
             or any(needs_runtime.intersection(item["intents"]) for item in plan["obligations"]

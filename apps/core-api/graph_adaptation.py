@@ -46,6 +46,16 @@ def validate_plan(value, *, allow_final_successor=False):
                 or any(not isinstance(dependency, str) for dependency in node["after"])
                 or set(node["after"]) - known or len(set(node["after"])) != len(node["after"])):
             raise ValueError("Invalid alternative task")
+        if "when" in node:
+            check = node["when"]
+            if (not isinstance(check, dict) or check.get("node") not in node["after"]
+                    or check.get("field") not in ("kind", "text")
+                    or check.get("op") not in ("exists", "equals", "not_equals", "contains", "not_contains")
+                    or set(check) != ({"node", "field", "op"} if check["op"] == "exists"
+                                      else {"node", "field", "op", "value"})
+                    or "value" in check and (not isinstance(check["value"], str)
+                        or "\x00" in check["value"] or len(check["value"].encode()) > 256)):
+                raise ValueError("Invalid released dependency condition")
         final = position == len(value["tasks"]) - 1
         if final:
             sinks = [item["id"] for item in value["tasks"][:-1] if item["id"] not in referenced]
