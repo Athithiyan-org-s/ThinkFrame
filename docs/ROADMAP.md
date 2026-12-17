@@ -688,20 +688,6 @@ process reaping. Reserved 029/030 are absent from
 the fetched branch and no prepared source was present in this workspace. Their
 recorded concurrent source still requires reconciliation.
 
-## Unit 036 · failure-aware adaptive graph recovery
-
-Source: `apps/core-api/graph_adaptation.py`. Applies to Phase 13/17/21, AAI-04/05/09 and S5-05/S6-01. The existing durable graph observer uses terminal error evidence before generic node-state labels, distinguishes quota/budget exhaustion and dependency failures, and avoids replacing a descendant with the same failed prerequisite. Local replacement proposals preserve other pending local output ceilings, can reduce only the replacement's output ceiling, and select larger known context capacity for explicit local context overflow (or a different registered model if the previous capacity is unknown). Candidate device identities are required and independent placements are preferred. PostgreSQL remains authoritative; suggestions neither reserve resources nor grant execution. Exact review, measurement, entitlement, fencing and revision activation still apply. No migration or client contract change. Source only; runtime acceptance remains pending. No tests, validation commands, CI inspection, activation or deployment performed. Unit 035 and all existing migration history remain unchanged.
-
-
-## Unit 037 · uncertain graph admission and checkpoint acknowledgements
-
-Source: `apps/core-api/workflow_runtime.py`. Applies to Phases 05/13/14/21, AAI-05/09 and S5-05/S5-06. The existing workflow controller now preserves the authoritative lease on invalid or malformed acknowledgements of graph admission and checkpoint writes, rather than classifying a potentially committed transaction as a definite failure. Invalid read-only checkpoint snapshots still fail closed. A confirmed nonempty graph admission sends the existing optional, payload-free Redis wake hint; PostgreSQL claim, fencing, authorization and resource checks remain authoritative. No new RPC, migration, external service, grant or client contract. Existing recovery and checkpoint policies remain in force. Source implementation only; runtime acceptance remains pending. No tests, validation commands, CI inspection, activation or deployment performed.
-
-
-## Unit 038 · shared LangGraph workflow wave coordination
-
-Sources: `apps/core-api/workflow_runtime.py`, `apps/core-api/agent_graph.py`, `scripts/start_thinkframe.py`, `scripts/runtime_profiles.py`, `compose.workflows.yaml`, `.env.example`, and `infra/terraform/local/{main.tf,variables.tf,README.md}`. Applies to Phases 05/13/14/21, AAI-02/05/09 and S5-05/S5-06/S8-01/S8-02. The existing bounded agent graph driver coordinates the workflow worker's dependency-ready waves, including internal graph advancement; existing per-node execution, two-wide concurrency, cancellation, authorization, checkpoint and unknown-acknowledgement logic remain authoritative. Only an integer progress count enters LangGraph state. The driver rejects noninteger progress, does not retry effects or fall back after an enabled driver fails. Default behavior remains the custom Python loop. Independent opt-in: launcher `--workflows --workflow-langgraph` with the existing pinned LangGraph dependency installed, Compose `THINKFRAME_WORKFLOW_LANGGRAPH_ENABLED=true` using the existing image build extra, or local Terraform `enable_workflows=true, workflow_langgraph=true` with an appropriately built operator-provisioned image. The local model flag remains separate. No service activated, migration added, client contract changed, tests run, or runtime acceptance claimed.
-
 
 ## Unit 039 · dependency-closed recovery and available alternatives
 
@@ -957,13 +943,13 @@ The [authoritative Batch 01 checklist](migration/BATCH_01_NEURAL_EXECUTION.md) r
 
 ## Batch 02 objective intake and reviewed planning
 
-AAI-02 and AAI-03 now have durable private intake, bounded clarification and editing, immutable proposals, independent review and exact local admission for eligible direct and text-team objectives. All five clients expose these flows. Source-backed execution, hosted admission and wider graph coverage remain open.
+Private intake and independently confirmed local execution now reuse the existing routes, durable local worker and LangGraph driver. Direct and reviewed text-team execution have source coverage. Broader graph planning, hosted execution from intake and general semantic clarification remain open.
 
 [Batch 02 checklist and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
 
 ## Units 138–157 · AAI-02 and AAI-03
 
-Dashboard drafts, native review and private compatibility intake now share retained proposals, reviewed graph admission and separately consented strict-free routes.
+Autonomous planning now groups compatible tasks by scope and dependencies and rechecks original evidence before graph reuse. Direct work avoids a separate planner.
 
 Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
 
@@ -971,7 +957,7 @@ Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/2
 
 ## Batch 02 · Units 158–170
 
-Retained objectives can now use the Rust sandbox directly, select exact citations and review bounded excerpts.
+Model-free deterministic operations, explicitly nominated strict-free specialists and scoped upload digest checks are connected to intake.
 
 [AAI-02 and AAI-03 evidence](migration/BATCH_02_OBJECTIVE_PLANNING.md) through `34b47520d7b337d80f120c4340e322697fda8aa9`. Source remains partial. No runtime acceptance, activation or deployment.
 
