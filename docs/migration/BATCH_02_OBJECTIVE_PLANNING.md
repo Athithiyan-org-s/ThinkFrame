@@ -7,13 +7,13 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 ## Source checklist
 
 1. [~] **Existing source reconciliation** — Unit 121 inspected local/Gemini planning, LangGraph, graph review, and planning-related policies. Trace all remaining intake surfaces as they are integrated.
-2. [~] **Unified objective intake** — Local and hosted entry points preserve source instructions and caller scope in separate existing contracts. A common durable intake contract is required.
+2. [~] **Unified objective intake** — Unit 122 adds a common private intake command preserving original instructions, explicit deliverables, source IDs and digests, privacy, model constraints, resource ceilings and deadlines. Existing dispatch callers still need integration.
 3. [~] **Durable root identity** — Existing reviewed graphs and hosted/local jobs have durable scoped IDs. Bind a canonical cross-surface intake identity before execution.
-4. [~] **Objective lifecycle** — Existing job and graph reads, stops and history cover dispatched work. Durable pre-execution lifecycle remains.
+4. [~] **Objective lifecycle** — Existing job and graph reads, stops and history cover dispatched work. Unit 122 implements scoped create, read, cancel and resume before dispatch; link that lifecycle to reviewed graph admission.
 5. [~] **Structured intent assessment** — Unit 121 adds read-only assessment of explicit objective clauses, intent, evidence, and dependencies. Semantic assessment and durable typed requirements remain.
 6. [~] **Multi-intent interpretation** — Unit 121 detects separate requested capabilities and evidence dependencies; support assessed intent across surfaces.
 7. [~] **Dynamic complexity assessment** — Unit 121 considers capability diversity, dependencies and constrained evidence. Incorporate measured feasibility and planner observation.
-8. [ ] **Intelligent clarification** — Add durable clarification and scoped response history.
+8. [~] **Intelligent clarification** — Unit 122 persists explicit missing inputs and revision-bound caller responses; automated detection and client integration remain.
 9. [~] **Dynamic capability discovery** — Existing route candidates, deployments, tool registry, policies and readiness evidence need a unified planning projection.
 10. [~] **Capability eligibility and policy** — Existing execution policy and graph grant boundaries apply. Include explicit feasibility and unknown states in planning.
 11. [~] **Single-agent fast path** — Unit 121 retains direct local execution for ordinary requests and same-scope deliverables; extend intake and history across engines.
@@ -26,7 +26,7 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 18. [~] **Knowledge, memory and media planning** — Existing exact scoped source references and reviewed nodes are available. Integrate source requirements into intake.
 19. [~] **Strict plan validation** — Existing DAG and operation validators enforce structural and action limits. Enforce deliverable coverage and proposal-policy restrictions.
 20. [~] **Plan review and revision** — Existing graph proposals are reviewed and revision-bound. Connect initial plan assessment and proposal lifecycle.
-21. [~] **Durable planning persistence** — Existing worker checkpoints and graph revision histories retain execution plans. Persist intake, clarification and assessment separately from dispatch.
+21. [~] **Durable planning persistence** — Existing worker checkpoints and graph revision histories retain execution plans. Unit 122 persists intake and clarification without queuing work. Persist assessment and reviewed proposals separately from dispatch.
 22. [~] **Recovery and idempotency** — Existing durable dispatch forbids uncertain replay. Extend loss recovery to intake and clarification.
 23. [~] **Next.js integration** — Existing route and graph review UI; intake assessment and clarification pending.
 24. [~] **Python compatibility integration** — Existing route and graph review UI; intake assessment and clarification pending.
@@ -35,11 +35,12 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 27. [~] **Jetpack Compose integration** — Existing secure route and graph review UI; intake assessment and clarification pending.
 28. [~] **Private operational observability** — Existing graph observer and diagnostics; add identity-free intake and planning pressure.
 29. [~] **Migration and documentation synchronization** — Unit 121 preserved the baseline inventory and created this checklist. Maintain companion continuation records with each source increment.
-30. [ ] **Confirmed GitHub delivery** — Record independently confirmed delivery of each increment.
+30. [~] **Confirmed GitHub delivery** — Unit 121 confirmed at `3a5b7764ec68d1841614d03397d579a1dd38f54a`. Record subsequent increments after remote confirmation.
 
-Initial source reconciliation: 0 complete, 28 partial, 2 pending, 0 blocked. Source completion 0%. Status markers cover the full requirement, including existing evidence.
+Source status after Unit 122: 0 complete, 30 partial, 0 pending, 0 blocked. Source completion 0%. Status markers cover the full requirement, including existing evidence.
 
 ## Increments and resume checkpoint
 
 - Unit 121 — `apps/core-api/objective_assessment.py`, `apps/core-api/local_agent.py`, and `apps/core-api/Dockerfile` introduce structural local intake triage before specialist work. Existing durable or hosted manifests retain their replay logic. No forward migration.
-- Next — Fetch PR #90, then add durable intake against existing scoped objective admission and graph review. Integrate explicit missing-information handling and proposal coverage without granting execution. Source implementation, runtime acceptance, activation and production deployment remain independently tracked.
+- Unit 122 — `apps/core-api/objective_intake.py`, `main.py`, `offline_api.py`, `Dockerfile` and `supabase/migrations/20261216005500_objective_intake.sql` add authenticated private intake, revision-bound clarification and retention via the existing local cleanup RPC. The tracked inventory increases to 240 SQL files.
+- Next — Fetch PR #90, then connect durable intake to reviewed proposals and objective coverage without granting execution. Source implementation, runtime acceptance, activation and production deployment remain independently tracked.

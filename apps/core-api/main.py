@@ -22,6 +22,7 @@ from account_data import AccountData, AvatarFailure, Caller, detach_avatar, publ
 from invitation_service import InvitationFailure, invitation_command
 from dashboard import DashboardSummary, read_dashboard_summary
 from offline_api import install_offline_routes
+from objective_intake import install_objective_intake
 from agent_api import install_agent_routes
 from gemini_byok import GeminiConnectionStatus, manage as manage_gemini_connection, read_mutation as read_gemini_mutation, request_schema as gemini_request_schema, require_enabled as require_gemini_byok
 from knowledge_api import install_knowledge_routes
@@ -626,6 +627,7 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
 
     install_agent_routes(app, credentials, authenticated_user, client)
     install_offline_routes(app, credentials, authenticated_user, client)
+    install_objective_intake(app, credentials, authenticated_user, client)
     install_knowledge_routes(app, credentials, authenticated_user, client)
     install_tool_routes(app, credentials, authenticated_user, client)
     install_approval_routes(app, credentials, authenticated_user, client)
