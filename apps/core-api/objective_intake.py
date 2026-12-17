@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
 from objective_assessment import EXTRACTION_KINDS, extraction_domains, followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details, post_release_clarification_questions
-from objective_planning import finalize_direct_route, propose_intake, record_specialist_usage
+from objective_planning import finalize_direct_route, propose_intake, record_specialist_usage, admit_cross_engine_media
 from offline_api import Bearer, rpc
 
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
@@ -920,6 +920,31 @@ async def record_project_genealogy(upstream, headers, actor, workspace, objectiv
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+async def bind_query_receipt(upstream, headers, actor, workspace, objective_id, intake_version, receipt):
+    """Bind a durable query receipt to an objective without granting execution.
+
+    Retrieval evidence is recorded independently of any inference grant.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_query_receipt", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_method": receipt.get("method", "text"),
+            "p_query_digest": receipt.get("query_digest", ""),
+            "p_collection": receipt.get("collection"),
+            "p_embedding_version": receipt.get("embedding_version"),
+            "p_model_revision": receipt.get("model_revision"),
+            "p_request_digest": receipt.get("request_digest"),
+            "p_vectors_digest": receipt.get("vectors_digest"),
+            "p_receipt_id": receipt.get("receipt_id"),
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"bound": False}
+    return {"bound": True}
 
 
 def install_objective_intake(app, credentials, authenticated_user, client):

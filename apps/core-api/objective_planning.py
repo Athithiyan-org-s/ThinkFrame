@@ -734,6 +734,38 @@ async def record_specialist_usage(upstream, headers, actor, workspace, objective
     return {"recorded": True}
 
 
+async def admit_cross_engine_media(upstream, headers, actor, workspace, objective_id, node_id, family, engine, route_digest, source_digest=None):
+    """Admit a media operation across local and Gemini engines.
+
+    Checks both engine availability before recording admission. No inference
+    is started; this is a cross-engine admission observation only.
+    """
+    from hybrid_routes import ready_deployments
+    from neural_media import SOURCES, SUBTITLES
+    try:
+        status = await rpc(upstream, headers, "capacity_view", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"admitted": False, "reason": "Capacity view unavailable"}
+    routes = ready_deployments(workspace, status, require_capacity=False)
+    eligible = [r for r in routes if r.family == family]
+    if not eligible:
+        return {"admitted": False, "reason": "No registered deployment for media family"}
+    try:
+        result = await rpc(upstream, headers, "record_objective_cross_engine_media", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_node_id": node_id,
+            "p_family": family, "p_engine": engine,
+            "p_route_digest": route_digest, "p_source_digest": source_digest,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"admitted": False, "reason": "Cross-engine media record unavailable"}
+    return {"admitted": True, "engine": engine, "routes": [r.model_dump(mode="json", exclude_none=True) for r in eligible]}
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities
