@@ -27,6 +27,14 @@ NEURAL_KEYS=NEURAL_REPLACEMENT_KEYS | frozenset({"neural_active_attempts","neura
     "neural_speech_holds","neural_pending_receipts","neural_missing_receipts","neural_uncertain_dispatch",
     "neural_interrupted_attempts","neural_unresolved_release","neural_pending_settlement",
     "neural_reconciliation_required","neural_oldest_hold_seconds","neural_blocked_replacement"})
+OBJECTIVE_KEYS = frozenset({
+    "objectives_received", "objective_clarifications", "objective_clarification_pending",
+    "objective_single_agent_plans", "objective_multi_agent_plans", "objective_plan_details_unavailable",
+    "objective_capability_unavailable", "objective_context_rejected", "objective_resource_blocked",
+    "objective_review_blocked", "objective_planning_active", "objective_planning_interrupted",
+    "objective_planning_failures", "objective_invalid_plans", "objective_authorization_blocked",
+    "objective_planning_recoveries", "objective_planning_completed", "objective_planning_duration_ms",
+})
 EXTRA_KEYS={"local_chat":DEVICE_KEYS|{"specialist_waiting","specialist_running"},"neural_media":DEVICE_KEYS|NEURAL_KEYS,"model_training":DEVICE_KEYS,
             "gemini_chat":{"provider_claims","provider_ambiguous"}}
 
@@ -57,11 +65,12 @@ class WorkerMetrics:
     async def observe(self,load):
         kind=self.kinds[0]
         expected=QUEUE_KEYS|EXTRA_KEYS.get(kind,set())
+        supported = (expected, expected | OBJECTIVE_KEYS) if kind == "local_chat" else (expected,)
         while True:
             try:
                 async with asyncio.timeout(3):
                     values=await load(kind)
-                if not isinstance(values,dict) or set(values)!=expected or any(
+                if not isinstance(values,dict) or set(values) not in supported or any(
                         type(v) is not int or not 0<=v<=2**53-1 for v in values.values()):
                     raise ValueError("Invalid pressure observation")
                 self.gauges=values

@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 
-from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, NEURAL_KEYS, token
+from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, NEURAL_KEYS, OBJECTIVE_KEYS, token
 
 TARGETS = {"core": 8000, "gateway": 8080, "knowledge": 8061,
            "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066, "hardware": 8067,
@@ -152,6 +152,18 @@ def ledger_rows(name,current):
                    "; ".join(key.removeprefix("neural_").replace("_"," ")+" "+str(gauges[key]) for key in sorted(NEURAL_KEYS))
                    +". Complete ledger counts. Replacement reasons select one primary blocker per candidate.",
                    "Review unresolved release receipts before replacement" if unresolved else "")
+    if name == "local":
+        if gauges.get("available") != 1 or not OBJECTIVE_KEYS.issubset(gauges):
+            yield ("objective planning", "Unavailable", "No complete 24-hour intake observation",
+                   "Objective activity is unknown")
+        else:
+            duration = gauges["objective_planning_duration_ms"]
+            completed = gauges["objective_planning_completed"]
+            mean = str(round(duration / completed)) + " ms mean for retained successful evaluations" if completed else "No completed duration observed"
+            yield ("objective planning", "Attention" if gauges["objective_planning_interrupted"] else "Current",
+                   ", ".join(key.removeprefix("objective_").replace("_", " ") + " " + str(gauges[key])
+                             for key in sorted(OBJECTIVE_KEYS) if key != "objective_planning_duration_ms"),
+                   "24-hour ledger counts. Blocker categories can overlap. " + mean)
     if gauges.get("available")!=1:
         yield (name+" queue","Unavailable","No fresh ledger sample","Check worker RPC and migration 53000")
         return

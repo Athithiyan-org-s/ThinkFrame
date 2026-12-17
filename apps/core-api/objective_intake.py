@@ -3,7 +3,7 @@ import asyncio
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import HTTPException, Request, Response
@@ -168,11 +168,34 @@ async def planning_command(upstream, headers, actor, body):
             if retained["version"] != body.version:
                 raise HTTPException(409, "Objective version changed. Read it again before proposing.")
             intake = Intake.model_validate(retained["intake"])
-            plan = await propose_intake(upstream, headers, actor, body.workspace_id, body.id, intake, retained["answers"])
-            params.update(p_operation="propose", p_plan=plan, p_proposal=str(body.proposal_id), p_version=body.version)
+            fence = str(uuid4())
+            attempt = {**scope, "p_proposal": str(body.proposal_id), "p_version": body.version, "p_fence": fence}
+            await rpc(upstream, headers, "objective_planning_attempt", {**attempt, "p_operation": "begin"}, dict)
+            try:
+                plan = await propose_intake(upstream, headers, actor, body.workspace_id, body.id, intake, retained["answers"])
+                plan["planning_fence"] = fence
+                params.update(p_operation="propose", p_plan=plan, p_proposal=str(body.proposal_id), p_version=body.version)
+                result = await rpc(upstream, headers, "objective_plan_review", params, dict)
+                return scoped_plan(result, actor, body)
+            except (HTTPException, ValueError, KeyError, TypeError) as error:
+                status = error.status_code if isinstance(error, HTTPException) else 400
+                failure = ("authorization_blocked" if status == 403 else
+                           "invalid" if status in (400, 409, 422) else "unavailable")
+                try:
+                    await rpc(upstream, headers, "objective_planning_attempt", {**attempt, "p_operation": failure}, dict)
+                except HTTPException:
+                    # A failed acknowledgement cannot change a retained completion.
+                    pass
+                if isinstance(error, HTTPException):
+                    raise
+                raise HTTPException(409, "Objective plan could not be validated") from None
         elif existing["intake_version"] != body.version:
             raise HTTPException(409, "Proposal identity already bound")
     result = await rpc(upstream, headers, "objective_plan_review", params, dict)
+    return scoped_plan(result, actor, body)
+
+
+def scoped_plan(result, actor, body):
     if (result.get("id"), result.get("workspace_id"), result.get("actor_id"), result.get("execution_authorized")) != (
         str(body.id), str(body.workspace_id), str(actor), False
     ):
