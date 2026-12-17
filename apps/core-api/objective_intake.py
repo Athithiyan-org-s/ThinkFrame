@@ -1,5 +1,6 @@
 """Caller-scoped intake and clarification before reviewed graph execution."""
 import asyncio
+import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Annotated, Literal
@@ -109,6 +110,13 @@ class Submit(Command):
     intake: Intake = Field(repr=False)
 
 
+class Revise(Command):
+    operation: Literal["revise"]
+    intake: Intake = Field(repr=False)
+    version: StrictInt = Field(ge=1, le=16)
+    request_id: UUID
+
+
 class Read(Command):
     operation: Literal["read", "cancel", "resume"]
 
@@ -154,7 +162,7 @@ class PlanHistory(Command):
 
 
 OBJECTIVE_COMMAND = TypeAdapter(Annotated[
-    Submit | Read | Clarify | Propose | Review | Launch | PlanHistory, Field(discriminator="operation"),
+    Submit | Revise | Read | Clarify | Propose | Review | Launch | PlanHistory, Field(discriminator="operation"),
 ])
 
 
@@ -228,6 +236,26 @@ def project(row, *, actor, workspace, objective_id):
             "source_authorization": "review_required" if intake.sources else "not_requested"}
 
 
+def stored_intake(intake: Intake):
+    data = intake.model_dump(mode="json")
+    data["sources"] = [source.model_dump(mode="json", exclude_none=True) for source in intake.sources]
+    if intake.deadline:
+        data["deadline"] = intake.deadline.astimezone(timezone.utc).isoformat()
+    # A reference explicitly supplied by the intake resolves this question.
+    # Quoted attachments in external context are never admitted by this check.
+    missing = [item for item in data["missing_inputs"] if item["id"] != "source_evidence"]
+    if not intake.sources and re.search(
+        r"^\s*(?:please\s+)?(?:analy[sz]e|review|summari[sz]e|transcribe|translate|read|extract from)\s+"
+        r"(?:the|my|this)\s+(?:attached|uploaded)\s+(?:file|document|image|audio|video|recording|data)\b",
+        intake.instructions, re.I,
+    ):
+        if len(missing) >= 8:
+            raise HTTPException(400, "Select the exact source before submitting this objective")
+        missing.append({"id": "source_evidence", "question": "Select the exact attachment or revise the source requirement."})
+    data["missing_inputs"] = missing
+    return data
+
+
 def install_objective_intake(app, credentials, authenticated_user, client):
     @app.post("/v1/intelligence/objectives")
     async def objective_intake(request: Request, response: Response, authorization: Bearer = None):
@@ -256,11 +284,11 @@ def install_objective_intake(app, credentials, authenticated_user, client):
                 data = None
                 request_id = None
                 version = None
-                if isinstance(body, Submit):
-                    data = body.intake.model_dump(mode="json")
-                    data["sources"] = [source.model_dump(mode="json", exclude_none=True) for source in body.intake.sources]
-                    if body.intake.deadline:
-                        data["deadline"] = body.intake.deadline.astimezone(timezone.utc).isoformat()
+                if isinstance(body, (Submit, Revise)):
+                    data = stored_intake(body.intake)
+                    if isinstance(body, Revise):
+                        request_id = str(body.request_id)
+                        version = body.version
                 elif isinstance(body, Clarify):
                     data = body.answers
                     request_id = str(body.request_id)

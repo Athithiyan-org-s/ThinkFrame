@@ -29,12 +29,17 @@ private struct IntakeSnapshot: Decodable {
         let decision, model, processor: String
         let input_tokens, output_ceiling: Int
     }
-    struct Job: Decodable { let id: UUID; let state: String }
+    struct Job: Decodable {
+        let id: UUID
+        let state: String
+        let cancellation_requested: Bool?
+    }
     let proposal_id: UUID?
     let digest, prompt: String?
     let seconds: Int?
     let routes: [ExecutionRoute]?
     let job: Job?
+    let execution: Job?
     let id, actor_id, workspace_id: UUID
     let execution_authorized: Bool
     let state: String?
@@ -79,6 +84,10 @@ struct ObjectiveIntake: View {
             if !notice.isEmpty { Text(notice) }
             if let view, view.id == UUID(uuidString: id), let version = view.version {
                 Text(label(view.state ?? "unavailable") + " · revision " + String(version))
+                if let job = view.execution {
+                    Text("Local job " + job.id.uuidString + " · " + label(job.state) +
+                         (job.cancellation_requested == true ? " · cancellation requested" : "")).textSelection(.enabled)
+                }
                 if let intake = view.intake {
                     Text(intake.instructions).textSelection(.enabled)
                     ForEach(intake.missing_inputs) { item in
@@ -100,7 +109,8 @@ struct ObjectiveIntake: View {
                         send("propose", ["version": version, "proposal_id": UUID().uuidString.lowercased()])
                     }
                 }
-                if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") {
+                if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") ||
+                    (view.state == "admitted" && ["queued", "running"].contains(view.execution?.state ?? "")) {
                     Button("Cancel objective", role: .destructive) { confirmation = "cancel" }
                 }
                 ForEach(proposals) { proposal in

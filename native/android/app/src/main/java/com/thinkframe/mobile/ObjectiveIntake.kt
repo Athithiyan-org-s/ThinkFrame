@@ -114,6 +114,9 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
             val state = retained.getString("state")
             val version = retained.getInt("version")
             Text(label(state) + " · revision " + version)
+            val execution = retained.optJSONObject("execution")
+            if (execution != null) Text("Local job " + execution.getString("id") + " · " + label(execution.getString("state")) +
+                if (execution.optBoolean("cancellation_requested")) " · cancellation requested" else "")
             val contract = retained.optJSONObject("intake")
             contract?.optString("instructions")?.let { SelectionContainer { Text(it) } }
             for (item in contract?.optJSONArray("missing_inputs").objects()) {
@@ -133,7 +136,8 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
             if (state == "ready_for_planning")
                 Button({ send("propose", JSONObject().put("version", version)
                     .put("proposal_id", UUID.randomUUID().toString())) }, enabled = !pending) { Text("Propose plan") }
-            if (state in setOf("ready_for_planning", "clarification_required"))
+            if (state in setOf("ready_for_planning", "clarification_required") ||
+                (state == "admitted" && execution?.optString("state") in setOf("queued", "running")))
                 Button({ confirmation = "cancel" to null }, enabled = !pending) { Text("Cancel objective") }
 
             for (proposal in history?.optJSONArray("proposals").objects()) {

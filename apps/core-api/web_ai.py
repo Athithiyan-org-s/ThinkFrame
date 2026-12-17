@@ -2043,6 +2043,10 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         content = objective_intake_controls(request, workspace)
         content += '<h2>Saved objective</h2><p><code>' + e(identity) + '</code> · ' + e(
             result['state'].replace('_', ' ')) + ' · revision ' + str(version) + '</p>'
+        execution = result.get('execution') or {}
+        if execution:
+            content += '<p>Local job ' + e(execution['id']) + ' · ' + e(execution['state'].replace('_', ' ')) + (
+                ' · cancellation requested' if execution.get('cancellation_requested') else '') + '</p>'
         if result.get('intake'):
             intake = record(result['intake'])
             content += '<p>' + e(intake['instructions']) + '</p>'
@@ -2059,7 +2063,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if result['state'] == 'ready_for_planning':
             content += action(request, path, fields_for('propose') + with_version
                               + hidden('proposal_id', str(uuid4())), 'Propose plan')
-        if result['state'] in ('ready_for_planning', 'clarification_required'):
+        if result['state'] in ('ready_for_planning', 'clarification_required') or (
+                result['state'] == 'admitted' and execution.get('state') in ('queued', 'running')):
             content += action(request, path, fields_for('cancel')
                               + '<label><input type="checkbox" name="confirm" value="yes" required>Confirm cancellation</label>',
                               'Cancel objective')

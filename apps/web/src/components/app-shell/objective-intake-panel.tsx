@@ -6,6 +6,8 @@ type Intake = {
   id: string; state: string; version: number;
   intake: { instructions: string; missing_inputs: { id: string; question: string }[] } | null;
   answers: Record<string, string> | null;
+  execution?: { id: string; state: string; cancellation_requested?: boolean } | null;
+  intake_history?: { request_id: string; previous_version: number; intake: { instructions: string } | null }[];
   assessment?: { signal: string; deliverables: { clause: string; intent: string; required: boolean }[] };
 };
 type Proposal = {
@@ -30,6 +32,7 @@ const label = (value: string) => value.replaceAll('_', ' ');
 
 export default function ObjectiveIntakePanel({ workspace }: { workspace: string }) {
   const [instructions, setInstructions] = useState('');
+  const [revisionText, setRevisionText] = useState<string>();
   const [missing, setMissing] = useState('');
   const [surface, setSurface] = useState('chat');
   const [considerHosted, setConsiderHosted] = useState(false);
@@ -70,6 +73,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
       else if (Array.isArray(result.proposals)) setProposals(result.proposals);
       else {
         setView(result);
+        setRevisionText(undefined);
         setAnswers({});
         if (operation === 'read') {
           const history = await call('plans');
@@ -121,11 +125,14 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
     <p role="status">{notice}</p>
     {open && <>
       <p>{label(open.state)} · revision {open.version}</p>
+      {open.execution && <p>Local job {open.execution.id} · {label(open.execution.state)}
+        {open.execution.cancellation_requested ? ' · cancellation requested' : ''}</p>}
       {open.intake && <p>{open.intake.instructions}</p>}
       {open.assessment && <ul>{open.assessment.deliverables.map((item, index) =>
         <li key={index}>{item.clause} · {label(item.intent)}{item.required ? '' : ' · optional'}</li>)}</ul>}
       {open.state === 'clarification_required' && open.intake?.missing_inputs.map((item) =>
-        open.answers?.[item.id] ? <p key={item.id}>{item.question} — {open.answers[item.id]}</p> :
+        item.id === "source_evidence" ? <p key={item.id}>{item.question}</p> :
+          open.answers?.[item.id] ? <p key={item.id}>{item.question} — {open.answers[item.id]}</p> :
           <label key={item.id}>{item.question}<input maxLength={400} value={answers[item.id] ?? ''}
             disabled={busy} onChange={(event) => setAnswers({ ...answers, [item.id]: event.target.value })} /></label>)}
       {open.state === 'clarification_required' && <button type="button"
@@ -135,8 +142,21 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
         })}>Save clarification</button>}
       {open.state === 'ready_for_planning' && <button type="button" disabled={busy}
         onClick={() => void send('propose', { proposal_id: crypto.randomUUID(), version: open.version })}>Propose plan</button>}
-      {['clarification_required', 'ready_for_planning'].includes(open.state) && <button type="button" disabled={busy}
+      {(['clarification_required', 'ready_for_planning'].includes(open.state) ||
+        (open.state === 'admitted' && ['queued', 'running'].includes(open.execution?.state ?? ''))) && <button type="button" disabled={busy}
         onClick={() => { if (window.confirm('Cancel this saved objective?')) void send('cancel'); }}>Cancel objective</button>}
+      {open.intake && ['ready_for_planning', 'clarification_required'].includes(open.state) && !launch?.job && <details>
+        <summary>Revise objective instructions</summary>
+        <label>Revised instructions<textarea maxLength={2400} value={revisionText ?? open.intake.instructions}
+          onChange={(event) => setRevisionText(event.target.value)} disabled={busy} /></label>
+        <button type="button" disabled={busy || !revisionText?.trim() || revisionText === open.intake.instructions}
+          onClick={() => void send('revise', { request_id: crypto.randomUUID(), version: open.version,
+            intake: { ...open.intake, instructions: revisionText } })}>Save objective revision</button>
+      </details>}
+      {open.intake_history?.map((entry) => <details key={entry.request_id}>
+        <summary>Previous objective revision {entry.previous_version}</summary>
+        <p>{entry.intake?.instructions ?? 'Objective text unavailable'}</p>
+      </details>)}
       {proposals.map((proposal) => <details key={proposal.id}>
         <summary>Plan {proposal.revision} · {label(proposal.state)}{proposal.plan ? ' · ' + label(proposal.plan.strategy) : ''}</summary>
         {proposal.plan && <>

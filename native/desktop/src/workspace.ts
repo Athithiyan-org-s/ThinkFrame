@@ -145,6 +145,8 @@ function objectiveIntake(){
     if(!current()||id.value.trim().toLowerCase()!==result.id)throw Error();
     view.replaceChildren();
     text(view,result.state.replaceAll("_"," ")+" · revision "+result.version);
+    if(result.execution)text(view,"Local job "+result.execution.id+" · "+result.execution.state.replaceAll("_"," ")+
+      (result.execution.cancellation_requested?" · cancellation requested":""));
     if(result.intake)text(view,result.intake.instructions);
     for(const deliverable of result.assessment?.deliverables??[])
       text(view,deliverable.clause+" · "+deliverable.intent.replaceAll("_"," "));
@@ -164,7 +166,8 @@ function objectiveIntake(){
       if(id.value!==result.id)throw Error();
       await request("propose",{version:result.version,proposal_id:uuid()});await refresh();
     });
-    if(["ready_for_planning","clarification_required"].includes(result.state))button(view,"Cancel objective",async()=>{
+    if(["ready_for_planning","clarification_required"].includes(result.state)||
+       (result.state==="admitted"&&["queued","running"].includes(result.execution?.state)))button(view,"Cancel objective",async()=>{
       if(id.value===result.id&&window.confirm("Cancel this saved objective?")){
         await request("cancel");await refresh();
       }
