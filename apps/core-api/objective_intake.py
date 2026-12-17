@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
 from objective_assessment import assess_objective
+from objective_planning import propose_intake
 from offline_api import Bearer, rpc
 
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
@@ -111,7 +112,55 @@ class Clarify(Command):
     answers: dict[Key, Note] = Field(min_length=1, max_length=8, repr=False)
 
 
-OBJECTIVE_COMMAND = TypeAdapter(Annotated[Submit | Read | Clarify, Field(discriminator="operation")])
+class Propose(Command):
+    operation: Literal["propose"]
+    proposal_id: UUID
+    version: StrictInt = Field(ge=1, le=16)
+
+
+class Review(Propose):
+    operation: Literal["accept", "reject"]
+    digest: Digest
+    confirmed: Literal[True]
+
+
+class PlanHistory(Command):
+    operation: Literal["plans"]
+
+
+OBJECTIVE_COMMAND = TypeAdapter(Annotated[
+    Submit | Read | Clarify | Propose | Review | PlanHistory, Field(discriminator="operation"),
+])
+
+
+async def planning_command(upstream, headers, actor, body):
+    scope = {"p_workspace": str(body.workspace_id), "p_id": str(body.id)}
+    params = {**scope, "p_operation": "read", "p_proposal": None,
+              "p_version": None, "p_plan": None, "p_digest": None}
+    if isinstance(body, Review):
+        params.update(p_operation=body.operation, p_digest=body.digest,
+                      p_proposal=str(body.proposal_id), p_version=body.version)
+    elif isinstance(body, Propose):
+        old = await rpc(upstream, headers, "objective_plan_review", params, dict)
+        existing = next((item for item in old["proposals"] if item["id"] == str(body.proposal_id)), None)
+        if existing is None:
+            row = await rpc(upstream, headers, "objective_intake", {
+                **scope, "p_operation": "resume", "p_data": None, "p_request": None, "p_version": None,
+            }, dict)
+            retained = project(row, actor=actor, workspace=body.workspace_id, objective_id=body.id)
+            if retained["version"] != body.version:
+                raise HTTPException(409, "Objective version changed. Read it again before proposing.")
+            intake = Intake.model_validate(retained["intake"])
+            plan = await propose_intake(upstream, headers, actor, body.workspace_id, body.id, intake, retained["answers"])
+            params.update(p_operation="propose", p_plan=plan, p_proposal=str(body.proposal_id), p_version=body.version)
+        elif existing["intake_version"] != body.version:
+            raise HTTPException(409, "Proposal identity already bound")
+    result = await rpc(upstream, headers, "objective_plan_review", params, dict)
+    if (result.get("id"), result.get("workspace_id"), result.get("actor_id"), result.get("execution_authorized")) != (
+        str(body.id), str(body.workspace_id), str(actor), False
+    ):
+        raise HTTPException(502, "Plan review response scope changed")
+    return result
 
 
 def project(row, *, actor, workspace, objective_id):
@@ -152,6 +201,8 @@ def install_objective_intake(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, (PlanHistory, Propose)):
+                    return await planning_command(upstream, headers, actor, body)
                 data = None
                 request_id = None
                 version = None
