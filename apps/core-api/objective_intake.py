@@ -386,7 +386,60 @@ async def planning_command(upstream, headers, actor, body):
         elif existing["intake_version"] != body.version:
             raise HTTPException(409, "Proposal identity already bound")
     result = await rpc(upstream, headers, "objective_plan_review", params, dict)
-    return scoped_plan(result, actor, body)
+    history = scoped_plan(result, actor, body)
+    candidates = [p for p in history.get("proposals", []) if (p.get("plan") or {}).get("interpretation_only")
+                  and p.get("state") == "accepted"]
+    if candidates:
+        row = await rpc(upstream, headers, "objective_intake", {
+            **scope, "p_operation": "read", "p_data": None, "p_request": None, "p_version": None,
+        }, dict)
+        view = project(row, actor=actor, workspace=body.workspace_id, objective_id=body.id)
+        await attach_assessment(view, upstream, headers, body)
+        result = view.get("model_assessment")
+        for proposal in candidates:
+            if proposal["intake_version"] != view["version"] or not result:
+                continue
+            if result.get("proposal_id") != proposal["id"]:
+                if "proposal_id" not in result:
+                    proposal["review_notes"].append("Interpretation unavailable or invalid. Specify the outputs explicitly.")
+                continue
+            proposal["review_notes"].append(result["state"].replace("_", " "))
+            for index, item in enumerate(result["rows"], 1):
+                parents = ", ".join(str(i + 1) for i in item["after"]) or "none"
+                proposal["review_notes"].append(
+                    f"Clause {index} · {item['intent']} · predecessors {parents}" +
+                    (" · clarify" if item["ambiguous"] else ""))
+    return history
+
+
+async def attach_assessment(view, upstream, headers, body):
+    contract = view.get("intake") or {}
+    if contract.get("interpretation_only") and (view.get("execution") or {}).get("state") == "succeeded":
+        from hashlib import sha256
+        receipt = await rpc(upstream, headers, "objective_interpretation_result", {
+            "p_workspace": str(body.workspace_id), "p_id": str(body.id), "p_version": view["version"]}, dict)
+        try:
+            output = receipt["excerpt"]
+            if sha256(output.encode()).hexdigest() != receipt["digest"]:
+                raise ValueError("Partial release")
+            rows = validate_interpretation(contract["instructions"], output)
+            view["model_assessment"] = {"rows": rows, "model": receipt["model"],
+                "proposal_id": receipt["proposal_id"], "input_digest": receipt["input_digest"],
+                "digest": receipt["digest"], "revision": view["version"],
+                "state": "clarification_required" if any(r["ambiguous"] for r in rows) else "review_required"}
+            if view["model_assessment"]["state"] == "review_required":
+                outputs = [{
+                    "id": f"output_{index}",
+                    "outcome": contract["instructions"][slice(*item["anchor"])],
+                    "completion": "Address the original clause and identify any unresolved evidence.",
+                    "required": item["required"],
+                    "after": [f"output_{parent + 1}" for parent in item["after"]],
+                } for index, item in enumerate(rows, 1)]
+                draft = Intake.model_validate({**contract, "interpretation_only": False,
+                                               "constraints": [], "deliverables": outputs})
+                view["model_assessment"]["proposed_outputs"] = stored_intake(draft)["deliverables"]
+        except (KeyError, TypeError, ValueError, RecursionError):
+            view["model_assessment"] = {"state": "invalid_interpretation_revise_explicit_outputs"}
 
 
 def scoped_plan(result, actor, body):
@@ -578,22 +631,7 @@ def install_objective_intake(app, credentials, authenticated_user, client):
                     "p_request": request_id, "p_version": version,
                 }, dict)
                 view = project(row, actor=actor, workspace=body.workspace_id, objective_id=body.id)
-                contract = view.get("intake") or {}
-                if contract.get("interpretation_only") and (view.get("execution") or {}).get("state") == "succeeded":
-                    from hashlib import sha256
-                    receipt = await rpc(upstream, headers, "objective_interpretation_result", {
-                        "p_workspace": str(body.workspace_id), "p_id": str(body.id), "p_version": view["version"]}, dict)
-                    try:
-                        output = receipt["excerpt"]
-                        if sha256(output.encode()).hexdigest() != receipt["digest"]:
-                            raise ValueError("Partial release")
-                        rows = validate_interpretation(contract["instructions"], output)
-                        view["model_assessment"] = {"rows": rows, "model": receipt["model"],
-                            "proposal_id": receipt["proposal_id"], "input_digest": receipt["input_digest"],
-                            "digest": receipt["digest"], "revision": view["version"],
-                            "state": "clarification_required" if any(r["ambiguous"] for r in rows) else "review_required"}
-                    except (KeyError, TypeError, ValueError, RecursionError):
-                        view["model_assessment"] = {"state": "invalid_interpretation_revise_explicit_outputs"}
+                await attach_assessment(view, upstream, headers, body)
                 return view
         except (TimeoutError, httpx.HTTPError):
             raise HTTPException(503, "Objective service unavailable. Read the objective before resubmitting.") from None

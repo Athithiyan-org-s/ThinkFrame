@@ -235,3 +235,7 @@ supabase/migrations/20261216008600_objective_review_pressure.sql
 ### Unit 171 · 05/06 reviewed interpretation requests
 
 apps/core-api/objective_assessment.py, apps/core-api/objective_intake.py, apps/core-api/objective_planning.py and apps/core-api/offline_api.py use supabase/migrations/20261216008700_objective_interpretation_release.sql after 08600. A compound text intake can opt into a dedicated direct local or reviewed Gemini request. On read, validate the entire released digest, ordered spans, tags and earlier dependencies. Preserve the original accepted proposal, input hash and job for recovery. This consumes the root and confers no task grant. Both items remain partial pending same-root planning continuation, broader semantic grounding and durable validated decisions.
+
+### Unit 172 · interpretation review
+
+Unit 171 confirmed at 659c3ba928f5b29379fff345f5e4a382cd539560. apps/core-api/objective_intake.py derives review notes for the accepted version and validates non-ambiguous output proposals with the ordinary Intake contract. apps/web/src/components/app-shell/objective-intake-panel.tsx offers an explicit revision before launch and displays the resulting suggested outputs. No automatic resubmission or new root. Same 08700 dependency and remaining 05/06 criteria as Unit 171.
