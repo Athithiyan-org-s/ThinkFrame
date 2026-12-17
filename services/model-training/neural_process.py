@@ -92,7 +92,7 @@ class NeuralProcess:
         task.add_done_callback(self.pending_cleanup.discard)
         return task
 
-    def _collect_pending_spawn(self, spawning):
+    def _collect_pending_spawn(self, spawning, on_release, reason):
         self.poisoned = True
 
         async def collect():
@@ -100,7 +100,8 @@ class NeuralProcess:
                 process = await asyncio.shield(spawning)
             except (OSError, ValueError, RuntimeError, asyncio.CancelledError):
                 return
-            await release(process)
+            if await release(process) and on_release is not None:
+                on_release(None, reason, True)
 
         self._track(asyncio.create_task(collect()))
 
@@ -108,6 +109,7 @@ class NeuralProcess:
         if self.poisoned:
             raise RuntimeError("Neural process release requires reconciliation")
         process = exchange = result = None
+        reason = "process_error"
         closed = asyncio.create_task(reader.read(1))
         # These are the only two fixed child entrypoints. Neither request text
         # nor a model result can select a command or executable.
@@ -115,6 +117,8 @@ class NeuralProcess:
         try:
             remaining = deadline - monotonic()
             if remaining <= 0:
+                if on_release is not None:
+                    on_release(None, "deadline_before_start", False)
                 raise TimeoutError("Neural execution deadline elapsed")
             env = dict(os.environ)
             env.pop("THINKFRAME_NEURAL_SUPERVISOR_RECEIPT_KEY_FILE", None)
@@ -130,23 +134,32 @@ class NeuralProcess:
             try:
                 done, _ = await asyncio.wait({spawning, closed}, timeout=min(SPAWN_SECONDS, remaining),
                                              return_when=asyncio.FIRST_COMPLETED)
+                reason = "peer_disconnected" if closed in done else "launch_timeout"
                 if spawning in done:
                     process = spawning.result()
+            except asyncio.CancelledError:
+                reason = "supervisor_shutdown"
+                raise
             finally:
                 if not spawning.done() or spawning.cancelled():
-                    self._collect_pending_spawn(spawning)
+                    self._collect_pending_spawn(spawning, on_release, reason)
                 elif process is None and spawning.exception() is None:
                     # A request cancellation may land just as exec succeeds.
-                    self._collect_pending_spawn(spawning)
+                    self._collect_pending_spawn(spawning, on_release, reason)
             if closed in done or process is None:
                 raise TimeoutError("Neural process launch interrupted")
             exchange = asyncio.create_task(_transfer(process, payload, output_limit))
             done, _ = await asyncio.wait({exchange, closed}, timeout=max(0, deadline - monotonic()),
                                          return_when=asyncio.FIRST_COMPLETED)
             if closed in done or exchange not in done:
+                reason = "peer_disconnected" if closed in done else "execution_deadline"
                 raise TimeoutError("Neural execution interrupted")
+            reason = "process_error"
             result = exchange.result()
             return result
+        except asyncio.CancelledError:
+            reason = "supervisor_shutdown"
+            raise
         finally:
             async def finish():
                 tasks = (closed,) if exchange is None else (closed, exchange)
@@ -157,7 +170,7 @@ class NeuralProcess:
                     return True
                 released = await release(process)
                 if released and on_release is not None:
-                    on_release(result)
+                    on_release(result, reason, True)
                 return released
 
             cleanup = self._track(asyncio.create_task(finish()))

@@ -451,7 +451,7 @@ class CPURecognizer:
         self.connections=set()
         self.pending_cleanup=set()
 
-    def uncertain_spawn(self,spawning):
+    def uncertain_spawn(self, spawning, on_release, reason):
         # A cancelled subprocess creation may already have crossed exec. Keep
         # the service unavailable and collect that exact process when creation
         # resolves; never issue a replacement inference from this supervisor.
@@ -462,7 +462,8 @@ class CPURecognizer:
                 proc=await asyncio.shield(spawning)
             except (OSError,ValueError,RuntimeError,asyncio.CancelledError):
                 return
-            await _release_child(proc)
+            if await _release_child(proc) and on_release is not None:
+                on_release(None, reason)
 
         cleanup=asyncio.create_task(collect())
         self.pending_cleanup.add(cleanup)
@@ -473,6 +474,7 @@ class CPURecognizer:
         exchange=None
         result=None
         completed=None
+        reason = "process_error"
         try:
             spawning=asyncio.create_task(asyncio.create_subprocess_exec(sys.executable,__file__,mode,str(os.getpid()),
                 stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
@@ -480,8 +482,11 @@ class CPURecognizer:
             try:
                 async with asyncio.timeout(5):
                     proc=await asyncio.shield(spawning)
-            except (TimeoutError,asyncio.CancelledError):
-                self.uncertain_spawn(spawning)
+            except TimeoutError:
+                self.uncertain_spawn(spawning, on_release, "launch_timeout")
+                raise
+            except asyncio.CancelledError:
+                self.uncertain_spawn(spawning, on_release, "supervisor_shutdown")
                 raise
 
             async def transfer():
@@ -497,6 +502,7 @@ class CPURecognizer:
             waiting={exchange} if closed is None else {exchange,closed}
             done,_=await asyncio.wait(waiting,timeout=seconds,return_when=asyncio.FIRST_COMPLETED)
             if closed in done or exchange not in done:
+                reason = "peer_disconnected" if closed in done else "execution_deadline"
                 raise TimeoutError("Speech request interrupted")
             output=exchange.result()
             if proc.returncode!=0 or len(output)<8:
@@ -513,26 +519,33 @@ class CPURecognizer:
                 raise ValueError("Speech artifact identity changed")
             completed=result
             return status,result
+        except asyncio.CancelledError:
+            reason = "supervisor_shutdown"
+            raise
         finally:
             try:
                 if proc is not None:
-                    cleanup=asyncio.create_task(_release_child(proc))
+                    async def collect():
+                        released = await _release_child(proc)
+                        if not released:
+                            self.poisoned = True
+                        elif on_release is not None:
+                            on_release(completed, reason)
+                        return released
+
+                    cleanup=asyncio.create_task(collect())
+                    self.pending_cleanup.add(cleanup)
+                    cleanup.add_done_callback(self.pending_cleanup.discard)
                     try:
                         released=await asyncio.shield(cleanup)
                     except asyncio.CancelledError:
-                        released=await cleanup
-                        if not released:
-                            self.poisoned=True
-                        elif on_release is not None:
-                            on_release(None)
+                        await asyncio.shield(cleanup)
                         raise
                     if not released:
                         # No new readiness or execution is advertised when a
                         # killed process group has not disappeared and reaped.
                         self.poisoned=True
                         raise RuntimeError("Speech process release is unresolved")
-                    if on_release is not None:
-                        on_release(completed)
             finally:
                 if exchange is not None:
                     exchange.cancel()
@@ -567,7 +580,7 @@ class CPURecognizer:
                         # Only the independent supervisor can establish that
                         # this dispatch did not consume its invocation slot.
                         self.authority.admit(binding,self.status)
-                        self.authority.release(binding,None,None)
+                        self.authority.release(binding, None, None, "sealed_before_start")
                         writer.write(bytes(4))
                         await writer.drain()
                         return
@@ -588,8 +601,9 @@ class CPURecognizer:
                     deadline,input_sha=self.authority.admit(binding,self.status,raw)
                     seconds=min(seconds,(deadline-datetime.now(timezone.utc)).total_seconds()-5)
                     if seconds<=0:
+                        self.authority.release(binding, None, None, "deadline_before_start")
                         raise TimeoutError("Delegated speech deadline elapsed")
-                    on_release=lambda result: self.authority.release(binding,input_sha,result)
+                    on_release=lambda result, reason: self.authority.release(binding, input_sha, result, reason)
                 _,result=await self.child("recognize",flags.to_bytes(4,"big")+raw,closed,
                                           on_release=on_release,seconds=seconds)
                 if self.poisoned or len(result)>(CAPTION_LIMIT if timed else 4096):

@@ -18,6 +18,7 @@ RECEIPT_DIRECTORY = Path("/run/thinkframe/neural/receipts")
 MARKER = 0xffffffff
 MAX_BINDING = 8192
 MAX_RECEIPT = 16384
+MAX_SPOOL_ENTRIES = 8192
 
 
 def canonical(value):
@@ -84,6 +85,9 @@ class ReceiptAuthority:
             raise ValueError("Changed delegated speech binding")
         # Retain a durable, exclusive dispatch marker even if the supervisor
         # disappears before it can issue a receipt. Never replay that identity.
+        with os.scandir(RECEIPT_DIRECTORY) as files:
+            if any(index >= MAX_SPOOL_ENTRIES - 3 for index, _ in enumerate(files)):
+                raise RuntimeError("Neural receipt spool is full")
         claim = RECEIPT_DIRECTORY / (dispatch + ".claim")
         fd = os.open(claim, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as stream:
@@ -102,7 +106,7 @@ class ReceiptAuthority:
         finally:
             os.close(fd)
 
-    def release(self, binding, result, output_limit):
+    def release(self, binding, result, output_limit, reason, reaped):
         valid = result is not None and result[0] == 0 and 44 <= len(result[1]) <= output_limit
         body = canonical({
             "schema": "thinkframe.neural-process-release.v1",
@@ -110,13 +114,14 @@ class ReceiptAuthority:
             "binding": binding,
             "supervisor_generation": self.generation,
             "issued_at_ms": time_ns() // 1000000,
-            "outcome": "completed" if valid else "stopped_without_output",
+            "outcome": "completed" if valid else "stopped_without_output" if reaped else "not_started",
             "output_sha256": hashlib.sha256(result[1]).hexdigest() if valid else None,
-            "process_group_reaped": True,
+            "process_group_reaped": reaped,
+            "interruption_reason": None if valid else reason,
         })
         signature = hmac.digest(self.key, DOMAIN + body, "sha256").hex()
         envelope = canonical({"body": body.decode("ascii"), "signature": signature})
-        if len(envelope) > MAX_RECEIPT:
+        if len(envelope) > MAX_RECEIPT or len(body) > 12000:
             raise ValueError("Neural receipt exceeds its bound")
         target = RECEIPT_DIRECTORY / (binding["dispatch_id"] + ".receipt")
         temporary = RECEIPT_DIRECTORY / (binding["dispatch_id"] + "." + str(uuid4()) + ".tmp")

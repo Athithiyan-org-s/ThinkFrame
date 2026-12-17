@@ -13,6 +13,7 @@ DELEGATED = b"DELEGATED".ljust(64, b"\0")
 SEAL = b"SEAL-DELEGATED".ljust(64, b"\0")
 DIRECTORY = Path("/run/thinkframe/speech/receipts")
 DOMAIN = b"thinkframe-delegated-speech-release-v1\n"
+MAX_SPOOL_ENTRIES = 8192
 
 
 def canonical(value):
@@ -57,6 +58,9 @@ class SpeechAuthority:
             raise ValueError("Changed delegated speech input or deadline")
         # A seal and an invocation compete for the exact same durable marker.
         # An existing claim, even without a receipt, never proves release.
+        with os.scandir(DIRECTORY) as files:
+            if any(index >= MAX_SPOOL_ENTRIES - 3 for index, _ in enumerate(files)):
+                raise RuntimeError("Speech receipt spool is full")
         fd = os.open(DIRECTORY / (dispatch + ".claim"),
                      os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "wb") as stream:
@@ -67,7 +71,7 @@ class SpeechAuthority:
         self.sync()
         return deadline, input_sha
 
-    def release(self, binding, input_sha, result):
+    def release(self, binding, input_sha, result, reason):
         outcome = ("not_started" if input_sha is None else
                    "completed" if result else "stopped_without_output")
         body = canonical({
@@ -77,6 +81,7 @@ class SpeechAuthority:
             "outcome": outcome, "input_sha256": input_sha,
             "output_sha256": hashlib.sha256(result).hexdigest() if result else None,
             "process_group_reaped": input_sha is not None,
+            "interruption_reason": None if outcome == "completed" else reason,
         })
         envelope = canonical({"body": body.decode("ascii"),
                               "signature": hmac.digest(self.key, DOMAIN + body, "sha256").hex()})
