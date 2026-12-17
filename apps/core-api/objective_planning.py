@@ -1956,3 +1956,71 @@ async def record_weighted_compaction_stage(upstream, headers, actor, workspace, 
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+def bind_knowledge_media_source(plan, source, binding_type, node_id=None):
+    """Bind a knowledge, memory, or media source to a planning decision.
+
+    Returns the binding record without granting execution authority.
+    Released evidence is never rewritten.
+    """
+    binding = {
+        "binding_type": binding_type,
+        "source_id": str(source.id),
+        "source_kind": source.kind,
+        "source_version": source.version,
+        "source_digest": source.digest,
+        "bound_node_id": node_id,
+        "released": False,
+    }
+    bindings = plan.get("knowledge_media_bindings", [])
+    bindings.append(binding)
+    plan["knowledge_media_bindings"] = bindings
+    return binding
+
+
+def evaluate_knowledge_media_readiness(bindings, source_observations):
+    """Evaluate readiness of knowledge/media bindings for planning.
+
+    Checks that all bound sources are available and released where required.
+    Returns readiness status and any missing sources.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    observation_by_id = {str(s.get("id")): s for s in source_observations}
+    missing = []
+    not_released = []
+    for binding in bindings:
+        source_id = binding["source_id"]
+        if source_id not in observation_by_id:
+            missing.append(source_id)
+            continue
+        obs = observation_by_id[source_id]
+        if binding.get("released") and obs.get("state") != "retained_exact_reference":
+            not_released.append(source_id)
+    return {
+        "ready": not missing and not not_released,
+        "missing_sources": missing,
+        "not_released_sources": not_released,
+        "binding_count": len(bindings),
+    }
+
+
+async def record_knowledge_media_binding(upstream, headers, actor, workspace, objective_id, intake_version, binding_type, source_id, source_kind, source_version, source_digest, bound_node_id=None, released=False):
+    """Record a knowledge/media binding result.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_knowledge_media_binding", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_binding_type": binding_type, "p_source_id": str(source_id),
+            "p_source_kind": source_kind, "p_source_version": source_version,
+            "p_source_digest": source_digest, "p_bound_node_id": bound_node_id,
+            "p_released": released,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
