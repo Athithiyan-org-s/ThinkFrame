@@ -1372,3 +1372,121 @@ async def require_current_proposal(upstream, headers, workspace, actor, plan, ca
             or "tool" in actions and (not tools_enabled() or restriction_reason(capacity, "tools"))
             or "knowledge" in actions and restriction_reason(capacity, "knowledge")):
         raise HTTPException(409, "The requested operation is no longer eligible")
+
+
+def validate_whole_plan_feasibility(plan, capacity):
+    """Validate whole-plan feasibility across all tasks and resources.
+
+    Returns a dict with feasible flag and blocking reasons. Advisory only;
+    PostgreSQL admission remains authoritative.
+    """
+    blockers = []
+    tasks = plan.get("tasks", [])
+    if not tasks:
+        blockers.append("empty_plan")
+        return {"feasible": False, "blocking_reasons": blockers, "type_compatibility": False}
+
+    # Check dependency closure: every dependency must reference an existing task.
+    known_ids = {task["id"] for task in tasks}
+    for task in tasks:
+        for dep in task.get("after", []):
+            if dep not in known_ids:
+                blockers.append(f"missing_dependency_{task['id']}_on_{dep}")
+
+    # Check for cycles via topological ordering.
+    visited = set()
+    temp = set()
+
+    def has_cycle(node_id):
+        if node_id in temp:
+            return True
+        if node_id in visited:
+            return False
+        temp.add(node_id)
+        task = next((t for t in tasks if t["id"] == node_id), None)
+        if task:
+            for dep in task.get("after", []):
+                if has_cycle(dep):
+                    return True
+        temp.discard(node_id)
+        visited.add(node_id)
+        return False
+
+    for task in tasks:
+        if has_cycle(task["id"]):
+            blockers.append("dependency_cycle")
+            break
+
+    # Check output ceiling budget across all local tasks.
+    total_output = sum(task.get("max_output", 0) for task in tasks if task.get("action") == "local")
+    output_ceiling = (plan.get("local_token_budget") or {}).get("output_ceiling", 5120)
+    if total_output > output_ceiling:
+        blockers.append("aggregate_output_exceeded")
+
+    # Check type compatibility across the plan.
+    type_compatible = True
+    for task in tasks:
+        action = task.get("action")
+        output = task.get("output", "text")
+        if action in {"tool", "knowledge", "media"} and output != "workflow_receipt" and output != "text":
+            type_compatible = False
+            blockers.append(f"incompatible_output_{task['id']}_{action}_{output}")
+        if action == "gemini" and output not in {"text", "workflow_receipt"}:
+            type_compatible = False
+            blockers.append(f"incompatible_output_{task['id']}_{action}_{output}")
+
+    # Check host budget vs total reserved ceilings.
+    hosted_routes = plan.get("specialist_routes") or {}
+    hosted_ceiling = sum(r.get("ceiling", 0) for r in hosted_routes.values())
+    hosted_limit = intake_ceiling = (plan.get("requirements") or [{}])[0].get("ceilings", {}).get("hosted_tokens", 4001280)
+    if hosted_ceiling > hosted_limit:
+        blockers.append("hosted_specialist_budget_exceeded")
+
+    feasible = not blockers
+    return {"feasible": feasible, "blocking_reasons": blockers, "type_compatibility": type_compatible and feasible}
+
+
+def check_type_compatibility(plan):
+    """Check complete type compatibility across all plan nodes and edges.
+
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    compatible = True
+    reasons = []
+    tasks = plan.get("tasks", [])
+    for task in tasks:
+        action = task.get("action")
+        output = task.get("output", "text")
+        max_output = task.get("max_output", 0)
+        if action in {"tool", "knowledge"} and max_output != 0:
+            compatible = False
+            reasons.append(f"{task['id']}: non-model operations must not reserve output tokens")
+        if action == "media" and max_output != 0:
+            compatible = False
+            reasons.append(f"{task['id']}: media operations must not reserve model output tokens")
+        if action in {"local", "gemini"} and not (1 <= max_output <= 256):
+            compatible = False
+            reasons.append(f"{task['id']}: model output ceiling outside 1-256 range")
+        if action == "local" and output not in {"text", "workflow_receipt"}:
+            compatible = False
+            reasons.append(f"{task['id']}: incompatible local output type {output}")
+    return {"type_compatible": compatible, "reasons": reasons}
+
+
+async def record_plan_feasibility(upstream, headers, actor, workspace, objective_id, intake_version, plan_digest, feasible, blocking_reasons, type_compatibility):
+    """Record whole-plan feasibility validation result.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_plan_feasibility", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_plan_digest": plan_digest, "p_feasible": feasible,
+            "p_blocking_reasons": blocking_reasons, "p_type_compatibility": type_compatibility,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
