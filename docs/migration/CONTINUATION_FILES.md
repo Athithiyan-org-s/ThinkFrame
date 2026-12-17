@@ -3085,6 +3085,6 @@ The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the
 
 ## Batch 02 implementation records
 
-The authoritative Batch 02 continuation records exact source files and confirmed commits. Core owner planning lives in `apps/core-api/objective_intake.py`, `apps/core-api/objective_assessment.py` and `apps/core-api/objective_planning.py`. Existing local agent and worker files execute and account for approved text teams. Retained intake and reviewed local admission use forward migrations 05500–06200.
+The authoritative Batch 02 continuation records exact source files and confirmed commits. Core owner planning lives in `apps/core-api/objective_intake.py`, `apps/core-api/objective_assessment.py` and `apps/core-api/objective_planning.py`. Existing local agent and worker files execute and account for approved text teams. Retained intake and reviewed local admission use forward migrations 05500–06400.
 
 [Batch 02 checklist and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.

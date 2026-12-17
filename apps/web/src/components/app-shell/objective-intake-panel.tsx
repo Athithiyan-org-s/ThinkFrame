@@ -15,6 +15,7 @@ type Proposal = {
   id: string; digest: string; intake_version: number; revision: number; state: string;
   plan: {
     strategy: string; blockers: string[];
+    local_token_budget?: { input_ceiling: number; output_ceiling: number; final_output_ceiling: number; specialist_output_ceiling: number };
     hosted_routes?: { model: string; state: string; reason: string; reserved_token_ceiling?: number }[];
     sources?: { id: string; kind: string; state: string; ordinal?: number }[];
     requirements: { id: string; outcome: string; completion: string; required: boolean }[];
@@ -201,6 +202,11 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
           <ul>{proposal.plan.tasks.map((task) => <li key={task.id}>{task.id} covers {task.deliverables.join(', ')}
             {task.after.length ? ' after ' + task.after.join(', ') : ''}</li>)}</ul>
           <p>Local text {label(proposal.plan.capabilities.local_text)} · Gemini {label(proposal.plan.capabilities.gemini)}</p>
+          {proposal.plan.local_token_budget && <p>
+            Objective ceilings · {proposal.plan.local_token_budget.input_ceiling} input tokens ·{' '}
+            {proposal.plan.local_token_budget.output_ceiling} output tokens ·{' '}
+            {proposal.plan.local_token_budget.specialist_output_ceiling} for specialists
+          </p>}
           {proposal.plan.routes.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
             {route.input_tokens !== null ? ' · ' + route.input_tokens + ' measured input tokens' : ''} · {route.output_ceiling} output ceiling</p>)}
           {proposal.plan.hosted_routes?.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}

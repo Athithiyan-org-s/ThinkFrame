@@ -90,6 +90,6 @@ The [authoritative Batch 01 checklist](../migration/BATCH_01_NEURAL_EXECUTION.md
 
 ## Batch 02 inventory continuation
 
-PR #90 adds scoped planning source to the existing Python, PostgreSQL and application boundaries. The migration source inventory is 248 tracked files through `20261216006300_objective_planning_progress.sql`. The original audit and Batch 01 history remain in place.
+PR #90 adds scoped planning source to the existing Python, PostgreSQL and application boundaries. The migration source inventory is 249 tracked files through `20261216006400_objective_intake_token_ceilings.sql`. The original audit and Batch 01 history remain in place.
 
 [Batch 02 checklist and resume checkpoint](../migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.

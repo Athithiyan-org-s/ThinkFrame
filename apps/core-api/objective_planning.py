@@ -115,7 +115,7 @@ def output_ceiling(plan, intake: "Intake") -> int:
 def local_team(plan, intake: "Intake", maximum):
     """Translate a fully covered text proposal into the existing local DAG."""
     requirements = plan["requirements"]
-    if not 2 <= len(requirements) <= 3 or intake.ceilings.local_input_tokens is not None:
+    if not 2 <= len(requirements) <= 3:
         return None, None
     support = min(768, (intake.ceilings.local_output_tokens or 1024) - maximum)
     if support < len(requirements) * min(96, maximum):
@@ -300,6 +300,11 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             "media": media_capabilities(workspace, True, capacity),
         },
         routes=routes, hosted_routes=hosted_routes, sources=source_observations,
+        local_token_budget={"input_ceiling": intake.ceilings.local_input_tokens or 65536,
+                            "output_ceiling": intake.ceilings.local_output_tokens or
+                            maximum + (policy.support_tokens if policy else 0),
+                            "final_output_ceiling": maximum,
+                            "specialist_output_ceiling": policy.support_tokens if policy else 0},
         blockers=blockers, execution_authorized=False,
         prompt_digest=sha256(prompt.encode()).hexdigest(), context_digest=context_digest,
         local_graph=execution_plan.model_dump() if execution_plan else None,
