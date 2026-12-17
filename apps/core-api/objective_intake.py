@@ -303,6 +303,8 @@ def scoped_plan(result, actor, body):
 
 def review_notes(plan):
     notes = []
+    if plan.get("deterministic"):
+        notes.append("Direct Rust sandbox · " + plan["deterministic"]["tool"] + " · no inference or synthesis · five-minute deadline")
     interpretation = plan.get("interpretation")
     if interpretation:
         notes.append("Interpreted intent · " + ", ".join([interpretation["primary"], *interpretation["secondary"]]))

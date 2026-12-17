@@ -167,3 +167,5 @@ Previous delivery 8544b01327ddc16d06c7ea228137bf00f17177bd. Unit 162: constrain 
 Previous delivery f2ddd3f2af1b4b521cccc235444fc9d6ed77727a. Unit 163: measure scoped uploads and bind exact media evidence to independent graph grants. 08100 extends 07500 and 07900 after 08000. Single bounded operations use exact storage metadata plus SHA-256. Expanded streams retain separate review.
 
 Previous delivery cdaf6aad59d8b3bdee0b0882990d665a93b009e3. Unit 164: validate deterministic inputs and guard each independently appended media grant. 08200 follows 08100. Explicit aliases distinguish prior grants from new grants. Reject lost sidecars, malformed tool inputs and optional-to-required dependencies.
+
+Previous delivery 245f21656aedd64ba50f21fdd40b75c50f8569b0. Unit 165: admit exact deterministic objectives through the existing sandbox worker without inference. 08300 follows 08200. Bind the sole tool input to the accepted proposal and separately confirm its five-minute execution. Register new scoped RPCs.

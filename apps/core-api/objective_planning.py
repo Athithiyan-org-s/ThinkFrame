@@ -569,6 +569,24 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     media = media_capabilities(workspace, True, capacity)
     families = {item["name"].split(" - ", 1)[0] for item in media if item["state"] == "configured"}
     tools_ready = workflow and tools_enabled() and not restriction_reason(capacity, "tools")
+    if len(intake.deliverables) == 1 and (plan["requirements"][0].get("operation") or {}).get("action") == "tool":
+        # Fixed inputs are the whole execution contract. Do not insert a
+        # language model to copy data between the caller and the sandbox.
+        operation = plan["requirements"][0]["operation"]
+        if not tools_ready:
+            blockers.append("sandbox_unavailable")
+        if intake.sources or intake.models or intake.constraints or intake.exclusions or answers:
+            blockers.append("explicit_tool_contract_required")
+        if intake.deadline and seconds < 300:
+            blockers.append("workflow_deadline_too_close")
+        plan["tasks"][0].update(action="tool", authorization="exact_sandbox_review", output="workflow_receipt")
+        plan.update(deterministic=operation, routes=[], hosted_routes=[], sources=source_observations,
+                    blockers=[b for b in blockers if b != "local_text_unavailable"],
+                    execution_authorized=False, observed_at=now.isoformat(),
+                    capabilities={"local_text": "not_requested", "gemini": "not_requested",
+                                  "workflow": workflow, "approved_tools": tools_ready, "knowledge": False,
+                                  "policy_revision": capacity["execution_policy"]["revision"]})
+        return plan
     execution_plan, policy, route_graph = None, None, None
     if plan["strategy"] != "direct":
         if not agents:
@@ -758,6 +776,31 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
         return {**response, "execution_authorized": True, "job": job, "routes": []}
 
     intake = intake_schema.model_validate(binding["intake"])
+    if binding["plan"].get("deterministic"):
+        from tool_registry import enabled as sandbox_enabled
+        from workflow_runtime import enabled as workflows_enabled
+        operation = binding["plan"]["deterministic"]
+        state = await capacity_view(upstream, headers, body.workspace_id, actor)
+        decision = sha256(("sandbox-v1:" + body.digest).encode()).hexdigest()
+        if (len(intake.deliverables) != 1 or intake.deliverables[0].model_dump().get("operation") != operation
+                or operation.get("action") != "tool" or not workflows_enabled() or not sandbox_enabled()
+                or "workflow_run" in state["denied"] or restriction_reason(state, "tools", "workflows")
+                or state["execution_policy"]["revision"] != binding["plan"]["capabilities"]["policy_revision"]
+                or body.transfer_confirmed):
+            raise HTTPException(409, "Review the current sandbox policy and exact operation again")
+        if body.operation == "launch_preview":
+            return {**response, "execution_authorized": False, "prompt": canonical(operation),
+                    "job": None, "seconds": 300, "routes": [{"model": operation["tool"],
+                    "processor": "Rust sandbox", "input_tokens": 0, "output_ceiling": 0, "decision": decision}]}
+        if decision != body.decision or not body.confirmed or body.seconds != 300:
+            raise HTTPException(409, "Review this exact sandbox operation before launch")
+        result = await rpc(upstream, headers, "launch_objective_tool",
+                           {**scope, **proposal, "p_decision": decision, "p_consent": True}, dict)
+        if (result.get("id"), result.get("workspace_id"), result.get("actor_id"), result.get("decision"),
+                result.get("kind")) != (str(body.id), str(body.workspace_id), str(actor), decision, "workflow_run"):
+            raise HTTPException(502, "Unexpected workflow receipt")
+        await signal_job()
+        return {**response, "execution_authorized": True, "job": result, "routes": []}
     prompt = exact_direct_prompt(intake, binding["answers"], binding["plan"].get("route_graph"))
     maximum = output_ceiling(binding["plan"], intake)
     expiry = datetime.fromisoformat(binding["expires_at"])

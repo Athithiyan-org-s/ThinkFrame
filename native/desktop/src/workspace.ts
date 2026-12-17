@@ -204,7 +204,7 @@ function objectiveIntake(){
         button(view,"Review exact execution",async()=>{
           if(id.value!==result.id)throw Error();
           const scope={proposal_id:proposal.id,digest:proposal.digest,
-            seconds:proposal.plan.strategy==="direct"?60:180};
+            seconds:proposal.plan.deterministic?300:proposal.plan.strategy==="direct"?60:180};
           const reviewed=await request("launch_preview",scope);
           await refresh();
           const section=document.createElement("section");view.append(section);

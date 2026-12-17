@@ -155,7 +155,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
             onChange={event => updateOutput(index, { outcome: event.target.value })} /></label>
           <label>Completion criteria<input maxLength={400} value={item.completion}
             onChange={event => updateOutput(index, { completion: event.target.value })} /></label>
-          {index > 0 && <label>Separate operation<select value={
+          {(index > 0 || outputs.length === 1) && <label>Separate operation<select value={
             item.operation?.action === 'tool' ? item.operation.tool : item.operation?.family ?? ''
           } onChange={event => {
             const name = event.target.value;
@@ -164,7 +164,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
               : { action: 'media', family: name, prompt: '', seed: 0 } });
           }}>
             <option value="">Automatic text or knowledge planning</option>
-            {[...tools, ...generators].map(name => <option key={name} value={name}>{label(name)}</option>)}
+            {[...tools, ...(index ? generators : [])].map(name => <option key={name} value={name}>{label(name)}</option>)}
           </select></label>}
           {item.operation?.action === 'tool' && <label>Exact tool input<textarea value={item.operation.input}
             maxLength={512} onChange={event => {

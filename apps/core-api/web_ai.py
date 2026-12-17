@@ -2116,7 +2116,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 for blocker in plan.get('blockers', []):
                     content += '<p>' + e(blocker.replace('_', ' ')) + '</p>'
             if proposal['state'] == 'accepted' and proposal.get('plan') and not proposal['plan']['blockers']:
-                seconds = 60 if proposal['plan']['strategy'] == 'direct' else 180
+                seconds = 300 if proposal['plan'].get('deterministic') else 60 if proposal['plan']['strategy'] == 'direct' else 180
                 review_fields = (hidden('proposal_id', proposal['id']) + hidden('digest', proposal['digest'])
                                  + hidden('seconds', str(seconds)))
                 content += action(request, path, fields_for('launch_preview') + review_fields,
