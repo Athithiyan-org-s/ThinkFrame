@@ -212,7 +212,7 @@ async def caption_input(client,job,source):
             "data":base64.b64encode(data).decode("ascii")}
 
 
-def handler(rpc,worker,client):
+def handler(rpc,worker,client,shutdown=None):
     async def run(job):
         binding=Store.binding(job,worker)
         async def current():
@@ -268,7 +268,8 @@ def handler(rpc,worker,client):
                     async def requested():
                         if release_binding is not None:
                             await rpc("record_neural_termination_request",{
-                                **binding,"p_dispatch":release_binding["dispatch_id"]})
+                                **binding,"p_dispatch":release_binding["dispatch_id"],
+                                "p_broker_shutdown":shutdown is not None and shutdown.is_set()})
                     return await generate(request,seconds=budget,maximum_bytes=maximum_bytes,
                                           release_binding=release_binding,termination_requested=requested)
                 try:
@@ -432,7 +433,7 @@ async def main():
         rpc=NeuralRPC(client)
         recovery = asyncio.create_task(recover_neural_receipts(rpc, stop))
         try:
-            await DurableWorker(Store(rpc),{"neural_media":handler(rpc,worker,client)},
+            await DurableWorker(Store(rpc),{"neural_media":handler(rpc,worker,client,shutdown=stop)},
                                 lease_seconds=15,worker_id=worker).serve(stop)
         finally:
             recovery.cancel()
