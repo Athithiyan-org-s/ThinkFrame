@@ -15,6 +15,9 @@ import os
 import re
 from urllib.parse import urlsplit
 from typing import Literal
+from uuid import UUID
+from pydantic import BaseModel, ConfigDict, Field
+import stat
 
 import httpx
 from fastapi import FastAPI, Request
@@ -39,7 +42,8 @@ RPC_NAMES = frozenset({
     "claim_profile_avatar_cleanup", "finish_profile_avatar_cleanup_job",
     "expire_due_ai_free_executions", "reap_durable_jobs", "purge_expired_local_ai_runs",
     "purge_expired_knowledge",
-    "reconcile_neural_invocations",
+    "reconcile_neural_invocations", "neural_release_review", "record_neural_release_decision",
+    "record_neural_supervisor_release", "record_neural_speech_release",
     "store_ai_catalog_snapshot", "store_ai_direct_catalog_snapshot",
 })
 
@@ -153,7 +157,8 @@ async def reconcile_neural(db: MaintenanceRPC) -> NeuralReconciliationReport:
     # local process release is asserted only after the supervisor itself
     # confirms that its process group is gone.
     return NeuralReconciliationReport.replayed(await db.rpc(
-        "reconcile_neural_invocations", {"p_limit": NEURAL_RECONCILIATION_BATCH}))
+        "reconcile_neural_invocations", "neural_release_review", "record_neural_release_decision",
+    "record_neural_supervisor_release", "record_neural_speech_release", {"p_limit": NEURAL_RECONCILIATION_BATCH}))
 
 
 async def purge_local_runs(db: MaintenanceRPC) -> LocalRetentionReport:
@@ -167,6 +172,38 @@ async def purge_knowledge(db: MaintenanceRPC) -> KnowledgeRetentionReport:
     # Fixed source-only retention. SQL rechecks expiry under locks and keeps
     # original job identities, unresolved effects and independently held usage.
     return KnowledgeRetentionReport.model_validate(await db.rpc("purge_expired_knowledge", {"p_limit": 100}))
+
+
+class NeuralReleaseDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    dispatch_id: UUID
+    job_id: UUID
+    fence: int = Field(strict=True,ge=1,le=2**53-1)
+    device: str = Field(pattern=r"^(cpu|GPU-[a-f0-9-]{36})$")
+    decision: Literal["retain","confirm_release"]
+
+
+def read_release_envelope(dispatch: UUID, *, speech: bool):
+    # Fixed read-only spool only; the operator cannot select a storage path.
+    directory = "speech" if speech else "neural"
+    path = "/run/thinkframe/"+directory+"/receipts/"+str(dispatch)+".receipt"
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError()
+            raw=stream.read(16385)
+        if len(raw)>16384:
+            raise ValueError()
+        value=json.loads(raw)
+        if not isinstance(value,dict) or set(value)!={"body","signature"}:
+            raise ValueError()
+        if json.loads(value["body"])["binding"]["dispatch_id"]!=str(dispatch):
+            raise ValueError()
+        return {"p_body":value["body"],"p_signature":value["signature"]}
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):
+        return None
 
 
 def create_app() -> FastAPI:
@@ -245,6 +282,78 @@ def create_app() -> FastAPI:
                             additional_flag="THINKFRAME_NEURAL_ENABLED",
                             secret_name="THINKFRAME_NEURAL_RECONCILIATION_SECRET",
                             operation=reconcile_neural)
+
+    async def release_operation(request, *, dispatch=None, decision=False):
+        request_id=request_id_for(request.headers.get("x-request-id"))
+        try:
+            secret=worker_secret("THINKFRAME_NEURAL_RECONCILIATION_SECRET")
+        except ValueError:
+            return failure("NOT_FOUND","Not found.",404,request_id)
+        if os.getenv("THINKFRAME_NEURAL_RECONCILIATION_ENABLED")!="true":
+            return failure("NOT_FOUND","Not found.",404,request_id)
+        if not authorized(request.headers.get("authorization"),secret):
+            return failure("UNAUTHORIZED","Unauthorized.",401,request_id)
+        try:
+            if request.query_params or request.headers.get("transfer-encoding"):
+                raise ValueError()
+            length=int(request.headers.get("content-length","0"))
+            if decision:
+                if not 1<=length<=2048:
+                    raise ValueError()
+                raw=bytearray()
+                async for chunk in request.stream():
+                    if len(raw)+len(chunk)>2048:
+                        raise ValueError()
+                    raw.extend(chunk)
+                if len(raw)!=length:
+                    raise ValueError()
+                choice=NeuralReleaseDecision.model_validate_json(raw)
+                dispatch=choice.dispatch_id
+            elif length!=0:
+                raise ValueError()
+        except (ValueError,ValidationError):
+            return failure("INVALID_REQUEST","Invalid release request.",400,request_id)
+        try:
+            origin,key=privileged_connection()
+            async with asyncio.timeout(30), httpx.AsyncClient(
+                base_url=origin,headers={"apikey":key,"Authorization":"Bearer "+key},
+                timeout=8,follow_redirects=False,trust_env=False) as client:
+                db=MaintenanceRPC(client)
+                if decision:
+                    # Import independently signed evidence in dependency order.
+                    # The DB authenticates and binds both receipts. No API may
+                    # turn absence, a worker flag or a decision into release.
+                    if choice.decision=="confirm_release":
+                        for speech in (False,True):
+                            envelope=read_release_envelope(dispatch,speech=speech)
+                            if envelope is not None:
+                                await db.rpc("record_neural_speech_release" if speech else
+                                             "record_neural_supervisor_release",envelope)
+                    values=choice.model_dump(mode="json")
+                    code=await db.rpc("record_neural_release_decision",
+                                      {"p_id":values["id"],"p_dispatch":values["dispatch_id"],
+                                       "p_job":values["job_id"],"p_fence":values["fence"],
+                                       "p_device":values["device"],"p_decision":values["decision"]})
+                    if code not in ("RECORDED","ALREADY_RECORDED"):
+                        raise MaintenanceUnavailable()
+                data=await db.rpc("neural_release_review",{"p_dispatch":str(dispatch) if dispatch else None})
+            if not isinstance(data,dict) or data.get("schema")!="thinkframe.neural-release-review.v1":
+                raise MaintenanceUnavailable()
+            return success(data,request_id)
+        except (MaintenanceUnavailable,TimeoutError,httpx.HTTPError):
+            return failure("UNAVAILABLE","Release evidence or decision unavailable.",503,request_id)
+
+    @app.get("/internal/neural/releases")
+    async def neural_release_list(request: Request):
+        return await release_operation(request)
+
+    @app.get("/internal/neural/releases/{dispatch}")
+    async def neural_release_detail(request: Request,dispatch: UUID):
+        return await release_operation(request,dispatch=dispatch)
+
+    @app.post("/internal/neural/releases/decision")
+    async def neural_release_decision(request: Request):
+        return await release_operation(request,decision=True)
 
     @app.post("/internal/local/retention")
     async def local_retention(request: Request):

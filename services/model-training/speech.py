@@ -472,6 +472,7 @@ class CPURecognizer:
         proc=None
         exchange=None
         result=None
+        completed=None
         try:
             spawning=asyncio.create_task(asyncio.create_subprocess_exec(sys.executable,__file__,mode,str(os.getpid()),
                 stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
@@ -510,6 +511,7 @@ class CPURecognizer:
                 raise ValueError("Invalid child payload frame")
             if self.status is not None and status!=self.status:
                 raise ValueError("Speech artifact identity changed")
+            completed=result
             return status,result
         finally:
             try:
@@ -530,7 +532,7 @@ class CPURecognizer:
                         self.poisoned=True
                         raise RuntimeError("Speech process release is unresolved")
                     if on_release is not None:
-                        on_release(result if proc.returncode==0 else None)
+                        on_release(completed)
             finally:
                 if exchange is not None:
                     exchange.cancel()
