@@ -273,6 +273,12 @@ def scoped_plan(result, actor, body):
 
 def review_notes(plan):
     notes = []
+    interpretation = plan.get("interpretation")
+    if interpretation:
+        notes.append("Interpreted intent · " + ", ".join([interpretation["primary"], *interpretation["secondary"]]))
+        for item in interpretation["outputs"]:
+            if item["formats"]:
+                notes.append(item["id"] + " · requested format · " + ", ".join(item["formats"]))
     budget = plan.get("local_token_budget")
     if budget:
         notes.append(f"Shared local ceilings · {budget['input_ceiling']} input · {budget['output_ceiling']} output tokens")

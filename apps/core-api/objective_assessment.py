@@ -5,16 +5,16 @@ from hashlib import sha256
 
 # These patterns label explicit requests. They are not model capability claims.
 DOMAINS = {
-    "debugging": r"debug|troubleshoot|diagnose|fix",
+    "debugging": r"debug|troubleshoot|diagnose|fix|identify",
     "coding": r"implement|refactor|program|code",
     "mathematics": r"calculate|compute|solve|derive|prove",
     "research": r"research|verify|fact.check|cite",
     "data_analysis": r"analyze|analyse|profile|forecast|estimate",
     "document": r"extract|summarize|summarise|transcribe",
-    "writing": r"write|draft|rewrite|translate|edit",
-    "creative": r"generate|design|compose|illustrate",
-    "workflow": r"run|execute|schedule",
-    "reasoning": r"compare|evaluate|explain|recommend|assess|outline|review|plan",
+    "writing": r"write|draft|prepare|produce|rewrite|translate|edit",
+    "creative": r"generate|visualize|visualise|design|compose|illustrate",
+    "workflow": r"run|execute|schedule|send|publish|deploy",
+    "reasoning": r"compare|evaluate|explain|recommend|assess|outline|review|inspect|process|plan",
 }
 ACTIONS = "|".join(DOMAINS.values())
 ACTION = re.compile(
@@ -23,12 +23,12 @@ ACTION = re.compile(
 )
 QUESTION = re.compile(r"^(?:what|why|how|when|where|who|which|is|are|does|do|can|should)\b", re.I)
 BOUNDARY = re.compile(
-    rf"\n+|[;!?。！？]\s*|\.\s+|\s+(?=(?:(?:and\s+)?(?:then|finally)|also|and)\s+(?:{ACTIONS})\b)",
+    rf"\n+|[;!?。！？]\s*|\.\s+|,\s+(?=(?:and\s+)?(?:{ACTIONS})\b)|\s+(?=(?:(?:and\s+)?(?:then|finally)|also|and)\s+(?:{ACTIONS})\b)",
     re.I,
 )
 MARKER = re.compile(r"^(?:\d+[.)]|[-*])\s+")
 JOIN = re.compile(r"^(?:(?:and\s+)?(?:then|finally)|after both|using both results|based on that)\b[:,]?\s*", re.I)
-LINK = re.compile(r"\b(?:previous (?:result|step)|resulting|using (?:the|those) results|from that)\b", re.I)
+LINK = re.compile(r"\b(?:previous (?:result|step)|resulting|using (?:the|those) results|from that|its (?:conclusions|results|findings)|the (?:resulting trends|modifications|findings|evidence|changes))\b", re.I)
 DIRECT = re.compile(
     r"\b(?:single agent|one agent only|do not delegate|don['’]t delegate|without delegation|"
     r"no (?:delegation|specialists|planning call)|single response only|answer directly|"
@@ -114,10 +114,14 @@ def assess_objective(subject: str, *, permit_specialists: bool = True) -> Assess
                        else (len(deliverables) - 1,))
         elif deliverables and LINK.search(part):
             parents = (len(deliverables) - 1,)
+        elif deliverables and re.search(r"\b(?:structured report|final report|resulting document|the resulting trends)\b", part, re.I):
+            parents = tuple(i for i, d in enumerate(deliverables) if d.required)
         deliverables.append(Deliverable(part, intent, not optional, parents, bool(EVIDENCE.search(part))))
         seen.add(part.casefold())
     required = [item for item in deliverables if item.required]
     strategy, signal = "direct", "direct"
+    if any(item.clause not in subject for item in deliverables):
+        return Assessment(sha256(subject.encode()).hexdigest(), (Deliverable(subject, "unclassified", True, (), False),), "direct", "preserve original context")
     if not deliverables and subject.strip():
         deliverables.append(Deliverable(subject, "unclassified", True, (), False))
     if not permit_specialists or DIRECT.search(prose):
@@ -178,3 +182,38 @@ def requirement_evidence(requirements):
             "outcome_digest": sha256(item["outcome"].encode()).hexdigest(),
         })
     return result
+
+
+def grounded_interpretation(intake, requirements, obligations, answers):
+    """Engine-independent evidence. Never consume model-generated permissions."""
+    outputs = []
+    intents = []
+    for index, (item, obligation) in enumerate(zip(requirements, obligations, strict=True)):
+        anchor = item["outcome"]
+        if intake.deliverables:
+            if item != intake.deliverables[index].model_dump():
+                raise ValueError("Declared objective changed during assessment")
+            origin = f"deliverables/{index}"
+        else:
+            start = intake.instructions.find(anchor)
+            if start < 0:
+                raise ValueError("An inferred output has no verbatim instruction anchor")
+            origin = f"instructions/{start}/{start + len(anchor)}"
+        scope = anchor + (" " + item["completion"] if intake.deliverables else "")
+        formats = re.findall(r"\b(?:JSON|CSV|TSV|Markdown|PDF|HTML|WebVTT|SRT|table|chart|report|visualizations?)\b", scope, re.I)
+        domains = list(obligation["intents"])
+        if re.search(r"\b(?:authorized research|published studies|peer.reviewed sources)\b", scope, re.I):
+            domains.append("research")
+        if re.search(r"\b(?:dataset|spreadsheet|visualizations?)\b", scope, re.I):
+            domains.append("data_analysis")
+        if item["required"]:
+            intents.extend(domains)
+        outputs.append({"id": item["id"], "anchor": origin, "formats": list(dict.fromkeys(formats)),
+                        "capabilities": list(dict.fromkeys(domains)), "evidence": obligation["evidence_required"],
+                        "dependencies": item["after"], "required": item["required"]})
+    ordered = list(dict.fromkeys(intents))
+    return {"primary": ordered[0] if ordered else "unclassified", "secondary": ordered[1:],
+            "outputs": outputs, "privacy": intake.privacy, "limits": intake.ceilings.model_dump(exclude_none=True),
+            "original_digest": sha256(intake.instructions.encode()).hexdigest(),
+            "exclusion_indexes": list(range(len(intake.exclusions))),
+            "answered": sorted(answers or {}), "execution_authorized": False}

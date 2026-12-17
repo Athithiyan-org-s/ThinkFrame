@@ -15,7 +15,7 @@ from capability_policy import restriction_reason
 from graph_adaptation import canonical, validate_plan
 from local_agent import AgentPolicy, LocalGraph, Specialist
 from local_run_contracts import enabled
-from objective_assessment import DIRECT, assess_objective, explicit_requirement_conflict, requirement_evidence
+from objective_assessment import DIRECT, grounded_interpretation, assess_objective, explicit_requirement_conflict, requirement_evidence
 from offline_api import rpc
 
 if TYPE_CHECKING:
@@ -418,6 +418,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     agents = not restriction_reason(capacity, "agents")
     text_ready = enabled() and "local_chat" not in capacity["denied"]
     plan = plan_tasks(intake, root, can_delegate=text_ready and agents)
+    plan["interpretation"] = grounded_interpretation(intake, plan["requirements"], plan["obligations"], answers)
     blockers = []
     if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
         blockers.append("required_output_conflicts_with_exclusion")

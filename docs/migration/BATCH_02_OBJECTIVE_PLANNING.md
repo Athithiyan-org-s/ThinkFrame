@@ -153,3 +153,5 @@ supabase/migrations/20261216007400_objective_assignment_coverage.sql
 supabase/migrations/20261216007500_intake_graph_dependencies.sql
 supabase/migrations/20261216007600_intake_evidence_release.sql
 ```
+
+Previous delivery f7f51433bd311f945e0efd83c3c093af6c74a94e. Unit 158: ground mixed objective interpretation in immutable instruction spans. AAI-02 and AAI-03 require original text, output formats, dependencies and ungranted permissions on both direct providers. Model interpretation remains separate.
