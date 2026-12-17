@@ -167,7 +167,7 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
           <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{show({ proposing_agent: item.proposing_agent,
             changed_nodes: item.changed_nodes, added_nodes: item.added_nodes, removed_nodes: item.removed_nodes,
             dependencies: item.dependencies, capability_requirements: item.capability_requirements,
-            replacement_attempts: item.replacement_attempts, alternatives: item.alternatives, released_evidence: item.released_evidence,
+            replacement_attempts: item.replacement_attempts, neural_replacements: item.neural_replacements, alternatives: item.alternatives, released_evidence: item.released_evidence,
             continuation: item.continuation, authorization_state: item.authorization_state, partial_result: item.partial_result })}</pre>
           <details><summary>Complete proposed plan</summary>{item.plan ? <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{show(item.plan)}</pre> : <p>The private plan payload was erased. Its immutable identity remains in history.</p>}</details>
           <label><input type="checkbox" checked={consent === item.digest} disabled={busy || !eligible}

@@ -1928,7 +1928,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content+='<p>Proposal: '+e(proposal['id'])+' · Created: '+e(proposal['created_at'])+' · Expires: '+e(proposal['expires_at'])+'</p>'
             content+='<p>Previous graph: '+e(proposal['previous_graph_digest'])+' · Proposed graph: '+e(proposal['new_graph_digest'])+' · Proposal digest: '+e(proposal['digest'])+'</p>'
             content+='<pre>'+e(json.dumps({key:proposal.get(key) for key in ('continuation','proposing_agent','changed_nodes','added_nodes','removed_nodes','dependencies',
-                'capability_requirements','replacement_attempts','alternatives','released_evidence','authorization_state','partial_result')},indent=2))+'</pre>'
+                'capability_requirements','replacement_attempts','neural_replacements','alternatives','released_evidence','authorization_state','partial_result')},indent=2))+'</pre>'
             content+='<details><summary>Complete proposed plan</summary>'+('<pre>'+e(json.dumps(proposal['plan'],indent=2))+'</pre>' if proposal.get('plan')
                 else '<p>The private plan payload was erased. Its immutable identity remains in history.</p>')+'</details>'
             if (proposal['status']=='review_required' and proposal['previous_revision']==view['graph_revision']

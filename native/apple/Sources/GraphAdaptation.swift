@@ -5,7 +5,7 @@ private struct AdaptiveProposal:Decodable,Identifiable {
     let previous_revision,revision:Int
     let digest,previous_graph_digest,new_graph_digest,observation_digest,reason,status,created_at,expires_at:String
     let changed_nodes,added_nodes,removed_nodes:[String]
-    let plan,proposing_agent,dependencies,capability_requirements,replacement_attempts,alternatives,released_evidence:RouteJSONValue?
+    let plan,proposing_agent,dependencies,capability_requirements,replacement_attempts,neural_replacements,alternatives,released_evidence:RouteJSONValue?
     let authorization_state:RouteJSONValue
     let partial_result:Bool?
     let continuation:RouteJSONValue?
@@ -88,6 +88,7 @@ struct GraphAdaptation:View {
                         if let value=proposal.proposing_agent { Text("Proposing agent: "+value.displayed).textSelection(.enabled) }
                         if let value=proposal.dependencies { Text("Dependencies: "+value.displayed).textSelection(.enabled) }
                         if let value=proposal.capability_requirements { Text("Capability requirements: "+value.displayed).textSelection(.enabled) }
+                        if let value=proposal.neural_replacements { Text("Neural release and replacement budget: "+value.displayed).textSelection(.enabled) }
                         if let value=proposal.replacement_attempts { Text("Attempt replacement lineage: "+value.displayed).textSelection(.enabled) }
                         if let value=proposal.alternatives { Text("Proposed model alternatives: "+value.displayed).textSelection(.enabled) }
                         if let value=proposal.released_evidence { Text("Released evidence: "+value.displayed).textSelection(.enabled) }

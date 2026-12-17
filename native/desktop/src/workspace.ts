@@ -400,7 +400,7 @@ function routes(){
       const panel=card("Revision "+proposal.revision+" · "+proposal.reason.replaceAll("_"," ")+" · "+proposal.status.replaceAll("_"," "));
       text(panel,"Proposal: "+proposal.id+" · Created: "+proposal.created_at+" · Expires: "+proposal.expires_at);
       details(panel,"Exact revision identity",{previous_graph:proposal.previous_graph_digest,proposed_graph:proposal.new_graph_digest,proposal_digest:proposal.digest});
-      const changes=Object.fromEntries(["continuation","proposing_agent","changed_nodes","added_nodes","removed_nodes","dependencies","capability_requirements","replacement_attempts","alternatives","released_evidence","authorization_state","partial_result"].map(key=>[key,proposal[key]]));
+      const changes=Object.fromEntries(["continuation","proposing_agent","changed_nodes","added_nodes","removed_nodes","dependencies","capability_requirements","replacement_attempts","neural_replacements","alternatives","released_evidence","authorization_state","partial_result"].map(key=>[key,proposal[key]]));
       text(panel,JSON.stringify(changes,null,2),"pre");
       if(proposal.plan)details(panel,"Complete proposed plan",proposal.plan);
       else text(panel,"The private plan payload was erased. Its immutable identity remains in history.");

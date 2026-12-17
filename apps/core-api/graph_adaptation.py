@@ -458,12 +458,14 @@ def propose_alternative(context, *, target=None):
         if target == final_id:
             return _final_successor_plan(context, observed)
     budget_blocked = False
+    neural_replacements = context["observation"].get("neural_replacements", {})
     for original in definitions[:-1]:
         identity = original["id"]
         if target is not None and identity != target:
             continue
         status = observed[identity]
-        if (status["released"] or status["unresolved"] or status.get("cancellation_requested") is True
+        reviewed_media = original["action"] == "media" and target == identity and identity in neural_replacements
+        if not reviewed_media and (status["released"] or status["unresolved"] or status.get("cancellation_requested") is True
                 or status.get("state") in {"cancelled", "unavailable"}
                 or status.get("execution_state") in {"queued", "running", "cancelled", "history_erased"}):
             continue
@@ -475,7 +477,7 @@ def propose_alternative(context, *, target=None):
         if any(not observed[dependency]["released"] or not observed[dependency]["retained"]
                or observed[dependency]["unresolved"] for dependency in original["after"]):
             continue
-        reason, reason_code = _failure_classification(original, status)
+        reason, reason_code = (("owner_revision", None) if reviewed_media else _failure_classification(original, status))
         if reason is None or reason == "dependency_blocked":
             continue
         if reason == "budget_blocked":
@@ -524,7 +526,7 @@ def propose_alternative(context, *, target=None):
                 continue
             alternatives = [{"node": "", "action": "local", "model": choice["route"]["alias"],
                              "device": choice["device"], "reason": reason}]
-        elif not failure or not status["pre_dispatch_failure"]:
+        elif not reviewed_media and (not failure or not status["pre_dispatch_failure"]):
             # Deterministic failed pure operations or missing private media do
             # not become arbitrary model approximations or blind replays.
             continue
