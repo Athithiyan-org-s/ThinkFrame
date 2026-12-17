@@ -137,6 +137,7 @@ class RetrievalProvenance(Strict):
 
 
 class SourceReference(Strict):
+    assigned_to: str | None = Field(default=None, pattern=r"^work_([1-9]|10|11)$")
     retrieval: RetrievalProvenance | None = None
     excerpt: ReviewedExcerpt | None = None
     id: UUID
@@ -190,6 +191,13 @@ class Intake(Strict):
 
     @model_validator(mode="after")
     def validate_scope(self):
+        if any(s.assigned_to for s in self.sources):
+            if (self.interpretation_only or any(item.operation or item.hosted_model or item.when
+                                                for item in self.deliverables)
+                    or any(not s.assigned_to or s.kind not in ("document", "memory")
+                           or int(s.assigned_to[5:]) >= len(self.deliverables)
+                           or not self.deliverables[int(s.assigned_to[5:])].required for s in self.sources)):
+                raise ValueError("Assign each reviewed reference to one required local evidence node")
         for source in self.sources:
             if source.kind == "conversation_turn" and (
                     not self.conversation_anchor or not source.version.startswith(str(self.conversation_anchor) + "/")
@@ -610,7 +618,14 @@ def review_notes(plan):
         scope = "Required" if item["required"] else "Optional"
         evidence = " · evidence requested" if item.get("evidence_required") else ""
         notes.append(f"{scope} · {item['id']} · {', '.join(item['intents'])}{evidence}")
+    if staged := (plan.get("compaction") or {}).get("groups"):
+        notes.append("Alternative local evidence groups require a new revision. Keep every original source and instruction.")
+        for group in staged:
+            notes.append(f"Assign source positions {group['positions']} to {group['assigned_to']} via assigned_to. "
+                         "Add a required local deliverable for this group and join its released evidence in synthesis.")
     for source in plan.get("sources", []):
+        if source.get("assigned_to"):
+            notes.append(f"{source['assigned_to']} only · {source['id']} · revision {source['version']} · exact input review before execution")
         if source.get("kind") in EXTRACTION_KINDS:
             notes.append("Retained extraction only. Video observations are sampled. No new source processing or hosted transfer.")
         if source.get("retrieval"):

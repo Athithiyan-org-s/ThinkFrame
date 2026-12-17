@@ -861,6 +861,17 @@ def install_hybrid(app, credentials, authenticated_user, client):
                             task = canonical({**json.loads(task), "original_instructions": text})
                             if len(task.encode()) > 2000:
                                 raise HTTPException(413, "Review smaller assignments. Full instructions exceed the exact route limit.")
+                    if graph_node["action"] == "local":
+                        group = await rpc(upstream, headers, "objective_group_input", {
+                            "p_workspace": workspace, "p_root": str(body.graph_root),
+                            "p_graph_digest": body.graph_digest, "p_node": body.graph_node}, dict)
+                        if group:
+                            from graph_routing import canonical
+                            if set(group) != {"assigned_evidence", "group_digest"} or not isinstance(group["assigned_evidence"], str):
+                                raise HTTPException(409, "Recheck the assigned evidence")
+                            task = canonical({**json.loads(task), **group})
+                            if len(task.encode()) > 2000:
+                                raise HTTPException(413, "The released join needs a smaller reviewed group or another synthesis step")
                     if body.graph_node == "work_1" and graph_node["action"] == "local":
                         envelope = await rpc(upstream, headers, "interpretation_local_context", {
                             "p_workspace": workspace, "p_root": str(body.graph_root),

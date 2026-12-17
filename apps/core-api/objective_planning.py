@@ -362,6 +362,7 @@ async def inspect_sources(upstream, headers, workspace, actor, sources, root, ve
             status = "reference_changed"
         if content and status == "retained_exact_reference":
             details["characters"] = len(content)
+            details["encoded_bytes"] = len(canonical(content).encode())
             if source.excerpt:
                 part = content[source.excerpt.start:source.excerpt.end]
                 if source.excerpt.end > len(content) or sha256(part.encode()).hexdigest() != source.excerpt.digest:
@@ -723,12 +724,13 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                                   "workflow": workflow, "approved_tools": tools_ready, "knowledge": False,
                                   "policy_revision": capacity["execution_policy"]["revision"]})
         return plan
+    grouped = any(source.assigned_to for source in intake.sources)
     execution_plan, policy, route_graph = None, None, None
     if plan["strategy"] != "direct":
         if not agents:
             blockers.append("workspace_restricts_agents")
         needs_operation = operations or any(knowledge_query(item["outcome"]) for item in plan["requirements"])
-        if not needs_operation and not intake.continue_after_interpretation:
+        if not grouped and not needs_operation and not intake.continue_after_interpretation:
             execution_plan, policy = local_team(plan, intake, maximum)
         if not execution_plan:
             route_graph = reviewed_operations(plan, intake, maximum, workflow and not restriction_reason(capacity, "knowledge"),
@@ -742,6 +744,11 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                 node["max_output"] = min(node["max_output"], maximum)
         if not execution_plan and not route_graph:
             blockers.append("graph_operation_review_required")
+    if grouped:
+        if not route_graph or any(task["action"] != "local" for task in route_graph["tasks"]):
+            blockers.append("required_local_evidence_graph_missing")
+        for task in plan["tasks"]:
+            task["inputs"]["exact_sources"] = [str(s.id) for s in intake.sources if s.assigned_to == task.get("operation_id")]
     if intake.continue_after_interpretation and not route_graph:
         blockers.append("interpretation_graph_capacity_required")
     if not route_graph and (operations or any(knowledge_query(item["outcome"]) and item["required"] for item in plan["requirements"])):
@@ -889,6 +896,23 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             plan["compaction"] = {"method": "utf8_prefix_review_v1", "requires_revision": True,
                                   "digest": sha256(canonical([str(workspace), str(root), version, excerpts]).encode()).hexdigest(),
                                   "alternatives": ["select_exact_ranges", "review_smaller_source_groups"]}
+        if (not grouped and len(source_observations) > 1 and all(
+                row.get("encoded_bytes") and row["state"] == "retained_exact_reference"
+                and not row.get("excerpt") for row in source_observations)):
+            groups = []
+            for position, row in enumerate(source_observations, 1):
+                size = row["encoded_bytes"] + 200
+                if size > 1050:
+                    groups = []
+                    break
+                if not groups or groups[-1]["estimated_bytes"] + size > 1050:
+                    groups.append({"assigned_to": f"work_{len(groups)+1}", "positions": [], "estimated_bytes": 0})
+                groups[-1]["positions"].append(position)
+                groups[-1]["estimated_bytes"] += size
+            if 2 <= len(groups) <= 4:
+                plan["compaction"] = {"method": "complete_local_groups_v1", "requires_revision": True,
+                    "digest": sha256(canonical([str(workspace), str(root), version, source_observations, groups]).encode()).hexdigest(),
+                    "groups": groups, "omitted": [], "alternatives": ["sequential_review", "intermediate_synthesis"]}
     eligible = [item for item in routes if item["state"] == "eligible"]
     parallel_capacity = max((item.get("slots") or 0 for item in eligible), default=0)
     if policy and (parallel_capacity < 2 or plan["complexity"]["parallel_roots"] < 2):
