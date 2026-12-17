@@ -1,5 +1,6 @@
 """Construct an advisory plan over retained intake and existing route discovery."""
 import asyncio
+import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -14,7 +15,7 @@ from capability_policy import restriction_reason
 from graph_adaptation import canonical
 from local_agent import AgentPolicy, LocalGraph, Specialist
 from local_run_contracts import enabled
-from objective_assessment import assess_objective, explicit_requirement_conflict
+from objective_assessment import DIRECT, assess_objective, explicit_requirement_conflict
 from offline_api import rpc
 
 if TYPE_CHECKING:
@@ -27,6 +28,7 @@ ROLES = {"reasoning": "analyze", "research": "analyze", "data_analysis": "analyz
 
 def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
     assessment = assess_objective(intake.instructions, permit_specialists=can_delegate)
+    can_delegate = can_delegate and not any(DIRECT.search(text) for text in [intake.instructions, *intake.constraints])
     if intake.deliverables:
         requirements = [item.model_dump() for item in intake.deliverables]
         required_domains = {
@@ -34,6 +36,8 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
             for deliverable in assess_objective(item["outcome"], permit_specialists=False).deliverables
         } - {"unclassified", "question"}
         specialize = can_delegate and (len(required_domains) > 1 or any(
+            knowledge_query(item["outcome"]) for item in requirements if item["required"]
+        ) or any(
             item["after"] for item in requirements if item["required"]
         ))
     else:
@@ -44,7 +48,7 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
             "required": item.required,
             "after": [f"output_{parent + 1}" for parent in item.after],
         } for index, item in enumerate(assessment.deliverables)]
-        specialize = assessment.strategy == "assess_team"
+        specialize = can_delegate and assessment.strategy == "assess_team"
     # Only split individually addressable jobs. A single model call can satisfy
     # several requirements and avoids a planner and a synthesis call.
     if not specialize or not 2 <= len(requirements) <= 12:
@@ -93,11 +97,49 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
     }
 
 
-def exact_direct_prompt(intake: "Intake", answers):
+def knowledge_query(outcome):
+    match = re.fullmatch(r"search (?:workspace )?knowledge for (.{1,256})", outcome.strip(), re.I)
+    return match[1].strip() if match else None
+
+
+def reviewed_operations(plan, intake, maximum, knowledge_ready):
+    """Use real work as the root. Only downstream operations consume its released output."""
+    items = plan["requirements"]
+    if not intake.deliverables or not 2 <= len(items) <= 5 or knowledge_query(items[0]["outcome"]):
+        return None
+    aliases = {item["id"]: f"work_{index}" for index, item in enumerate(items)}
+    nodes = []
+    consumed = set()
+    for item in items[1:]:
+        query = knowledge_query(item["outcome"])
+        objective = item["outcome"] + "\n" + item["completion"]
+        deps = [aliases[key] for key in item["after"] if key != items[0]["id"]]
+        # A parentless operation receives the released root. A join must
+        # reference it transitively through an earlier operation.
+        if len(objective.encode()) > 240 or (deps and items[0]["id"] in item["after"]):
+            return None
+        node = dict(id=aliases[item["id"]], objective=objective, after=deps,
+                    action="local", max_output=min(160, maximum))
+        if query:
+            payload = canonical({"query": query})
+            if not knowledge_ready or len(payload.encode()) > 512:
+                return None
+            node.update(action="knowledge", tool="knowledge_search", input=payload, max_output=0)
+        nodes.append(node)
+        consumed.update(deps)
+    nodes.append(dict(id="finish", action="local", objective="Synthesize the requested deliverables and report missing evidence.",
+                      max_output=maximum, after=[node["id"] for node in nodes if node["id"] not in consumed]))
+    for task, node in zip(plan["tasks"][1:], nodes, strict=True):
+        task.update(action=node["action"], operation_id=node["id"], authorization="independent_operation_review")
+    return {"version": 1, "tasks": nodes}
+
+
+def exact_direct_prompt(intake: "Intake", answers, route_graph=None):
     """Preserve caller constraints and answers in the exact route-preview payload."""
     if not any((intake.deliverables, intake.constraints, intake.exclusions, answers)):
         return intake.instructions
     return canonical({
+        **({"assignment": "Complete only the first deliverable. Preserve its evidence for downstream tasks."} if route_graph else {}),
         "objective": intake.instructions,
         "deliverables": [item.model_dump() for item in intake.deliverables],
         "constraints": intake.constraints, "exclusions": intake.exclusions,
@@ -200,7 +242,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     workflow = workflows_enabled() and "workflow_run" not in capacity["denied"]
     agents = not restriction_reason(capacity, "agents")
     text_ready = enabled() and "local_chat" not in capacity["denied"]
-    plan = plan_tasks(intake, root, can_delegate=text_ready and agents and not intake.sources)
+    plan = plan_tasks(intake, root, can_delegate=text_ready and agents)
     blockers = []
     if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
         blockers.append("required_output_conflicts_with_exclusion")
@@ -228,15 +270,21 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     seconds = min(300, int((intake.deadline - now).total_seconds())) if intake.deadline else 300
     if seconds < 30:
         blockers.append("deadline_too_close")
-    prompt = exact_direct_prompt(intake, answers)
     maximum = output_ceiling(plan, intake)
-    execution_plan, policy = None, None
+    execution_plan, policy, route_graph = None, None, None
     if plan["strategy"] != "direct":
         if not agents:
             blockers.append("workspace_restricts_agents")
-        execution_plan, policy = local_team(plan, intake, maximum)
-        if not execution_plan:
+        if len(plan["requirements"]) > 3 or any(knowledge_query(item["outcome"]) for item in plan["requirements"]):
+            route_graph = reviewed_operations(plan, intake, maximum, workflow and not restriction_reason(capacity, "knowledge"))
+        else:
+            execution_plan, policy = local_team(plan, intake, maximum)
+        if not execution_plan and not route_graph:
             blockers.append("graph_operation_review_required")
+    prompt = exact_direct_prompt(intake, answers, route_graph)
+    downstream = sum(node["max_output"] for node in route_graph["tasks"]) if route_graph else 0
+    if maximum + downstream > (intake.ceilings.local_output_tokens or 5120):
+        blockers.append("aggregate_output_exceeded")
     measured_prompt, context_digest = prompt, None
     if has_knowledge and not blockers:
         try:
@@ -302,11 +350,12 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         routes=routes, hosted_routes=hosted_routes, sources=source_observations,
         local_token_budget={"input_ceiling": intake.ceilings.local_input_tokens or 65536,
                             "output_ceiling": intake.ceilings.local_output_tokens or
-                            maximum + (policy.support_tokens if policy else 0),
+                            maximum + downstream + (policy.support_tokens if policy else 0),
                             "final_output_ceiling": maximum,
                             "specialist_output_ceiling": policy.support_tokens if policy else 0},
         blockers=blockers, execution_authorized=False,
         prompt_digest=sha256(prompt.encode()).hexdigest(), context_digest=context_digest,
+        route_graph=route_graph,
         local_graph=execution_plan.model_dump() if execution_plan else None,
         local_policy=policy.model_dump() if policy else None,
         observed_at=now.isoformat(),
@@ -336,7 +385,7 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
         return {**response, "execution_authorized": True, "job": job, "routes": []}
 
     intake = intake_schema.model_validate(binding["intake"])
-    prompt = exact_direct_prompt(intake, binding["answers"])
+    prompt = exact_direct_prompt(intake, binding["answers"], binding["plan"].get("route_graph"))
     maximum = output_ceiling(binding["plan"], intake)
     expiry = datetime.fromisoformat(binding["expires_at"])
     if (sha256(prompt.encode()).hexdigest() != binding["plan"].get("prompt_digest")
