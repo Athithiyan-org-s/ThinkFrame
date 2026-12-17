@@ -165,3 +165,5 @@ Previous delivery aaeff366979160634b62bb2774d22d7e6e0c5d6f. Unit 161: bind expli
 Previous delivery 8544b01327ddc16d06c7ea228137bf00f17177bd. Unit 162: constrain aggregate output storage and project parallel media allocation by device. 08000 follows 07900 and reuses graph media reservations. Physical time caps stay closed pending whole-root measurement.
 
 Previous delivery f2ddd3f2af1b4b521cccc235444fc9d6ed77727a. Unit 163: measure scoped uploads and bind exact media evidence to independent graph grants. 08100 extends 07500 and 07900 after 08000. Single bounded operations use exact storage metadata plus SHA-256. Expanded streams retain separate review.
+
+Previous delivery cdaf6aad59d8b3bdee0b0882990d665a93b009e3. Unit 164: validate deterministic inputs and guard each independently appended media grant. 08200 follows 08100. Explicit aliases distinguish prior grants from new grants. Reject lost sidecars, malformed tool inputs and optional-to-required dependencies.

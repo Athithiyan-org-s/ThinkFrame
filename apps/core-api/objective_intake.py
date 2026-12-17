@@ -35,6 +35,14 @@ class ToolOutput(Strict):
     def valid_input(self):
         from workflow_runtime import Node
         Node(id="result", tool=self.tool, input=self.input)
+        if self.tool == "line_diff" and self.input.replace("\r\n", "\n").count("\n--- revised ---\n") != 1:
+            raise ValueError("Provide exactly two versions with a revised separator")
+        if self.tool == "json_keys":
+            import json
+            def reject_constant(value):
+                raise ValueError("Non-finite JSON number")
+            if not isinstance(json.loads(self.input, parse_constant=reject_constant), dict):
+                raise ValueError("Provide a JSON object")
         if self.tool == "media_info" and not re.fullmatch(r"(?:[a-f0-9]{2}){8,256}", self.input):
             raise ValueError("Expected an exact bounded hexadecimal sample")
         return self
