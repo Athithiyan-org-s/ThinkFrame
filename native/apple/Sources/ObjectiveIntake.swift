@@ -24,6 +24,17 @@ private struct IntakeSnapshot: Decodable {
         let revision, intake_version: Int
         let plan: Plan?
     }
+    struct ExecutionRoute: Decodable, Identifiable {
+        var id: String { decision }
+        let decision, model, processor: String
+        let input_tokens, output_ceiling: Int
+    }
+    struct Job: Decodable { let id: UUID; let state: String }
+    let proposal_id: UUID?
+    let digest, prompt: String?
+    let seconds: Int?
+    let routes: [ExecutionRoute]?
+    let job: Job?
     let id, actor_id, workspace_id: UUID
     let execution_authorized: Bool
     let state: String?
@@ -46,6 +57,8 @@ struct ObjectiveIntake: View {
     @State private var pending: Task<Void, Never>?
     @State private var confirmation: String?
     @State private var selected: IntakeSnapshot.Proposal?
+    @State private var launch: IntakeSnapshot?
+    @State private var selectedRoute: IntakeSnapshot.ExecutionRoute?
     @State private var generation = UUID()
 
     private func label(_ value: String) -> String { value.replacingOccurrences(of: "_", with: " ") }
@@ -61,7 +74,7 @@ struct ObjectiveIntake: View {
                 send("submit", ["intake": ["instructions": instructions, "surface": "chat", "missing_inputs": inputs]])
             }.disabled(!id.isEmpty || instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || missing.count > 400)
             TextField("Saved objective ID", text: $id)
-                .onChange(of: id) { _, _ in view = nil; proposals = []; answers = [:] }
+                .onChange(of: id) { _, _ in view = nil; proposals = []; answers = [:]; launch = nil }
             Button("Read objective and history") { send("read") }.disabled(UUID(uuidString: id) == nil)
             if !notice.isEmpty { Text(notice) }
             if let view, view.id == UUID(uuidString: id), let version = view.version {
@@ -108,6 +121,26 @@ struct ObjectiveIntake: View {
                             }
                             ForEach(plan.blockers, id: \.self) { Text(label($0)) }
                         }
+                        if proposal.state == "accepted", let plan = proposal.plan, plan.blockers.isEmpty {
+                            Button("Review exact local execution") {
+                                send("launch_preview", ["proposal_id": proposal.id.uuidString.lowercased(),
+                                     "digest": proposal.digest, "seconds": plan.strategy == "direct" ? 30 : 180])
+                            }
+                        }
+                        if let launch, launch.proposal_id == proposal.id {
+                            if let job = launch.job {
+                                Text("Local job " + job.id.uuidString + " · " + label(job.state)).textSelection(.enabled)
+                            } else {
+                                Text(launch.prompt ?? "").textSelection(.enabled)
+                                if launch.routes?.isEmpty != false { Text("Current approved local deployment unavailable.") }
+                                ForEach(launch.routes ?? []) { route in
+                                    Text(route.model + " · " + route.processor + " · " + String(route.input_tokens) + " measured input tokens")
+                                    Button("Authorize local execution") {
+                                        selected = proposal; selectedRoute = route; confirmation = "launch"
+                                    }
+                                }
+                            }
+                        }
                         if proposal.state == "awaiting_review" && view.state == "ready_for_planning" {
                             Button("Accept plan") { selected = proposal; confirmation = "accept" }
                             Button("Reject plan", role: .destructive) { selected = proposal; confirmation = "reject" }
@@ -121,16 +154,20 @@ struct ObjectiveIntake: View {
             set: { if !$0 { confirmation = nil } }), titleVisibility: .visible) {
             Button("Confirm") {
                 guard let operation = confirmation else { return }
-                if let proposal = selected, operation != "cancel" {
+                if operation == "launch", let proposal = selected, let route = selectedRoute, let seconds = launch?.seconds {
+                    send(operation, ["proposal_id": proposal.id.uuidString.lowercased(),
+                                     "digest": proposal.digest, "decision": route.decision, "seconds": seconds, "confirmed": true])
+                } else if let proposal = selected, ["accept", "reject"].contains(operation) {
                     send(operation, ["proposal_id": proposal.id.uuidString.lowercased(),
                                      "digest": proposal.digest, "version": proposal.intake_version, "confirmed": true])
                 } else if operation == "cancel" {
                     send("cancel")
                 }
-                confirmation = nil; selected = nil
+                confirmation = nil; selected = nil; selectedRoute = nil
             }
         } message: {
-            Text(confirmation == "accept" ? "Execution requires separate authorization." : "This updates the saved objective or proposal.")
+            Text(confirmation == "launch" ? "Authorize the reviewed local request and deployment." :
+                 confirmation == "accept" ? "Execution requires separate authorization." : "This updates the saved objective or proposal.")
         }
         .onDisappear { generation = UUID(); pending?.cancel(); pending = nil }
     }
@@ -149,14 +186,23 @@ struct ObjectiveIntake: View {
                     body["id"] = target.uuidString.lowercased()
                     let data = try await api.templateCommand(workspace, actor, "objectives", body)
                     let response = try JSONDecoder().decode(IntakeSnapshot.self, from: data)
+                    let isLaunch = ["launch", "launch_preview"].contains(operation)
                     guard response.workspace_id == workspace, response.actor_id == actor, response.id == target,
-                          !response.execution_authorized else { throw APIError.invalidResponse }
+                          isLaunch || !response.execution_authorized else { throw APIError.invalidResponse }
+                    if isLaunch {
+                        guard response.proposal_id?.uuidString.lowercased() == values["proposal_id"] as? String,
+                              response.digest == values["digest"] as? String else { throw APIError.invalidResponse }
+                    }
                     return response
                 }
                 let result = try await request(operation, values)
                 let history: IntakeSnapshot
                 let intake: IntakeSnapshot
-                if result.proposals != nil {
+                let isLaunch = ["launch", "launch_preview"].contains(operation)
+                if isLaunch {
+                    intake = try await request("read")
+                    history = try await request("plans")
+                } else if result.proposals != nil {
                     history = result
                     intake = try await request("read")
                 } else {
@@ -166,9 +212,10 @@ struct ObjectiveIntake: View {
                 try Task.checkCancellation()
                 guard generation == epoch, try await api.approvalIdentity() == actor else { return }
                 view = intake; proposals = history.proposals ?? []; answers = [:]; notice = ""
+                launch = isLaunch ? result : nil
             } catch {
                 if generation == epoch && !Task.isCancelled {
-                    view = nil; proposals = []; answers = [:]
+                    view = nil; proposals = []; answers = [:]; launch = nil
                     notice = "Objective state unconfirmed. Read the saved ID and history before another action."
                 }
             }

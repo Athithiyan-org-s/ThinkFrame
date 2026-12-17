@@ -30,6 +30,8 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
     var intake by remember(api, workspace) { mutableStateOf<JSONObject?>(null) }
     var history by remember(api, workspace) { mutableStateOf<JSONObject?>(null) }
     val answers = remember(api, workspace) { mutableStateMapOf<String, String>() }
+    var launch by remember(api, workspace) { mutableStateOf<JSONObject?>(null) }
+    var executionChoice by remember(api, workspace) { mutableStateOf<JSONObject?>(null) }
     var pending by remember(api, workspace) { mutableStateOf(false) }
     var notice by remember(api, workspace) { mutableStateOf("") }
     var confirmation by remember(api, workspace) { mutableStateOf<Pair<String, JSONObject?>?>(null) }
@@ -46,19 +48,24 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                 val actor = api.approvalIdentity()
                 suspend fun request(kind: String, body: JSONObject = JSONObject()): JSONObject {
                     body.put("id", target).put("operation", kind)
+                    val launching = kind in setOf("launch", "launch_preview")
                     return JSONObject(api.templateCommand(workspace, actor, "objectives", body)).also {
                         require(it.getString("id") == target && it.getString("workspace_id") == workspace &&
-                            it.getString("actor_id") == actor && !it.getBoolean("execution_authorized"))
+                            it.getString("actor_id") == actor && (launching || !it.getBoolean("execution_authorized")))
+                        if (launching) require(it.getString("proposal_id") == body.getString("proposal_id") &&
+                            it.getString("digest") == body.getString("digest"))
                     }
                 }
                 val result = request(operation, values)
                 val proposed = if (result.has("proposals")) result else request("plans")
-                val retained = if (result.has("proposals")) request("read") else result
+                val launching = operation in setOf("launch", "launch_preview")
+                val retained = if (result.has("proposals") || launching) request("read") else result
                 require(api.approvalIdentity() == actor)
                 currentCoroutineContext().ensureActive()
                 if (currentOwner !== owner) return@launch
                 intake = retained
                 history = proposed
+                launch = if (launching) result else null
                 answers.clear()
                 notice = ""
             } catch (error: CancellationException) {
@@ -67,6 +74,7 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                 if (currentOwner === owner) {
                     intake = null
                     history = null
+                    launch = null
                     answers.clear()
                     notice = "Objective state unconfirmed. Read the saved ID and history before another action."
                 }
@@ -96,6 +104,7 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
             id = it.trim().take(36).lowercase()
             intake = null
             history = null
+            launch = null
             answers.clear()
         }, label = { Text("Saved objective ID") }, enabled = !pending)
         Button({ send("read") }, enabled = !pending && id.length == 36) { Text("Read objective and history") }
@@ -146,6 +155,32 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                     val blockers = plan.getJSONArray("blockers")
                     for (index in 0 until blockers.length()) Text(label(blockers.getString(index)))
                 }
+                if (proposal.getString("state") == "accepted" && plan != null && plan.getJSONArray("blockers").length() == 0)
+                    Button({
+                        send("launch_preview", JSONObject().put("proposal_id", proposal.getString("id"))
+                            .put("digest", proposal.getString("digest"))
+                            .put("seconds", if (plan.getString("strategy") == "direct") 30 else 180))
+                    }, enabled = !pending) { Text("Review exact local execution") }
+                val reviewed = launch
+                if (reviewed?.optString("proposal_id") == proposal.getString("id")) {
+                    val job = reviewed?.optJSONObject("job")
+                    if (job != null) Text("Local job " + job.getString("id") + " · " + label(job.getString("state")))
+                    else {
+                        SelectionContainer { Text(reviewed?.optString("prompt").orEmpty()) }
+                        val routes = reviewed?.optJSONArray("routes").objects()
+                        if (routes.isEmpty()) Text("Current approved local deployment unavailable.")
+                        for (route in routes) {
+                            Text(route.getString("model") + " · " + route.getString("processor") + " · " +
+                                route.getInt("input_tokens") + " measured input tokens")
+                            Button({
+                                executionChoice = JSONObject().put("proposal_id", proposal.getString("id"))
+                                    .put("digest", proposal.getString("digest")).put("decision", route.getString("decision"))
+                                    .put("seconds", reviewed?.getInt("seconds") ?: 30).put("confirmed", true)
+                                confirmation = "launch" to proposal
+                            }, enabled = !pending) { Text("Authorize local execution") }
+                        }
+                    }
+                }
                 if (proposal.getString("state") == "awaiting_review" && state == "ready_for_planning") {
                     Button({ confirmation = "accept" to proposal }, enabled = !pending) { Text("Accept plan") }
                     Button({ confirmation = "reject" to proposal }, enabled = !pending) { Text("Reject plan") }
@@ -156,10 +191,15 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
     confirmation?.let { (operation, proposal) ->
         AlertDialog(onDismissRequest = { confirmation = null },
             title = { Text("Confirm objective action") },
-            text = { Text(if (operation == "accept") "Execution requires separate authorization." else "This updates your saved objective or proposal.") },
+            text = { Text(when (operation) {
+                "launch" -> "Authorize the reviewed local request and deployment."
+                "accept" -> "Execution requires separate authorization."
+                else -> "This updates your saved objective or proposal."
+            }) },
             confirmButton = { Button({
                 confirmation = null
-                if (proposal == null) send(operation)
+                if (operation == "launch") executionChoice?.let { send(operation, it) }
+                else if (proposal == null) send(operation)
                 else send(operation, JSONObject().put("proposal_id", proposal.getString("id"))
                     .put("version", proposal.getInt("intake_version")).put("digest", proposal.getString("digest"))
                     .put("confirmed", true))

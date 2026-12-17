@@ -129,8 +129,10 @@ function objectiveIntake(){
     if(!current()||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(target)))throw Error();
     try{
       const result=await call("objectives",{operation,id:target,...extra});
+      const launch=operation==="launch_preview"||operation==="launch";
       if(!current()||result.id!==target||result.workspace_id!==workspace||result.actor_id!==owner||
-          result.execution_authorized!==false)throw Error();
+          typeof result.execution_authorized!=="boolean"||(!launch&&result.execution_authorized)||
+          (launch&&(result.proposal_id!==extra.proposal_id||result.digest!==extra.digest)))throw Error();
       return result;
     }catch(error){
       if(current())view.replaceChildren();
@@ -172,6 +174,27 @@ function objectiveIntake(){
         strategy:proposal.plan?.strategy,requirements:proposal.plan?.requirements,tasks:proposal.plan?.tasks,
         routes:proposal.plan?.routes,capabilities:proposal.plan?.capabilities,blockers:proposal.plan?.blockers,
       });
+      if(proposal.state==="accepted"&&proposal.plan&&!proposal.plan.blockers.length)
+        button(view,"Review exact local execution",async()=>{
+          if(id.value!==result.id)throw Error();
+          const scope={proposal_id:proposal.id,digest:proposal.digest,
+            seconds:proposal.plan.strategy==="direct"?30:180};
+          const reviewed=await request("launch_preview",scope);
+          await refresh();
+          const section=document.createElement("section");view.append(section);
+          if(reviewed.job){text(section,"Local job "+reviewed.job.id+" · "+reviewed.job.state);return;}
+          text(section,reviewed.prompt,"pre");
+          if(!reviewed.routes.length)text(section,"Current approved local deployment unavailable.");
+          for(const route of reviewed.routes){
+            text(section,route.model+" · "+route.processor+" · "+route.input_tokens+" measured input tokens");
+            button(section,"Authorize local execution",async()=>{
+              if(id.value!==result.id||!window.confirm("Authorize this exact local request on "+route.model+"?"))return;
+              const receipt=await request("launch",{...scope,decision:route.decision,confirmed:true});
+              await refresh();
+              if(receipt.job)text(view,"Local job "+receipt.job.id+" · "+receipt.job.state);
+            });
+          }
+        });
       if(proposal.state==="awaiting_review"&&result.state==="ready_for_planning")
         for(const operation of ["accept","reject"])button(view,operation==="accept"?"Accept plan":"Reject plan",async()=>{
           if(id.value!==result.id||!window.confirm(operation==="accept"?"Accept the plan? Execution requires separate authorization.":"Reject this plan?"))return;

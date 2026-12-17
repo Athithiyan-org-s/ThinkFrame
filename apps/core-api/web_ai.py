@@ -1981,6 +1981,15 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             exact(values, 'op', 'id', 'version', 'question_id', 'answer', 'request_id')
             body.update(request_id=uid(values['request_id']), version=integer(values['version'], 1, 16),
                         answers={values['question_id']: values['answer']})
+        elif operation in ('launch_preview', 'launch'):
+            fields = ('op', 'id', 'proposal_id', 'digest', 'seconds')
+            exact(values, *fields, *(() if operation == 'launch_preview' else ('decision', 'confirm')))
+            body.update(proposal_id=uid(values['proposal_id']), digest=values['digest'],
+                        seconds=integer(values['seconds'], 30, 300))
+            if operation == 'launch':
+                if values['confirm'] != 'yes':
+                    raise HTTPException(403, 'Confirm exact local execution')
+                body.update(decision=values['decision'], confirmed=True)
         elif operation in ('propose', 'accept', 'reject'):
             fields = ('op', 'id', 'version', 'proposal_id')
             exact(values, *fields, *(() if operation == 'propose' else ('digest', 'confirm')))
@@ -2002,12 +2011,23 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             result = record(await invoke(session, 'POST', endpoint, data))
             if (result.get('id'), result.get('workspace_id'), result.get('actor_id')) != (
                 identity, workspace, str(session.user_id)
-            ) or result.get('execution_authorized') is not False:
+            ):
+                bad_core()
+            if data['operation'] in ('launch_preview', 'launch'):
+                if (type(result.get('execution_authorized')) is not bool
+                        or result.get('proposal_id') != data['proposal_id'] or result.get('digest') != data['digest']):
+                    bad_core()
+            elif result.get('execution_authorized') is not False:
                 bad_core()
             return result
 
         result = await call(body)
-        if operation in ('propose', 'accept', 'reject'):
+        launch = None
+        if operation in ('launch_preview', 'launch'):
+            launch = result
+            result = await call({'workspace_id': workspace, 'id': identity, 'operation': 'read'})
+            plans = await call({'workspace_id': workspace, 'id': identity, 'operation': 'plans'})
+        elif operation in ('propose', 'accept', 'reject'):
             plans = result
             result = await call({'workspace_id': workspace, 'id': identity, 'operation': 'read'})
         else:
@@ -2057,6 +2077,25 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         route['input_tokens'] if route['input_tokens'] is not None else 'unavailable') + '</p>'
                 for blocker in plan.get('blockers', []):
                     content += '<p>' + e(blocker.replace('_', ' ')) + '</p>'
+            if proposal['state'] == 'accepted' and proposal.get('plan') and not proposal['plan']['blockers']:
+                seconds = 30 if proposal['plan']['strategy'] == 'direct' else 180
+                review_fields = (hidden('proposal_id', proposal['id']) + hidden('digest', proposal['digest'])
+                                 + hidden('seconds', str(seconds)))
+                content += action(request, path, fields_for('launch_preview') + review_fields,
+                                  'Review exact local execution')
+                if launch and launch['proposal_id'] == proposal['id']:
+                    if launch.get('job'):
+                        job = record(launch['job'])
+                        content += '<p>Local job ' + e(job['id']) + ' · ' + e(job['state']) + '</p>'
+                    else:
+                        content += '<pre>' + e(launch.get('prompt', '')) + '</pre>'
+                        for route in rows(launch.get('routes', []), 64):
+                            content += '<p>' + e(route['model']) + ' · ' + e(route['processor']) + ' · ' + e(
+                                route['input_tokens']) + ' measured input tokens</p>'
+                            content += action(request, path, fields_for('launch') + review_fields
+                                + hidden('decision', route['decision'])
+                                + '<label><input type="checkbox" name="confirm" value="yes" required>Confirm exact local execution</label>',
+                                'Authorize local execution')
             if proposal['state'] == 'awaiting_review' and result['state'] == 'ready_for_planning':
                 for op in ('accept', 'reject'):
                     content += action(request, path, fields_for(op) + with_version + hidden('proposal_id', proposal['id'])
