@@ -163,12 +163,16 @@ class Launch(Command):
         return self
 
 
+class SourceOptions(Command):
+    operation: Literal["source_options"]
+
+
 class PlanHistory(Command):
     operation: Literal["plans"]
 
 
 OBJECTIVE_COMMAND = TypeAdapter(Annotated[
-    Submit | Revise | Read | Clarify | Propose | Review | Launch | PlanHistory, Field(discriminator="operation"),
+    Submit | Revise | Read | Clarify | Propose | Review | Launch | SourceOptions | PlanHistory, Field(discriminator="operation"),
 ])
 
 
@@ -289,6 +293,11 @@ def install_objective_intake(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, SourceOptions):
+                    catalog = await rpc(upstream, headers, "objective_source_options", {"p_workspace": str(body.workspace_id)}, dict)
+                    if (catalog.get("workspace_id"), catalog.get("actor_id")) != (str(body.workspace_id), str(actor)):
+                        raise HTTPException(502, "Source catalog scope changed")
+                    return {**catalog, "id": str(body.id), "execution_authorized": False}
                 if isinstance(body, Launch):
                     return await finalize_direct_route(upstream, headers, actor, body, Intake)
                 if isinstance(body, (PlanHistory, Propose)):

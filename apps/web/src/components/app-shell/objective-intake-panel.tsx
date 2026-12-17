@@ -47,6 +47,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
   const [instructions, setInstructions] = useState('');
   const [revisionText, setRevisionText] = useState<string>();
   const [source, setSource] = useState({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
+  const [options, setOptions] = useState<Source[]>([]);
   const [missing, setMissing] = useState('');
   const [surface, setSurface] = useState(origin ?? 'chat');
   const [considerHosted, setConsiderHosted] = useState(false);
@@ -84,7 +85,8 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
     try {
       const result = await call(operation, extra);
       if (controller.signal.aborted) return;
-      if (operation === 'launch' || operation === 'launch_preview') setLaunch(result);
+      if (operation === 'source_options') setOptions(result.sources);
+      else if (operation === 'launch' || operation === 'launch_preview') setLaunch(result);
       else if (Array.isArray(result.proposals)) {
         setProposals(result.proposals);
         setEvaluations(result.evaluations ?? []);
@@ -212,8 +214,14 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
           onChange={(event) => setRevisionText(event.target.value)} disabled={busy} /></label>
         <label>Source type<select disabled={busy} value={source.kind} onChange={(event) => setSource({ ...source, kind: event.target.value })}>
           <option value="document">Document chunk</option><option value="memory">Memory</option>
+          {['artifact', 'image', 'video', 'audio', 'attachment'].map(kind => <option key={kind} value={kind}>{kind}</option>)}
           <option value="released_evidence">Released evidence</option><option value="workflow">Released workflow evidence</option>
         </select></label>
+        <button type="button" disabled={busy} onClick={() => void send('source_options')}>Find my recent artifacts and media</button>
+        {options.map(item => <button type="button" key={item.id + item.version} disabled={busy}
+          onClick={() => setSource({ ...item, ordinal: '' })}>
+          {item.kind} · {item.id} · {item.version}</button>)}
+        <p>Media tokens identify a storage version. Processing still requires a separate operation review.</p>
         <label>Exact source ID<input disabled={busy} maxLength={36} value={source.id}
           onChange={(event) => setSource({ ...source, id: event.target.value.trim().toLowerCase() })} /></label>
         <label>Source version<input disabled={busy} maxLength={128} value={source.version}

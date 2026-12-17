@@ -194,6 +194,14 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
     """Check an exact scoped reference without placing its contents in any plan."""
     from knowledge_lifecycle import exact_references
 
+    catalog = []
+    catalog_kinds = {"artifact", "image", "audio", "video", "attachment"}
+    if any(source.kind in catalog_kinds for source in sources):
+        result = await rpc(upstream, headers, "objective_source_options", {"p_workspace": str(workspace)}, dict)
+        if (result.get("workspace_id"), result.get("actor_id")) != (str(workspace), str(actor)):
+            raise HTTPException(502, "Source scope changed")
+        catalog = result["sources"]
+
     async def inspect(source):
         status = "source_review_required"
         try:
@@ -209,6 +217,11 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
                 current = (memory.created_at == datetime.fromisoformat(source.version)
                            and memory.content_digest == source.digest)
                 status = "retained_exact_reference" if current else "reference_changed"
+            elif source.kind in catalog_kinds:
+                if source.model_dump(mode="json", exclude_none=True) in catalog:
+                    status = "retained_exact_reference" if source.kind == "artifact" else "storage_version_confirmed"
+                else:
+                    status = "not_in_current_catalog"
             elif source.kind in ("released_evidence", "workflow"):
                 snapshot = await rpc(upstream, headers, "intelligence_inventory", {
                     "p_workspace": str(workspace), "p_hosted": False, "p_source": str(source.id),
@@ -272,7 +285,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         blockers.append("deliverable_review_required")
     source_observations = await inspect_sources(upstream, headers, workspace, actor, intake.sources)
     has_knowledge = bool(intake.sources) and all(
-        item["kind"] in ("document", "memory") and item["state"] == "retained_exact_reference"
+        item["kind"] in ("document", "memory", "workflow", "released_evidence", "artifact") and item["state"] == "retained_exact_reference"
         for item in source_observations
     )
     if intake.sources and not has_knowledge:
