@@ -231,3 +231,7 @@ supabase/migrations/20261216008400_intake_hosted_specialists.sql
 supabase/migrations/20261216008500_intake_retrieval_scope.sql
 supabase/migrations/20261216008600_objective_review_pressure.sql
 ```
+
+### Unit 171 · 05/06 reviewed interpretation requests
+
+apps/core-api/objective_assessment.py, apps/core-api/objective_intake.py, apps/core-api/objective_planning.py and apps/core-api/offline_api.py use supabase/migrations/20261216008700_objective_interpretation_release.sql after 08600. A compound text intake can opt into a dedicated direct local or reviewed Gemini request. On read, validate the entire released digest, ordered spans, tags and earlier dependencies. Preserve the original accepted proposal, input hash and job for recovery. This consumes the root and confers no task grant. Both items remain partial pending same-root planning continuation, broader semantic grounding and durable validated decisions.

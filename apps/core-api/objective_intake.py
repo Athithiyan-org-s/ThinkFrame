@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
-from objective_assessment import assess_objective, explicit_requirement_conflict, missing_objective_details
+from objective_assessment import interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details
 from objective_planning import finalize_direct_route, propose_intake
 from offline_api import Bearer, rpc
 
@@ -147,6 +147,7 @@ class Ceilings(Strict):
 
 
 class Intake(Strict):
+    interpretation_only: bool = Field(default=False, strict=True)
     instructions: str = Field(min_length=1, max_length=2400, repr=False)
     surface: Literal["chat", "agent_studio", "workflow", "productivity", "knowledge", "media"]
     deliverables: list[RequestedDeliverable] = Field(default_factory=list, max_length=12)
@@ -405,6 +406,8 @@ def scoped_plan(result, actor, body):
 
 def review_notes(plan):
     notes = []
+    if plan.get("interpretation_only"):
+        notes.append("Interpretation only. This consumes the reviewed request. No task execution is authorized.")
     if plan.get("deterministic"):
         notes.append("Direct Rust sandbox · " + plan["deterministic"]["tool"] + " · no inference or synthesis · five-minute deadline")
     interpretation = plan.get("interpretation")
@@ -480,12 +483,23 @@ def project(row, *, actor, workspace, objective_id):
     except ValueError:
         raise HTTPException(502, "Stored objective contract unavailable") from None
     assessment = assess_objective(intake.instructions)
-    return {**row, "assessment": asdict(assessment), "execution_authorized": False,
+    return {**row, "assessment": asdict(assessment),
+            "can_interpret": bool(not intake.interpretation_only and not intake.constraints and not intake.sources
+                                  and not intake.missing_inputs and not intake.deliverables
+                                  and interpretation_constraint(intake.instructions)), "execution_authorized": False,
             "source_authorization": "review_required" if intake.sources else "not_requested"}
 
 
 def stored_intake(intake: Intake):
     data = intake.model_dump(mode="json")
+    if intake.interpretation_only:
+        instruction = interpretation_constraint(intake.instructions)
+        if (not instruction or len(instruction) > 400 or intake.sources or intake.deliverables or intake.missing_inputs
+                or intake.constraints not in ([], [instruction])):
+            raise HTTPException(409, "Assessment requires a compound text objective without separate inputs")
+        data["constraints"] = [instruction]
+    else:
+        data.pop("interpretation_only", None)
     data["sources"] = [source.model_dump(mode="json", exclude_none=True) for source in intake.sources]
     if intake.deadline:
         data["deadline"] = intake.deadline.astimezone(timezone.utc).isoformat()
@@ -563,6 +577,23 @@ def install_objective_intake(app, credentials, authenticated_user, client):
                     "p_operation": body.operation, "p_data": data,
                     "p_request": request_id, "p_version": version,
                 }, dict)
-                return project(row, actor=actor, workspace=body.workspace_id, objective_id=body.id)
+                view = project(row, actor=actor, workspace=body.workspace_id, objective_id=body.id)
+                contract = view.get("intake") or {}
+                if contract.get("interpretation_only") and (view.get("execution") or {}).get("state") == "succeeded":
+                    from hashlib import sha256
+                    receipt = await rpc(upstream, headers, "objective_interpretation_result", {
+                        "p_workspace": str(body.workspace_id), "p_id": str(body.id), "p_version": view["version"]}, dict)
+                    try:
+                        output = receipt["excerpt"]
+                        if sha256(output.encode()).hexdigest() != receipt["digest"]:
+                            raise ValueError("Partial release")
+                        rows = validate_interpretation(contract["instructions"], output)
+                        view["model_assessment"] = {"rows": rows, "model": receipt["model"],
+                            "proposal_id": receipt["proposal_id"], "input_digest": receipt["input_digest"],
+                            "digest": receipt["digest"], "revision": view["version"],
+                            "state": "clarification_required" if any(r["ambiguous"] for r in rows) else "review_required"}
+                    except (KeyError, TypeError, ValueError, RecursionError):
+                        view["model_assessment"] = {"state": "invalid_interpretation_revise_explicit_outputs"}
+                return view
         except (TimeoutError, httpx.HTTPError):
             raise HTTPException(503, "Objective service unavailable. Read the objective before resubmitting.") from None

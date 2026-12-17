@@ -519,7 +519,9 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                 and not restriction_reason(capacity, "workflows"))
     agents = not restriction_reason(capacity, "agents")
     text_ready = enabled() and "local_chat" not in capacity["denied"]
-    plan = plan_tasks(intake, root, can_delegate=text_ready and agents)
+    plan = plan_tasks(intake, root, can_delegate=text_ready and agents and not intake.interpretation_only)
+    if intake.interpretation_only:
+        plan["interpretation_only"] = True
     plan["interpretation"] = grounded_interpretation(intake, plan["requirements"], plan["obligations"], answers)
     blockers = []
     blockers.extend(revision_questions(intake))

@@ -277,3 +277,58 @@ def revision_questions(intake):
     elif len(set(re.findall(r"\b(json|csv|pdf|markdown|html) only\b", policy.casefold()))) > 1 and not intake.deliverables:
         questions["objective_conflict"] = "Specify separate deliverables or choose one exclusive output format."
     return questions
+
+
+def interpretation_constraint(subject):
+    assessment = assess_objective(subject)
+    parts = assessment.deliverables
+    if assessment.strategy != "assess_team" or not 2 <= len(parts) <= 6:
+        return None
+    spans = []
+    cursor = 0
+    for part in parts:
+        start = subject.find(part.clause, cursor)
+        if start < 0:
+            return None
+        cursor = start + len(part.clause)
+        spans.append([start, cursor])
+    return ("Interpret only, no execution. JSON: "
+            '{"v":1,"rows":[[start,end,"intent",[earlier row indexes],false]]}. '
+            "Row per span in order. Flag ambiguity. "
+            "Zero based. Intent: " +
+            ",".join([*DOMAINS, *MEDIA, "question", "unclassified"]) + ". Spans " + str(spans).replace(" ", ""))
+
+
+def validate_interpretation(subject, output):
+    import json
+
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("Repeated field")
+        return dict(pairs)
+
+    if not interpretation_constraint(subject) or len(output.encode()) > 4096:
+        raise ValueError("Unsupported interpretation scope")
+    data = json.loads(output, object_pairs_hook=unique)
+    parts = assess_objective(subject).deliverables
+    if (type(data) is not dict or set(data) != {"v", "rows"} or type(data["v"]) is not int
+            or data["v"] != 1 or type(data["rows"]) is not list or len(data["rows"]) != len(parts)):
+        raise ValueError("Incomplete interpretation")
+    result = []
+    cursor = 0
+    for index, (part, row) in enumerate(zip(parts, data["rows"], strict=True)):
+        if type(row) is not list or len(row) != 5:
+            raise ValueError("Invalid interpretation row")
+        start, end, intent, deps, ambiguous = row
+        if (type(start) is not int or type(end) is not int or start != subject.find(part.clause, cursor)
+                or end != start + len(part.clause) or not isinstance(intent, str)
+                or intent not in {*DOMAINS, *MEDIA, "question", "unclassified"}
+                or type(ambiguous) is not bool or type(deps) is not list
+                or any(type(d) is not int or not 0 <= d < index or
+                       (part.required and not parts[d].required) for d in deps)
+                or len(set(deps)) != len(deps) or not set(part.after).issubset(deps)):
+            raise ValueError("Changed scope or dependencies")
+        cursor = end
+        result.append({"anchor": [start, end], "intent": intent, "required": part.required,
+                       "after": deps, "ambiguous": ambiguous, "evidence": part.evidence_requested})
+    return result
