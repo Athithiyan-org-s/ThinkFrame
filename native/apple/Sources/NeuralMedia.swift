@@ -1,6 +1,23 @@
 import SwiftUI
 import CryptoKit
 
+struct NeuralExecutionFacts:Decodable {
+    let job_id:UUID
+    let processing_state,release_state,publication_state,settlement_state,replacement_state:String
+    let cancel_requested,can_cancel,reconciliation_required:Bool
+    let attempts,primary_holds,delegated_holds,confirmed_attempts:Int
+
+    func label(job:UUID) -> String {
+        guard job_id==job else { return "Independent process release information unavailable." }
+        let fields=[("Processing",processing_state),("Release",release_state),("Publication",publication_state),("Settlement",settlement_state)]
+        var result=fields.map{$0.0+": "+$0.1.replacingOccurrences(of:"_",with:" ")}.joined(separator:" · ")
+        result+=" · \(confirmed_attempts) of \(attempts) attempts confirmed; \(primary_holds) primary and \(delegated_holds) delegated holds retained."
+        if reconciliation_required { result+=" Reconciliation required; native release is not inferred." }
+        if replacement_state=="blocked" { result+=" Replacement not authorized." }
+        return result
+    }
+}
+
 private struct NeuralSnapshot:Decodable {
     struct Source:Decodable { let title, mime, object, token:String }
     let sources:[Source]
@@ -22,6 +39,7 @@ private struct NeuralSnapshot:Decodable {
         let route:Route
         let data,error:String?
         let receipt:Receipt?
+        let execution:NeuralExecutionFacts?
         let longform:Bool?
         let video_intervals:Bool?
         let streaming_captions:Bool?
@@ -100,6 +118,7 @@ struct NeuralMedia:View {
                 ForEach(current.jobs){ job in
                     DisclosureGroup(job.route.model+" · "+job.state){
                         Text("Seed \(job.seed) · Attempt \(job.attempt) · Expires \(job.expires_at)")
+                        Text(job.execution?.label(job:job.id) ?? "Independent process release information unavailable.")
                         if job.longform==true {
                             LongformMedia(api:api,workspace:workspace,actor:job.actor_id,job:job.id,export:export)
                                 .id(workspace.uuidString+":"+job.actor_id.uuidString+":"+job.id.uuidString)
@@ -130,7 +149,7 @@ struct NeuralMedia:View {
                             }
                         }
                         if ["queued","running"].contains(job.state){
-                            Button("Cancel generation"){send("cancel",id:job.id)}
+                            Button("Cancel generation"){send("cancel",id:job.id)}.disabled(job.execution?.can_cancel==false)
                         }else if erase==job.id {
                             Button("Confirm erasing prompt and result",role:.destructive){send("erase",id:job.id)}
                         }else{ Button("Erase"){erase=job.id} }

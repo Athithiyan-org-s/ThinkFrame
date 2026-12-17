@@ -9,6 +9,18 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.UUID
 
+internal fun neuralExecutionLabel(facts:JSONObject?,job:String):String {
+    if(facts==null||facts.optString("job_id")!=job)return "Independent process release information unavailable."
+    val fields=listOf("Processing" to "processing_state","Release" to "release_state",
+        "Publication" to "publication_state","Settlement" to "settlement_state")
+    if(fields.any{facts.opt(it.second) !is String})return "Independent process release information unavailable."
+    return fields.joinToString(" · "){it.first+": "+facts.getString(it.second).replace('_',' ')}+
+        " · "+facts.optInt("confirmed_attempts")+" of "+facts.optInt("attempts")+" attempts confirmed; "+
+        facts.optInt("primary_holds")+" primary and "+facts.optInt("delegated_holds")+" delegated holds retained."+
+        (if(facts.optBoolean("reconciliation_required"))" Reconciliation required; native release is not inferred." else "")+
+        (if(facts.optString("replacement_state")=="blocked")" Replacement not authorized." else "")
+}
+
 private data class GeneratedPreview(val actor:String,val path:String,val bytes:ByteArray)
 
 @Composable
@@ -150,6 +162,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
             val id=j.getString("id")
             Text(j.getJSONObject("route").getString("model")+" · "+j.getString("state")+" · Seed "+j.getInt("seed"))
             Text("Attempt "+j.getInt("attempt")+" · Expires "+j.getString("expires_at"))
+            Text(neuralExecutionLabel(j.optJSONObject("execution"),id))
             if(j.opt("longform")==true){
                 key(workspace,j.getString("actor_id"),id){LongformMedia(api,workspace,j.getString("actor_id"),id,ready,export)}
             }
@@ -179,7 +192,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                 }
             }
             if(j.getString("state") in listOf("queued","running")){
-                TextButton({send("cancel",id)},enabled=ready){Text("Cancel generation")}
+                TextButton({send("cancel",id)},enabled=ready&&j.optJSONObject("execution")?.optBoolean("can_cancel",true)!=false){Text("Cancel generation")}
             } else if(erasing==id){
                 TextButton({send("erase",id)},enabled=ready){Text("Confirm erasing prompt and result")}
             } else TextButton({erasing=id},enabled=ready){Text("Erase")}

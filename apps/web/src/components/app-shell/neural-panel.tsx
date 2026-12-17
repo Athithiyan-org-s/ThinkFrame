@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { neuralView, type NeuralView } from '@/lib/workflows';
+import NeuralExecutionStatus from './neural-execution-status';
 import CaptionPanel from './caption-panel';
 import LongformMediaPanel from './longform-media-panel';
 import VideoIntervalPanel from './video-interval-panel';
@@ -256,6 +257,7 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
           <p>
             {job.id} · Seed {job.seed} · Expires {job.expires_at} {job.error}
           </p>
+          <NeuralExecutionStatus facts={job.execution} job={job.id} />
           {job.streaming_captions && job.workspace_id === workspace && <LongformMediaPanel streaming key={workspace + ':' + job.actor_id + ':' + job.id + ':stream'}
             workspace={workspace} actor={job.actor_id} job={job.id} />}
           {job.longform && !job.streaming_captions && job.workspace_id === workspace && <LongformMediaPanel key={workspace + ':' + job.actor_id + ':' + job.id}
@@ -301,7 +303,7 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
           {['queued', 'running'].includes(job.state) ? (
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || job.execution?.can_cancel === false}
               onClick={() => void run('cancel', job.id)}
             >
               Cancel job

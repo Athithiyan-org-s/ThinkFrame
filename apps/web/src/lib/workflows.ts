@@ -259,6 +259,21 @@ const neuralRoute = z
     speech_device: z.literal('cpu').nullish(),
   })
   .strict();
+export const neuralExecutionFacts = z.object({
+  job_id: id,
+  processing_state: z.enum(['queued','waiting_for_resources','admitted','processing','cancellation_requested','process_stopped','finished']),
+  release_state: z.enum(['pending','uncertain','confirmed','not_started','unavailable']),
+  publication_state: z.enum(['published','pending','not_published','not_yet_published']),
+  settlement_state: z.enum(['settled','pending','reconciliation_required','unavailable']),
+  replacement_state: z.enum(['blocked','not_applicable']),
+  cancel_requested: z.boolean(), can_cancel: z.boolean(), reconciliation_required: z.boolean(),
+  attempts: z.number().int().nonnegative(),
+  primary_holds: z.number().int().nonnegative(),
+  delegated_holds: z.number().int().nonnegative(),
+  confirmed_attempts: z.number().int().nonnegative(),
+}).strict();
+export type NeuralExecutionFacts = z.infer<typeof neuralExecutionFacts>;
+
 export const neuralView = z
   .object({
     ...scope,
@@ -301,6 +316,7 @@ export const neuralView = z
             error: z.string().nullable(),
             attempt: z.number().int(),
             expires_at: z.string(),
+            execution: neuralExecutionFacts.nullish(),
             data: z.string().max(699052).nullable(),
             receipt: z
               .object({

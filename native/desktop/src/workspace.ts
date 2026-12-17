@@ -692,6 +692,7 @@ function routes(){
         text(panel,n.input,"pre");
       }
       if(n.action==="media"){
+        if(n.job_id)text(panel,neuralExecutionLabel(n.neural_execution,n.job_id));
         if(typeof n.family==="string")text(panel,"Media family: "+n.family);
         if(typeof n.prompt==="string")text(panel,n.prompt,"pre");
         if(Number.isInteger(n.seed))text(panel,"Seed: "+String(n.seed));
@@ -766,6 +767,18 @@ function market(){
   });
 }
 
+function neuralExecutionLabel(facts:Row|undefined, job:string):string {
+  if(!facts || facts.job_id!==job)return "Independent process release information unavailable.";
+  const keys=["processing_state","release_state","publication_state","settlement_state"];
+  if(keys.some(key=>typeof facts[key]!=="string"))return "Independent process release information unavailable.";
+  const names=["Processing","Release","Publication","Settlement"];
+  return keys.map((key,index)=>names[index]+": "+facts[key].replaceAll("_"," ")).join(" · ")+
+    " · "+facts.confirmed_attempts+" of "+facts.attempts+" attempts confirmed; "+
+    facts.primary_holds+" primary and "+facts.delegated_holds+" delegated holds retained."+
+    (facts.reconciliation_required?" Reconciliation required; native release is not inferred.":"")+
+    (facts.replacement_state==="blocked"?" Replacement not authorized.":"");
+}
+
 function media(){
   const prompt=field("Question, prompt or speech text"),seed=field("Seed","0");
   const reviewedActor=actor,reviewedWorkspace=space.value;
@@ -823,6 +836,7 @@ function media(){
     for(const job of view.jobs){
       const node=card(job.route.model+" · "+job.state);
       text(node,job.id+" · expires "+job.expires_at);details(node,"Receipt",job.receipt);
+      text(node,neuralExecutionLabel(job.execution,job.id));
       if(job.longform===true){
         let progress:HTMLElement|undefined;
         button(node,"Long-form chunk progress and private partial exports",async()=>{
@@ -905,7 +919,8 @@ function media(){
         });
       }
       const op=["queued","running"].includes(job.state)?"cancel":"erase";
-      button(node,op,async()=>{
+      if(op==="cancel"&&job.execution?.can_cancel===false)text(node,"Cancellation requested. Refresh for release evidence.");
+      else button(node,op,async()=>{
         if(window.confirm(op+" this media job?"))show(await mediaRequest({...base,action:op,id:job.id,consent:op==="erase"}));
       });
     }

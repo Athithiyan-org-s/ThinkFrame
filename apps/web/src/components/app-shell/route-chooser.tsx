@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import NeuralExecutionStatus from './neural-execution-status';
+import { type NeuralExecutionFacts } from '@/lib/workflows';
 import RootResourcePanel from './root-resource-panel';
 import GraphAdaptationPanel from './graph-adaptation-panel';
 
@@ -50,6 +52,7 @@ type MediaRoute = {
 };
 type MediaSource = { title: string; mime: string; size: number; token: string; object: string };
 type GraphNode = {
+  neural_execution?: NeuralExecutionFacts;
   authorization_status?: string;
   execution_status?: string;
   status_label?: string;
@@ -603,6 +606,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
                 {node.id} · {node.id === (report.final_node_id ?? 'finish') ? 'Final synthesis' : node.action} · {node.status_label ?? node.state}
               </h4>
               <p>{node.objective}</p>
+              {node.action === 'media' && node.job_id && <NeuralExecutionStatus facts={node.neural_execution} job={node.job_id} />}
               <p>
                 Dependencies: {node.after.join(', ') || 'Planner release'} ·
                 Output cap {node.max_output}

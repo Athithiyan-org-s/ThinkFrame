@@ -19,7 +19,7 @@ from streaming_caption_media import StreamingCaptionView
 from video_interval_media import VideoIntervalView
 from pydantic import ValidationError
 from web_ai import (bad_core, choice, confirm, e, enabled, exact, invalid, link,
-                    rows, text, uid, STATES, TERMINAL)
+                    rows, text, uid, STATES, TERMINAL, neural_execution_label)
 from web_auth import CSRF_COOKIE, valid_id, web_origin
 
 from media_storage import TYPES, read_file, put_file, remove_file, get_file
@@ -165,6 +165,7 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         for job in result["jobs"]:
             ref=hidden("id",uid(job["id"],upstream=True))
             content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"
+            content+="<p>"+e(neural_execution_label(job.get("execution"),job["id"]))+"</p>"
             if job.get("longform") is True:
                 content+=link(path+"/"+job["id"]+"/longform","Long-form chunk progress and private partial exports")
             if job.get("streaming_captions") is True:
@@ -172,7 +173,10 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             if job.get("video_intervals") is True:
                 content+=link(path+"/"+job["id"]+"/intervals","Sampled video interval progress and private exports")
             if job["state"] in ("queued","running"):
-                content+=action(request,path+"/cancel",ref+confirm(),"Cancel generation")
+                if (job.get("execution") or {}).get("can_cancel") is not False:
+                    content+=action(request,path+"/cancel",ref+confirm(),"Cancel generation")
+                else:
+                    content+="<p>Cancellation is already requested; refresh for release evidence.</p>"
             else:
                 if job["state"]=="succeeded":
                     content+=action(request,path+"/preview",ref,"Preview private result")

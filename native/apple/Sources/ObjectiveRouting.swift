@@ -104,6 +104,7 @@ private struct RouteReport: Decodable {
         let auto_authorized, cancellation_requested, grant_revocable: Bool?
         let auto_authorization_state, authorization_status, execution_status: String?
         let status_label, status_reason: String?
+        let neural_execution: NeuralExecutionFacts?
 
         var authorizationLabel: String {
             routeStateLabel(authorization_status ?? auto_authorization_state ?? "not_authorized")
@@ -309,6 +310,7 @@ struct ObjectiveRouting: View {
                             if let tool=node.tool { Text("Tool: "+tool) }
                             if let input=node.input { Text(input).textSelection(.enabled) }
                             if node.action=="media" {
+                                if let job=node.job_id { Text(node.neural_execution?.label(job:job) ?? "Independent process release information unavailable.") }
                                 if let family=node.family { Text("Media family: "+family) }
                                 if let prompt=node.prompt { Text(prompt).textSelection(.enabled) }
                                 if let seed=node.seed { Text("Seed: "+String(seed)) }

@@ -12,6 +12,15 @@ services:
     environment:
       THINKFRAME_MEDIA_STORAGE_ENABLED: ${THINKFRAME_MEDIA_STORAGE_ENABLED:-false}
       THINKFRAME_NEURAL_ENABLED: ${THINKFRAME_NEURAL_ENABLED:-false}
+  maintenance:
+    environment:
+      THINKFRAME_NEURAL_ENABLED: ${THINKFRAME_NEURAL_ENABLED:-false}
+      THINKFRAME_NEURAL_RECONCILIATION_ENABLED: ${THINKFRAME_NEURAL_RECONCILIATION_ENABLED:-false}
+      THINKFRAME_NEURAL_RECONCILIATION_SECRET_FILE: /run/secrets/neural-reconciliation
+    volumes:
+      - ${THINKFRAME_NEURAL_RECONCILIATION_SECRET_PATH:-./.local-runtime/neural-reconciliation-key}:/run/secrets/neural-reconciliation:ro
+      - ${THINKFRAME_NEURAL_SOCKET_DIR:-./.local-runtime/neural}:/run/thinkframe/neural:ro
+      - ${THINKFRAME_SPEECH_SOCKET_DIR:-./.local-runtime/speech}:/run/thinkframe/speech:ro
   neural-worker:
     profiles: ["neural"]
     build:

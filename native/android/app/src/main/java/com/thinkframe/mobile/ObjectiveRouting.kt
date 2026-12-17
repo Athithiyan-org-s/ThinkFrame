@@ -429,6 +429,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
                     if(!n.isNull("tool"))Text("Tool · "+n.getString("tool"))
                     if(!n.isNull("input"))SelectionContainer { Text(n.getString("input")) }
                     if(n.optString("action")=="media"){
+                        if(!n.isNull("job_id"))Text(neuralExecutionLabel(n.optJSONObject("neural_execution"),n.getString("job_id")))
                         if(!n.isNull("family"))Text("Media family · "+n.getString("family"))
                         if(!n.isNull("prompt"))SelectionContainer { Text(n.getString("prompt")) }
                         if(!n.isNull("seed"))Text("Seed · "+n.getInt("seed"))
