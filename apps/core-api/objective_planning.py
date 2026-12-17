@@ -390,6 +390,23 @@ def hosted_payload(candidate):
                                   candidate["max_output"])
 
 
+async def specialist_capacity(upstream, headers, workspace, actor):
+    """Fresh deployment observations, independent of synthetic saved agents."""
+    try:
+        snapshot = await rpc(upstream, headers, "objective_specialist_capacity",
+                             {"p_workspace": str(workspace)}, dict)
+        if (snapshot["workspace_id"], snapshot["actor_id"]) != (str(workspace), str(actor)):
+            return {}
+        return {(entry["alias"], entry["revision"]): entry for entry in snapshot["items"]}
+    except (HTTPException, KeyError, TypeError, ValueError):
+        return {}
+
+
+def workload_for(candidate, workloads):
+    deployment = candidate.get("deployment") or {}
+    return workloads.get((deployment.get("alias"), deployment.get("revision")), {"state": "unknown"})
+
+
 async def supporting_capabilities(upstream, headers, workspace, actor, intake, plan, workflow, agents):
     """Observe only relevant private registries. No remote probe or authorization."""
     from connector_contracts import CONNECTORS, RegistrySnapshot
@@ -737,7 +754,11 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                 blockers.append("hosted_specialist_review_unavailable")
         body = RouteCommand(operation="preview", workspace_id=workspace, id=root,
                             objective=prompt, max_output=maximum, seconds=seconds)
+        workloads = await specialist_capacity(upstream, headers, workspace, actor)
         for route in await local_candidates(body, actor, measured_prompt, inventory, True):
+            workload = workload_for(route, workloads)
+            if route["state"] == "eligible" and workload["state"] != "available":
+                route = {**route, "state": "blocked", "reason": "Worker capacity " + workload["state"]}
             if intake.models and route["model"] not in intake.models:
                 continue
             measured = route.get("context_input_bound")
@@ -748,7 +769,8 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                            "reason": route["reason"] if within else "Objective local input ceiling exceeded",
                            "input_tokens": measured, "output_ceiling": maximum,
                            "headroom": route.get("context_remaining"), "measurement_scope": route.get("context_input_scope"),
-                           "context_state": route.get("context_state"), "slots": route.get("slots"),
+                           "context_state": route.get("context_state"), "slots": workload.get("free_slots"),
+                           "workload": workload, "configured_slots": route.get("slots"),
                            "availability": route.get("health", "unknown"), "reservation": "none",
                            "context": route.get("context"), "deployment": route.get("deployment"), "processor": (route.get("deployment") or {}).get("device")})
         if not any(route["state"] == "eligible" for route in routes):
@@ -911,7 +933,12 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
                            objective=prompt, max_output=maximum, seconds=body.seconds)
     routes = []
     selected = None
+    workloads = await specialist_capacity(upstream, headers, body.workspace_id, actor)
     for candidate in await local_candidates(command, actor, measured_prompt, inventory, True):
+        workload = workload_for(candidate, workloads)
+        policy = binding["plan"].get("local_policy") or {}
+        if workload["state"] != "available" or (workload.get("free_slots") or 0) < policy.get("parallelism", 1):
+            continue
         measure = candidate.get("context_input_bound")
         if (not candidate.get("decision") or type(measure) is not int
                 or intake.ceilings.local_input_tokens is not None and measure > intake.ceilings.local_input_tokens):

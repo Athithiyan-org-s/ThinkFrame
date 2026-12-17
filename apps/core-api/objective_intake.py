@@ -515,6 +515,13 @@ def review_notes(plan):
         notes.append(("Visible index sample" if index["sampled"] else "Visible index scope") +
                      f" · text {index['text']} · attested vector {index['vector']} · hybrid {index['hybrid']} · pending {index['pending']} · query service unconfirmed"
                      if index else "Index coverage unavailable")
+    for route in plan.get("routes", []):
+        if "workload" not in route:
+            continue
+        load = route["workload"]
+        notes.append(f"{route['model']} · worker {load['state']} · observed {load.get('observed_at', 'unknown')} · "
+                     f"free slots {load.get('free_slots') if load.get('free_slots') is not None else 'unknown'} · "
+                     f"your assignments running {load.get('own_running', 'unknown')}, pending {load.get('own_pending', 'unknown')}")
     for entry in registry.get("connectors", {}).get("items", []):
         notes.append(f"{entry['id']} · {entry['state']} · {entry.get('capacity', 'unknown')} capacity · no operation granted")
     if registry.get("persistent_agents", {}).get("state") == "synthetic_only":
