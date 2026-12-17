@@ -262,8 +262,8 @@ Phases 16/17/20/21, AAI-06/07/09 and S5-07/S6-01/S6-03. Forward migrations 20261
 
 The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the 23 source-complete items, confirmed functional SHAs, exact changed files, migration filenames, and activation dependencies. Unit 120 is the source completion record. Batch 02 is the next assignment and remains unstarted.
 
-## Batch 02 source implementation through Unit 136
+## Batch 02 source implementation through Unit 137
 
-Units 121–136 add private intake, durable clarification and edit history, recoverable planning fences, independent review, registered local direct and text-team execution, exact retained document and memory admission, measured local token ceilings, identity-free pressure and Gemini readiness review. Existing Batch 01 holds, publication fences and verified history are preserved. The batch remains at 6 of 30 source-complete, with 24 partial.
+Units 121–137 add private intake, durable clarification and edit history, recoverable planning fences, independent review, registered local direct and text-team execution, exact retained document and memory admission, measured local token ceilings, identity-free pressure and Gemini readiness review. Existing Batch 01 holds, publication fences and verified history are preserved. The batch remains at 6 of 30 source-complete, with 24 partial.
 
 [Batch 02 checklist and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
