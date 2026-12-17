@@ -147,6 +147,7 @@ class Ceilings(Strict):
 
 
 class Intake(Strict):
+    continue_after_interpretation: bool = Field(default=False, strict=True)
     interpretation_only: bool = Field(default=False, strict=True)
     instructions: str = Field(min_length=1, max_length=2400, repr=False)
     surface: Literal["chat", "agent_studio", "workflow", "productivity", "knowledge", "media"]
@@ -440,7 +441,7 @@ async def attach_assessment(view, upstream, headers, body):
                     "required": item["required"],
                     "after": [f"output_{parent + 1}" for parent in item["after"]],
                 } for index, item in enumerate(rows, 1)]
-                draft = Intake.model_validate({**contract, "interpretation_only": False,
+                draft = Intake.model_validate({**contract, "interpretation_only": False, "continue_after_interpretation": False,
                                                "constraints": [], "deliverables": outputs})
                 view["model_assessment"]["proposed_outputs"] = stored_intake(draft)["deliverables"]
         except (KeyError, TypeError, ValueError, RecursionError):
@@ -464,7 +465,9 @@ def scoped_plan(result, actor, body):
 
 def review_notes(plan):
     notes = []
-    if plan.get("interpretation_only"):
+    if plan.get("continue_after_interpretation"):
+        notes.append("Interpretation runs first. Review the released interpretation before authorizing work_1 and final synthesis under the same budget.")
+    elif plan.get("interpretation_only"):
         notes.append("Interpretation only. This consumes the reviewed request. No task execution is authorized.")
     if plan.get("deterministic"):
         notes.append("Direct Rust sandbox · " + plan["deterministic"]["tool"] + " · no inference or synthesis · five-minute deadline")
@@ -542,6 +545,7 @@ def project(row, *, actor, workspace, objective_id):
         raise HTTPException(502, "Stored objective contract unavailable") from None
     assessment = assess_objective(intake.instructions)
     return {**row, "assessment": asdict(assessment),
+            "can_continue_interpretation": bool(len(intake.instructions.encode()) <= 200 and not intake.exclusions),
             "can_interpret": bool(not intake.interpretation_only and not intake.constraints and not intake.sources
                                   and not intake.missing_inputs and not intake.deliverables
                                   and interpretation_constraint(intake.instructions)), "execution_authorized": False,
@@ -550,7 +554,21 @@ def project(row, *, actor, workspace, objective_id):
 
 def stored_intake(intake: Intake):
     data = intake.model_dump(mode="json")
-    if intake.interpretation_only:
+    if not intake.continue_after_interpretation:
+        data.pop("continue_after_interpretation", None)
+    if intake.continue_after_interpretation:
+        instruction = interpretation_constraint(intake.instructions)
+        work = [{"id": "interpret", "outcome": "Interpret the objective only", "completion": "Return the constrained JSON.",
+                 "required": True, "after": []},
+                {"id": "execute", "outcome": intake.instructions, "completion": "Address every required clause.",
+                 "required": True, "after": ["interpret"]}]
+        if (not intake.interpretation_only or not instruction or len(instruction) > 400
+                or len(intake.instructions.encode()) > 200 or intake.sources or intake.exclusions
+                or intake.missing_inputs or data["deliverables"] not in ([], work)
+                or intake.constraints not in ([], [instruction])):
+            raise HTTPException(409, "Use a short, independent text objective for reviewed continuation")
+        data.update(deliverables=work, constraints=[instruction])
+    elif intake.interpretation_only:
         instruction = interpretation_constraint(intake.instructions)
         if (not instruction or len(instruction) > 400 or intake.sources or intake.deliverables or intake.missing_inputs
                 or intake.constraints not in ([], [instruction])):

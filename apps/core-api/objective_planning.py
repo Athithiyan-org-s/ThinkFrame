@@ -519,11 +519,20 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                 and not restriction_reason(capacity, "workflows"))
     agents = not restriction_reason(capacity, "agents")
     text_ready = enabled() and "local_chat" not in capacity["denied"]
-    plan = plan_tasks(intake, root, can_delegate=text_ready and agents and not intake.interpretation_only)
+    plan = plan_tasks(intake, root, can_delegate=text_ready and agents and (not intake.interpretation_only or intake.continue_after_interpretation))
     if intake.interpretation_only:
         plan["interpretation_only"] = True
     plan["interpretation"] = grounded_interpretation(intake, plan["requirements"], plan["obligations"], answers)
     blockers = []
+    if intake.continue_after_interpretation:
+        from objective_intake import stored_intake
+        normalized = stored_intake(intake)
+        if normalized["deliverables"] != plan["requirements"] or normalized["constraints"] != intake.constraints:
+            raise HTTPException(409, "Review the interpretation contract again")
+        plan["continue_after_interpretation"] = True
+        original = intake.model_copy(update={"deliverables": [], "constraints": []})
+        assessment = plan_tasks(original, root, can_delegate=False)
+        plan["interpretation"] = grounded_interpretation(original, assessment["requirements"], assessment["obligations"], answers)
     blockers.extend(revision_questions(intake))
     if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
         blockers.append("required_output_conflicts_with_exclusion")
@@ -605,7 +614,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         if not agents:
             blockers.append("workspace_restricts_agents")
         needs_operation = operations or any(knowledge_query(item["outcome"]) for item in plan["requirements"])
-        if not needs_operation:
+        if not needs_operation and not intake.continue_after_interpretation:
             execution_plan, policy = local_team(plan, intake, maximum)
         if not execution_plan:
             route_graph = reviewed_operations(plan, intake, maximum, workflow and not restriction_reason(capacity, "knowledge"),
@@ -619,6 +628,8 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                 node["max_output"] = min(node["max_output"], maximum)
         if not execution_plan and not route_graph:
             blockers.append("graph_operation_review_required")
+    if intake.continue_after_interpretation and not route_graph:
+        blockers.append("interpretation_graph_capacity_required")
     if not route_graph and (operations or any(knowledge_query(item["outcome"]) and item["required"] for item in plan["requirements"])):
         if "graph_operation_review_required" not in blockers:
             blockers.append("graph_operation_review_required")
