@@ -305,6 +305,11 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
                 references = await exact_references(upstream, headers, workspace, [
                     SimpleNamespace(document_id=source.id, revision=source.version, ordinal=source.ordinal)
                 ], [], actor=actor)
+                if source.retrieval and source.retrieval.method != "text":
+                    from semantic_embeddings import semantic_enabled, embedding_identity
+                    if not semantic_enabled() or embedding_identity()[::2] != (
+                            source.retrieval.embedding_version, source.retrieval.model_revision):
+                        raise ValueError("Index deployment changed")
                 content = references.documents[0].content
                 status = ("retained_exact_reference" if references.documents[0].content_digest == source.digest
                           else "reference_changed")
@@ -847,6 +852,10 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
         raise HTTPException(409, "The exact approved input or deadline is unavailable")
     measured_prompt = prompt
     if intake.sources:
+        if any(s.retrieval for s in intake.sources):
+            citations = await inspect_sources(upstream, headers, body.workspace_id, actor, intake.sources)
+            if any(item.get("retrieval") and item["state"] != "retained_exact_reference" for item in citations):
+                raise HTTPException(409, "Select current retrieval evidence")
         if await measure_uploads(upstream, headers, body.workspace_id, actor, intake.sources) != binding["plan"].get("media_inputs", []):
             raise HTTPException(409, "Uploaded bytes changed. Review a new objective proposal.")
         measured_prompt, digest = await knowledge_prompt(

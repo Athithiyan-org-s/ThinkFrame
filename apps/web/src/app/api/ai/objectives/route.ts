@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       new URL('/v1/intelligence/objectives', privateCoreOrigin(process.env.PYTHON_CORE_URL ?? '')),
       {
         method: 'POST', body, redirect: 'error', cache: 'no-store',
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(command.operation === "source_options" ? 75000 : 25000)]),
         headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
       },
     );

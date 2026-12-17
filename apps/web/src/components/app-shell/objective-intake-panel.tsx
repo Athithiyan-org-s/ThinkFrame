@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-type Source = { kind: string; id: string; version: string; digest: string; ordinal?: number };
+type Source = { retrieval?: object; kind: string; id: string; version: string; digest: string; ordinal?: number };
 type Intake = {
   id: string; state: string; version: number;
   intake: { instructions: string; sources?: Source[]; missing_inputs: { id: string; question: string }[] } | null;
@@ -54,6 +54,9 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
   const [contract, setContract] = useState<string>();
   const [revisionText, setRevisionText] = useState<string>();
   const [source, setSource] = useState({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
+  const [query, setQuery] = useState('');
+  const [collection, setCollection] = useState('');
+  const [method, setMethod] = useState('text');
   const [options, setOptions] = useState<Source[]>([]);
   const [missing, setMissing] = useState('');
   const [surface, setSurface] = useState(origin ?? 'chat');
@@ -275,9 +278,18 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
           <option value="released_evidence">Released evidence</option><option value="workflow">Released workflow evidence</option>
         </select></label>
         <button type="button" disabled={busy} onClick={() => void send('source_options')}>Find my recent artifacts and media</button>
-        {options.map(item => <button type="button" key={item.id + item.version} disabled={busy}
-          onClick={() => setSource({ ...item, ordinal: '' })}>
-          {item.kind} · {item.id} · {item.version}</button>)}
+        <label>Find document evidence<input maxLength={256} value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <label>Collection (optional)<input maxLength={80} value={collection} onChange={event => setCollection(event.target.value)} /></label>
+        <select aria-label="Private retrieval method" value={method} onChange={event => setMethod(event.target.value)}>
+          <option value="text">Full text</option><option value="vector">Local semantic</option><option value="hybrid">Hybrid</option>
+        </select>
+        <button type="button" disabled={busy || !query.trim()} onClick={() => {
+          if (method !== 'text' && !window.confirm('Embed this query using the registered local model?')) return;
+          void send('source_options', { discovery: { method, query, collection: collection || null, version: open.version, confirmed: true } });
+        }}>Find exact citations</button>
+        {options.map(item => <button type="button" key={item.id + item.version + item.ordinal} disabled={busy}
+          onClick={() => setSource({ ...item, ordinal: item.ordinal?.toString() ?? '' })}>
+          {item.kind} · {item.id} · {item.version} {item.ordinal !== undefined && ' · chunk ' + item.ordinal}</button>)}
         <p>Media tokens identify a storage version. Processing still requires a separate operation review.</p>
         <label>Exact source ID<input disabled={busy} maxLength={36} value={source.id}
           onChange={(event) => setSource({ ...source, id: event.target.value.trim().toLowerCase() })} /></label>

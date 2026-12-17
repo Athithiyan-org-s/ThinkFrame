@@ -171,3 +171,5 @@ Previous delivery cdaf6aad59d8b3bdee0b0882990d665a93b009e3. Unit 164: validate d
 Previous delivery 245f21656aedd64ba50f21fdd40b75c50f8569b0. Unit 165: admit exact deterministic objectives through the existing sandbox worker without inference. 08300 follows 08200. Bind the sole tool input to the accepted proposal and separately confirm its five-minute execution. Register new scoped RPCs.
 
 Previous delivery d476b9605ce81df5d374896184534672a6219dfd. Unit 166: bind eligible strict-free specialists to exact downstream transfer grants. 08400 follows 08300. Only explicit source-free local predecessors are eligible. Recheck model, credential, profile and quota. No provider request during discovery.
+
+Previous delivery acc0d030124c79e1ad865b9caf8087b5863ed5e6. Unit 167: select scoped text, semantic and hybrid citations for retained local objectives. 08500 follows 08400. Recheck collection, content, document revision, attested vector version and original knowledge controls. Ranking is advisory.

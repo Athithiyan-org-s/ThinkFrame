@@ -99,7 +99,20 @@ class ReviewedExcerpt(Strict):
         return self
 
 
+class RetrievalProvenance(Strict):
+    method: Literal["text", "vector", "hybrid"]
+    collection: str | None = Field(default=None, min_length=1, max_length=80)
+    objective_id: UUID
+    intake_version: StrictInt = Field(ge=1, le=16)
+    query_digest: Digest
+    embedding_version: str | None = Field(default=None, pattern="^egemma256v2:[0-9a-f]{64}$")
+    model_revision: str | None = Field(default=None, pattern="^[a-f0-9]{40}$")
+    request_digest: Digest | None = None
+    vectors_digest: Digest | None = None
+
+
 class SourceReference(Strict):
+    retrieval: RetrievalProvenance | None = None
     excerpt: ReviewedExcerpt | None = None
     id: UUID
     kind: Literal["attachment", "document", "collection", "memory", "artifact", "image", "audio", "video",
@@ -110,6 +123,8 @@ class SourceReference(Strict):
 
     @model_validator(mode="after")
     def citation_scope(self):
+        if self.retrieval and (self.kind != "document" or self.ordinal is None):
+            raise ValueError("Retrieval requires an exact document chunk")
         if self.excerpt and self.kind not in ("document", "memory"):
             raise ValueError("Only exact text references support reviewed excerpts")
         if self.ordinal is not None and self.kind != "document":
@@ -234,8 +249,79 @@ class Launch(Command):
         return self
 
 
+class Discovery(Strict):
+    method: Literal["text", "vector", "hybrid"]
+    query: str = Field(min_length=1, max_length=256, repr=False)
+    collection: str | None = Field(default=None, min_length=1, max_length=80)
+    version: StrictInt = Field(ge=1, le=16)
+    confirmed: Literal[True]
+
+
 class SourceOptions(Command):
     operation: Literal["source_options"]
+    discovery: Discovery | None = None
+
+
+async def retrieve_candidates(upstream, headers, actor, body):
+    from hashlib import sha256
+    from knowledge_api import Citation, search_parameters
+    from knowledge_lifecycle import exact_references
+    from semantic_embeddings import embed_attested
+    from workspace_entitlements import require_execution_entitlement
+
+    discovery = body.discovery
+    scope = {"p_workspace": str(body.workspace_id), "p_id": str(body.id)}
+    async def current():
+        await require_execution_entitlement(upstream, headers, body.workspace_id, actor, "knowledge")
+        saved = await rpc(upstream, headers, "objective_intake", {
+            **scope, "p_operation": "read", "p_data": None, "p_request": None, "p_version": None,
+        }, dict)
+        if ((saved.get("actor_id"), saved.get("workspace_id"), saved.get("id"), saved.get("version"))
+                != (str(actor), str(body.workspace_id), str(body.id), discovery.version)
+                or saved.get("state") not in ("clarification_required", "ready_for_planning")):
+            raise HTTPException(409, "Objective scope or revision changed")
+        caps = saved["intake"]["ceilings"]
+        if discovery.method != "text" and (caps.get("cpu_millis") or caps.get("gpu_millis")):
+            raise HTTPException(409, "Query embedding requires a reviewed compute budget")
+
+    await current()
+    provenance = {"method": discovery.method, "collection": discovery.collection,
+                  "objective_id": str(body.id), "intake_version": discovery.version,
+                  "query_digest": sha256(discovery.query.encode()).hexdigest()}
+    if discovery.method == "text":
+        name, params = await search_parameters(discovery.query, "text", discovery.collection)
+    else:
+        batch = await embed_attested([discovery.query], query=True)
+        evidence = batch.evidence
+        if not any(batch.vectors[0]):
+            raise ValueError("Empty query vector")
+        provenance.update(embedding_version=evidence.version, model_revision=evidence.model_revision,
+                          request_digest=evidence.request_digest, vectors_digest=evidence.vectors_digest)
+        params = {"p_embedding": batch.vectors[0], "p_version": evidence.version}
+        if discovery.method == "hybrid":
+            name = "search_hybrid_knowledge"
+            params.update(p_query=discovery.query, p_collection=discovery.collection)
+        elif discovery.collection:
+            name = "match_filed_chunks"
+            params.update(p_collection=discovery.collection)
+        else:
+            name = "match_knowledge_chunks"
+    await current()
+    params.update(p_workspace=str(body.workspace_id), p_limit=6)
+    hits = await rpc(upstream, headers, name, params, list[Citation])
+    if len(hits) > 6:
+        raise ValueError("Unexpected retrieval size")
+    sources = []
+    if hits:
+        refs = await exact_references(upstream, headers, body.workspace_id, hits, [], actor=actor)
+        for hit, ref in zip(hits, refs.documents, strict=True):
+            if hit.content != ref.content or hit.start_character != ref.start_character:
+                raise ValueError("Citation changed")
+            sources.append({"kind": "document", "id": str(hit.document_id), "version": hit.revision,
+                            "ordinal": hit.ordinal, "digest": ref.content_digest, "retrieval": provenance})
+    await current()
+    return {"id": str(body.id), "workspace_id": str(body.workspace_id), "actor_id": str(actor),
+            "sources": sources, "execution_authorized": False}
 
 
 class PlanHistory(Command):
@@ -350,6 +436,9 @@ def review_notes(plan):
         evidence = " · evidence requested" if item.get("evidence_required") else ""
         notes.append(f"{scope} · {item['id']} · {', '.join(item['intents'])}{evidence}")
     for source in plan.get("sources", []):
+        if source.get("retrieval"):
+            provenance = source["retrieval"]
+            notes.append(f"{provenance['method']} citation · revision {source['version']} · chunk {source['ordinal']} · verify against current document")
         if source.get("excerpt"):
             notes.append(f"Reviewed selection · {source['id']} · {source['excerpt']['start']} to {source['excerpt']['end']} exclusive · all other characters omitted")
         elif plan.get("compaction") and source.get("suggestion"):
@@ -426,10 +515,15 @@ def install_objective_intake(app, credentials, authenticated_user, client):
         except (ValueError, TimeoutError):
             raise HTTPException(400, "Invalid objective command") from None
         try:
-            async with asyncio.timeout(10), client(origin) as upstream:
+            async with asyncio.timeout(70 if isinstance(body, SourceOptions) and body.discovery else 20), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
                 if isinstance(body, SourceOptions):
+                    if body.discovery:
+                        try:
+                            return await retrieve_candidates(upstream, headers, actor, body)
+                        except (ValueError, KeyError, TypeError):
+                            raise HTTPException(409, "Authorized retrieval or exact citation unavailable") from None
                     catalog = await rpc(upstream, headers, "objective_source_options", {"p_workspace": str(body.workspace_id)}, dict)
                     if (catalog.get("workspace_id"), catalog.get("actor_id")) != (str(body.workspace_id), str(actor)):
                         raise HTTPException(502, "Source catalog scope changed")
@@ -442,6 +536,10 @@ def install_objective_intake(app, credentials, authenticated_user, client):
                 request_id = None
                 version = None
                 if isinstance(body, (Submit, Revise)):
+                    for source in body.intake.sources:
+                        if source.retrieval and (not isinstance(body, Revise) or source.retrieval.objective_id != body.id
+                                                or source.retrieval.intake_version > body.version):
+                            raise HTTPException(409, "Retrieval belongs to a different objective or revision")
                     data = stored_intake(body.intake)
                     if isinstance(body, Revise):
                         request_id = str(body.request_id)
