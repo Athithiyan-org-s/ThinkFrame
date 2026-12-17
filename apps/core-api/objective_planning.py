@@ -621,6 +621,69 @@ def preferred_route(routes, hosted_routes):
     return None
 
 
+def operation_contracts(plan):
+    """Edges carry reviewed receipts. No implicit tool, binary or connector conversion."""
+    from neural_media import Deployment, MIME, SOURCES, SUBTITLES, media_execution_contract
+    from tool_registry import CAPABILITIES
+    from workflow_runtime import Node
+    graph = plan.get("route_graph")
+    if not graph:
+        return
+    definitions = validate_plan(graph)["tasks"]
+    declarations = plan["requirements"]
+    if len(definitions) != len(declarations) or not declarations[0]["required"]:
+        raise ValueError("Missing graph coverage")
+    media = {r["node"]: r for r in plan["resource_projection"]["media"]}
+    previous = {}
+    for index, node in enumerate(definitions[:-1], 1):
+        item = declarations[index]
+        kind = node["action"]
+        task = plan["tasks"][index]
+        if (node["id"] != f"work_{index}" or task.get("operation_id") != node["id"] or task["action"] != kind
+                or item["required"] and any(not previous[parent] for parent in node["after"])):
+            raise ValueError("Incompatible graph assignment")
+        previous[node["id"]] = item["required"]
+        if kind in ("knowledge", "tool"):
+            tool = node["tool"]
+            if (kind == "knowledge") != (tool == "knowledge_search") or tool not in CAPABILITIES:
+                raise ValueError("Wrong operation capability")
+            Node(id="result", tool=tool, input=node["input"])
+            if len(node["input"].encode()) > CAPABILITIES[tool].input_bytes or task["output"] != "workflow_receipt":
+                raise ValueError("Tool receipt incompatible")
+        elif kind == "media":
+            placement = media[node["id"]]
+            route = Deployment.model_validate(placement["deployment"])
+            contract = media_execution_contract(route, node["prompt"])
+            if (route.family != node["family"] or task["output"] != MIME[route.family]
+                    or any(contract[key] != placement[key] for key in ("output_bytes", "wall_seconds", "cpu_seconds"))):
+                raise ValueError("Media contract changed")
+            if route.family in SOURCES:
+                inputs = plan["media_inputs"]
+                if (len([s for s in inputs if s["mime"] in SOURCES[route.family]]) != 1
+                        or any(not re.fullmatch("[a-f0-9]{64}", s["sha256"]) or not 0 < s["size"] <=
+                               (65536 if s["mime"] in SUBTITLES else contract["source_bytes"]) for s in inputs)):
+                    raise ValueError("Source integrity unavailable")
+        elif task["output"] != "text" or (kind == "gemini" and
+                (plan.get("sources") or plan["specialist_routes"][node["id"]]["model"] != item["hosted_model"])):
+            raise ValueError("Model output or transfer incompatible")
+    if sum(row["output_bytes"] for row in media.values()) != plan["resource_projection"]["media_output_bytes"]:
+        raise ValueError("Storage projection changed")
+    limits = plan["local_token_budget"]
+    if limits["final_output_ceiling"] + sum(d["max_output"] for d in definitions if d["action"] == "local") > limits["output_ceiling"]:
+        raise ValueError("Insufficient aggregate output capacity")
+
+
+def classify_blocker(reason):
+    if reason in {"media_capacity_unavailable", "no_eligible_local_route", "hosted_specialist_review_unavailable",
+                  "local_text_unavailable", "sandbox_unavailable"}:
+        return "refresh_availability"
+    if reason in {"operation_type_incompatible", "context_payload_exceeds_route_limit", "aggregate_output_exceeded",
+                  "artifact_storage_ceiling_exceeded", "required_work_depends_on_optional_output",
+                  "required_local_evidence_graph_missing", "hosted_specialist_budget_exceeded"}:
+        return "revise_contract"
+    return "review_required"
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities
@@ -954,6 +1017,13 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         local_policy=policy.model_dump() if policy else None,
         observed_at=now.isoformat(),
     )
+    if not blockers:
+        try:
+            operation_contracts(plan)
+        except (KeyError, TypeError, ValueError, IndexError):
+            blockers.append("operation_type_incompatible")
+            plan["recommended_route"] = None
+    plan["feasibility"] = {reason: classify_blocker(reason) for reason in blockers}
     return plan
 
 
@@ -1120,6 +1190,12 @@ async def require_current_proposal(upstream, headers, workspace, actor, plan, ca
     from workflow_runtime import enabled as workflow_enabled
     from tool_registry import enabled as tools_enabled
 
+    if plan.get("blockers"):
+        raise HTTPException(409, "Resolve the reviewed plan blockers first")
+    try:
+        operation_contracts(plan)
+    except (KeyError, TypeError, ValueError, IndexError):
+        raise HTTPException(409, "Revise incompatible inputs, assignments or aggregate resource limits") from None
     capacity = capacity or await capacity_view(upstream, headers, workspace, actor)
     if plan.get("capabilities", {}).get("policy_revision") != capacity["execution_policy"]["revision"]:
         raise HTTPException(409, "Workspace policy changed. Request a current proposal.")

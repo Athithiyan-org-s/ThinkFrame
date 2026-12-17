@@ -41,7 +41,18 @@ class ToolOutput(Strict):
             import json
             def reject_constant(value):
                 raise ValueError("Non-finite JSON number")
-            if not isinstance(json.loads(self.input, parse_constant=reject_constant), dict):
+            def unique_fields(pairs):
+                if len(dict(pairs)) != len(pairs):
+                    raise ValueError("Duplicate JSON field")
+                return dict(pairs)
+            import math
+            def finite_number(token):
+                number = float(token)
+                if not math.isfinite(number):
+                    raise ValueError("Number exceeds the supported range")
+                return number
+            if not isinstance(json.loads(self.input, parse_constant=reject_constant,
+                                         object_pairs_hook=unique_fields, parse_float=finite_number), dict):
                 raise ValueError("Provide a JSON object")
         if self.tool == "media_info" and not re.fullmatch(r"(?:[a-f0-9]{2}){8,256}", self.input):
             raise ValueError("Expected an exact bounded hexadecimal sample")
@@ -565,6 +576,9 @@ def scoped_plan(result, actor, body):
 
 def review_notes(plan):
     notes = []
+    for blocker in plan.get("blockers", []):
+        category = (plan.get("feasibility") or {}).get(blocker, "review_required")
+        notes.append(f"{category.replace('_', ' ')} · {blocker.replace('_', ' ')}")
     if plan.get("continue_after_interpretation"):
         notes.append("Original instructions are restored before exact operation measurement. The 2,000-byte prompt limit includes all evidence.")
         if any(route.get("state") == "eligible" for route in plan.get("hosted_routes", [])):

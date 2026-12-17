@@ -73,6 +73,33 @@ def dependency_sources(node):
     return accepted
 
 
+def require_released_join(node, parents, root, *, final):
+    """Check one complete, typed join before exposing a dispatchable operation."""
+    sources = dependency_sources(node)
+    states = graph_status(node)
+    skipped, unavailable = map(set, (states["skipped_dependencies"], states["unavailable_dependencies"]))
+    omitted = skipped | unavailable
+    if skipped & unavailable or omitted - set(node["after"]) or (omitted and not final):
+        raise HTTPException(409, "Review unresolved graph dependencies")
+    expected = [name for name in node["after"] if name not in omitted]
+    # A partial synthesis with no surviving inputs gets the released root plus
+    # explicit limitations. The root never stands in for an individual parent.
+    if not expected:
+        if len(sources) != 1 or sources[0]["node"] != "planner" or sources[0]["id"] != str(root):
+            raise HTTPException(409, "Original objective evidence changed")
+        return
+    if [item["node"] for item in sources] != expected:
+        raise HTTPException(409, "Review changed or incomplete evidence before joining results")
+    kinds = {"local": "local_chat", "gemini": "gemini_chat", "knowledge": "workflow_run",
+             "tool": "workflow_run", "media": "neural_media"}
+    for item in sources:
+        predecessor = parents.get(item["node"])
+        if (not predecessor or predecessor.get("state") != "released"
+                or predecessor.get("job_id") != item["id"] or predecessor.get("attempt_erased")
+                or kinds.get(predecessor["action"]) != item["kind"]):
+            raise HTTPException(409, "Released operation type or assignment changed")
+
+
 def graph_status(node):
     result = {}
     for key in ("skipped_dependencies", "unavailable_dependencies"):
@@ -241,6 +268,7 @@ def validate_snapshot(result, workspace, actor, root):
         Plan.from_proposal({"version": 1, "tasks": [
             {key: node[key] for key in ("id", "action", "after")} for node in nodes
         ]}, step_limit=MAX_NODES)
+        parents = {}
         for node in nodes:
             if (node["action"] not in ACTIONS or not IDENTIFIER.fullmatch(node["id"])
                     or not isinstance(node.get("objective"), str)
@@ -249,7 +277,8 @@ def validate_snapshot(result, workspace, actor, root):
                 raise ValueError()
             graph_status(node)
             if node["ready"]:
-                dependency_sources(node)
+                require_released_join(node, parents, root, final=node is nodes[-1])
+            parents[node["id"]] = node
         if ("final_node_id" in result and result["final_node_id"] is not None
                 and result["final_node_id"] != nodes[-1]["id"]):
             raise ValueError()
