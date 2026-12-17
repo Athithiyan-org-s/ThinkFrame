@@ -14,6 +14,7 @@ type Intake = {
 type Proposal = {
   id: string; digest: string; intake_version: number; revision: number; state: string;
   plan: {
+    recommended_route?: { provider: string; model: string; reason: string };
     route_graph?: { tasks: object[] }; strategy: string; blockers: string[];
     local_token_budget?: { input_ceiling: number; output_ceiling: number; final_output_ceiling: number; specialist_output_ceiling: number };
     hosted_routes?: { model: string; state: string; reason: string; reserved_token_ceiling?: number }[];
@@ -21,7 +22,7 @@ type Proposal = {
     requirements: { id: string; outcome: string; completion: string; required: boolean }[];
     tasks: { id: string; action: string; authorization: string; after: string[]; deliverables: string[] }[];
     routes: { model: string; state: string; reason: string; input_tokens: number | null; output_ceiling: number }[];
-    capabilities: { local_text: string; gemini: string; workflow: boolean; approved_tools: boolean; knowledge: boolean };
+    capabilities: { registry?: object; tools?: object[]; media?: object[]; local_text: string; gemini: string; workflow: boolean; approved_tools: boolean; knowledge: boolean };
   } | null;
 };
 type Evaluation = { proposal_id: string; intake_version: number; state: string; retryable: boolean };
@@ -294,6 +295,10 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
             {proposal.plan.local_token_budget.output_ceiling} output tokens ·{' '}
             {proposal.plan.local_token_budget.specialist_output_ceiling} for specialists
           </p>}
+          {proposal.plan.recommended_route && <p>Recommended for review · {proposal.plan.recommended_route.model} ·
+            {label(proposal.plan.recommended_route.reason)}</p>}
+          {proposal.plan.capabilities.registry && <details><summary>Observed capabilities and execution limits</summary>
+            <pre>{JSON.stringify(proposal.plan.capabilities, null, 2)}</pre></details>}
           {proposal.plan.route_graph && <details><summary>Exact downstream requests · separate approvals required</summary>
             <pre>{JSON.stringify(proposal.plan.route_graph.tasks, null, 2)}</pre></details>}
           {proposal.plan.tasks.map(task => <p key={task.id}>{task.id} · {task.action} · {label(task.authorization ?? "review required")}</p>)}

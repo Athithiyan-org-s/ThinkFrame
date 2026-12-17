@@ -278,6 +278,91 @@ def hosted_payload(candidate):
                                   candidate["max_output"])
 
 
+async def supporting_capabilities(upstream, headers, workspace, actor, intake, plan, workflow, agents):
+    """Observe only relevant private registries. No remote probe or authorization."""
+    from connector_contracts import CONNECTORS, RegistrySnapshot
+    from connector_registry import definition
+    from local_tasks import DIRECTIVES
+    from offline_contracts import offline_enabled
+    from workflow_schedule_api import Schedule, schedules_enabled
+
+    params = {"p_workspace": str(workspace)}
+    domains = {intent for item in plan["obligations"] for intent in item["intents"]}
+    registry = {
+        "productivity": {"text_profiles": sorted(DIRECTIVES), "code_execution": False},
+        "persistent_agents": {"state": "synthetic_only" if offline_enabled() else "disabled", "executable": False},
+        "schedules": {"state": "not_requested" if workflow and schedules_enabled() else "disabled"},
+        "connectors": {"state": "not_requested"},
+    }
+
+    async def connectors():
+        observation = await rpc(upstream, headers, "read_connector_registry", {
+            **params, "p_connector": None, "p_offset": 0,
+        }, RegistrySnapshot)
+        if ((observation.workspace_id, observation.actor_id) != (workspace, actor)
+                or [entry.id for entry in observation.entries] != list(CONNECTORS)):
+            raise ValueError("Invalid connector scope")
+        rows = []
+        for entry in observation.entries:
+            contract = definition(entry.id, workspace)
+            rows.append({"id": entry.id, "enabled": contract.operator_enabled,
+                         "state": entry.connection.state, "observed_health": entry.health.status,
+                         "fresh": entry.health.observation_within_window,
+                         "entitled": entry.policy.workspace_feature_allowed,
+                         "operations": [item.id for item in contract.capabilities if item.operator_enabled],
+                         "authorization": contract.authorization, "execution_granted": False})
+        return rows
+
+    async def schedules():
+        rows = await rpc(upstream, headers, "list_workflow_schedules", params, list[Schedule])
+        if (len(rows) > 20 or len({row.id for row in rows}) != len(rows)
+                or any((row.workspace_id, row.actor_id) != (workspace, actor) for row in rows)):
+            raise ValueError("Invalid workflow scope")
+        return [{"id": str(row.id), "revision": row.revision, "state": row.state,
+                 "operations": [node.tool for node in row.plan], "execution_granted": False,
+                 "remaining_runs": row.max_runs - row.runs_created} for row in rows]
+
+    async def definitions():
+        from agent_runtime import AgentDefinition
+
+        rows = await rpc(upstream, headers, "list_offline_agents", params, list[AgentDefinition])
+        if len(rows) > 50 or any(row.workspace_id != workspace for row in rows):
+            raise ValueError("Invalid agent scope")
+        return [{"id": str(row.id), "revision": row.version, "step_limit": row.step_limit,
+                 "model": row.model, "executable": False} for row in rows]
+
+    async def observe(key, load, state="observed"):
+        try:
+            async with asyncio.timeout(2):
+                registry[key] = {"state": state, "items": await load(), "execution_granted": False}
+        except (TimeoutError, HTTPException, ValueError, KeyError, TypeError):
+            registry[key] = {"state": "unknown", "execution_granted": False}
+
+    reads = []
+    if intake.surface in {"productivity", "workflow"} or domains & {"research", "workflow"}:
+        reads.append(observe("connectors", connectors))
+    if (intake.surface == "workflow" or "workflow" in domains) and workflow and schedules_enabled():
+        reads.append(observe("schedules", schedules))
+    if intake.surface == "agent_studio" and agents and offline_enabled():
+        reads.append(observe("persistent_agents", definitions, "synthetic_only"))
+    if reads:
+        await asyncio.gather(*reads)
+    return registry
+
+
+def preferred_route(routes, hosted_routes):
+    """Rank measured eligible alternatives without granting or starting a request."""
+    local = [item for item in routes if item["state"] == "eligible"]
+    if local:
+        selected = min(local, key=lambda item: (item["input_tokens"], -(item.get("headroom") or 0), item["model"]))
+        return {"model": selected["model"], "provider": "local", "reason": "private_measured_fit"}
+    cloud = [item for item in hosted_routes if item["state"] == "eligible" and item["strict_free"]]
+    if cloud:
+        selected = min(cloud, key=lambda item: (item["reserved_token_ceiling"], item["model"]))
+        return {"model": selected["model"], "provider": "gemini", "reason": "separate_transfer_review"}
+    return None
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities
@@ -414,8 +499,11 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         task["resource_limits"] = {"scope": "shared_root", "limits": intake.ceilings.model_dump(exclude_none=True)}
         task["authorization"] = ("independent_operation_review" if task.get("operation_id")
                                  else "exact_route_and_transfer_review" if hosted_routes else task["authorization"])
+    registry = await supporting_capabilities(upstream, headers, workspace, actor, intake, plan, workflow, agents)
     plan.update(
+        recommended_route=preferred_route(routes, hosted_routes) if not blockers else None,
         capabilities={
+            "registry": registry,
             "policy_revision": capacity["execution_policy"]["revision"],
             "tools": [{"name": name, "input_bytes": tool.input_bytes, "outputs": list(tool.fields),
                        "available_for_review": workflow and (not restriction_reason(capacity, "knowledge")
@@ -527,6 +615,11 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
                                                   "token_ceiling": candidate["hosted_tokens"]})})
             if decision == body.decision:
                 selected = candidate
+    preferred = binding["plan"].get("recommended_route") or {}
+    for route in routes:
+        route["recommended"] = (route["model"] == preferred.get("model")
+                                and ("gemini" if route.get("transfer") else "local") == preferred.get("provider"))
+    routes.sort(key=lambda route: not route["recommended"])
     if body.operation == "launch_preview":
         return {**response, "execution_authorized": False, "routes": routes,
                 "prompt": measured_prompt, "seconds": body.seconds, "job": None}
