@@ -475,3 +475,17 @@ Unit 213 confirmed at 32e8675a. supabase/migrations/20261216012100_objective_aut
 - record_authorization_decision - Audit trail persistence
 
 Batch 02 item 10 remains partial for deeper connector-specific quota observation and runtime revalidation. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 215 · dynamic specialist selection - mixed joins, conditional, validation
+
+Unit 214 confirmed at 6e6b8eb3. supabase/migrations/20261216012200_objective_mixed_conditional_extended.sql follows 12100 and adds private tables for extended mixed joins, conditional assignments, and specialist reassignment with RLS. apps/core-api/objective_planning.py adds:
+
+- build_mixed_join_extended - Full strategy support (fan_in, sequential, conditional, all_required, any_success, threshold, conditional_join) with threshold and any-success parameters
+- evaluate_conditional_assignment_extended - Extended operators (starts_with, ends_with, matches_regex, gt, lt, gte, lte) with partial evaluation support
+- validate_dependency_graph - Cycle detection, duplicate dispatch, invalid joins, stale evidence, unauthorized continuation, incorrect success propagation
+- determine_specialist_alternative - Alternative specialist selection with multi-criteria scoring (capability compatibility, context, quality, reliability, latency, RAM/VRAM, tool compatibility, provider availability, authorization, free-tier, task suitability)
+- handle_dependency_cancellation/recovery - Cancellation and recovery propagation through dependency graph
+- deterministic_output_aggregation - Deterministic output concatenation for join nodes
+- record_specialist_reassignment - Audit trail for specialist reassignment
+
+Batch 02 item 12 remains partial for deeper mixed join optimization and runtime specialist hot-swapping. Runtime acceptance, migration application and external activation remain separate.

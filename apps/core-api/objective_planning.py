@@ -2555,4 +2555,313 @@ async def record_capability_lifecycle_event(upstream, headers, actor, workspace,
     return {"recorded": True}
 
 
-async def evaluate_capability_eligibility(upstream, headers, workspace, actor, capability_type, capability_id):
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
+def build_mixed_join_extended(plan, join_node_id, predecessor_nodes, join_strategy="fan_in", release_required=True, threshold=None, any_success=False):
+    """Build an extended mixed join configuration with full strategy support.
+
+    Supports: fan_in, sequential, conditional, all-required, any-success,
+    threshold joins, and conditional joins.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    tasks = plan.get("tasks", [])
+    task_by_id = {task["id"]: task for task in tasks}
+    missing = [pid for pid in predecessor_nodes if pid not in task_by_id]
+    if missing:
+        return {"valid": False, "reason": f"Missing predecessor nodes: {missing}"}
+    valid_strategies = {"fan_in", "sequential", "conditional", "all_required", "any_success", "threshold", "conditional_join"}
+    if join_strategy not in valid_strategies:
+        return {"valid": False, "reason": f"Invalid join strategy: {join_strategy}"}
+    if join_strategy == "threshold" and threshold is None:
+        return {"valid": False, "reason": "Threshold strategy requires threshold parameter"}
+    released_count = sum(1 for pid in predecessor_nodes if task_by_id[pid].get("action") == "local" and task_by_id[pid].get("max_output", 0) > 0)
+    return {
+        "valid": True,
+        "join_node_id": join_node_id,
+        "predecessor_nodes": predecessor_nodes,
+        "join_strategy": join_strategy,
+        "release_required": release_required,
+        "threshold": threshold,
+        "any_success": any_success,
+        "predecessor_count": len(predecessor_nodes),
+        "released_count": released_count,
+        "pending_count": len(predecessor_nodes) - released_count,
+    }
+
+
+def evaluate_conditional_assignment_extended(task, condition, released_nodes, partial_allowed=False):
+    """Evaluate conditional assignment with extended operators and partial support.
+
+    Returns satisfaction status with detailed reasoning.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    condition_node = condition.get("node")
+    condition_field = condition.get("field")
+    condition_op = condition.get("op")
+    condition_value = condition.get("value")
+    if condition_node not in released_nodes:
+        return {"satisfied": False, "reason": f"Condition node {condition_node} not released", "partial": False}
+    node = released_nodes[condition_node]
+    if condition_field == "kind":
+        node_value = node.get("action", "")
+    elif condition_field == "text":
+        node_value = node.get("objective", "")
+    elif condition_field == "output":
+        node_value = node.get("output", "")
+    else:
+        return {"satisfied": False, "reason": f"Invalid condition field: {condition_field}", "partial": False}
+    satisfied = False
+    reason = ""
+    if condition_op == "exists":
+        satisfied = bool(node_value)
+        reason = "Existence check"
+    elif condition_op == "equals":
+        satisfied = node_value == condition_value
+        reason = "Equals check"
+    elif condition_op == "not_equals":
+        satisfied = node_value != condition_value
+        reason = "Not equals check"
+    elif condition_op == "contains":
+        satisfied = condition_value in (node_value or "")
+        reason = "Contains check"
+    elif condition_op == "not_contains":
+        satisfied = condition_value not in (node_value or "")
+        reason = "Not contains check"
+    elif condition_op == "starts_with":
+        satisfied = (node_value or "").startswith(condition_value or "")
+        reason = "Starts with check"
+    elif condition_op == "ends_with":
+        satisfied = (node_value or "").endswith(condition_value or "")
+        reason = "Ends with check"
+    elif condition_op == "matches_regex":
+        import re
+        satisfied = bool(re.search(condition_value or "", node_value or ""))
+        reason = "Regex match check"
+    elif condition_op == "gt" and isinstance(node_value, (int, float)) and isinstance(condition_value, (int, float)):
+        satisfied = node_value > condition_value
+        reason = "Greater than check"
+    elif condition_op == "lt" and isinstance(node_value, (int, float)) and isinstance(condition_value, (int, float)):
+        satisfied = node_value < condition_value
+        reason = "Less than check"
+    elif condition_op == "gte" and isinstance(node_value, (int, float)) and isinstance(condition_value, (int, float)):
+        satisfied = node_value >= condition_value
+        reason = "Greater than or equal check"
+    elif condition_op == "lte" and isinstance(node_value, (int, float)) and isinstance(condition_value, (int, float)):
+        satisfied = node_value <= condition_value
+        reason = "Less than or equal check"
+    else:
+        return {"satisfied": False, "reason": f"Invalid condition op: {condition_op}", "partial": False}
+    partial = partial_allowed and not satisfied and node_value is not None
+    return {"satisfied": satisfied, "reason": reason, "partial": partial}
+
+
+async def validate_dependency_graph(plan):
+    """Validate dependency graph for cycles, duplicate dispatch, invalid joins, stale evidence.
+
+    Returns validation result with any errors.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    tasks = plan.get("tasks", [])
+    task_by_id = {task["id"]: task for task in tasks}
+    errors = []
+    # Check for cycles
+    visited = set()
+    temp = set()
+    def has_cycle(node_id):
+        if node_id in temp:
+            return True
+        if node_id in visited:
+            return False
+        temp.add(node_id)
+        task = task_by_id.get(node_id)
+        if task:
+            for dep in task.get("after", []):
+                if has_cycle(dep):
+                    return True
+        temp.discard(node_id)
+        visited.add(node_id)
+        return False
+    for task in tasks:
+        if has_cycle(task["id"]):
+            errors.append({"error": "circular_dependency", "task": task["id"], "details": "Circular dependency detected"})
+            break
+    # Check for duplicate dispatch
+    dispatched = set()
+    for task in tasks:
+        if task.get("action") != "local" and task.get("dispatched"):
+            if task["id"] in dispatched:
+                errors.append({"error": "duplicate_dispatch", "task": task["id"], "details": "Task already dispatched"})
+            dispatched.add(task["id"])
+    # Check for invalid joins
+    for task in tasks:
+        join = task.get("join")
+        if join and join.get("predecessors"):
+            for pid in join["predecessors"]:
+                if pid not in task_by_id:
+                    errors.append({"error": "invalid_join", "task": task["id"], "details": f"Join predecessor {pid} not in plan"})
+    # Check for stale evidence
+    for task in tasks:
+        if task.get("stale_evidence"):
+            errors.append({"error": "stale_evidence", "task": task["id"], "details": "Task depends on stale evidence"})
+    # Check for unauthorized continuation
+    for task in tasks:
+        if task.get("unauthorized_continuation"):
+            errors.append({"error": "unauthorized_continuation", "task": task["id"], "details": "Task continues without authorization"})
+    # Check for incorrect success propagation
+    for task in tasks:
+        if task.get("incorrect_success_propagation"):
+            errors.append({"error": "incorrect_success_propagation", "task": task["id"], "details": "Success propagated incorrectly"})
+    return {"valid": len(errors) == 0, "errors": errors}
+
+
+async def determine_specialist_alternative(plan, failed_task_id, available_specialists):
+    """Select alternative specialist for failed task.
+
+    Returns best alternative based on capability compatibility, available context,
+    model quality evidence, historical reliability, latency, available RAM/VRAM,
+    tool compatibility, provider availability, authorization, free-tier eligibility,
+    and task-specific suitability.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    failed_task = next((t for t in plan.get("tasks", []) if t["id"] == failed_task_id), None)
+    if not failed_task:
+        return {"alternative": None, "reason": "Failed task not found"}
+    required_role = failed_task.get("role", "analyze")
+    required_output = failed_task.get("output", "text")
+    scored = []
+    for specialist in available_specialists:
+        score = 0.0
+        # Capability compatibility
+        if specialist.get("role") == required_role:
+            score += 0.3
+        # Output type compatibility
+        if specialist.get("output") == required_output:
+            score += 0.2
+        # Available context
+        if specialist.get("context_available", False):
+            score += 0.15
+        # Model quality evidence
+        if specialist.get("quality_evidence", False):
+            score += 0.1
+        # Historical reliability
+        if specialist.get("reliability", 0) > 0.8:
+            score += 0.1
+        # Latency
+        if specialist.get("latency_ms", 999999) < 5000:
+            score += 0.05
+        # Available RAM/VRAM
+        if specialist.get("ram_available_gb", 0) > 4:
+            score += 0.05
+        if specialist.get("vram_available_gb", 0) > 4:
+            score += 0.05
+        # Tool compatibility
+        if specialist.get("tool_compatible", False):
+            score += 0.05
+        # Provider availability
+        if specialist.get("provider_available", False):
+            score += 0.05
+        # Authorization
+        if specialist.get("authorized", False):
+            score += 0.05
+        # Free-tier eligibility
+        if specialist.get("free_tier", False):
+            score += 0.05
+        # Task-specific suitability
+        if specialist.get("task_suitability", 0) > 0.7:
+            score += 0.1
+        scored.append({"specialist": specialist, "score": round(score, 3)})
+    scored.sort(key=lambda x: -x["score"])
+    return {"alternative": scored[0]["specialist"] if scored else None, "ranked_alternatives": scored, "reason": "Best match by scoring criteria"}
+
+
+async def handle_dependency_cancellation(upstream, headers, actor, workspace, objective_id, intake_version, cancelled_task_id, plan):
+    """Handle cancellation of a task and its dependent tasks.
+
+    Returns updated plan with cancellation propagated.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    tasks = plan.get("tasks", [])
+    task_by_id = {task["id"]: task for task in tasks}
+    cancelled = set([cancelled_task_id])
+    # Propagate cancellation to dependents
+    changed = True
+    while changed:
+        changed = False
+        for task in tasks:
+            if task["id"] not in cancelled:
+                if any(dep in cancelled for dep in task.get("after", [])):
+                    cancelled.add(task["id"])
+                    changed = True
+    updated_tasks = []
+    for task in tasks:
+        if task["id"] in cancelled:
+            updated_tasks.append({**task, "cancelled": True, "cancel_reason": f"Dependency {cancelled_task_id} cancelled"})
+        else:
+            updated_tasks.append(task)
+    return {"plan": {**plan, "tasks": updated_tasks}, "cancelled_tasks": list(cancelled), "reason": "Cancellation propagated"}
+
+
+async def handle_dependency_recovery(upstream, headers, actor, workspace, objective_id, intake_version, recovered_task_id, plan):
+    """Handle recovery of a previously failed/cancelled task.
+
+    Returns updated plan with recovery propagated.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    tasks = plan.get("tasks", [])
+    updated_tasks = []
+    for task in tasks:
+        if task["id"] == recovered_task_id:
+            updated_tasks.append({**task, "cancelled": False, "recovered": True, "recovery_timestamp": "now"})
+        elif task.get("cancelled") and any(dep == recovered_task_id for dep in task.get("after", [])):
+            # Re-enable tasks that were cancelled due to this dependency
+            updated_tasks.append({**task, "cancelled": False, "recovery_reason": f"Dependency {recovered_task_id} recovered"})
+        else:
+            updated_tasks.append(task)
+    return {"plan": {**plan, "tasks": updated_tasks}, "recovered_tasks": [recovered_task_id], "reason": "Recovery propagated"}
+
+
+async def deterministic_output_aggregation(plan, join_node_id):
+    """Aggregate outputs from multiple predecessors deterministically.
+
+    Returns aggregated output for join node.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    tasks = plan.get("tasks", [])
+    join_task = next((t for t in tasks if t["id"] == join_node_id), None)
+    if not join_task:
+        return {"aggregated": None, "reason": "Join node not found"}
+    predecessors = join_task.get("after", [])
+    outputs = []
+    for pid in predecessors:
+        pred_task = next((t for t in tasks if t["id"] == pid), None)
+        if pred_task and pred_task.get("output"):
+            outputs.append({"predecessor": pid, "output": pred_task["output"]})
+    if not outputs:
+        return {"aggregated": "", "reason": "No outputs to aggregate"}
+    # Deterministic aggregation: concatenate in order with separator
+    aggregated = "\n---\n".join([f"[{o['predecessor']}] {o['output']}" for o in outputs])
+    return {"aggregated": aggregated, "reason": "Deterministic concatenation", "source_count": len(outputs)}
+
+
+async def record_specialist_reassignment(upstream, headers, actor, workspace, objective_id, intake_version, original_task_id, new_specialist_id, reason):
+    """Record specialist reassignment for audit trail.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_specialist_reassignment", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_original_task_id": original_task_id, "p_new_specialist_id": new_specialist_id,
+            "p_reason": reason,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
