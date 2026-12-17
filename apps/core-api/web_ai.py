@@ -1948,6 +1948,124 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         content+='<details><summary>Immutable accepted revision history ('+e(len(view['history']))+')</summary>'
         return content+''.join('<pre>'+e(json.dumps(item,indent=2))+'</pre>' for item in view['history'])+'</details>'
 
+    def objective_intake_controls(request, workspace):
+        path = workspace_path(workspace, 'intelligence/objectives')
+        identity = str(uuid4())
+        return ('<details><summary>Plan an objective</summary>'
+                + action(request, path, hidden('op', 'submit') + hidden('id', identity)
+                         + area('Objective instructions', 'instructions', 2400)
+                         + '<label>Missing information to request, if known<input name="question" maxlength="400"></label>'
+                         + '<p>Draft objective ID <code>' + e(identity) + '</code></p>', 'Save objective')
+                + action(request, path, hidden('op', 'read')
+                         + '<label>Saved objective ID<input name="id" maxlength="36" required></label>',
+                         'Read objective and history') + '</details>')
+
+    @app.post('/app/workspaces/{workspace_id}/intelligence/objectives')
+    async def objective_intake_page(request: Request, workspace_id: UUID):
+        session, row = await access(request, workspace_id)
+        if row['role'] == 'viewer':
+            raise HTTPException(403, 'Objective planning unavailable')
+        values = await read_form(request, max_bytes=12288)
+        workspace = str(workspace_id)
+        path = workspace_path(workspace, 'intelligence/objectives')
+        endpoint = '/v1/intelligence/objectives'
+        operation = values.get('op')
+        identity = uid(values.get('id'))
+        body = {'operation': operation, 'workspace_id': workspace, 'id': identity}
+        if operation == 'submit':
+            exact(values, 'op', 'id', 'instructions', 'question')
+            question = values['question'].strip()
+            body['intake'] = {'instructions': values['instructions'], 'surface': 'chat',
+                              'missing_inputs': [{'id': 'details', 'question': question}] if question else []}
+        elif operation == 'clarify':
+            exact(values, 'op', 'id', 'version', 'question_id', 'answer', 'request_id')
+            body.update(request_id=uid(values['request_id']), version=integer(values['version'], 1, 16),
+                        answers={values['question_id']: values['answer']})
+        elif operation in ('propose', 'accept', 'reject'):
+            fields = ('op', 'id', 'version', 'proposal_id')
+            exact(values, *fields, *(() if operation == 'propose' else ('digest', 'confirm')))
+            body.update(proposal_id=uid(values['proposal_id']), version=integer(values['version'], 1, 16))
+            if operation != 'propose':
+                if values['confirm'] != 'yes':
+                    raise HTTPException(403, 'Confirm exact plan review')
+                body.update(digest=values['digest'], confirmed=True)
+        elif operation == 'cancel':
+            exact(values, 'op', 'id', 'confirm')
+            if values['confirm'] != 'yes':
+                raise HTTPException(403, 'Confirm cancellation')
+        elif operation == 'read':
+            exact(values, 'op', 'id')
+        else:
+            invalid()
+
+        async def call(data):
+            result = record(await invoke(session, 'POST', endpoint, data))
+            if (result.get('id'), result.get('workspace_id'), result.get('actor_id')) != (
+                identity, workspace, str(session.user_id)
+            ) or result.get('execution_authorized') is not False:
+                bad_core()
+            return result
+
+        result = await call(body)
+        if operation in ('propose', 'accept', 'reject'):
+            plans = result
+            result = await call({'workspace_id': workspace, 'id': identity, 'operation': 'read'})
+        else:
+            plans = await call({'workspace_id': workspace, 'id': identity, 'operation': 'plans'})
+
+        def fields_for(op):
+            return hidden('op', op) + hidden('id', identity)
+
+        version = result.get('version')
+        if type(version) is not int:
+            bad_core()
+        with_version = hidden('version', str(version))
+        content = objective_intake_controls(request, workspace)
+        content += '<h2>Saved objective</h2><p><code>' + e(identity) + '</code> · ' + e(
+            result['state'].replace('_', ' ')) + ' · revision ' + str(version) + '</p>'
+        if result.get('intake'):
+            intake = record(result['intake'])
+            content += '<p>' + e(intake['instructions']) + '</p>'
+            given = result.get('answers') or {}
+            for missing in rows(intake.get('missing_inputs', []), 8):
+                if missing['id'] in given:
+                    content += '<p>' + e(missing['question']) + ' · ' + e(given[missing['id']]) + '</p>'
+                elif result['state'] == 'clarification_required':
+                    content += action(request, path, fields_for('clarify') + with_version
+                                      + hidden('question_id', missing['id']) + hidden('request_id', str(uuid4()))
+                                      + area(missing['question'], 'answer', 400), 'Save clarification')
+        for item in rows((result.get('assessment') or {}).get('deliverables', []), 2400):
+            content += '<p>' + e(item['clause']) + ' · ' + e(item['intent'].replace('_', ' ')) + '</p>'
+        if result['state'] == 'ready_for_planning':
+            content += action(request, path, fields_for('propose') + with_version
+                              + hidden('proposal_id', str(uuid4())), 'Propose plan')
+        if result['state'] in ('ready_for_planning', 'clarification_required'):
+            content += action(request, path, fields_for('cancel')
+                              + '<label><input type="checkbox" name="confirm" value="yes" required>Confirm cancellation</label>',
+                              'Cancel objective')
+        for proposal in rows(plans.get('proposals', []), 8):
+            content += '<details><summary>Plan ' + e(proposal['revision']) + ' · ' + e(
+                proposal['state'].replace('_', ' ')) + '</summary>'
+            if proposal.get('plan'):
+                plan = record(proposal['plan'])
+                content += '<p>Strategy ' + e(plan['strategy'].replace('_', ' ')) + '</p>'
+                for task in rows(plan['tasks'], 15):
+                    content += '<p>' + e(task['id']) + ' · ' + e(', '.join(task['deliverables'])) + (
+                        ' · after ' + e(', '.join(task['after'])) if task['after'] else '') + '</p>'
+                for route in rows(plan.get('routes', []), 64):
+                    content += '<p>' + e(route['model']) + ' · ' + e(route['reason']) + ' · measured input ' + e(
+                        route['input_tokens'] if route['input_tokens'] is not None else 'unavailable') + '</p>'
+                for blocker in plan.get('blockers', []):
+                    content += '<p>' + e(blocker.replace('_', ' ')) + '</p>'
+            if proposal['state'] == 'awaiting_review' and result['state'] == 'ready_for_planning':
+                for op in ('accept', 'reject'):
+                    content += action(request, path, fields_for(op) + with_version + hidden('proposal_id', proposal['id'])
+                                      + hidden('digest', proposal['digest'])
+                                      + '<label><input type="checkbox" name="confirm" value="yes" required>Confirm exact plan review</label>',
+                                      op.capitalize() + ' plan')
+            content += '</details>'
+        return ui(request, 'Objective planning', content, row=row)
+
     def route_controls(request,workspace):
         path=workspace_path(workspace,'intelligence')
         fields=(hidden('id',str(uuid4()))+area('Objective','objective',2400)
@@ -1961,7 +2079,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             +input_box('Delay after approval in seconds','delay',0,kind='number',min_value=0,max_value=180)
             +input_box('Deadline including delay in seconds','seconds',300,kind='number',min_value=30,max_value=300))
         return ('<details><summary>Choose an execution route</summary>'+action(request,path,fields,'Preview routes')
-            +action(request,path,hidden('history','yes'),'Read decisions and capabilities')+'</details>')
+            +action(request,path,hidden('history','yes'),'Read decisions and capabilities')+'</details>'
+            +objective_intake_controls(request,workspace))
 
     @app.post('/app/workspaces/{workspace_id}/intelligence')
     async def routing_page(request:Request,workspace_id:UUID):

@@ -1,0 +1,134 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+
+type Intake = {
+  id: string; state: string; version: number;
+  intake: { instructions: string; missing_inputs: { id: string; question: string }[] } | null;
+  answers: Record<string, string> | null;
+  assessment?: { signal: string; deliverables: { clause: string; intent: string; required: boolean }[] };
+};
+type Proposal = {
+  id: string; digest: string; intake_version: number; revision: number; state: string;
+  plan: {
+    strategy: string; blockers: string[];
+    requirements: { id: string; outcome: string; completion: string; required: boolean }[];
+    tasks: { id: string; after: string[]; deliverables: string[] }[];
+    routes: { model: string; state: string; reason: string; input_tokens: number | null; output_ceiling: number }[];
+    capabilities: { local_text: string; gemini: string; workflow: boolean; approved_tools: boolean; knowledge: boolean };
+  } | null;
+};
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const label = (value: string) => value.replaceAll('_', ' ');
+
+export default function ObjectiveIntakePanel({ workspace }: { workspace: string }) {
+  const [instructions, setInstructions] = useState('');
+  const [missing, setMissing] = useState('');
+  const [id, setId] = useState('');
+  const [view, setView] = useState<Intake>();
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function send(operation: string, extra: Record<string, unknown> = {}, target = id) {
+    if (pending.current || !uuid.test(target)) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setNotice(operation === 'propose' ? 'Assessing deliverables and current routes…' : 'Reading objective state…');
+    const call = async (command: string, values = {}) => {
+      const response = await fetch('/api/ai/objectives', {
+        method: 'POST', cache: 'no-store', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: target, workspace_id: workspace, operation: command, ...values }),
+      });
+      if (!response.ok) throw Error();
+      const value = await response.json();
+      if (value.id !== target || value.workspace_id !== workspace || value.execution_authorized !== false) throw Error();
+      return value;
+    };
+    try {
+      const result = await call(operation, extra);
+      if (controller.signal.aborted) return;
+      if (Array.isArray(result.proposals)) setProposals(result.proposals);
+      else {
+        setView(result);
+        setAnswers({});
+        if (operation === 'read') {
+          const history = await call('plans');
+          if (!controller.signal.aborted) setProposals(history.proposals);
+        }
+      }
+      setNotice('');
+    } catch {
+      if (!controller.signal.aborted) setNotice('Objective state could not be confirmed. Read the saved ID and proposal history before trying again.');
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  const open = view?.id === id ? view : undefined;
+  return <details>
+    <summary>Plan an objective</summary>
+    <label>Objective instructions<textarea maxLength={2400} value={instructions}
+      onChange={(event) => setInstructions(event.target.value)} disabled={busy} /></label>
+    <label>Missing information to request, if known<input maxLength={400} value={missing}
+      onChange={(event) => setMissing(event.target.value)} disabled={busy} /></label>
+    <button type="button" disabled={busy || !!id || !instructions.trim()} onClick={() => {
+      const target = crypto.randomUUID();
+      setId(target);
+      void send('submit', { intake: { instructions, surface: 'chat',
+        missing_inputs: missing.trim() ? [{ id: 'details', question: missing }] : [] } }, target);
+    }}>Save objective</button>
+    <label>Saved objective ID<input maxLength={36} value={id} disabled={busy} onChange={(event) => {
+      setId(event.target.value.trim().toLowerCase()); setView(undefined); setProposals([]); setAnswers({});
+    }} /></label>
+    <button type="button" disabled={busy || !uuid.test(id)} onClick={() => void send('read')}>Read objective and history</button>
+    <button type="button" disabled={busy || !id} onClick={() => {
+      setId(''); setView(undefined); setProposals([]); setAnswers({}); setNotice('');
+    }}>Clear selection</button>
+    <p role="status">{notice}</p>
+    {open && <>
+      <p>{label(open.state)} · revision {open.version}</p>
+      {open.intake && <p>{open.intake.instructions}</p>}
+      {open.assessment && <ul>{open.assessment.deliverables.map((item, index) =>
+        <li key={index}>{item.clause} · {label(item.intent)}{item.required ? '' : ' · optional'}</li>)}</ul>}
+      {open.state === 'clarification_required' && open.intake?.missing_inputs.map((item) =>
+        open.answers?.[item.id] ? <p key={item.id}>{item.question} — {open.answers[item.id]}</p> :
+          <label key={item.id}>{item.question}<input maxLength={400} value={answers[item.id] ?? ''}
+            disabled={busy} onChange={(event) => setAnswers({ ...answers, [item.id]: event.target.value })} /></label>)}
+      {open.state === 'clarification_required' && <button type="button"
+        disabled={busy || !Object.values(answers).some((answer) => answer.trim())} onClick={() => void send('clarify', {
+          request_id: crypto.randomUUID(), version: open.version,
+          answers: Object.fromEntries(Object.entries(answers).filter(([, answer]) => answer.trim())),
+        })}>Save clarification</button>}
+      {open.state === 'ready_for_planning' && <button type="button" disabled={busy}
+        onClick={() => void send('propose', { proposal_id: crypto.randomUUID(), version: open.version })}>Propose plan</button>}
+      {['clarification_required', 'ready_for_planning'].includes(open.state) && <button type="button" disabled={busy}
+        onClick={() => { if (window.confirm('Cancel this saved objective?')) void send('cancel'); }}>Cancel objective</button>}
+      {proposals.map((proposal) => <details key={proposal.id}>
+        <summary>Plan {proposal.revision} · {label(proposal.state)}{proposal.plan ? ' · ' + label(proposal.plan.strategy) : ''}</summary>
+        {proposal.plan && <>
+          <ul>{proposal.plan.requirements.map((item) => <li key={item.id}>{item.outcome} · {item.completion}</li>)}</ul>
+          <ul>{proposal.plan.tasks.map((task) => <li key={task.id}>{task.id} covers {task.deliverables.join(', ')}
+            {task.after.length ? ' after ' + task.after.join(', ') : ''}</li>)}</ul>
+          <p>Local text {label(proposal.plan.capabilities.local_text)} · Gemini {label(proposal.plan.capabilities.gemini)}</p>
+          {proposal.plan.routes.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
+            {route.input_tokens !== null ? ' · ' + route.input_tokens + ' measured input tokens' : ''} · {route.output_ceiling} output ceiling</p>)}
+          {proposal.plan.blockers.length > 0 && <ul>{proposal.plan.blockers.map((blocker) => <li key={blocker}>{label(blocker)}</li>)}</ul>}
+        </>}
+        {proposal.state === 'awaiting_review' && open.state === 'ready_for_planning' &&
+          (['accept', 'reject'] as const).map((operation) => <button key={operation} type="button" disabled={busy} onClick={() => {
+            if (window.confirm(operation === 'accept' ? 'Accept this plan for review history? Execution requires separate authorization.' : 'Reject this plan?')) {
+              void send(operation, { proposal_id: proposal.id, digest: proposal.digest,
+                version: proposal.intake_version, confirmed: true });
+            }
+          }}>{operation === 'accept' ? 'Accept plan' : 'Reject plan'}</button>)}
+      </details>)}
+    </>}
+  </details>;
+}

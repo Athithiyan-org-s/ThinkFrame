@@ -5,6 +5,7 @@ import NeuralExecutionStatus from './neural-execution-status';
 import { type NeuralExecutionFacts } from '@/lib/workflows';
 import RootResourcePanel from './root-resource-panel';
 import GraphAdaptationPanel from './graph-adaptation-panel';
+import ObjectiveIntakePanel from './objective-intake-panel';
 
 type Item = {
   provider: string;
@@ -356,6 +357,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
   return (
     <details id="routes">
       <summary>Choose an execution route</summary>
+      <ObjectiveIntakePanel key={workspace} workspace={workspace} />
       <p>
         Previewing uses workspace services only. Reviewed graphs support bounded
         sequential dependencies, parallel branches and multi-parent joins.
