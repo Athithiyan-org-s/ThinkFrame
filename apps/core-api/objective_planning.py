@@ -766,6 +766,28 @@ async def admit_cross_engine_media(upstream, headers, actor, workspace, objectiv
     return {"admitted": True, "engine": engine, "routes": [r.model_dump(mode="json", exclude_none=True) for r in eligible]}
 
 
+async def observe_physical_usage(upstream, headers, workspace, actor):
+    """Observe physical resource usage for resource-aware planning.
+
+    Returns CPU/GPU time estimates and staged storage attribution without
+    granting execution. Physical time caps remain blocked pending whole-root
+    measurement.
+    """
+    try:
+        status = await rpc(upstream, headers, "capacity_view", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"cpu_millis": None, "gpu_millis": None, "staged_bytes": 0, "physical_available": False}
+    return {
+        "cpu_millis": status.get("cpu_millis"),
+        "gpu_millis": status.get("gpu_millis"),
+        "staged_bytes": status.get("staged_bytes", 0),
+        "physical_available": status.get("physical_available", False),
+        "time_cap_blocked": True,
+    }
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities

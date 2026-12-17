@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
 from objective_assessment import EXTRACTION_KINDS, extraction_domains, followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details, post_release_clarification_questions
-from objective_planning import finalize_direct_route, propose_intake, record_specialist_usage, admit_cross_engine_media
+from objective_planning import finalize_direct_route, propose_intake, record_specialist_usage, admit_cross_engine_media, record_staged_storage
 from offline_api import Bearer, rpc
 
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
@@ -945,6 +945,28 @@ async def bind_query_receipt(upstream, headers, actor, workspace, objective_id, 
     except (ValueError, KeyError, TypeError):
         return {"bound": False}
     return {"bound": True}
+
+
+async def record_staged_storage(upstream, headers, actor, workspace, objective_id, intake_version, staged_bytes, source_kind, source_id, digest):
+    """Record staged storage bytes attributed to an objective root.
+
+    Observable history only; does not grant execution or storage authority.
+    """
+    if staged_bytes < 0:
+        raise HTTPException(409, "Staged bytes cannot be negative")
+    try:
+        result = await rpc(upstream, headers, "record_objective_staged_storage", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_staged_bytes": staged_bytes,
+            "p_source_kind": source_kind, "p_source_id": str(source_id),
+            "p_digest": digest,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"attributed": False}
+    return {"attributed": True}
 
 
 def install_objective_intake(app, credentials, authenticated_user, client):
