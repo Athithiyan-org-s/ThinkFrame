@@ -1625,3 +1625,92 @@ async def record_specialist_registry_coverage(upstream, headers, actor, workspac
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+def evaluate_connector_authorization(connector_entry, contract, available):
+    """Evaluate full connector-specific authorization for an operation.
+
+    Returns authorization state, reason, and quota information without
+    granting execution authority. PostgreSQL admission remains authoritative.
+    """
+    connection = connector_entry.connection
+    health = connector_entry.health
+    sync = connector_entry.synchronization
+    fresh = health.observation_within_window
+    rejected = fresh and health.status == "credential_rejected"
+    results = []
+    for operation in contract.capabilities:
+        name = operation.id
+        verification = name == "credential_verification"
+        binding = name == "researcher_attribution"
+        auth = (connection.credential_stored and not connection.rotation_pending if verification
+                else True if binding else available)
+        inference = name in {"request_token_count", "strict_free_text_inference"}
+        if not operation.operator_enabled or not contract.operator_enabled:
+            state, reason = "disabled", "Connector or operation disabled"
+        elif not connector_entry.policy.workspace_feature_allowed:
+            state, reason = "unauthorized", "Workspace feature not allowed"
+        elif not auth or (rejected and not (verification or binding)):
+            state, reason = "reauthorize" if connection.revision or rejected else "connection_required", "Connector authorization required"
+        elif operation.automatic and (not sync.enabled or sync.credential_revision != connection.credential_revision):
+            state, reason = "opt_in_required", "Automatic operation requires opt-in"
+        elif inference and not connector_entry.policy.models_with_current_route_evidence:
+            state, reason = "strict_free_evidence_required", "Strict-free evidence required for inference"
+        elif fresh and health.status in ("rate_limited", "unavailable"):
+            state, reason = "temporarily_unavailable", "Connector temporarily unavailable"
+        elif verification or binding:
+            state, reason = "owner_action_required", "Owner action required"
+        elif not fresh or health.status != "observed_success" or health.evidence_source == "caller_activity_journal":
+            state, reason = "readiness_unknown", "Connector readiness unknown"
+        elif connector_entry.policy.workspace_feature_allowed is None:
+            state, reason = "policy_unknown", "Workspace policy unknown"
+        else:
+            state, reason = "exact_review_required", "Exact review required before authorization"
+        results.append({
+            "operation": name, "authorized": state == "exact_review_required",
+            "state": state, "reason": reason,
+            "quota": {"limit": None, "used": 0, "remaining": 0},
+        })
+    return {"results": results, "authorized": any(r["authorized"] for r in results)}
+
+
+async def observe_connector_quota(upstream, headers, workspace, actor, connector_id, operation_id):
+    """Observe connector quota usage for a specific operation.
+
+    Returns quota limit, used, and remaining without granting execution.
+    """
+    try:
+        result = await rpc(upstream, headers, "read_connector_quota", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_connector_id": connector_id, "p_operation_id": operation_id,
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"limit": None, "used": 0, "remaining": 0, "observed": False}
+    if (result.get("workspace_id"), result.get("actor_id")) != (str(workspace), str(actor)):
+        return {"limit": None, "used": 0, "remaining": 0, "observed": False}
+    return {
+        "limit": result.get("quota_limit"),
+        "used": result.get("quota_used", 0),
+        "remaining": result.get("quota_remaining", 0),
+        "observed": True,
+    }
+
+
+async def record_connector_authorization(upstream, headers, actor, workspace, connector_id, operation_id, authorized, state, reason, quota_limit, quota_used, quota_remaining, expires_at=None):
+    """Record connector authorization result.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_connector_authorization", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_connector_id": connector_id, "p_operation_id": operation_id,
+            "p_authorized": authorized, "p_state": state, "p_reason": reason,
+            "p_quota_limit": quota_limit, "p_quota_used": quota_used,
+            "p_quota_remaining": quota_remaining, "p_expires_at": expires_at,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}

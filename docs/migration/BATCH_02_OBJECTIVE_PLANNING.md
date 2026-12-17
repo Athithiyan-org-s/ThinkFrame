@@ -399,3 +399,7 @@ Unit 203 confirmed at 6ea6acbc. supabase/migrations/20261216011100_objective_cla
 ### Unit 205 · dynamic capability discovery with live specialist registry coverage
 
 Unit 204 confirmed at 91425dc2. supabase/migrations/20261216011200_objective_specialist_registry_coverage.sql follows 11100 and adds a private table for specialist registry coverage with RLS. apps/core-api/objective_planning.py adds observe_specialist_registry_coverage and record_specialist_registry_coverage for live specialist registry observation, and integrates specialist_registry into supporting_capabilities. 09 remains partial for broader live specialist registry coverage across all connector types. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 206 · capability eligibility and policy with connector-specific authorization
+
+Unit 205 confirmed at 406cbf3f. supabase/migrations/20261216011300_objective_connector_authorization.sql follows 11200 and adds a private table for connector authorization and quota with RLS. apps/core-api/objective_planning.py adds evaluate_connector_authorization for per-operation authorization evaluation, observe_connector_quota for quota observation, and record_connector_authorization for persisting authorization results. 10 remains partial for full connector-specific authorization and quota observation across all connector types. Runtime acceptance, migration application and external activation remain separate.
