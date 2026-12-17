@@ -524,6 +524,9 @@ def review_notes(plan):
                      f"your assignments running {load.get('own_running', 'unknown')}, pending {load.get('own_pending', 'unknown')}")
     for entry in registry.get("connectors", {}).get("items", []):
         notes.append(f"{entry['id']} · {entry['state']} · {entry.get('capacity', 'unknown')} capacity · no operation granted")
+        for item in entry.get("operation_states", []):
+            notes.append(f"{entry['id']} · {item['operation']} · {item['state']} · {item['consent']} · "
+                         f"{item['agent_grant']} · quota {item['quota']} · no write access".replace("_", " "))
     if registry.get("persistent_agents", {}).get("state") == "synthetic_only":
         notes.append("Saved fixture agents cannot execute live objectives.")
     for node, route in plan.get("specialist_routes", {}).items():

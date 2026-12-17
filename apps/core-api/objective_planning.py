@@ -407,6 +407,79 @@ def workload_for(candidate, workloads):
     return workloads.get((deployment.get("alias"), deployment.get("revision")), {"state": "unknown"})
 
 
+def operation_eligibility(entry, contract, available):
+    """Observe one connector revision. Only the original operation can issue a grant."""
+    connection, health, sync = entry.connection, entry.health, entry.synchronization
+    fresh = health.observation_within_window
+    rejected = fresh and health.status == "credential_rejected"
+    observations = []
+    for operation in contract.capabilities:
+        name = operation.id
+        verification = name == "credential_verification"
+        binding = name == "researcher_attribution"
+        auth = (connection.credential_stored and not connection.rotation_pending if verification
+                else True if binding else available)
+        inference = name in {"request_token_count", "strict_free_text_inference"}
+        if not operation.operator_enabled or not contract.operator_enabled:
+            state = "disabled"
+        elif entry.policy.workspace_feature_allowed is False:
+            state = "unauthorized"
+        elif not auth or rejected and not (verification or binding):
+            state = "reauthorize" if connection.revision or rejected else "connection_required"
+        elif operation.automatic and (not sync.enabled or sync.credential_revision != connection.credential_revision):
+            state = "opt_in_required"
+        elif inference and not entry.policy.models_with_current_route_evidence:
+            state = "strict_free_evidence_required"
+        elif fresh and health.status in ("rate_limited", "unavailable"):
+            state = "temporarily_unavailable"
+        elif verification or binding:
+            state = "owner_action_required"
+        elif not fresh or health.status != "observed_success" or health.evidence_source == "caller_activity_journal":
+            state = "readiness_unknown"
+        elif entry.policy.workspace_feature_allowed is None:
+            state = "policy_unknown"
+        else:
+            state = "exact_review_required"
+        observations.append({
+            "operation": name, "state": state, "authorized": False,
+            "agent_grant": "snapshot_required" if name == "public_repositories" else
+                           "exact_doi_required" if name == "public_doi_record" else
+                           "independent_route_required" if inference else "not_delegated",
+            "consent": "transfer_and_inference" if name == "strict_free_text_inference" else
+                       "transfer" if name == "request_token_count" else "owner_opt_in" if operation.automatic else "owner_action",
+            "quota": "check_exact_route" if inference else "unknown",
+        })
+    return observations
+
+
+async def require_hosted_assignments(upstream, headers, workspace, actor, plan):
+    """Recheck mandatory specialist capacity without transmitting a prompt."""
+    from gemini_chat_contracts import profile_for
+    from gemini_chat_contracts import caller_allowed
+    assignments = plan.get("specialist_routes") or {}
+    if not assignments:
+        return
+    if not caller_allowed(actor, workspace):
+        raise HTTPException(403, "Hosted specialist unavailable for this workspace")
+    for node, assignment in assignments.items():
+        try:
+            profile = profile_for(assignment["model"])
+            output = next(item["max_output"] for item in plan["route_graph"]["tasks"] if item["id"] == node)
+            bound = profile.input_tokens_upper_bound
+            if profile.evidence_sha256 != assignment["profile"] or bound + output != assignment["ceiling"]:
+                raise ValueError("Profile changed")
+            ready = await rpc(upstream, headers, "hosted_route_readiness", {
+                "p_workspace": str(workspace), "p_binding": assignment["credential_binding"],
+                "p_model": assignment["model"], "p_profile": assignment["profile"],
+                "p_bound": bound, "p_maximum": output}, dict)
+            if (ready.get("workspace_id"), ready.get("actor_id")) != (str(workspace), str(actor)):
+                raise ValueError("Scope changed")
+        except (KeyError, ValueError, StopIteration, TypeError, OSError):
+            raise HTTPException(409, "Review changed hosted specialist eligibility") from None
+        if not all(ready.get(flag) is True for flag in ("live", "quota", "effect_capacity")):
+            raise HTTPException(409, "Hosted worker, quota or outstanding external effect prevents admission")
+
+
 async def supporting_capabilities(upstream, headers, workspace, actor, intake, plan, workflow, agents):
     """Observe only relevant private registries. No remote probe or authorization."""
     from connector_contracts import CONNECTORS, RegistrySnapshot
@@ -464,7 +537,14 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
             available = public or bound or (stored and (
                 entry.id == "github" and connection.state == "connected" and not connection.granted_scopes
                 or entry.id == "gemini" and verified))
-            rows.append({"id": entry.id, "credential_available": available if not public else None,
+            rows.append({"id": entry.id, "connection_revision": connection.revision,
+                         "operation_states": operation_eligibility(entry, contract, available),
+                         "required_scopes": ["/authenticate"] if entry.id == "orcid" else [],
+                         "granted_scopes": connection.granted_scopes,
+                         "verification_expires_at": (connection.verification_expires_at.isoformat()
+                                                     if connection.verification_expires_at else None),
+                         "active_rotation": connection.rotation_pending,
+                         "write_support": "unsupported", "credential_available": available if not public else None,
                          "configured": public or connection.state in ("connected", "credential_verified"),
                          "credential_revision": connection.credential_revision,
                          "reauthorization": connection.state in ("reauthorization_required", "verification_expired"),
@@ -511,7 +591,7 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
     if intake.sources or intake.surface == "knowledge" or domains & {"research", "document"} or any(
             knowledge_query(item["outcome"]) for item in plan["requirements"]):
         reads.append(observe("index", indexes))
-    if intake.surface in {"productivity", "workflow"} or domains & {"research", "workflow"}:
+    if intake.surface in {"productivity", "workflow", "agent_studio"} or domains & {"research", "workflow"} or intake.privacy == "review_hosted":
         reads.append(observe("connectors", connectors))
     if (intake.surface == "workflow" or "workflow" in domains) and workflow and schedules_enabled():
         reads.append(observe("schedules", schedules))
@@ -1014,6 +1094,7 @@ async def require_current_proposal(upstream, headers, workspace, actor, plan, ca
     capacity = capacity or await capacity_view(upstream, headers, workspace, actor)
     if plan.get("capabilities", {}).get("policy_revision") != capacity["execution_policy"]["revision"]:
         raise HTTPException(409, "Workspace policy changed. Request a current proposal.")
+    await require_hosted_assignments(upstream, headers, workspace, actor, plan)
     media = (plan.get("resource_projection") or {}).get("media", [])
     if media:
         current = [r.model_dump(exclude_none=True) for r in ready_deployments(workspace, capacity)]
