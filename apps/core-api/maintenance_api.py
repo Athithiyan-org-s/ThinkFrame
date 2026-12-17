@@ -178,7 +178,8 @@ class NeuralReleaseDecision(BaseModel):
     job_id: UUID
     fence: int = Field(strict=True,ge=1,le=2**53-1)
     device: str = Field(pattern=r"^(cpu|GPU-[a-f0-9-]{36})$")
-    decision: Literal["retain","confirm_release"]
+    decision: Literal["retain","confirm_release","unverifiable"]
+    evidence_limitation: Literal["never_issued","irretrievably_unavailable"] | None = None
 
 
 def create_app() -> FastAPI:
@@ -283,6 +284,8 @@ def create_app() -> FastAPI:
                 if len(raw)!=length:
                     raise ValueError()
                 choice=NeuralReleaseDecision.model_validate_json(raw)
+                if (choice.decision == "unverifiable") != (choice.evidence_limitation is not None):
+                    raise ValueError("Exact historical evidence limitation required")
                 dispatch=choice.dispatch_id
             elif length!=0:
                 raise ValueError()
@@ -308,7 +311,8 @@ def create_app() -> FastAPI:
                     code=await db.rpc("record_neural_release_decision",
                                       {"p_id":values["id"],"p_dispatch":values["dispatch_id"],
                                        "p_job":values["job_id"],"p_fence":values["fence"],
-                                       "p_device":values["device"],"p_decision":values["decision"]})
+                                       "p_device":values["device"],"p_decision":values["decision"],
+                                       "p_reason":values["evidence_limitation"]})
                     if code not in ("RECORDED","ALREADY_RECORDED"):
                         raise MaintenanceUnavailable()
                 data=await db.rpc("neural_release_review",{"p_dispatch":str(dispatch) if dispatch else None})
