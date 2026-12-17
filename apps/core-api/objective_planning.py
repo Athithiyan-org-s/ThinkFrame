@@ -2083,7 +2083,470 @@ async def record_physical_feasibility(upstream, headers, actor, workspace, objec
             "p_blocking_reasons": blocking_reasons,
             "p_observed_cpu_millis": observed_cpu_millis,
             "p_observed_gpu_millis": observed_gpu_millis,
-            "p_observed_storage_bytes": observed_storage_bytes,
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
+async def discover_connector_capabilities(upstream, headers, workspace, actor):
+    """Discover live connector capabilities across all approved types.
+
+    Observes connector registry, health, and advertised capabilities without
+    granting execution authority. Covers crossref, datacite, orcid, github,
+    gemini and any other registered connector types.
+    """
+    from connector_contracts import CONNECTORS, RegistrySnapshot
+    from connector_registry import definition
+    try:
+        observation = await rpc(upstream, headers, "read_connector_registry", {
+            "p_workspace": str(workspace), "p_connector": None, "p_offset": 0,
+        }, RegistrySnapshot)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"connectors": [], "discovery_available": False}
+    if ((observation.get("workspace_id"), observation.get("actor_id")) != (str(workspace), str(actor))):
+        return {"connectors": [], "discovery_available": False}
+    results = []
+    for entry in observation.get("entries", []):
+        entry_id = entry.get("id")
+        contract = definition(entry_id, workspace) if entry_id in CONNECTORS else None
+        connection = entry.get("connection", {}) or {}
+        health = entry.get("health", {}) or {}
+        capabilities = []
+        for cap in (entry.get("capabilities") or []):
+            if isinstance(cap, dict):
+                capabilities.append({
+                    "id": cap.get("id"),
+                    "name": cap.get("name", cap.get("id", "")),
+                    "operator_enabled": cap.get("operator_enabled", False),
+                    "automatic": cap.get("automatic", False),
+                    "input_bytes": cap.get("input_bytes", 0),
+                    "output_fields": cap.get("fields", []),
+                })
+        fresh = health.get("observation_within_window", False)
+        results.append({
+            "capability_type": "connector",
+            "capability_id": entry_id,
+            "capability_name": contract.name if contract else entry_id,
+            "capability_version": connection.get("credential_revision", "1"),
+            "advertised_capabilities": capabilities,
+            "observed_capabilities": [c["id"] for c in capabilities if c["operator_enabled"]],
+            "available": fresh and health.get("status") == "observed_success",
+            "reachable": fresh,
+            "healthy": health.get("status") == "observed_success",
+            "expires_at": connection.get("verification_expires_at"),
+            "runtime_compatible": contract is not None and contract.operator_enabled,
+            "permission_required": entry.policy.new_exact_authorization_required if hasattr(entry, 'policy') else False,
+            "resource_aware": False,
+            "provenance": "connector_registry",
+        })
+    return {"connectors": results, "discovery_available": len(results) > 0}
+
+
+async def register_specialist_capability(upstream, headers, workspace, actor, specialist_id, role, capabilities, model=None, available=True):
+    """Register a specialist capability for dynamic selection.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_capability_registry", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_capability_type": "specialist", "p_capability_id": specialist_id,
+            "p_capability_name": role, "p_capability_version": "1",
+            "p_advertised_capabilities": capabilities, "p_observed_capabilities": capabilities,
+            "p_available": available, "p_reachable": available, "p_healthy": available,
+            "p_runtime_compatible": available, "p_permission_required": False,
+            "p_resource_aware": False, "p_provenance": "specialist_registry",
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"registered": False}
+    return {"registered": True}
+
+
+async def refresh_capability_discovery(upstream, headers, workspace, actor):
+    """Refresh all capability discovery observations.
+
+    Re-reads connector registry, specialist registry, and local model
+    inventory. Returns updated capability states without granting execution.
+    """
+    connector_result = await discover_connector_capabilities(upstream, headers, workspace, actor)
+    specialist_result = await observe_specialist_registry_coverage(upstream, headers, workspace, actor)
+    return {
+        "workspace_id": str(workspace), "actor_id": str(actor),
+        "connectors": connector_result.get("connectors", []),
+        "specialist_registries": specialist_result.get("registries", []),
+        "discovery_available": connector_result.get("discovery_available", False)
+        or specialist_result.get("coverage_available", False),
+        "refreshed_at": None,
+    }
+
+
+async def discover_provider_capabilities(upstream, headers, workspace, actor):
+    """Discover provider capabilities including Gemini strict-free eligibility.
+
+    Observes provider health, quota, and model availability without granting
+    execution authority. No paid fallback is considered.
+    """
+    try:
+        inventory = await rpc(upstream, headers, "intelligence_inventory", {
+            "p_workspace": str(workspace), "p_actor": str(actor), "p_source": None,
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"providers": [], "discovery_available": False}
+    if (inventory.get("workspace_id"), inventory.get("actor_id")) != (str(workspace), str(actor)):
+        return {"providers": [], "discovery_available": False}
+    providers = []
+    for model in inventory.get("models", []):
+        providers.append({
+            "capability_type": "provider",
+            "capability_id": model.get("model_id", ""),
+            "capability_name": model.get("model_id", ""),
+            "capability_version": "1",
+            "advertised_capabilities": ["strict_free_text_inference", "request_token_count"],
+            "observed_capabilities": ["strict_free_text_inference"] if model.get("primary_model") else [],
+            "available": model.get("primary_model", False) and not inventory.get("hosted_active", False),
+            "reachable": not inventory.get("hosted_active", False),
+            "healthy": model.get("primary_model", False),
+            "expires_at": None,
+            "runtime_compatible": model.get("primary_model", False),
+            "permission_required": True,
+            "resource_aware": True,
+            "provenance": "provider_inventory",
+        })
+    return {"providers": providers, "discovery_available": len(providers) > 0}
+
+
+async def discover_local_model_capabilities(upstream, headers, workspace, actor):
+    """Discover local model capabilities from registered deployments.
+
+    Observes local inference routes, context profiles, and engine readiness
+    without granting execution authority. Supports llama.cpp and Transformers.
+    """
+    try:
+        status = await rpc(upstream, headers, "capacity_view", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"local_models": [], "discovery_available": False}
+    listeners = status.get("listeners", []) or []
+    models = []
+    for listener in listeners:
+        models.append({
+            "capability_type": "local_model",
+            "capability_id": listener.get("alias", ""),
+            "capability_name": listener.get("alias", ""),
+            "capability_version": listener.get("revision", "1"),
+            "advertised_capabilities": ["text_generation", "input_token_count"],
+            "observed_capabilities": ["text_generation"] if listener.get("available") else [],
+            "available": listener.get("available", False),
+            "reachable": listener.get("available", False),
+            "healthy": listener.get("health") == "ok",
+            "expires_at": None,
+            "runtime_compatible": listener.get("mode") == "registered",
+            "permission_required": False,
+            "resource_aware": True,
+            "provenance": "local_inference",
+        })
+    return {"local_models": models, "discovery_available": len(models) > 0}
+
+
+async def discover_mcp_capabilities(upstream, headers, workspace, actor):
+    """Discover MCP (Model Context Protocol) capability servers.
+
+    Observes MCP server registrations, tool listings, and resource templates
+    without granting execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "read_mcp_capabilities", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"mcp_servers": [], "discovery_available": False}
+    if (result.get("workspace_id"), result.get("actor_id")) != (str(workspace), str(actor)):
+        return {"mcp_servers": [], "discovery_available": False}
+    servers = []
+    for server in result.get("servers", []):
+        servers.append({
+            "capability_type": "mcp",
+            "capability_id": server.get("server_id", ""),
+            "capability_name": server.get("server_name", ""),
+            "capability_version": server.get("version", "1"),
+            "advertised_capabilities": server.get("tools", []),
+            "observed_capabilities": server.get("tools", []),
+            "available": server.get("connected", False),
+            "reachable": server.get("connected", False),
+            "healthy": server.get("status") == "healthy",
+            "expires_at": None,
+            "runtime_compatible": server.get("connected", False),
+            "permission_required": True,
+            "resource_aware": False,
+            "provenance": "mcp_registry",
+        })
+    return {"mcp_servers": servers, "discovery_available": len(servers) > 0}
+
+
+async def discover_tool_capabilities(upstream, headers, workspace, actor):
+    """Discover tool capabilities from the isolated Rust tool registry.
+
+    Observes available tools, input bounds, and output fields without granting
+    execution authority. Tools require workflow runtime to be enabled.
+    """
+    from tool_registry import CAPABILITIES, enabled as tools_enabled
+    from workflow_runtime import enabled as workflows_enabled
+    tools = []
+    if not workflows_enabled() or not tools_enabled():
+        return {"tools": [], "discovery_available": False}
+    for name, tool in CAPABILITIES.items():
+        tools.append({
+            "capability_type": "tool",
+            "capability_id": name,
+            "capability_name": getattr(tool, 'name', name),
+            "capability_version": "1",
+            "advertised_capabilities": [name],
+            "observed_capabilities": [name],
+            "available": True,
+            "reachable": True,
+            "healthy": True,
+            "expires_at": None,
+            "runtime_compatible": True,
+            "permission_required": True,
+            "resource_aware": False,
+            "provenance": "tool_registry",
+        })
+    return {"tools": tools, "discovery_available": len(tools) > 0}
+
+
+async def discover_worker_capabilities(upstream, headers, workspace, actor):
+    """Discover worker capabilities from the durable worker system.
+
+    Observes worker slots, occupancy, and readiness without granting execution
+    authority. Supports local and specialist workers.
+    """
+    try:
+        status = await rpc(upstream, headers, "capacity_view", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"workers": [], "discovery_available": False}
+    workers = []
+    for worker in (status.get("workers") or []):
+        workers.append({
+            "capability_type": "worker",
+            "capability_id": worker.get("worker_id", ""),
+            "capability_name": worker.get("worker_type", ""),
+            "capability_version": "1",
+            "advertised_capabilities": worker.get("capabilities", []),
+            "observed_capabilities": worker.get("capabilities", []),
+            "available": worker.get("state") == "idle",
+            "reachable": worker.get("state") in ("idle", "busy"),
+            "healthy": worker.get("state") != "unhealthy",
+            "expires_at": None,
+            "runtime_compatible": True,
+            "permission_required": False,
+            "resource_aware": True,
+            "provenance": "durable_worker",
+        })
+    return {"workers": workers, "discovery_available": len(workers) > 0}
+
+
+async def inspect_connector_health(upstream, headers, workspace, actor, connector_id):
+    """Inspect connector health for a specific connector.
+
+    Returns detailed health status including credential state, rate limits,
+    and last successful observation.
+    """
+    try:
+        observation = await rpc(upstream, headers, "read_connector_registry", {
+            "p_workspace": str(workspace), "p_connector": connector_id, "p_offset": 0,
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"healthy": False, "reason": "Connector registry unavailable"}
+    entries = observation.get("entries", []) if isinstance(observation, dict) else []
+    for entry in entries:
+        if entry.get("id") == connector_id:
+            connection = entry.get("connection", {}) or {}
+            health = entry.get("health", {}) or {}
+            return {
+                "connector_id": connector_id,
+                "healthy": health.get("status") == "observed_success",
+                "status": health.get("status", "unknown"),
+                "credential_state": connection.get("state", "unknown"),
+                "credential_verified": connection.get("state") == "credential_verified",
+                "verification_expires_at": connection.get("verification_expires_at"),
+                "rotation_pending": connection.get("rotation_pending", False),
+                "rate_limited": health.get("status") == "rate_limited",
+                "observation_within_window": health.get("observation_within_window", False),
+                "last_observed": health.get("observed_at"),
+                "evidence_source": health.get("evidence_source", "unknown"),
+            }
+    return {"healthy": False, "reason": f"Connector {connector_id} not found"}
+
+
+async def check_capability_availability(capability):
+    """Check if a capability is available for use.
+
+    Returns availability status without granting execution authority.
+    """
+    return {
+        "available": capability.get("available", False) and capability.get("reachable", False),
+        "healthy": capability.get("healthy", False),
+        "reason": "available" if capability.get("available") and capability.get("reachable") else "unavailable",
+    }
+
+
+async def check_capability_expiration(capability):
+    """Check if a capability has expired or is expiring soon.
+
+    Returns expiration status without granting execution authority.
+    """
+    expires_at = capability.get("expires_at")
+    if not expires_at:
+        return {"expired": False, "expiring_soon": False, "reason": "no expiration set"}
+    try:
+        from datetime import datetime, timezone
+        expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        now = datetime.now(timezone.utc)
+        expired = expiry <= now
+        expiring_soon = not expired and (expiry - now).total_seconds() < 3600
+        return {
+            "expired": expired,
+            "expiring_soon": expiring_soon,
+            "expires_at": expires_at,
+            "reason": "expired" if expired else "expiring_soon" if expiring_soon else "valid",
+        }
+    except (ValueError, TypeError):
+        return {"expired": False, "expiring_soon": False, "reason": "invalid expiration"}
+
+
+async def invalidate_capability(upstream, headers, actor, workspace, capability_type, capability_id, reason):
+    """Invalidate a capability observation.
+
+    Marks the capability as invalidated with a reason. Observable history
+    only; does not revoke actual permissions.
+    """
+    try:
+        result = await rpc(upstream, headers, "invalidate_objective_capability", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_capability_type": capability_type, "p_capability_id": capability_id,
+            "p_reason": reason,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"invalidated": False}
+    return {"invalidated": True}
+
+
+async def check_runtime_compatibility(capability, runtime_context):
+    """Check runtime compatibility for a capability.
+
+    Compares capability requirements against runtime context (engine, device,
+    context size, slots) without granting execution authority.
+    """
+    compatible = capability.get("runtime_compatible", False)
+    checks = []
+    if capability.get("capability_type") == "local_model":
+        engine = runtime_context.get("engine", "")
+        if engine not in ("llama.cpp", "transformers"):
+            compatible = False
+            checks.append({"check": "engine", "passed": False, "reason": f"Unsupported engine: {engine}"})
+        context_size = runtime_context.get("context_size", 0)
+        if context_size < 128:
+            compatible = False
+            checks.append({"check": "context_size", "passed": False, "reason": "Context size below minimum"})
+    if capability.get("permission_required") and not runtime_context.get("permission_granted", False):
+        compatible = False
+        checks.append({"check": "permission", "passed": False, "reason": "Permission not granted"})
+    if capability.get("resource_aware") and runtime_context.get("resource_exhausted", False):
+        compatible = False
+        checks.append({"check": "resources", "passed": False, "reason": "Resources exhausted"})
+    return {"compatible": compatible, "checks": checks}
+
+
+async def check_permission_aware_discovery(capabilities, actor_permissions):
+    """Filter capabilities by actor permissions.
+
+    Returns only capabilities the actor is authorized to discover.
+    Does not grant execution authority.
+    """
+    permitted = []
+    for cap in capabilities:
+        if not cap.get("permission_required", False):
+            permitted.append(cap)
+        elif actor_permissions.get(cap.get("capability_id"), False):
+            permitted.append(cap)
+    return {"permitted": permitted, "filtered_out": len(capabilities) - len(permitted)}
+
+
+async def check_resource_aware_discovery(capabilities, resource_context):
+    """Filter capabilities by resource availability.
+
+    Returns only capabilities that fit within resource constraints.
+    Does not grant execution authority.
+    """
+    permitted = []
+    for cap in capabilities:
+        if not cap.get("resource_aware", False):
+            permitted.append(cap)
+        elif not resource_context.get("resource_exhausted", False):
+            permitted.append(cap)
+    return {"permitted": permitted, "filtered_out": len(capabilities) - len(permitted)}
+
+
+async def get_capability_provenance(capability):
+    """Get capability provenance information.
+
+    Returns the source, observation time, and chain of custody for a
+    capability observation. Does not grant execution authority.
+    """
+    return {
+        "capability_id": capability.get("capability_id"),
+        "capability_type": capability.get("capability_type"),
+        "provenance": capability.get("provenance", "unknown"),
+        "observed_at": capability.get("observed_at"),
+        "last_check": capability.get("last_check"),
+        "version": capability.get("capability_version"),
+        "chain": [capability.get("provenance", "unknown")],
+    }
+
+
+async def record_capability_observation(upstream, headers, actor, workspace, capability_type, capability_id, capability_name, capability_version, advertised, observed, available, reachable, healthy, expires_at=None, runtime_compatible=False, permission_required=False, resource_aware=False, provenance="observed"):
+    """Record a capability observation.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_capability_registry", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_capability_type": capability_type, "p_capability_id": capability_id,
+            "p_capability_name": capability_name, "p_capability_version": capability_version,
+            "p_advertised_capabilities": advertised, "p_observed_capabilities": observed,
+            "p_available": available, "p_reachable": reachable, "p_healthy": healthy,
+            "p_expires_at": expires_at, "p_runtime_compatible": runtime_compatible,
+            "p_permission_required": permission_required, "p_resource_aware": resource_aware,
+            "p_provenance": provenance,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
+async def record_capability_lifecycle_event(upstream, headers, actor, workspace, capability_type, capability_id, event_type, previous_state=None, new_state=None, reason=None):
+    """Record a capability lifecycle event.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_capability_lifecycle", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_capability_type": capability_type, "p_capability_id": capability_id,
+            "p_event_type": event_type, "p_previous_state": previous_state or {},
+            "p_new_state": new_state or {}, "p_reason": reason,
         }, dict)
     except HTTPException:
         raise

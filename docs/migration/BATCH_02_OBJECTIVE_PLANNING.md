@@ -442,3 +442,25 @@ Unit 211 confirmed at fbf79cfe. supabase/migrations/20261216011900_objective_cla
 New command classes: DiscoverCandidates, RankCandidates, RetrieveCandidates, CorrectCandidate, InvalidateCandidate, PreviewCandidate, CompareCandidates, DetectAmbiguity, GetClarificationHistory, ReplanCandidate. All integrated into the OBJECTIVE_COMMAND TypeAdapter and install_objective_intake handler.
 
 Batch 02 item 08 remains partial for deeper candidate visualization and UI integration. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 213 · dynamic capability discovery with live specialist registry coverage
+
+Unit 212 confirmed at 5ffb7873. supabase/migrations/20261216012000_objective_capability_registry.sql follows 11900 and adds private tables for capability registry and lifecycle with RLS. apps/core-api/objective_planning.py adds:
+
+- discover_connector_capabilities - Live connector discovery across crossref, datacite, orcid, github, gemini and all registered types
+- register_specialist_capability - Specialist capability registration
+- refresh_capability_discovery - Dynamic capability refresh across all sources
+- discover_provider_capabilities - Provider capability discovery (Gemini strict-free)
+- discover_local_model_capabilities - Local model capability discovery (llama.cpp, Transformers)
+- discover_mcp_capabilities - MCP capability discovery
+- discover_tool_capabilities - Tool capability discovery from Rust tool registry
+- discover_worker_capabilities - Worker capability discovery from durable worker system
+- inspect_connector_health - Connector health inspection
+- check_capability_availability/expiration - Capability availability and expiration checks
+- invalidate_capability - Capability invalidation
+- check_runtime_compatibility - Runtime compatibility checking
+- check_permission_aware_discovery / check_resource_aware_discovery - Filtered discovery
+- get_capability_provenance - Capability provenance tracking
+- record_capability_observation / record_capability_lifecycle_event - Persistence
+
+Batch 02 item 09 remains partial for deeper capability provenance and cross-source capability federation. Runtime acceptance, migration application and external activation remain separate.
