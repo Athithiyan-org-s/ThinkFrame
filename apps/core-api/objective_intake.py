@@ -304,6 +304,11 @@ def review_notes(plan):
         notes.append(f"{entry['id']} · {entry['state']} · {entry.get('capacity', 'unknown')} capacity · no operation granted")
     if registry.get("persistent_agents", {}).get("state") == "synthetic_only":
         notes.append("Saved fixture agents cannot execute live objectives.")
+    projection = plan.get("resource_projection")
+    if projection and projection["media"]:
+        notes.append(f"Media ceilings · {projection['media_output_bytes']} output bytes · {projection['media_cpu_seconds']} CPU seconds · no reservation yet")
+        for device, memory in projection["parallel_wave_memory_mib"].items():
+            notes.append(f"{device} · estimated parallel wave memory {memory} MiB · placement requires review")
     budget = plan.get("local_token_budget")
     if budget:
         notes.append(f"Shared local ceilings · {budget['input_ceiling']} input · {budget['output_ceiling']} output tokens")

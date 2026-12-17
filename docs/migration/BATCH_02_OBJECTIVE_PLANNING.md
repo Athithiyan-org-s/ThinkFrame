@@ -161,3 +161,5 @@ Previous delivery 5148b9e9444e27069160205f3a92f63a3c66fb60. Unit 159: retain app
 Previous delivery 33cce724d5c6e01a17e9c807843b89ee2fca8bf7. Unit 160: distinguish attested index coverage, connector readiness and synthetic agent scope. 07800 follows 07700. Scoped coverage is sampled at 32 documents and never asserts service readiness.
 
 Previous delivery aaeff366979160634b62bb2774d22d7e6e0c5d6f. Unit 161: bind explicit evidence ranges to original source digests at review, admission and worker read. 07900 extends 07000 after 07800. Omitted text requires an explicit intake edit and fresh proposal. No automatic truncation.
+
+Previous delivery 8544b01327ddc16d06c7ea228137bf00f17177bd. Unit 162: constrain aggregate output storage and project parallel media allocation by device. 08000 follows 07900 and reuses graph media reservations. Physical time caps stay closed pending whole-root measurement.

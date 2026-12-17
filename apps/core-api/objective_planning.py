@@ -500,9 +500,9 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             or any(NON_TEXT.intersection(item["intents"]) for item in plan["obligations"]
                    if item["required"] and item["id"] not in operations)):
         blockers.append("specialized_operation_review_required")
-    # Physical time and storage caps have no reservation in this advisory plan.
+    # Time caps need whole-root occupancy proof across every selected runtime.
     if any(value is not None for value in (
-        intake.ceilings.cpu_millis, intake.ceilings.gpu_millis, intake.ceilings.artifact_bytes
+        intake.ceilings.cpu_millis, intake.ceilings.gpu_millis
     )):
         blockers.append("resource_review_required")
     if not text_ready:
@@ -537,6 +537,35 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     if not route_graph and (operations or any(knowledge_query(item["outcome"]) and item["required"] for item in plan["requirements"])):
         if "graph_operation_review_required" not in blockers:
             blockers.append("graph_operation_review_required")
+    from neural_media import ready_deployments, media_execution_contract
+    candidates = ready_deployments(workspace, capacity) if route_graph else []
+    allocations = []
+    levels = {}
+    for node in (route_graph or {}).get("tasks", []):
+        level = 1 + max((levels[dep] for dep in node["after"]), default=0)
+        levels[node["id"]] = level
+        if node["action"] != "media":
+            continue
+        choices = [route for route in candidates if route.family == node["family"]]
+        if not choices:
+            blockers.append("media_capacity_unavailable")
+            continue
+        route = min(choices, key=lambda r: (r.memory_mib, r.device, r.model, r.revision))
+        contract = media_execution_contract(route, node["prompt"])
+        allocations.append({"node": node["id"], "level": level, "deployment": route.model_dump(exclude_none=True),
+                            "cpu_seconds": contract["cpu_seconds"], "wall_seconds": contract["wall_seconds"],
+                            "output_bytes": contract["output_bytes"]})
+    storage = sum(row["output_bytes"] for row in allocations)
+    if storage > min(7340032, intake.ceilings.artifact_bytes or 7340032):
+        blockers.append("artifact_storage_ceiling_exceeded")
+    plan["resource_projection"] = {
+        "basis": "operation_ceilings", "reserved": False, "media": allocations,
+        "media_output_bytes": storage, "media_cpu_seconds": sum(row["cpu_seconds"] for row in allocations),
+        "media_wall_seconds": sum(row["wall_seconds"] for row in allocations),
+        "parallel_wave_memory_mib": {device: max(sum(row["deployment"]["memory_mib"] for row in allocations
+            if row["deployment"]["device"] == device and row["level"] == level) for level in set(levels.values()))
+            for device in sorted({row["deployment"]["device"] for row in allocations})},
+    }
     prompt = exact_direct_prompt(intake, answers, route_graph)
     downstream = sum(node["max_output"] for node in route_graph["tasks"]) if route_graph else 0
     if maximum + downstream > (intake.ceilings.local_output_tokens or 5120):
