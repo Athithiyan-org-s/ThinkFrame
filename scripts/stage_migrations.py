@@ -204,6 +204,24 @@ def prepare_sources(migrations: Path, history: History | None, empty: bool) -> l
             data = data.replace(original, replacement, 1)
         patched[name] = data
         source_repairs[name] = repair
+    # The original media file contains an interrupted seed predicate and
+    # a second complete media arm. Check the history-selected output identity,
+    # including the case where credentials already occupy the original slot.
+    media = "20261214066000_graph_media_nodes.sql"
+    media_version = renamed.get(media, media).split("_", 1)[0]
+    if media in sources and (history is None or media_version not in history.rows):
+        if git_blob(sources[media]) != COLLISION_SOURCES[media]:
+            raise ValueError("Unknown historical graph media source")
+        data = sources[media].replace(b"\r\n", b"\n")
+        marker = b"        when 'media' then\n"
+        if data.count(marker) != 2:
+            raise ValueError("Unexpected graph media arm boundaries")
+        prefix, interrupted, complete = data.split(marker)
+        if (b"or coalesce(node->>'seed','') !~ '^[0-9]{1,10}\n" not in interrupted
+                or b"or coalesce(node->>'seed','') !~ '^[0-9]{1,10}$'" not in complete):
+            raise ValueError("Historical media seed boundary changed")
+        patched[media] = prefix + marker + complete
+        source_repairs[media] = "graph-media-interrupted-arm-v1"
     entries = [StagedSource(name, renamed.get(name, name), git_blob(data), replacements.get(name),
                             sources[replacements[name]] if name in replacements else patched.get(name, data),
                             source_repairs.get(name))

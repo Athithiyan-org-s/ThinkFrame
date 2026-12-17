@@ -157,3 +157,7 @@ The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the
 The Unit 120 inventory of 239 historical SQL files is preserved. Eleven forward source migrations increase the tracked inventory to 250. Units 134–137 append exact local knowledge admission, planning progress, integration with the local token ledger and intake route fencing. Both original 20261214066000 files, reserved 20261215000100 staging identity, and the approved history-aware staging procedure are preserved. No migration has been applied or replayed here.
 
 [Batch 02 checklist and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Unit 146 offline source boundary
+
+The pinned graph media blob contains an interrupted seed predicate and duplicate function tail before the complete media arm. For an unapplied graph media output only, `scripts/stage_migrations.py` retains the complete arm and records `graph-media-interrupted-arm-v1` in the existing manifest. The history-selected output version determines whether the graph media implementation was already recorded. Both historical sources, their original identities, the credential source and the reserved staging slot remain unchanged. No staging or replay was executed.
