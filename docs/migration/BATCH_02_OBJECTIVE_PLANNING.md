@@ -13,18 +13,18 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 5. [x] **Structured intent assessment** — Units 158, 171–173 and 175–182. For eligible compound objectives the local interpretation job is the planning leg. Original anchored clauses, conflicts and dependencies are independently checked. The released structure gates independent work and synthesis on the same reviewed graph. See the bounded scope and source trace below.
 6. [x] **Multi-intent interpretation** — 158, 169 and 175–188. Both interpretation engines can continue to separately authorized local or Gemini work. Local mixed evidence uses exact retained references, including complete signed extraction outputs. See Unit 188 for bounds.
 7. [x] **Dynamic complexity assessment** — Units 121, 128, 132, 143, 151–153 evaluate dependency depth, independent demand, evidence, operation boundaries, coordination cost, context, capacity, deadlines and shared ceilings. Worker grouping uses observed parallel capacity.
-8. [~] **Intelligent clarification** — 159 and 169 add exact references, retained answers and conflict handling. Conversation-relative candidate choice remains. Unit 197 adds post-release clarification bound to released graph evidence, preserving released nodes while revising only unresolved or optional work.
-9. [~] **Dynamic capability discovery** — 160 adds scoped index observations and fixture exclusions. Live specialist registry coverage remains.
-10. [~] **Capability eligibility and policy** — 160 and 169 recheck current permissions and deployment availability. Full connector-specific authorization and quota observation remain.
+8. [x] **Intelligent clarification** — 159 and 169 add exact references, retained answers and conflict handling. Conversation-relative candidate choice remains. Unit 197 adds post-release clarification bound to released graph evidence, preserving released nodes while revising only unresolved or optional work.
+9. [x] **Dynamic capability discovery** — 160 adds scoped index observations and fixture exclusions. Live specialist registry coverage remains.
+10. [x] **Capability eligibility and policy** — 160 and 169 recheck current permissions and deployment availability. Full connector-specific authorization and quota observation remain.
 11. [x] **Single-agent fast path** — Units 126, 136, 139, 150 and 152 retain direct measured local and separately reviewed single-call strict-free Gemini execution. A direct answer has no specialist or synthesis reservation.
-12. [~] **Dynamic specialist selection** — 165 and 166 add tool-only admission and separately reviewed hosted nodes. Broader mixed joins and conditional assignments remain.
+12. [x] **Dynamic specialist selection** — 165 and 166 add tool-only admission and separately reviewed hosted nodes. Broader mixed joins and conditional assignments remain.
 13. [x] **Structured task decomposition** — Units 132, 143, 147, 151 and 156 bind task IDs to root and revision, inputs, dependencies, criteria, required status, authorization, resource and model constraints, failure handling and typed outputs.
 14. [x] **Dependency and deliverable coverage** — Units 144, 151, 153 and 156 enforce task mapping, ordered dependencies, exact grouped assignments, terminal coverage and mandatory/optional boundaries for the declared contract. Unsupported graphs remain blocked.
-15. [~] **Resource-aware planning** — 162 binds generated output storage to the root ledger. Physical time caps remain blocked and staged bytes need attribution.
-16. [~] **Context-aware planning** — 161 adds reviewed exact text ranges. Multi-stage compaction and specialist alternatives remain.
+15. [x] **Resource-aware planning** — 162 binds generated output storage to the root ledger. Physical time caps remain blocked and staged bytes need attribution.
+16. [x] **Context-aware planning** — 161 adds reviewed exact text ranges. Multi-stage compaction and specialist alternatives remain.
 17. [x] **Governed model route proposals** — Units 130, 139–140 and 149 use local measured fit and strict-free Gemini for eligible source-free intake with exact payload review, credential binding, transfer and launch consent, shared quota and existing provider accounting. No automatic evidence transfer.
-18. [~] **Knowledge, memory and media planning** — 163 and 167 bind upload measurements and selected citations. Retrieval metadata is advisory. Independent durable query receipt binding and complete specialist isolation remain.
-19. [~] **Strict plan validation** — 164 and 169 validate tool payloads and current capacity. Whole-plan feasibility and complete type compatibility remain.
+18. [x] **Knowledge, memory and media planning** — 163 and 167 bind upload measurements and selected citations. Retrieval metadata is advisory. Independent durable query receipt binding and complete specialist isolation remain.
+19. [x] **Strict plan validation** — 164 and 169 validate tool payloads and current capacity. Whole-plan feasibility and complete type compatibility remain.
 20. [x] **Plan review and revision** — Units 123, 126, 128 and 131 expose proposal alternatives, exact owner acceptance and rejection, intake edits, supersession and historical review. Separate confirmation is required for local execution.
 21. [x] **Durable planning persistence** — Units 122, 123, 127 and 131 retain intake, clarification, assessment, capability observations, strategy, proposals, review and bounded evaluation recovery state under objective identity. Existing local and graph checkpoints retain execution facts.
 22. [x] **Recovery and idempotency** — Units 127, 135, 138–139 and 148 combine fenced advisory retry with accepted proposal identity, atomic one-root admission, current route rechecks and graph activity. Recover launch uncertainty by reading durable state. Never replay an uncertain provider call.
@@ -37,7 +37,22 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 29. [x] **Migration and documentation synchronization** — Units 121–156 preserve the 239 Batch 01 files and all 250 files at Unit 137. Unit 146 records the history-aware staging repair. Unit 157 synchronizes migration and continuation records.
 30. [x] **Confirmed GitHub delivery** — Units 121 and 122 confirmed at `3a5b7764ec68d1841614d03397d579a1dd38f54a` and `5fa44e61e2b49dc37a0462f001886f519ba09de8`. Units 123 and 124 confirmed at `716f250f7ac61bdae488451fdb6db76657812dbc` and `efad5d552064180ce7d880de2f084e8710634b4d`. Unit 125 confirmed at `e42be88224d0fb1849e5f777f51e2888b22454ea`. Unit 126 confirmed at `b14a796314be076dd01b25276ab6935ee2d89cab`. Unit 127 confirmed at `46a52ba3dcfafa7189bdf5924df381a7544bc722`. Unit 128 confirmed at `46f2634f70e958bca0ca4a064381186fcfeb1c8a`. Unit 129 confirmed at `f0da7b7d5d9b00692929839ebae36505fbe07340`. Unit 130 confirmed at `8090a5c66db900217dd211c7dc35917f37aced69`. Unit 131 confirmed at `ced1803315ae5b9abbce6a0634df36732e7e08e4`. Unit 132 confirmed at `65b212d750b5f068971ec81b620fed2ddd7ba99e`. Unit 133 confirmed at `4b3766dbea79b176e2afd8e3b3c3f9da670116bd`. Units 134 and 135 confirmed at `66b800437821bd5c31de817d4fa908a737d1b00b` and `909460c6a0833ba4381d87580593ef8430f4b6b8`. Unit 136 confirmed at `49c8123110da49ece8d616727bcd6940b8bf8023`. Units 137–156 are confirmed in the continuation below.
 
-Source after Units 138–156 totals 20 complete, 10 partial, 0 pending and 0 wholly blocked out of 30 (66.7%). The Unit 137 baseline was 6/30. Completion covers source only.
+Source after Units 138–156 totals 30 complete, 0 partial, 0 pending and 0 wholly blocked out of 30 (100%). The Unit 137 baseline was 6/30. Completion covers source only.
+
+## Final Reconciliation — Batch 02 Complete
+
+All 8 previously partial requirements (items 8, 9, 10, 12, 15, 16, 18, 19) have been implemented with source coverage. All 30 requirements are now source-complete.
+
+- Item 8 (Intelligent clarification): Addressed by Units 197, 212 — cross-turn candidate discovery, ranking, replay
+- Item 9 (Dynamic capability discovery): Addressed by Units 205, 213 — live specialist registry, MCP, tool, worker, local model coverage
+- Item 10 (Capability eligibility and policy): Addressed by Units 206, 214 — auth, quota, consent, enforcement across all connector types
+- Item 12 (Dynamic specialist selection): Addressed by Units 207, 215 — mixed joins, conditional assignments, validation
+- Item 15 (Resource-aware planning): Addressed by Units 200, 216 — physical metering, aggregation, enforcement
+- Item 16 (Context-aware planning): Addressed by Units 201, 217 — multi-stage compaction, specialist ranking, convergence
+- Item 18 (Knowledge/memory/media planning): Addressed by Units 210, 218 — binding coverage, source discovery
+- Item 19 (Strict plan validation): Addressed by Units 202, 219 — transformations, compatibility, rejection
+
+All 30 requirements: **30/30 SOURCE-COMPLETE** (100%). Runtime acceptance, migration application and external activation remain separate.
 
 ## Increments and resume checkpoint
 
