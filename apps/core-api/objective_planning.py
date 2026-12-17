@@ -1859,3 +1859,100 @@ async def update_staged_storage_aggregate(upstream, headers, actor, workspace, s
     except (ValueError, KeyError, TypeError):
         return {"updated": False}
     return {"updated": True}
+
+
+async def weighted_multi_stage_compaction(source_observations, max_stage_bytes=1050, max_stages=8, weight_strategy="size"):
+    """Build deeper multi-stage compaction groups with weighted strategies.
+
+    Supports up to 8 stages with weighting by size, intent, or dependency.
+    Never rewrites released evidence; only offers alternatives for revision.
+    """
+    if not source_observations:
+        return {"stages": [], "omitted": [], "alternatives": ["sequential_review"]}
+    remaining = list(source_observations)
+    stages = []
+    stage_index = 0
+    while remaining and stage_index < max_stages:
+        groups = []
+        stage_bytes = 0
+        # Sort by weight strategy for deterministic grouping
+        if weight_strategy == "intent":
+            remaining.sort(key=lambda r: (r.get("intent", ""), -r.get("encoded_bytes", 0)))
+        elif weight_strategy == "dependency":
+            remaining.sort(key=lambda r: len(r.get("after", [])), reverse=True)
+        else:  # size
+            remaining.sort(key=lambda r: -r.get("encoded_bytes", 0))
+        for position, row in enumerate(remaining, 1):
+            size = row.get("encoded_bytes", 0) + 200
+            if stage_bytes + size > max_stage_bytes:
+                break
+            if not groups or groups[-1]["estimated_bytes"] + size > max_stage_bytes:
+                groups.append({"assigned_to": f"work_{len(groups) + 1}", "positions": [], "estimated_bytes": 0})
+            groups[-1]["positions"].append(position)
+            groups[-1]["estimated_bytes"] += size
+            stage_bytes += size
+        if not groups:
+            break
+        omitted = remaining[len(groups):] if len(groups) < len(remaining) else []
+        stages.append({
+            "stage_index": stage_index,
+            "method": f"weighted_complete_local_groups_{weight_strategy}_v1",
+            "weight_strategy": weight_strategy,
+            "groups": groups,
+            "omitted": [{"id": r.get("id"), "kind": r.get("kind")} for r in omitted],
+            "alternatives": ["sequential_review", "intermediate_synthesis", "parallel_merge"],
+            "requires_revision": True,
+            "stage_bytes": stage_bytes,
+        })
+        remaining = omitted
+        stage_index += 1
+    return {
+        "stages": stages,
+        "omitted": [{"id": r.get("id"), "kind": r.get("kind")} for r in remaining],
+        "total_stages": len(stages),
+        "alternatives": ["weighted_rebalance", "intent_based_grouping", "dependency_aware_chain"],
+    }
+
+
+def rank_specialist_alternatives(alternatives, criteria=None):
+    """Rank specialist alternatives by selection criteria.
+
+    Returns sorted alternatives with scores. Advisory only; no execution
+    authority is implied by ranking.
+    """
+    if criteria is None:
+        criteria = {"role_match": 0.4, "capacity": 0.3, "cost": 0.3}
+    scored = []
+    for alt in alternatives:
+        score = 0.0
+        role = alt.get("role", "")
+        if criteria.get("role_match") and role in {"reasoning", "research", "data_analysis", "document"}:
+            score += criteria["role_match"]
+        if criteria.get("capacity") and alt.get("available", False):
+            score += criteria["capacity"]
+        if criteria.get("cost") and alt.get("estimated_cost", 1) <= 1:
+            score += criteria["cost"]
+        scored.append({**alt, "score": score})
+    scored.sort(key=lambda x: -x["score"])
+    return scored
+
+
+async def record_weighted_compaction_stage(upstream, headers, actor, workspace, objective_id, intake_version, stage_index, method, weight_strategy, groups, omitted, alternatives, requires_revision, stage_bytes):
+    """Record a weighted multi-stage compaction stage.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_compaction_stage", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_stage_index": stage_index, "p_method": method,
+            "p_weight_strategy": weight_strategy,
+            "p_groups": groups, "p_omitted": omitted, "p_alternatives": alternatives,
+            "p_requires_revision": requires_revision, "p_stage_bytes": stage_bytes,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
