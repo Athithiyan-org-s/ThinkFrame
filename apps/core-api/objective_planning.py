@@ -1809,3 +1809,53 @@ async def record_conditional_assignment(upstream, headers, actor, workspace, obj
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+async def enforce_staged_byte_ceiling(upstream, headers, workspace, actor, additional_bytes, ceiling_bytes=None):
+    """Enforce aggregate staged byte ceiling for resource-aware planning.
+
+    Checks whether adding additional staged bytes would exceed the workspace
+    ceiling. Returns enforcement decision without granting storage authority.
+    """
+    if ceiling_bytes is None:
+        ceiling_bytes = 1073741824  # 1 GiB default
+    try:
+        current = await rpc(upstream, headers, "read_staged_storage_aggregate", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"enforced": False, "reason": "Aggregate staged storage unavailable",
+                "total_staged_bytes": 0, "ceiling_bytes": ceiling_bytes,
+                "would_exceed": False}
+    total = current.get("total_staged_bytes", 0)
+    projected = total + additional_bytes
+    would_exceed = projected > ceiling_bytes
+    return {
+        "enforced": not would_exceed,
+        "reason": "Staged byte ceiling would be exceeded" if would_exceed else "Staged bytes within ceiling",
+        "total_staged_bytes": total,
+        "projected_bytes": projected,
+        "ceiling_bytes": ceiling_bytes,
+        "would_exceed": would_exceed,
+    }
+
+
+async def update_staged_storage_aggregate(upstream, headers, actor, workspace, staged_bytes_delta, objective_count_delta=0, ceiling_bytes=None):
+    """Update aggregate staged storage tracking.
+
+    Observable history only; does not grant storage authority.
+    """
+    if ceiling_bytes is None:
+        ceiling_bytes = 1073741824
+    try:
+        result = await rpc(upstream, headers, "update_staged_storage_aggregate", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_staged_bytes_delta": staged_bytes_delta,
+            "p_objective_count_delta": objective_count_delta,
+            "p_ceiling_bytes": ceiling_bytes,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"updated": False}
+    return {"updated": True}
