@@ -35,7 +35,7 @@ RPC_NAMES = {"search_private_outputs","route_siblings","submit_reviewed_turn","s
              "workspace_entitlements","check_workspace_execution_entitlement","read_neural_longform_progress",
              "read_streaming_pcm_sources","read_neural_streaming_progress",
              "review_template_installation","template_governance","read_connector_registry","training_jobs","knowledge_lifecycle","read_knowledge_references",
-             "read_neural_operation_capabilities","read_neural_video_progress"}
+             "read_neural_operation_capabilities","read_neural_video_progress","neural_execution_statuses"}
 
 
 async def rpc(upstream,headers,name,params,shape):

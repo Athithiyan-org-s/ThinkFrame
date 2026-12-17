@@ -121,7 +121,8 @@ async def graph_snapshot(upstream, headers, workspace, actor, root, *, bind=Fals
     result = await rpc(upstream, headers, "review_route_graph", {
         "p_workspace": workspace, "p_root": str(root), "p_bind": bind, "p_digest": digest,
     }, dict)
-    return validate_snapshot(result, workspace, actor, root)
+    from neural_media import graph_neural_facts
+    return await graph_neural_facts(upstream,headers,workspace,validate_snapshot(result, workspace, actor, root))
 
 
 def media_capabilities(workspace, local, capacity):
@@ -572,7 +573,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         raise HTTPException(502, "Invalid graph adaptation contract") from None
                     if body.operation == "graph_adaptation":
                         if "graph" in context:
-                            context["graph"] = validate_snapshot(context["graph"], workspace, actor, body.id)
+                            from neural_media import graph_neural_facts
+                            context["graph"] = await graph_neural_facts(upstream,headers,workspace,validate_snapshot(context["graph"], workspace, actor, body.id))
                         return {**context, "operation": "graph_adaptation"}
                     if (body.graph_root != body.id or not body.graph_digest or context.get("state") != "bound"
                             or context.get("graph_digest") != body.graph_digest or body.consent

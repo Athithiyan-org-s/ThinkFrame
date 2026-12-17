@@ -263,6 +263,59 @@ class Receipt(BaseModel):
     device: str
 
 
+class NeuralExecutionFacts(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    job_id: UUID
+    processing_state: Literal["queued","waiting_for_resources","admitted","processing","cancellation_requested","process_stopped","finished"]
+    release_state: Literal["pending","uncertain","confirmed","not_started","unavailable"]
+    publication_state: Literal["published","pending","not_published","not_yet_published"]
+    settlement_state: Literal["settled","pending","reconciliation_required","unavailable"]
+    replacement_state: Literal["blocked","not_applicable"]
+    cancel_requested: bool = Field(strict=True)
+    can_cancel: bool = Field(strict=True)
+    reconciliation_required: bool = Field(strict=True)
+    attempts: int = Field(strict=True,ge=0)
+    primary_holds: int = Field(strict=True,ge=0)
+    delegated_holds: int = Field(strict=True,ge=0)
+    confirmed_attempts: int = Field(strict=True,ge=0)
+
+    @model_validator(mode="after")
+    def evidence(self):
+        if (max(self.primary_holds,self.delegated_holds,self.confirmed_attempts)>self.attempts
+                or self.release_state=="confirmed" and (self.primary_holds or self.delegated_holds
+                    or self.attempts==0 or self.confirmed_attempts!=self.attempts)
+                or self.cancel_requested and self.can_cancel):
+            raise ValueError("Invalid neural execution facts")
+        return self
+
+
+async def execution_facts(upstream,headers,workspace,job_ids):
+    if not job_ids:
+        return {}
+    try:
+        ids=list(dict.fromkeys(str(UUID(str(value))) for value in job_ids))
+        values=await rpc(upstream,headers,"neural_execution_statuses",{
+            "p_workspace":str(workspace),"p_jobs":ids},list[NeuralExecutionFacts])
+        found={str(row.job_id):row for row in values}
+        if len(found)!=len(values) or set(found)-set(ids):
+            raise ValueError("Changed execution facts")
+        return found
+    except (HTTPException,ValueError,TypeError):
+        # Old schema, unavailable reader or authorization change is not zero.
+        return {}
+
+
+async def graph_neural_facts(upstream,headers,workspace,graph):
+    nodes=graph.get("nodes",[])
+    found=await execution_facts(upstream,headers,workspace,
+                               [n["job_id"] for n in nodes if n.get("job_id")])
+    for node in nodes:
+        row=found.get(str(node.get("job_id")))
+        if row is not None:
+            node["neural_execution"]=row.model_dump(mode="json")
+    return graph
+
+
 class NeuralJob(BaseModel):
     model_config=ConfigDict(extra="forbid")
     id: UUID
@@ -278,6 +331,7 @@ class NeuralJob(BaseModel):
     streaming_captions: bool = Field(default=False, strict=True)
     error: str | None
     receipt: Receipt | None
+    execution: NeuralExecutionFacts | None = None
     data: str | None = Field(max_length=699052,repr=False)
 
     @model_validator(mode="after")
@@ -386,4 +440,6 @@ async def execute_neural(body,upstream,headers,actor):
         if jobs[0].route!=body.route or jobs[0].seed!=body.seed:
             raise HTTPException(502,"Generation request changed")
         await signal_job()
+    facts=await execution_facts(upstream,headers,body.workspace_id,[job.id for job in jobs])
+    jobs=[job.model_copy(update={"execution":facts.get(str(job.id))}) for job in jobs]
     return NeuralView(sources=sources,workspace_id=body.workspace_id,actor_id=actor,deployments=routes,jobs=jobs)

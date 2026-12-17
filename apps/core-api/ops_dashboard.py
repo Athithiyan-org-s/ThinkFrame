@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 
-from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, token
+from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, NEURAL_KEYS, token
 
 TARGETS = {"core": 8000, "gateway": 8080, "knowledge": 8061,
            "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066, "hardware": 8067,
@@ -142,6 +142,16 @@ def timer_rows(current):
 
 def ledger_rows(name,current):
     gauges=current.get("ledger",{})
+    if name=="neural":
+        if gauges.get("available")!=1 or not NEURAL_KEYS.issubset(gauges):
+            yield ("neural retained holds","Unavailable","No complete neural release ledger observation",
+                   "Missing coverage is not zero; check the current release migration and worker")
+        else:
+            unresolved=gauges["neural_unresolved_release"]
+            yield ("neural retained holds","Attention" if unresolved else "Current",
+                   "; ".join(key.removeprefix("neural_").replace("_"," ")+" "+str(gauges[key]) for key in sorted(NEURAL_KEYS))
+                   +". Complete ledger counts; overlapping categories, not hardware utilization.",
+                   "Review unresolved release receipts before replacement" if unresolved else "")
     if gauges.get("available")!=1:
         yield (name+" queue","Unavailable","No fresh ledger sample","Check worker RPC and migration 53000")
         return

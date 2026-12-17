@@ -15,7 +15,11 @@ OUTCOMES = frozenset({"LOST", "SUCCEEDED", "FAILED", "QUEUED", "CANCELLED",
 
 QUEUE_KEYS=frozenset({"ready","delayed","oldest_seconds","leased","expired","reconciliation","cancelling"})
 DEVICE_KEYS=frozenset({"cpu_leases","gpu_leases","gpu_devices_in_use","gpu_routes","cpu_routes"})
-EXTRA_KEYS={"local_chat":DEVICE_KEYS|{"specialist_waiting","specialist_running"},"neural_media":DEVICE_KEYS,"model_training":DEVICE_KEYS,
+NEURAL_KEYS=frozenset({"neural_active_attempts","neural_primary_holds","neural_cpu_holds","neural_gpu_holds",
+    "neural_speech_holds","neural_pending_receipts","neural_missing_receipts","neural_uncertain_dispatch",
+    "neural_interrupted_attempts","neural_unresolved_release","neural_pending_settlement",
+    "neural_reconciliation_required","neural_oldest_hold_seconds","neural_blocked_replacement"})
+EXTRA_KEYS={"local_chat":DEVICE_KEYS|{"specialist_waiting","specialist_running"},"neural_media":DEVICE_KEYS|NEURAL_KEYS,"model_training":DEVICE_KEYS,
             "gemini_chat":{"provider_claims","provider_ambiguous"}}
 
 READINESS_FLAGS=frozenset({"runtime_configured","binding_current","credential_evidence_current",

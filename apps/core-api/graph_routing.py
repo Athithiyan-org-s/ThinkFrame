@@ -569,7 +569,8 @@ async def media_authorization_view(body, actor, result, upstream, headers):
         "p_workspace": str(body.workspace_id), "p_root": str(body.graph_root),
         "p_bind": False, "p_digest": None,
     }, dict)
-    graph = validate_snapshot(graph, body.workspace_id, actor, body.graph_root)
+    from neural_media import graph_neural_facts
+    graph = await graph_neural_facts(upstream,headers,body.workspace_id,validate_snapshot(graph, body.workspace_id, actor, body.graph_root))
     signal = {
         "authorized": "Exact media authorization recorded. Waiting for controller admission; no job is implied yet.",
         "revoked": "Media authorization is revoked. Consult graph activity for cancellation and settlement.",
