@@ -96,3 +96,5 @@ Unit 152 confirmed at `9533104cb570d4ddb01c2b930cdb1c04e11cf2d2`. Unit 153 exten
 Unit 153 confirmed at `d5c30fdfc8d960d91fd79568a52d76bd15730b2c`. Unit 154 adds `supabase/migrations/20261216007600_intake_evidence_release.sql` after 07500. Retained route evidence must still pass the original release controls and current intake lineage checks before reuse. No settlement history is rewritten.
 
 Unit 154 confirmed at `53d1c6318a7abe842d16bf60e9208aed4b39f8f0`. Unit 155 adds owner-scoped review notes outside the plan digest in `apps/core-api/objective_intake.py`. All five Unit 140 client files show shared ceilings, assignment coverage, retained evidence status, hosted constraints and independent approvals from saved proposals.
+
+Unit 155 confirmed at `53c5e300a389aa4beaa7ff07909fa37042726da1`. Unit 156 updates `apps/core-api/objective_assessment.py`, `apps/core-api/objective_intake.py` and `apps/core-api/objective_planning.py`. Preserve unclassified list outputs, distinguish typed tool and media demands independently of their arguments, block required dependencies on optional work and tolerate missing historical review details.

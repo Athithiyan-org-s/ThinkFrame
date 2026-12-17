@@ -421,6 +421,9 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     blockers = []
     if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
         blockers.append("required_output_conflicts_with_exclusion")
+    optional_ids = {item["id"] for item in plan["requirements"] if not item["required"]}
+    if any(optional_ids.intersection(item["after"]) for item in plan["requirements"] if item["required"]):
+        blockers.append("required_work_depends_on_optional_output")
     if len(plan["requirements"]) > 12:
         blockers.append("deliverable_review_required")
     source_observations = await inspect_sources(upstream, headers, workspace, actor, intake.sources)

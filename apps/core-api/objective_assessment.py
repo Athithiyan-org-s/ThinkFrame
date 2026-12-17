@@ -76,7 +76,9 @@ def assess_objective(subject: str, *, permit_specialists: bool = True) -> Assess
                    " ", subject, flags=re.M)
     deliverables: list[Deliverable] = []
     seen = set()
+    prose = re.sub(r"^([ \t]*\d+)\.(?=\s)", r"\1)", prose, flags=re.M)
     for part in BOUNDARY.split(prose):
+        listed = bool(MARKER.match(part.strip()))
         part = MARKER.sub("", part.strip())
         dependency = JOIN.match(part)
         if dependency:
@@ -85,7 +87,11 @@ def assess_objective(subject: str, *, permit_specialists: bool = True) -> Assess
         optional = OPTIONAL.match(part)
         if optional:
             part = part[optional.end():]
-        if not part or part.casefold() in seen or DIRECT.match(part):
+        if not part or DIRECT.match(part) or (part.casefold() in seen and not dependency):
+            if not optional and part.casefold() in seen:
+                # A repeated mandatory clause must not stay optional.
+                deliverables = [Deliverable(d.clause, d.intent, True, d.after, d.evidence_requested)
+                                if d.clause.casefold() == part.casefold() else d for d in deliverables]
             continue
         action = ACTION.match(part)
         if action:
@@ -96,6 +102,10 @@ def assess_objective(subject: str, *, permit_specialists: bool = True) -> Assess
                                if re.search(pattern, action["target"], re.I)), intent)
         elif QUESTION.match(part):
             intent = "question"
+        elif (listed or dependency) and not re.match(r"^(?:avoid|never|without|do not|don['’]t)\b", part, re.I):
+            # Named list items can be deliverables even without a leading verb.
+            # Preserve the clause without inventing a model or tool capability.
+            intent = "unclassified"
         else:
             continue
         parents = ()
@@ -148,7 +158,18 @@ def requirement_evidence(requirements):
     result = []
     for item in requirements:
         parts = assess_objective(item["outcome"], permit_specialists=False).deliverables
-        intents = sorted({part.intent for part in parts})
+        intents = {part.intent for part in parts}
+        operation = item.get("operation")
+        if operation:
+            # Typed operation arguments are data. Never parse their text as
+            # commands, even if the prompt contains apparent instructions.
+            intents.discard("unclassified")
+            if operation["action"] == "tool":
+                intents.add("tool")
+            else:
+                intents.add({"vits": "audio", "musicgen": "audio", "text-to-video": "video",
+                             "stable-diffusion": "image"}[operation["family"]])
+        intents = sorted(intents)
         result.append({
             "id": item["id"], "intents": intents, "required": item["required"],
             "evidence_required": any(part.evidence_requested for part in parts) or bool(EVIDENCE.search(item["completion"])),

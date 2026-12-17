@@ -264,7 +264,10 @@ def scoped_plan(result, actor, body):
     for proposal in result.get("proposals", []):
         if proposal.get("plan"):
             # Keep derived presentation outside the immutable reviewed digest.
-            proposal["review_notes"] = review_notes(proposal["plan"])
+            try:
+                proposal["review_notes"] = review_notes(proposal["plan"])
+            except (KeyError, TypeError, AttributeError, IndexError):
+                proposal["review_notes"] = ["Review details unavailable for this revision."]
     return result
 
 
