@@ -1,5 +1,7 @@
 'use client';
 
+import ObjectiveIntakePanel from './objective-intake-panel';
+
 import { useEffect, useState } from 'react';
 import {
   agentResponseSchema,
@@ -127,6 +129,8 @@ export default function AgentWorkspace({
     <section className="dashboard-welcome" aria-label="Offline Agent Studio">
       <p className="page-eyebrow">Disposable synthetic execution only</p>
       <h2>Agent Studio</h2>
+      <ObjectiveIntakePanel key={workspaceId + ('agent_studio')} workspace={workspaceId}
+        origin={'agent_studio'} draft={prompt} />
       <p>
         Versioned definitions and fenced task runs. No external tools, provider
         credentials or live inference.

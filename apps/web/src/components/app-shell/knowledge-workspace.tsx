@@ -1,5 +1,7 @@
 'use client';
 
+import ObjectiveIntakePanel from './objective-intake-panel';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import KnowledgeLifecyclePanel, { type KnowledgeLifecycleHandle } from './knowledge-lifecycle-panel';
 import {
@@ -195,6 +197,8 @@ export default function KnowledgeWorkspace({
   return (
     <div className="workspace-module">
       <h2>Knowledge and memory</h2>
+      <ObjectiveIntakePanel key={workspaceId + ('knowledge')} workspace={workspaceId}
+        origin={'knowledge'} draft={query} />
       <KnowledgeLifecyclePanel ref={lifecycle} workspace={workspaceId} actor={actorId} onBusy={setLifecycleBusy} onChanged={async () => { setCitations([]); await Promise.all([refresh(), refreshFiling()]); }} />
       <p>
         {semantic

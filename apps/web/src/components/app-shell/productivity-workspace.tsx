@@ -1,4 +1,6 @@
 'use client';
+
+import ObjectiveIntakePanel from './objective-intake-panel';
 import ResearcherPanel from './researcher';
 import ProjectLibrary from './project-library';
 import type { ToolAgent, AnswerTool } from '@/lib/local-ai';
@@ -147,6 +149,8 @@ export default function ProductivityWorkspace({
   return (
     <section aria-label={titles[task]}>
       <h2>{titles[task]}</h2>
+      <ObjectiveIntakePanel key={workspaceId + ('productivity')} workspace={workspaceId}
+        origin={'productivity'} draft={prompt} />
       <p>{descriptions[task]}</p>
       <p>
         This request uses only the explicitly configured local model. Inputs and

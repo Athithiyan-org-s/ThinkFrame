@@ -33,12 +33,22 @@ type Launch = {
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const label = (value: string) => value.replaceAll('_', ' ');
 
-export default function ObjectiveIntakePanel({ workspace }: { workspace: string }) {
+type Output = { id: string; outcome: string; completion: string; required: boolean; after: string[] };
+
+export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
+  workspace: string; origin?: string; draft?: string;
+}) {
+  const [outputs, setOutputs] = useState<Output[]>([]);
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const [deadline, setDeadline] = useState('');
+  function updateOutput(index: number, patch: Partial<Output>) {
+    setOutputs(outputs.map((item, position) => position === index ? { ...item, ...patch } : item));
+  }
   const [instructions, setInstructions] = useState('');
   const [revisionText, setRevisionText] = useState<string>();
   const [source, setSource] = useState({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
   const [missing, setMissing] = useState('');
-  const [surface, setSurface] = useState('chat');
+  const [surface, setSurface] = useState(origin ?? 'chat');
   const [considerHosted, setConsiderHosted] = useState(false);
   const [id, setId] = useState('');
   const [view, setView] = useState<Intake>();
@@ -111,21 +121,59 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
   const open = view?.id === id ? view : undefined;
   return <details>
     <summary>Plan an objective</summary>
+    {draft && <button type="button" disabled={busy || !!id || draft.length > 2400}
+      onClick={() => setInstructions(draft)}>Use current draft text only</button>}
     <label>Objective instructions<textarea maxLength={2400} value={instructions}
       onChange={(event) => setInstructions(event.target.value)} disabled={busy} /></label>
     <label>Missing information to request, if known<input maxLength={400} value={missing}
       onChange={(event) => setMissing(event.target.value)} disabled={busy} /></label>
-    <label>Objective origin<select value={surface} onChange={(event) => setSurface(event.target.value)} disabled={busy}>
+    <label>Objective origin<select value={surface} onChange={(event) => setSurface(event.target.value)} disabled={busy || !!origin}>
       <option value="chat">Chat</option><option value="agent_studio">Agent Studio</option>
       <option value="workflow">Workflow</option><option value="productivity">Productivity</option>
       <option value="knowledge">Knowledge</option><option value="media">Media</option>
     </select></label>
     <label><input type="checkbox" checked={considerHosted} disabled={busy}
       onChange={(event) => setConsiderHosted(event.target.checked)} />Include strict-free Gemini readiness</label>
-    <button type="button" disabled={busy || !!id || !instructions.trim()} onClick={() => {
+    <details>
+      <summary>Deliverables, dependencies and budget</summary>
+      <fieldset disabled={busy || !!id}>
+        <legend>Required and optional outputs</legend>
+        {outputs.map((item, index) => <fieldset key={item.id}>
+          <legend>Output {index + 1}</legend>
+          <label>Outcome<input maxLength={400} value={item.outcome}
+            onChange={event => updateOutput(index, { outcome: event.target.value })} /></label>
+          <label>Completion criteria<input maxLength={400} value={item.completion}
+            onChange={event => updateOutput(index, { completion: event.target.value })} /></label>
+          <label><input type="checkbox" checked={item.required}
+            onChange={event => updateOutput(index, { required: event.target.checked })} />Required</label>
+          {outputs.slice(0, index).map((previous, i) => <label key={previous.id}>
+            <input type="checkbox" checked={item.after.includes(previous.id)}
+              onChange={event => updateOutput(index, { after: event.target.checked
+                ? [...item.after, previous.id] : item.after.filter(key => key !== previous.id) })} />
+            Depends on output {i + 1}</label>)}
+        </fieldset>)}
+        <button type="button" disabled={outputs.length >= 12} onClick={() => setOutputs([...outputs, {
+          id: 'output_' + (outputs.length + 1), outcome: '', completion: '', required: true, after: [],
+        }])}>Add output</button>
+        {outputs.length > 0 && <button type="button" onClick={() => setOutputs(outputs.slice(0, -1))}>Remove last output</button>}
+        {['local_input_tokens', 'local_output_tokens', 'hosted_tokens'].map(name =>
+          <label key={name}>{label(name)} ceiling<input type="number" min={name === 'hosted_tokens' ? 2 : 1}
+            value={limits[name] ?? ''} onChange={event => {
+              const next = { ...limits };
+              if (event.target.value) next[name] = event.target.valueAsNumber;
+              else delete next[name];
+              setLimits(next);
+            }} /></label>)}
+        <label>Deadline in local time<input type="datetime-local" value={deadline}
+          onChange={event => setDeadline(event.target.value)} /></label>
+      </fieldset>
+    </details>
+    <button type="button" disabled={busy || !!id || !instructions.trim() ||
+      outputs.some(item => !item.outcome.trim() || !item.completion.trim())} onClick={() => {
       const target = crypto.randomUUID();
       setId(target);
-      void send('submit', { intake: { instructions, surface, privacy: considerHosted ? 'review_hosted' : 'local_only',
+      void send('submit', { intake: { instructions, surface, deliverables: outputs,
+        ceilings: limits, deadline: deadline ? new Date(deadline).toISOString() : undefined, privacy: considerHosted ? 'review_hosted' : 'local_only',
         missing_inputs: missing.trim() ? [{ id: 'details', question: missing }] : [] } }, target);
     }}>Save objective</button>
     <label>Saved objective ID<input maxLength={36} value={id} disabled={busy} onChange={(event) => {

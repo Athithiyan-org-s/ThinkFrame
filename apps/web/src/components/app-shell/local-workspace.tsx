@@ -1,4 +1,6 @@
 'use client';
+
+import ObjectiveIntakePanel from './objective-intake-panel';
 import ProjectLibrary from './project-library';
 import type { ToolAgent, AnswerTool } from '@/lib/local-ai';
 import { AnswerGrant, ToolReceipt } from './answer-tool';
@@ -292,6 +294,8 @@ export default function LocalWorkspace({
       aria-label={mode === 'team' ? 'Local Agent Studio' : 'Local AI chat'}
     >
       <h2>{mode === 'team' ? 'Local Agent Studio' : 'Local AI chat'}</h2>
+      <ObjectiveIntakePanel key={workspaceId + (mode === 'team' ? 'agent_studio' : 'chat')} workspace={workspaceId}
+        origin={mode === 'team' ? 'agent_studio' : 'chat'} draft={prompt} />
       <p>
         {mode === 'team'
           ? 'Let ThinkFrame select and coordinate local specialists when the objective benefits from delegation.'

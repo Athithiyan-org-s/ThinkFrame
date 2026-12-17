@@ -1,5 +1,7 @@
 'use client';
 
+import ObjectiveIntakePanel from './objective-intake-panel';
+
 import Link from 'next/link';
 import type { ScheduleBranch } from '@/lib/workflows';
 import { localRun } from '@/lib/local-ai';
@@ -349,6 +351,8 @@ export default function WorkflowWorkspace({
   return (
     <section aria-label={mediaOnly ? 'Media inspection' : 'Workflow builder'}>
       <h2>{mediaOnly ? 'Media inspection' : 'Workflow builder'}</h2>
+      <ObjectiveIntakePanel key={workspaceId + (mediaOnly ? 'media' : 'workflow')} workspace={workspaceId}
+        origin={mediaOnly ? 'media' : 'workflow'} draft={goal} />
       {mediaOnly && (
         <MediaEditor
           transcription={speech}
