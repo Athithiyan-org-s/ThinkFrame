@@ -172,7 +172,10 @@ def requirement_evidence(requirements):
                 intents.add("tool")
             else:
                 intents.add({"vits": "audio", "musicgen": "audio", "text-to-video": "video",
-                             "stable-diffusion": "image"}[operation["family"]])
+                             "stable-diffusion": "image", "audio-filter": "audio",
+                             "image-filter": "image", "blip-vqa": "image", "stable-edit": "image",
+                             "video-understanding": "video", "video-clip": "video", "video-frame": "video",
+                             "speech-caption-srt": "audio", "speech-caption-vtt": "audio"}[operation["family"]])
         intents = sorted(intents)
         result.append({
             "id": item["id"], "intents": intents, "required": item["required"],

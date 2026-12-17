@@ -42,12 +42,19 @@ class ToolOutput(Strict):
 
 class GeneratedOutput(Strict):
     action: Literal["media"]
-    family: Literal["stable-diffusion", "musicgen", "vits", "text-to-video"]
+    family: Literal["stable-diffusion", "musicgen", "vits", "text-to-video", "blip-vqa", "stable-edit",
+                    "image-filter", "audio-filter", "video-frame", "video-clip", "speech-caption-srt",
+                    "speech-caption-vtt", "video-understanding"]
     prompt: str = Field(min_length=1, max_length=256, repr=False)
     seed: StrictInt = Field(ge=0, le=2147483647)
 
     @model_validator(mode="after")
     def valid_prompt(self):
+        from neural_media import PRESETS
+        if self.family in PRESETS and (self.prompt not in PRESETS[self.family] or self.seed != 0):
+            raise ValueError("Use an approved single-operation preset and zero seed")
+        if self.family == "video-understanding" and self.prompt == "video-intervals":
+            raise ValueError("Use separate interval review for expanded operations")
         if not self.prompt.strip() or not self.prompt.isprintable() or len(self.prompt.encode()) > 256:
             raise ValueError("A bounded single-line media request is required")
         return self
@@ -304,6 +311,8 @@ def review_notes(plan):
         notes.append(f"{entry['id']} · {entry['state']} · {entry.get('capacity', 'unknown')} capacity · no operation granted")
     if registry.get("persistent_agents", {}).get("state") == "synthetic_only":
         notes.append("Saved fixture agents cannot execute live objectives.")
+    for upload in plan.get("media_inputs", []):
+        notes.append(f"Measured {upload['mime']} · {upload['size']} bytes · SHA-256 {upload['sha256']} · separate media grant required")
     projection = plan.get("resource_projection")
     if projection and projection["media"]:
         notes.append(f"Media ceilings · {projection['media_output_bytes']} output bytes · {projection['media_cpu_seconds']} CPU seconds · no reservation yet")

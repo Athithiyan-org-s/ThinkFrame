@@ -35,7 +35,7 @@ type Launch = {
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const label = (value: string) => value.replaceAll('_', ' ');
 
-const generators = ['stable-diffusion', 'musicgen', 'vits', 'text-to-video'];
+const generators = ['stable-diffusion', 'musicgen', 'vits', 'text-to-video', 'blip-vqa', 'stable-edit', 'image-filter', 'audio-filter', 'video-frame', 'video-clip', 'speech-caption-srt', 'speech-caption-vtt', 'video-understanding'];
 const tools = ['sha256', 'text_stats', 'line_diff', 'json_keys', 'media_info'];
 type Operation = { action: 'tool'; tool: string; input: string } |
   { action: 'media'; family: string; prompt: string; seed: number };
@@ -171,7 +171,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
               if (item.operation?.action === 'tool') updateOutput(index, { operation: { ...item.operation, input: event.target.value } });
             }} /></label>}
           {item.operation?.action === 'media' && <>
-            <label>Exact generation prompt<input value={item.operation.prompt} maxLength={256}
+            <label>Exact prompt or approved media preset<input value={item.operation.prompt} maxLength={256}
               onChange={event => {
                 if (item.operation?.action === 'media') updateOutput(index, { operation: { ...item.operation, prompt: event.target.value } });
               }} /></label>

@@ -245,6 +245,41 @@ def local_team(plan, intake: "Intake", maximum):
     return None, None
 
 
+
+UPLOAD_KINDS = {"audio", "video", "image", "attachment"}
+
+
+async def measure_uploads(upstream, headers, workspace, actor, sources):
+    from graph_media_authorization import source_snapshot, _source_sha256
+
+    media = [s for s in sources if s.kind in UPLOAD_KINDS]
+    if not media:
+        return []
+    if sum(s.kind != "attachment" for s in media) != 1 or len(media) > 2:
+        raise HTTPException(409, "Select one media input and at most one caption sidecar")
+
+    async def resolve():
+        rows = await rpc(upstream, headers, "objective_media_inputs", {
+            "p_workspace": str(workspace), "p_tokens": [s.digest for s in media],
+        }, list[dict])
+        result = []
+        for source in media:
+            row = next((r for r in rows if r.get("token") == source.digest), None)
+            if not row or row.get("object") != str(source.id) or row.get("version") != source.version:
+                raise HTTPException(409, "Media revision unavailable")
+            if source.kind != "attachment" and row["mime"].split("/")[0] != source.kind:
+                raise HTTPException(409, "Source format changed")
+            result.append(source_snapshot(row, workspace, actor, source.digest, caption=source.kind == "attachment"))
+        return result
+
+    before = await resolve()
+    facts = [{**{k: row[k] for k in ("token", "object", "version", "mime", "size")},
+              "sha256": await _source_sha256(upstream, headers, row)} for row in before]
+    if before != await resolve():
+        raise HTTPException(409, "Uploaded source changed during measurement")
+    return facts
+
+
 async def inspect_sources(upstream, headers, workspace, actor, sources):
     """Check an exact scoped reference without placing its contents in any plan."""
     from knowledge_lifecycle import exact_references
@@ -487,8 +522,27 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     if len(plan["requirements"]) > 12:
         blockers.append("deliverable_review_required")
     source_observations = await inspect_sources(upstream, headers, workspace, actor, intake.sources)
+    from neural_media import SOURCES, SUBTITLES
+    uploaded = [s for s in intake.sources if s.kind in UPLOAD_KINDS]
+    requests = [row["operation"] for row in plan["requirements"]
+                if (row.get("operation") or {}).get("family") in SOURCES]
+    if uploaded or requests:
+        try:
+            if not uploaded or not requests:
+                raise ValueError("Missing input binding")
+            inputs = await measure_uploads(upstream, headers, workspace, actor, intake.sources)
+            primary = next(row for row in inputs if row["mime"] not in SUBTITLES)
+            for request in requests:
+                if (primary["mime"] not in SOURCES[request["family"]]
+                        or len(inputs) > 1 and request["family"] != "video-understanding"
+                        or request["family"] == "audio-filter" and (
+                            (request["prompt"] == "extract-soundtrack") != primary["mime"].startswith("video/"))):
+                    raise ValueError("Invalid operation inputs")
+            plan["media_inputs"] = inputs
+        except (HTTPException, ValueError, StopIteration):
+            blockers.append("exact_media_source_review_required")
     has_knowledge = bool(intake.sources) and all(
-        item["kind"] in ("document", "memory", "workflow", "released_evidence", "artifact") and item["state"] == "retained_exact_reference"
+        item["state"] == ("storage_version_confirmed" if item["kind"] in UPLOAD_KINDS else "retained_exact_reference")
         for item in source_observations
     )
     if intake.sources and not has_knowledge:
@@ -713,6 +767,8 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
         raise HTTPException(409, "The exact approved input or deadline is unavailable")
     measured_prompt = prompt
     if intake.sources:
+        if await measure_uploads(upstream, headers, body.workspace_id, actor, intake.sources) != binding["plan"].get("media_inputs", []):
+            raise HTTPException(409, "Uploaded bytes changed. Review a new objective proposal.")
         measured_prompt, digest = await knowledge_prompt(
             upstream, headers, actor, body.workspace_id, body.id, binding["intake_version"], prompt,
         )

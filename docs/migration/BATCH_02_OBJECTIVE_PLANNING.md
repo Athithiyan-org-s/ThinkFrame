@@ -163,3 +163,5 @@ Previous delivery 33cce724d5c6e01a17e9c807843b89ee2fca8bf7. Unit 160: distinguis
 Previous delivery aaeff366979160634b62bb2774d22d7e6e0c5d6f. Unit 161: bind explicit evidence ranges to original source digests at review, admission and worker read. 07900 extends 07000 after 07800. Omitted text requires an explicit intake edit and fresh proposal. No automatic truncation.
 
 Previous delivery 8544b01327ddc16d06c7ea228137bf00f17177bd. Unit 162: constrain aggregate output storage and project parallel media allocation by device. 08000 follows 07900 and reuses graph media reservations. Physical time caps stay closed pending whole-root measurement.
+
+Previous delivery f2ddd3f2af1b4b521cccc235444fc9d6ed77727a. Unit 163: measure scoped uploads and bind exact media evidence to independent graph grants. 08100 extends 07500 and 07900 after 08000. Single bounded operations use exact storage metadata plus SHA-256. Expanded streams retain separate review.
