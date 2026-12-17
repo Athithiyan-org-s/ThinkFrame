@@ -64,7 +64,12 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
       }
       setNotice('');
     } catch {
-      if (!controller.signal.aborted) setNotice('Objective state could not be confirmed. Read the saved ID and proposal history before trying again.');
+      if (!controller.signal.aborted) {
+        setView(undefined);
+        setProposals([]);
+        setAnswers({});
+        setNotice('Objective state could not be confirmed. Read the saved ID and proposal history before trying again.');
+      }
     } finally {
       pending.current = null;
       if (!controller.signal.aborted) setBusy(false);

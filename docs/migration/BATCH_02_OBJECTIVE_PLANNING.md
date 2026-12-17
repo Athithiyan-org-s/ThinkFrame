@@ -30,14 +30,14 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 22. [~] **Recovery and idempotency** — Existing durable dispatch forbids uncertain replay. Extend loss recovery to intake and clarification.
 23. [~] **Next.js integration** — Unit 124 adds saved objective intake, clarification, plan review, blockers, measured direct token estimates, history and cancellation to the existing Next.js routes panel. Desktop and native workflows remain separate.
 24. [~] **Python compatibility integration** — Unit 124 adds equivalent caller- and CSRF-scoped forms to the explicit compatibility profile. Additional intake surfaces and exact execution handoff remain.
-25. [~] **Tauri integration** — Existing secure route and graph review UI; intake assessment and clarification pending.
-26. [~] **SwiftUI integration** — Existing secure route and graph review UI; intake assessment and clarification pending.
-27. [~] **Jetpack Compose integration** — Existing secure route and graph review UI; intake assessment and clarification pending.
+25. [~] **Tauri integration** — Unit 125 adds scoped intake, clarification, review history, blockers, and cancellation through the Rust-scoped desktop session. Exact reviewed dispatch and remaining intake surfaces still need integration.
+26. [~] **SwiftUI integration** — Unit 125 adds scoped intake, clarification, review history, blockers, and cancellation through the Apple secure session. Exact reviewed dispatch and remaining intake surfaces still need integration.
+27. [~] **Jetpack Compose integration** — Unit 125 adds scoped intake, clarification, review history, blockers, and cancellation through the Android secure session. Exact reviewed dispatch and remaining intake surfaces still need integration.
 28. [~] **Private operational observability** — Existing graph observer and diagnostics; add identity-free intake and planning pressure.
 29. [~] **Migration and documentation synchronization** — Unit 121 preserved the baseline inventory and created this checklist. Maintain companion continuation records with each source increment.
-30. [~] **Confirmed GitHub delivery** — Units 121 and 122 confirmed at `3a5b7764ec68d1841614d03397d579a1dd38f54a` and `5fa44e61e2b49dc37a0462f001886f519ba09de8`. Unit 123 confirmed at `716f250f7ac61bdae488451fdb6db76657812dbc`. Record subsequent increments after remote confirmation.
+30. [~] **Confirmed GitHub delivery** — Units 121 and 122 confirmed at `3a5b7764ec68d1841614d03397d579a1dd38f54a` and `5fa44e61e2b49dc37a0462f001886f519ba09de8`. Units 123 and 124 confirmed at `716f250f7ac61bdae488451fdb6db76657812dbc` and `efad5d552064180ce7d880de2f084e8710634b4d`. Record subsequent increments after remote confirmation.
 
-Source status after Unit 124: 0 complete, 30 partial, 0 pending, 0 blocked. Source completion 0%. Status markers cover the full requirement, including existing evidence.
+Source status after Unit 125: 0 complete, 30 partial, 0 pending, 0 blocked. Source completion 0%. Status markers cover the full requirement, including existing evidence.
 
 ## Increments and resume checkpoint
 
@@ -45,4 +45,5 @@ Source status after Unit 124: 0 complete, 30 partial, 0 pending, 0 blocked. Sour
 - Unit 122 — `apps/core-api/objective_intake.py`, `main.py`, `offline_api.py`, `Dockerfile` and `supabase/migrations/20261216005500_objective_intake.sql` add authenticated private intake, revision-bound clarification and retention via the existing local cleanup RPC. The tracked inventory increases to 240 SQL files.
 - Unit 123 — `apps/core-api/objective_planning.py`, `objective_intake.py`, `offline_api.py`, `Dockerfile` and `supabase/migrations/20261216005600_objective_plan_review.sql` add immutable advisory plan revisions, explicit coverage, exact direct local token measurement, eligibility blockers and human review. Review does not start work. Inventory: 241 SQL files.
 - Unit 124 — `apps/web/src/app/api/ai/objectives/route.ts`, `apps/web/src/components/app-shell/objective-intake-panel.tsx`, `apps/web/src/components/app-shell/route-chooser.tsx` and `apps/core-api/web_ai.py` integrate advisory planning and independent review into the two web profiles. No migration.
-- Next — Fetch PR #90, then integrate native clients, exact reviewed dispatch and private planning telemetry. Source implementation, runtime acceptance, activation and production deployment remain independently tracked.
+- Unit 125 — `native/desktop/src/workspace.ts`, `native/desktop/src-tauri/src/session.rs`, `native/apple/Sources/NativeAPI.swift`, `ObjectiveRouting.swift`, `ObjectiveIntake.swift`, `native/android/app/src/main/java/com/thinkframe/mobile/NativeApi.kt`, `ObjectiveRouting.kt`, `ObjectiveIntake.kt` and `apps/web/src/components/app-shell/objective-intake-panel.tsx` add native planning controls and clear stale decision controls after uncertain responses. No migration.
+- Next — Fetch PR #90, then integrate exact reviewed dispatch and private planning telemetry. Source implementation, runtime acceptance, activation and production deployment remain independently tracked.

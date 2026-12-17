@@ -112,7 +112,88 @@ function runs(rows:Row[],resource:string){
   }
 }
 
+function objectiveIntake(){
+  const root=document.createElement("details");page.append(root);
+  text(root,"Plan an objective","summary");
+  const instructions=document.createElement("textarea");instructions.maxLength=2400;
+  text(root,"Objective instructions","label").append(instructions);
+  const missing=document.createElement("input");missing.maxLength=400;
+  text(root,"Missing information to request, if known","label").append(missing);
+  const id=document.createElement("input");id.maxLength=36;id.autocomplete="off";
+  text(root,"Saved objective ID","label").append(id);
+  const view=document.createElement("div");
+  const workspace=space.value,owner=actor;
+  const current=()=>root.isConnected&&workspace===space.value&&owner===actor;
+
+  async function request(operation:string,extra:Row={},target=id.value.trim().toLowerCase()):Promise<Row>{
+    if(!current()||!(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(target)))throw Error();
+    try{
+      const result=await call("objectives",{operation,id:target,...extra});
+      if(!current()||result.id!==target||result.workspace_id!==workspace||result.actor_id!==owner||
+          result.execution_authorized!==false)throw Error();
+      return result;
+    }catch(error){
+      if(current())view.replaceChildren();
+      throw error;
+    }
+  }
+  async function refresh(){
+    const result=await request("read");
+    const history=await request("plans");
+    if(!current()||id.value.trim().toLowerCase()!==result.id)throw Error();
+    view.replaceChildren();
+    text(view,result.state.replaceAll("_"," ")+" · revision "+result.version);
+    if(result.intake)text(view,result.intake.instructions);
+    for(const deliverable of result.assessment?.deliverables??[])
+      text(view,deliverable.clause+" · "+deliverable.intent.replaceAll("_"," "));
+    for(const missingInput of result.intake?.missing_inputs??[]){
+      const answer=result.answers?.[missingInput.id];
+      if(answer){text(view,missingInput.question+" · "+answer);continue;}
+      if(result.state!=="clarification_required")continue;
+      const input=document.createElement("input");input.maxLength=400;
+      text(view,missingInput.question,"label").append(input);
+      button(view,"Save clarification",async()=>{
+        if(id.value!==result.id||!input.value.trim())throw Error();
+        await request("clarify",{request_id:uuid(),version:result.version,answers:{[missingInput.id]:input.value}});
+        await refresh();
+      });
+    }
+    if(result.state==="ready_for_planning")button(view,"Propose plan",async()=>{
+      if(id.value!==result.id)throw Error();
+      await request("propose",{version:result.version,proposal_id:uuid()});await refresh();
+    });
+    if(["ready_for_planning","clarification_required"].includes(result.state))button(view,"Cancel objective",async()=>{
+      if(id.value===result.id&&window.confirm("Cancel this saved objective?")){
+        await request("cancel");await refresh();
+      }
+    });
+    for(const proposal of history.proposals){
+      details(view,"Plan "+proposal.revision+" · "+proposal.state.replaceAll("_"," "),{
+        strategy:proposal.plan?.strategy,requirements:proposal.plan?.requirements,tasks:proposal.plan?.tasks,
+        routes:proposal.plan?.routes,capabilities:proposal.plan?.capabilities,blockers:proposal.plan?.blockers,
+      });
+      if(proposal.state==="awaiting_review"&&result.state==="ready_for_planning")
+        for(const operation of ["accept","reject"])button(view,operation==="accept"?"Accept plan":"Reject plan",async()=>{
+          if(id.value!==result.id||!window.confirm(operation==="accept"?"Accept the plan? Execution requires separate authorization.":"Reject this plan?"))return;
+          await request(operation,{proposal_id:proposal.id,version:proposal.intake_version,digest:proposal.digest,confirmed:true});
+          await refresh();
+        });
+    }
+  }
+  button(root,"Save objective",async()=>{
+    if(id.value||!instructions.value.trim())throw Error();
+    id.value=uuid();
+    await request("submit",{intake:{instructions:instructions.value,surface:"chat",
+      missing_inputs:missing.value.trim()?[{id:"details",question:missing.value}]:[]}});
+    await refresh();
+  });
+  button(root,"Read objective and history",async()=>{id.value=id.value.trim().toLowerCase();await refresh();});
+  id.oninput=()=>view.replaceChildren();
+  root.append(view);
+}
+
 function routes(){
+  objectiveIntake();
   const prompt=field("Objective","",true);
   const reviewedActor=actor,reviewedWorkspace=space.value;
   const current=()=>prompt.isConnected&&actor===reviewedActor&&space.value===reviewedWorkspace;

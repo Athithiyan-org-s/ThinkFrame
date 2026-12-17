@@ -400,6 +400,7 @@ pub(crate) async fn desktop_request(window:WebviewWindow,state:State<'_,DesktopS
     let path=match resource.as_str(){
         "local"=>"/v1/local/runs","gemini"=>"/v1/gemini/chats","approvals"=>"/v1/approvals",
         "localRoutes"=>"/v1/local/routes","routes"=>"/v1/intelligence/routes","hostedRoutes"=>"/v1/gemini/routes",
+        "objectives"=>"/v1/intelligence/objectives",
         "knowledge"=>"/v1/knowledge","workflow"=>"/v1/workflows","schedules"=>"/v1/workflow-schedules",
         "github"=>"/v1/github-profile","orcid"=>"/v1/orcid-profile",
         "library"=>"/v1/library","connectors"=>"/v1/connectors","training"=>"/v1/training","knowledgeLifecycle"=>"/v1/knowledge-lifecycle","capacity"=>"/v1/execution-policy","billing"=>"/v1/billing","entitlements"=>"/v1/entitlements",

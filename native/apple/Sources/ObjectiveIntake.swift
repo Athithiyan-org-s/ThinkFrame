@@ -1,0 +1,177 @@
+import SwiftUI
+
+private struct IntakeSnapshot: Decodable {
+    struct Intake: Decodable {
+        struct Missing: Decodable, Identifiable { let id, question: String }
+        let instructions: String
+        let missing_inputs: [Missing]
+    }
+    struct Proposal: Decodable, Identifiable {
+        struct Plan: Decodable {
+            struct Task: Decodable, Identifiable { let id: String; let after, deliverables: [String] }
+            struct Requirement: Decodable, Identifiable { let id, outcome, completion: String }
+            struct Route: Decodable { let model, reason: String; let input_tokens: Int?; let output_ceiling: Int }
+            struct Capability: Decodable { let local_text, gemini: String }
+            let strategy: String
+            let blockers: [String]
+            let tasks: [Task]
+            let requirements: [Requirement]
+            let routes: [Route]
+            let capabilities: Capability
+        }
+        let id: UUID
+        let digest, state: String
+        let revision, intake_version: Int
+        let plan: Plan?
+    }
+    let id, actor_id, workspace_id: UUID
+    let execution_authorized: Bool
+    let state: String?
+    let version: Int?
+    let intake: Intake?
+    let answers: [String: String]?
+    let proposals: [Proposal]?
+}
+
+struct ObjectiveIntake: View {
+    let api: NativeAPI
+    let workspace: UUID
+    @State private var instructions = ""
+    @State private var missing = ""
+    @State private var id = ""
+    @State private var view: IntakeSnapshot?
+    @State private var proposals: [IntakeSnapshot.Proposal] = []
+    @State private var answers: [String: String] = [:]
+    @State private var notice = ""
+    @State private var pending: Task<Void, Never>?
+    @State private var confirmation: String?
+    @State private var selected: IntakeSnapshot.Proposal?
+    @State private var generation = UUID()
+
+    private func label(_ value: String) -> String { value.replacingOccurrences(of: "_", with: " ") }
+
+    var body: some View {
+        DisclosureGroup("Plan an objective") {
+            TextField("Objective instructions", text: $instructions, axis: .vertical)
+            TextField("Missing information to request, if known", text: $missing)
+            Button("Save objective") {
+                id = UUID().uuidString.lowercased()
+                let question = missing.trimmingCharacters(in: .whitespacesAndNewlines)
+                let inputs = question.isEmpty ? [] : [["id": "details", "question": question]]
+                send("submit", ["intake": ["instructions": instructions, "surface": "chat", "missing_inputs": inputs]])
+            }.disabled(!id.isEmpty || instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || missing.count > 400)
+            TextField("Saved objective ID", text: $id)
+                .onChange(of: id) { _, _ in view = nil; proposals = []; answers = [:] }
+            Button("Read objective and history") { send("read") }.disabled(UUID(uuidString: id) == nil)
+            if !notice.isEmpty { Text(notice) }
+            if let view, view.id == UUID(uuidString: id), let version = view.version {
+                Text(label(view.state ?? "unavailable") + " · revision " + String(version))
+                if let intake = view.intake {
+                    Text(intake.instructions).textSelection(.enabled)
+                    ForEach(intake.missing_inputs) { item in
+                        if let answer = view.answers?[item.id] {
+                            Text(item.question + " · " + answer)
+                        } else if view.state == "clarification_required" {
+                            TextField(item.question, text: Binding(get: { answers[item.id] ?? "" },
+                                set: { answers[item.id] = $0 }))
+                            Button("Save clarification") {
+                                send("clarify", ["version": version, "request_id": UUID().uuidString.lowercased(),
+                                                 "answers": [item.id: answers[item.id] ?? ""]])
+                            }.disabled((answers[item.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                       (answers[item.id]?.count ?? 0) > 400)
+                        }
+                    }
+                }
+                if view.state == "ready_for_planning" {
+                    Button("Propose plan") {
+                        send("propose", ["version": version, "proposal_id": UUID().uuidString.lowercased()])
+                    }
+                }
+                if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") {
+                    Button("Cancel objective", role: .destructive) { confirmation = "cancel" }
+                }
+                ForEach(proposals) { proposal in
+                    DisclosureGroup("Plan " + String(proposal.revision) + " · " + label(proposal.state)) {
+                        if let plan = proposal.plan {
+                            Text(label(plan.strategy))
+                            ForEach(plan.requirements) { Text($0.outcome + " · " + $0.completion) }
+                            ForEach(plan.tasks) { task in
+                                Text(task.id + " · " + task.deliverables.joined(separator: ", ") +
+                                     (task.after.isEmpty ? "" : " · after " + task.after.joined(separator: ", ")))
+                            }
+                            Text("Local text " + label(plan.capabilities.local_text) + " · Gemini " + label(plan.capabilities.gemini))
+                            ForEach(plan.routes.indices, id: \.self) { index in
+                                let route = plan.routes[index]
+                                Text(route.model + " · " + route.reason)
+                                Text("Measured input " + (route.input_tokens.map { String($0) } ?? "unavailable") +
+                                     " · output ceiling " + String(route.output_ceiling))
+                            }
+                            ForEach(plan.blockers, id: \.self) { Text(label($0)) }
+                        }
+                        if proposal.state == "awaiting_review" && view.state == "ready_for_planning" {
+                            Button("Accept plan") { selected = proposal; confirmation = "accept" }
+                            Button("Reject plan", role: .destructive) { selected = proposal; confirmation = "reject" }
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(pending != nil)
+        .confirmationDialog("Confirm objective action", isPresented: Binding(get: { confirmation != nil },
+            set: { if !$0 { confirmation = nil } }), titleVisibility: .visible) {
+            Button("Confirm") {
+                guard let operation = confirmation else { return }
+                if let proposal = selected, operation != "cancel" {
+                    send(operation, ["proposal_id": proposal.id.uuidString.lowercased(),
+                                     "digest": proposal.digest, "version": proposal.intake_version, "confirmed": true])
+                } else if operation == "cancel" {
+                    send("cancel")
+                }
+                confirmation = nil; selected = nil
+            }
+        } message: {
+            Text(confirmation == "accept" ? "Execution requires separate authorization." : "This updates the saved objective or proposal.")
+        }
+        .onDisappear { generation = UUID(); pending?.cancel(); pending = nil }
+    }
+
+    private func send(_ operation: String, _ values: [String: Any] = [:]) {
+        guard pending == nil, let target = UUID(uuidString: id) else { return }
+        let epoch = generation
+        notice = operation == "propose" ? "Assessing deliverables and routes…" : "Reading objective state…"
+        pending = Task {
+            defer { if generation == epoch { pending = nil } }
+            do {
+                let actor = try await api.approvalIdentity()
+                func request(_ operation: String, _ values: [String: Any] = [:]) async throws -> IntakeSnapshot {
+                    var body = values
+                    body["operation"] = operation
+                    body["id"] = target.uuidString.lowercased()
+                    let data = try await api.templateCommand(workspace, actor, "objectives", body)
+                    let response = try JSONDecoder().decode(IntakeSnapshot.self, from: data)
+                    guard response.workspace_id == workspace, response.actor_id == actor, response.id == target,
+                          !response.execution_authorized else { throw APIError.invalidResponse }
+                    return response
+                }
+                let result = try await request(operation, values)
+                let history: IntakeSnapshot
+                let intake: IntakeSnapshot
+                if result.proposals != nil {
+                    history = result
+                    intake = try await request("read")
+                } else {
+                    intake = result
+                    history = try await request("plans")
+                }
+                try Task.checkCancellation()
+                guard generation == epoch, try await api.approvalIdentity() == actor else { return }
+                view = intake; proposals = history.proposals ?? []; answers = [:]; notice = ""
+            } catch {
+                if generation == epoch && !Task.isCancelled {
+                    view = nil; proposals = []; answers = [:]
+                    notice = "Objective state unconfirmed. Read the saved ID and history before another action."
+                }
+            }
+        }
+    }
+}

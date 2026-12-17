@@ -246,6 +246,7 @@ struct ObjectiveRouting: View {
 
     var body: some View {
         Form {
+            ObjectiveIntake(api: api, workspace: workspace).id(workspace)
             if let snapshot = report {
                 Button("Change objective or route") { invalidateReview() }
                 if let strategy = snapshot.strategy { Text(strategy + " · " + (snapshot.reason ?? "")) }

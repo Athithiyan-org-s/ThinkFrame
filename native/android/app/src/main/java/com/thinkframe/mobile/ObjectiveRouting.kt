@@ -343,6 +343,7 @@ fun ObjectiveRouting(api:NativeApi, workspace:String, back:()->Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
         OutlinedButton(back,enabled=!busy){Text("Back to workspace")}
         Text("Objective routing",style=MaterialTheme.typography.titleLarge)
+        ObjectiveIntake(api, workspace)
         SelectionContainer { Text(notice) }
         val view=report
         if(view==null && !busy){
