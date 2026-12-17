@@ -2874,4 +2874,4 @@ async def record_specialist_reassignment(upstream, headers, actor, workspace, ob
     return {"recorded": True}
 
 
-async def measure_resource_usage(upstream, headers, workspace, actor, objective_id, intake_version):
+async def hierarchical_context_compaction(source_observations, max_tokens=2048, max_stages=16, preservation_rules=None):

@@ -502,3 +502,21 @@ Unit 215 confirmed at f40b3b00. supabase/migrations/20261216012300_objective_res
 - persist_resource_usage - Usage persistence for audit trail
 
 Batch 02 item 15 remains partial for whole-root physical utilization metering beyond ceiling enforcement. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 217 · context-aware planning - compaction, ranking, convergence
+
+Unit 216 confirmed at 322debaa. supabase/migrations/20261216012400_objective_compaction_history.sql follows 12300 and adds a private table for compaction history with RLS. apps/core-api/objective_planning.py adds:
+
+- hierarchical_context_compaction - Dynamic compaction stages with hierarchical summarization, semantic prioritization, relevance weighting, dependency-aware preservation
+- detect_convergence - Convergence detection with token reduction metrics
+- recursive_context_reduction - Bounded recursive reduction with semantic clustering
+- semantic_context_prioritization - Query-relevance based prioritization
+- memory_integration - Short-term/long-term memory integration
+- dependency_aware_preservation - Dependency-aware context preservation
+- important_instruction_preservation - Keyword-based instruction preservation
+- source_provenance_tracking - Full provenance chain tracking
+- context_reconstruction - Reconstruction metadata
+- record_compaction_history - Compaction history persistence
+- prevent_infinite_compaction - Cycle prevention with stage/depth limits
+
+Batch 02 item 16 remains partial for deeper multi-stage compaction beyond 16 stages and broader specialist alternative ranking. Runtime acceptance, migration application and external activation remain separate.
