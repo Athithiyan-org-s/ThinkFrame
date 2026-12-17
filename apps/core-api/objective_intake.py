@@ -633,6 +633,32 @@ def stored_intake(intake: Intake):
     return data
 
 
+async def attach_reference_choices(view, upstream, headers, body, actor):
+    """Optional discovery. Failure must not hide an already committed revision."""
+    import json
+    selected = view["intake"].get("sources", [])
+    if len(selected) >= 12:
+        return
+    try:
+        async with asyncio.timeout(3):
+            catalog = await rpc(upstream, headers, "objective_source_options", {
+                "p_workspace": str(body.workspace_id)}, dict)
+        if (catalog["actor_id"], catalog["workspace_id"]) != (str(actor), str(body.workspace_id)):
+            raise ValueError("Wrong source scope")
+        choices = []
+        for source in catalog["sources"]:
+            if source["kind"] not in EXTRACTION_KINDS or any(s["id"] == source["id"] for s in selected):
+                continue
+            ref = SourceReference.model_validate(source).model_dump(mode="json", exclude_none=True)
+            name = ref["kind"].replace("_", " ")
+            prefix = "sampled " if ref["kind"] == "video_extraction" else ""
+            choices.append({"label": f"Attach {prefix}{name} · {ref['id']} · {ref['digest'][:12]}",
+                            "reference": json.dumps(ref, separators=(",", ":"))})
+        view["reference_choices"] = choices[:16]
+    except (TimeoutError, httpx.HTTPError, HTTPException, KeyError, TypeError, ValueError):
+        view["reference_notice"] = "Source discovery unavailable. Read the saved objective again."
+
+
 def install_objective_intake(app, credentials, authenticated_user, client):
     @app.post("/v1/intelligence/objectives")
     async def objective_intake(request: Request, response: Response, authorization: Bearer = None):
@@ -691,6 +717,8 @@ def install_objective_intake(app, credentials, authenticated_user, client):
                 }, dict)
                 view = project(row, actor=actor, workspace=body.workspace_id, objective_id=body.id)
                 await attach_assessment(view, upstream, headers, body)
+                if view.get("intake") and view["state"] in ("ready_for_planning", "clarification_required"):
+                    await attach_reference_choices(view, upstream, headers, body, actor)
                 return view
         except (TimeoutError, httpx.HTTPError):
             raise HTTPException(503, "Objective service unavailable. Read the objective before resubmitting.") from None

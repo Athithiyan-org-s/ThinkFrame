@@ -62,6 +62,8 @@ private struct IntakeSnapshot: Decodable {
     let evaluations: [Evaluation]?
     let id, actor_id, workspace_id: UUID
     let execution_authorized: Bool
+    let reference_choices: [[String: String]]?
+    let reference_notice: String?
     let can_interpret, can_continue_interpretation: Bool?
     let state: String?
     let version: Int?
@@ -130,6 +132,17 @@ struct ObjectiveIntake: View {
                 }
                 if let intake = view.intake {
                     if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") {
+                        if let notice = view.reference_notice { Text(notice) }
+                        ForEach(view.reference_choices ?? [], id: \.self) { choice in
+                            Button(choice["label"] ?? "Review evidence") {
+                                guard var draft = try? JSONSerialization.jsonObject(with: Data(retainedContract.utf8)) as? [String: Any],
+                                      let reference = choice["reference"],
+                                      let item = try? JSONSerialization.jsonObject(with: Data(reference.utf8)) as? [String: Any]
+                                else { notice = "Reload this objective before revising."; return }
+                                draft["sources"] = (draft["sources"] as? [[String: Any]] ?? []) + [item]
+                                send("revise", ["intake": draft, "version": version, "request_id": UUID().uuidString.lowercased()])
+                            }
+                        }
                         if view.state == "ready_for_planning", view.can_interpret == true, view.can_continue_interpretation == true {
                             Button("Prepare interpretation and reviewed follow-up") {
                                 guard var draft = try? JSONSerialization.jsonObject(with: Data(retainedContract.utf8)) as? [String: Any]

@@ -153,6 +153,15 @@ function objectiveIntake(){
     for(const prior of result.intake_history??[])details(view,"Earlier revision "+prior.previous_version,prior.intake??{state:"unavailable"});
     if(result.intake)text(view,result.intake.instructions);
     if(result.intake&&["ready_for_planning","clarification_required"].includes(result.state)){
+      if(result.reference_notice)text(view,result.reference_notice);
+      for(const choice of result.reference_choices??[]){
+        button(view,choice.label,async()=>{
+          if(id.value.trim().toLowerCase()!==result.id)return;
+          const sources=[...(result.intake.sources??[]),JSON.parse(choice.reference)];
+          await request("revise",{version:result.version,request_id:uuid(),intake:{...result.intake,sources}});
+          await refresh();
+        });
+      }
       if(result.state==="ready_for_planning"&&result.can_interpret&&result.can_continue_interpretation)
         button(view,"Prepare interpretation and reviewed follow-up",async()=>{
           if(id.value!==result.id)return;

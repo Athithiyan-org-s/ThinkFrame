@@ -127,6 +127,16 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                     (prior.optJSONObject("intake")?.optString("instructions") ?: "Unavailable"))
             val contract = retained.optJSONObject("intake")
             if (contract != null && state in setOf("ready_for_planning", "clarification_required")) {
+                if (retained.has("reference_notice")) Text(retained.getString("reference_notice"))
+                for (choice in retained.optJSONArray("reference_choices").objects()) {
+                    Button({
+                        val draft = JSONObject(contract.toString())
+                        val sources = draft.optJSONArray("sources") ?: JSONArray()
+                        draft.put("sources", sources.put(JSONObject(choice.getString("reference"))))
+                        send("revise", JSONObject().put("version", version)
+                            .put("request_id", UUID.randomUUID().toString()).put("intake", draft))
+                    }, enabled = !pending) { Text(choice.getString("label")) }
+                }
                 if (state == "ready_for_planning" && retained.optBoolean("can_interpret") &&
                     retained.optBoolean("can_continue_interpretation")) {
                     Button({

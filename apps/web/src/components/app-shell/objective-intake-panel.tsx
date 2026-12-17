@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 type Source = { retrieval?: object; kind: string; id: string; version: string; digest: string; ordinal?: number };
 type Intake = {
   id: string; state: string; version: number;
+  reference_choices?: {label: string; reference: string}[]; reference_notice?: string;
   can_interpret?: boolean; can_continue_interpretation?: boolean;
   model_assessment?: { proposed_outputs?: object[]; state: string; model?: string };
   intake: { privacy?: string; continue_after_interpretation?: boolean; interpretation_only?: boolean; instructions: string; sources?: Source[]; missing_inputs: { id: string; question: string }[] } | null;
@@ -240,6 +241,11 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
       {open.intake && <p>{open.intake.instructions}</p>}
       {open.model_assessment && <p role="status">Interpretation · {open.model_assessment.model} {label(open.model_assessment.state)}</p>}
       {open.intake?.continue_after_interpretation && <p>Interpretation is the first step. Review the released result, then authorize each graph operation separately. All steps share this objective’s budget.</p>}
+      {open.reference_notice && <p role="status">{open.reference_notice}</p>}
+      {open.reference_choices?.map(choice => <button key={choice.reference} type="button" disabled={busy}
+        onClick={() => void send('revise', {request_id: crypto.randomUUID(), version: open.version,
+          intake: {...open.intake, sources: [...(open.intake?.sources ?? []), JSON.parse(choice.reference)]}})}>
+        {choice.label}</button>)}
       {open.state === 'ready_for_planning' && open.can_interpret && open.can_continue_interpretation &&
         <fieldset disabled={busy}>
         {open.intake?.privacy === 'review_hosted' && !open.intake.sources?.length && <label>Optional Gemini follow-up model ID
