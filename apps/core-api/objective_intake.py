@@ -338,6 +338,16 @@ async def planning_command(upstream, headers, actor, body):
     params = {**scope, "p_operation": "read", "p_proposal": None,
               "p_version": None, "p_plan": None, "p_digest": None}
     if isinstance(body, Review):
+        if body.operation == "accept":
+            from objective_planning import require_current_proposal
+            history = await rpc(upstream, headers, "objective_plan_review", params, dict)
+            match = next((entry for entry in history["proposals"]
+                          if entry["id"] == str(body.proposal_id) and entry["digest"] == body.digest
+                          and entry["intake_version"] == body.version), None)
+            if not match or not match.get("plan"):
+                raise HTTPException(409, "Review the current proposal")
+            if match["state"] != "accepted":
+                await require_current_proposal(upstream, headers, body.workspace_id, actor, match["plan"])
         params.update(p_operation=body.operation, p_digest=body.digest,
                       p_proposal=str(body.proposal_id), p_version=body.version)
     elif isinstance(body, Propose):

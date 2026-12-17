@@ -233,10 +233,10 @@ def revision_questions(intake):
         "data": {"document", "attachment"}, "recording": {"audio", "video"}, "video": {"video"}, "image": {"image"}, "audio": {"audio"},
     }
     pattern = (r"\b(this|that|the previous|the earlier|the current|the latest|the second|the selected|"
-               r"the|my)\s+(?:(attached|uploaded)\s+)?(document|project|workflow|result|analysis|file|video|image|audio|data|recording)\b")
+               r"an?|the|my)\s+(?:(attached|uploaded)\s+)?(document|project|workflow|result|analysis|file|video|image|audio|data|recording)\b")
     for match in re.finditer(pattern, text, re.I):
         qualifier, uploaded, noun = match.groups()
-        if qualifier.lower() in {"the", "my"} and not uploaded:
+        if qualifier.lower() in {"the", "my", "a", "an"} and not uploaded:
             continue
         refs = {(s.id, s.version) for s in intake.sources if s.kind in kinds[noun.lower()]}
         ordinal = qualifier.lower() == "the second"
@@ -250,7 +250,22 @@ def revision_questions(intake):
         versions.setdefault((ref.kind, ref.id), set()).add(ref.version)
     if any(len(values) > 1 for values in versions.values()):
         questions["source_evidence"] = "Choose one revision per source before planning."
+    if re.search(r"\b(?:the|this|my) previous version\b", text, re.I) and len(intake.sources) != 1:
+        questions["source_evidence"] = "Select the exact earlier revision. A current version cannot stand in for it."
+    if re.search(r"^(?:please )?(?:use|run|delegate to) (?:the|my) existing agent\b", text, re.I):
+        questions["objective_conflict"] = "A saved fixture cannot run a live objective. Revise the assignment or choose a supported operation."
     policy = "\n".join([text, *intake.constraints])
+    for label, cap in (("input tokens", intake.ceilings.local_input_tokens),
+                       ("output tokens", intake.ceilings.local_output_tokens),
+                       ("artifact bytes", intake.ceilings.artifact_bytes)):
+        minimum = re.search(r"\bat least ([0-9]{1,12}) " + label + r"\b", policy, re.I)
+        if minimum and cap is not None and int(minimum[1]) > cap:
+            questions["objective_conflict"] = f"Reduce the requested minimum or revise the ceiling for {label}."
+    for action in ("publish", "send", "deploy", "upload", "delegate"):
+        if (re.search(r"(?:^|[.;\n])\s*(?:please )?" + action + r"\b", policy, re.I)
+                and re.search(r"\b(?:never|do not|don't) " + action + r"\b", policy, re.I)):
+            questions["objective_conflict"] = f"Resolve contradictory instructions about whether to {action}."
+
     local = re.search(r"\b(?:local[- ]only|offline only|no cloud|never (?:upload|transfer)|do not use gemini)\b", policy, re.I)
     hosted = re.search(r"(?:^|\n)\s*(?:please )?(?:use|require) (?:only )?gemini\b", policy, re.I)
     conflict = (local and intake.privacy != "local_only") or (hosted and intake.privacy == "local_only")

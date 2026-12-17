@@ -871,6 +871,7 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
     if (inventory.get("workspace_id"), inventory.get("actor_id")) != (str(body.workspace_id), str(actor)):
         raise HTTPException(502, "Objective route discovery scope changed")
     capacity = await capacity_view(upstream, headers, body.workspace_id, actor)
+    await require_current_proposal(upstream, headers, body.workspace_id, actor, binding["plan"], capacity)
     inventory.update(denied=capacity["denied"], listeners=capacity["listeners"],
                      execution_policy=capacity["execution_policy"])
     command = RouteCommand(operation="preview", workspace_id=body.workspace_id, id=body.id,
@@ -943,3 +944,25 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
     return {**response, "execution_authorized": True, "job": {
         key: result[key] for key in ("id", "state", "deadline", "decision")
     }, "routes": []}
+
+async def require_current_proposal(upstream, headers, workspace, actor, plan, capacity=None):
+    """An earlier proposal cannot restore a disabled operation or listener."""
+    from neural_media import capacity_view, ready_deployments
+    from workflow_runtime import enabled as workflow_enabled
+    from tool_registry import enabled as tools_enabled
+
+    capacity = capacity or await capacity_view(upstream, headers, workspace, actor)
+    if plan.get("capabilities", {}).get("policy_revision") != capacity["execution_policy"]["revision"]:
+        raise HTTPException(409, "Workspace policy changed. Request a current proposal.")
+    media = (plan.get("resource_projection") or {}).get("media", [])
+    if media:
+        current = [r.model_dump(exclude_none=True) for r in ready_deployments(workspace, capacity)]
+        if any(item["deployment"] not in current for item in media):
+            raise HTTPException(409, "Reviewed media deployment or capacity changed")
+    actions = {task["action"] for task in plan["tasks"]}
+    if actions & {"knowledge", "tool"} and (
+            "workflow_run" in capacity["denied"] or not workflow_enabled()
+            or restriction_reason(capacity, "workflows")
+            or "tool" in actions and (not tools_enabled() or restriction_reason(capacity, "tools"))
+            or "knowledge" in actions and restriction_reason(capacity, "knowledge")):
+        raise HTTPException(409, "The requested operation is no longer eligible")
