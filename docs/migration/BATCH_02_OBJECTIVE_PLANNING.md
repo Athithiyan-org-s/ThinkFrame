@@ -602,7 +602,25 @@ Batch 02 item 17 enhanced with Hugging Face local model discovery for Phase 17 l
 
 Unit 224 confirmed at db6bc8af. apps/core-api/compute_optimizer.py adds ComputeOptimizer class with discover_hardware(), estimate_model_memory(), check_resource_availability(), get_memory_pressure(). GPUInfo/CPUInfo/HardwareProfile dataclasses. RTX 3050 Laptop (4GB VRAM, 16GB RAM) optimization: Q4_K_M quantization, 2048 context, batch size 1, limited GPU offload. FastAPI routes not yet added (infrastructure layer). Migration 20261216013000_compute_optimizer_hardware.sql with compute_hardware_profiles and compute_memory_pressure tables, register_compute_hardware_profile function with RLS.
 
-Batch 02 item 17 enhanced with hardware-aware compute optimization for Phase 17 local AI infrastructure. No Ollama dependency.
+### Unit 226 · Automatic model routing for Phase 17
+
+Unit 225 confirmed at 683ae2c0. apps/core-api/model_router.py adds ModelRouter class with route_model()
+method that automatically selects models based on task complexity, context requirements,
+reasoning capability, coding capability, required modality, tool capability, structured
+output support, hardware availability, VRAM/RAM, current loaded models, expected latency,
+historical reliability, privacy requirements, provider availability, and execution budget.
+Supports model roles: general conversation, reasoning, coding, planning, mathematics,
+research, embeddings, reranking, vision, OCR, speech recognition, speech synthesis,
+image generation, video understanding, translation, document analysis, summarization.
+Includes record_inference_result() for reliability tracking and latency history.
+Migration 20261216013100_model_router_routing.sql adds model_routing_decisions and
+model_performance_tracking tables with RLS, record_routing_decision and
+record_model_performance functions.
+
+Batch 02 item 17 enhanced with automatic model routing for Phase 17 local AI infrastructure.
+No mandatory Fast/Standard/Deep reasoning selectors. No Ollama dependency.
+
+Batch 02 all 30 requirements: SOURCE-COMPLETE (100%).
 
 ### Unit 226 · Automatic model routing for Phase 17
 
