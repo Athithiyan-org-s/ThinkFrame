@@ -149,13 +149,25 @@ function objectiveIntake(){
     text(view,result.state.replaceAll("_"," ")+" · revision "+result.version);
     if(result.execution)text(view,"Objective job "+result.execution.id+" · "+result.execution.state.replaceAll("_"," ")+
       (result.execution.cancellation_requested?" · cancellation requested":""));
+    if(result.execution?.graph_revision)text(view,"Graph revision "+result.execution.graph_revision+" · active jobs "+result.execution.graph_active+(result.execution.graph_open?" · open":" · closed"));
+    for(const prior of result.intake_history??[])details(view,"Earlier revision "+prior.previous_version,prior.intake??{state:"unavailable"});
     if(result.intake)text(view,result.intake.instructions);
+    if(result.intake&&["ready_for_planning","clarification_required"].includes(result.state)){
+      const editor=document.createElement("textarea");editor.value=JSON.stringify(result.intake,null,2);
+      text(view,"Edit objective contract including sources and deliverables","label").append(editor);
+      button(view,"Save new revision",async()=>{
+        if(id.value!==result.id||!window.confirm("Replace this revision and require fresh review?"))return;
+        await request("revise",{version:result.version,request_id:uuid(),intake:JSON.parse(editor.value)});
+        await refresh();
+      });
+    }
     for(const deliverable of result.assessment?.deliverables??[])
       text(view,deliverable.clause+" · "+deliverable.intent.replaceAll("_"," "));
     for(const missingInput of result.intake?.missing_inputs??[]){
       const answer=result.answers?.[missingInput.id];
       if(answer){text(view,missingInput.question+" · "+answer);continue;}
       if(result.state!=="clarification_required")continue;
+      if(["source_evidence","objective_conflict"].includes(missingInput.id)){text(view,missingInput.question);continue;}
       const input=document.createElement("input");input.maxLength=400;
       text(view,missingInput.question,"label").append(input);
       button(view,"Save clarification",async()=>{
@@ -169,7 +181,7 @@ function objectiveIntake(){
       await request("propose",{version:result.version,proposal_id:uuid()});await refresh();
     });
     if(["ready_for_planning","clarification_required"].includes(result.state)||
-       (result.state==="admitted"&&["queued","running"].includes(result.execution?.state)))button(view,"Cancel objective",async()=>{
+       (result.state==="admitted"&&(result.execution?.graph_open||["queued","running"].includes(result.execution?.state))))button(view,"Cancel objective",async()=>{
       if(id.value===result.id&&window.confirm("Cancel this saved objective?")){
         await request("cancel");await refresh();
       }
@@ -185,7 +197,7 @@ function objectiveIntake(){
     }
     for(const proposal of history.proposals){
       details(view,"Plan "+proposal.revision+" · "+proposal.state.replaceAll("_"," "),{
-        strategy:proposal.plan?.strategy,requirements:proposal.plan?.requirements,tasks:proposal.plan?.tasks,
+        strategy:proposal.plan?.strategy,operations:proposal.plan?.route_graph,requirements:proposal.plan?.requirements,tasks:proposal.plan?.tasks,
         routes:proposal.plan?.routes,capabilities:proposal.plan?.capabilities,blockers:proposal.plan?.blockers,
       });
       if(proposal.state==="accepted"&&proposal.plan&&!proposal.plan.blockers.length)

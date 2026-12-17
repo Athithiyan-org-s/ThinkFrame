@@ -119,13 +119,31 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
             val execution = retained.optJSONObject("execution")
             if (execution != null) Text("Objective job " + execution.getString("id") + " · " + label(execution.getString("state")) +
                 if (execution.optBoolean("cancellation_requested")) " · cancellation requested" else "")
+            if (execution?.has("graph_revision") == true)
+                Text("Graph revision " + execution.getInt("graph_revision") + " · active jobs " + execution.getInt("graph_active") +
+                    if (execution.getBoolean("graph_open")) " · open" else " · closed")
+            for (prior in retained.optJSONArray("intake_history").objects())
+                Text("Earlier revision " + prior.getInt("previous_version") + " · " +
+                    (prior.optJSONObject("intake")?.optString("instructions") ?: "Unavailable"))
             val contract = retained.optJSONObject("intake")
+            if (contract != null && state in setOf("ready_for_planning", "clarification_required")) {
+                var revision by remember(id, version) { mutableStateOf(contract.toString(2)) }
+                OutlinedTextField(revision, { revision = it }, enabled = !pending,
+                    label = { Text("Edit objective contract and sources") })
+                Button({
+                    val updated = runCatching { JSONObject(revision) }.getOrNull()
+                    if (updated == null) notice = "Invalid objective JSON"
+                    else send("revise", JSONObject().put("version", version)
+                        .put("request_id", UUID.randomUUID().toString()).put("intake", updated))
+                }, enabled = !pending && revision != contract.toString(2)) { Text("Save new revision for review") }
+            }
             contract?.optString("instructions")?.let { SelectionContainer { Text(it) } }
             for (item in contract?.optJSONArray("missing_inputs").objects()) {
                 val question = item.getString("question")
                 val key = item.getString("id")
                 val previous = retained.optJSONObject("answers")?.optString(key).orEmpty()
                 if (previous.isNotEmpty()) Text("$question · $previous")
+                else if (key in setOf("source_evidence", "objective_conflict")) Text(question)
                 else if (state == "clarification_required") {
                     OutlinedTextField(answers[key].orEmpty(), { if (it.length <= 400) answers[key] = it },
                         label = { Text(question) }, enabled = !pending)
@@ -139,7 +157,7 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                 Button({ send("propose", JSONObject().put("version", version)
                     .put("proposal_id", UUID.randomUUID().toString())) }, enabled = !pending) { Text("Propose plan") }
             if (state in setOf("ready_for_planning", "clarification_required") ||
-                (state == "admitted" && execution?.optString("state") in setOf("queued", "running")))
+                (state == "admitted" && (execution?.optBoolean("graph_open") == true || execution?.optString("state") in setOf("queued", "running"))))
                 Button({ confirmation = "cancel" to null }, enabled = !pending) { Text("Cancel objective") }
 
             for (evaluation in history?.optJSONArray("evaluations").objects()) {
@@ -155,6 +173,7 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                 val plan = proposal.optJSONObject("plan")
                 if (plan != null) {
                     Text(label(plan.getString("strategy")))
+                    plan.optJSONObject("route_graph")?.let { SelectionContainer { Text(it.toString(2)) } }
                     for (requirement in plan.optJSONArray("requirements").objects())
                         Text(requirement.getString("outcome") + " · " + requirement.getString("completion"))
                     for (task in plan.optJSONArray("tasks").objects())

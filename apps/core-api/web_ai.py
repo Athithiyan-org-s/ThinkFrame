@@ -1966,7 +1966,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         session, row = await access(request, workspace_id)
         if row['role'] == 'viewer':
             raise HTTPException(403, 'Objective planning unavailable')
-        values = await read_form(request, max_bytes=12288)
+        values = await read_form(request, max_bytes=98304)
         workspace = str(workspace_id)
         path = workspace_path(workspace, 'intelligence/objectives')
         endpoint = '/v1/intelligence/objectives'
@@ -1978,6 +1978,13 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             question = values['question'].strip()
             body['intake'] = {'instructions': values['instructions'], 'surface': 'chat', 'privacy': values['privacy'],
                               'missing_inputs': [{'id': 'details', 'question': question}] if question else []}
+        elif operation == 'revise':
+            exact(values, 'op', 'id', 'version', 'request_id', 'contract')
+            try:
+                contract = json.loads(values['contract'])
+            except (ValueError, RecursionError):
+                invalid()
+            body.update(request_id=uid(values['request_id']), version=integer(values['version'], 1, 16), intake=contract)
         elif operation == 'clarify':
             exact(values, 'op', 'id', 'version', 'question_id', 'answer', 'request_id')
             body.update(request_id=uid(values['request_id']), version=integer(values['version'], 1, 16),
@@ -2051,13 +2058,25 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         if execution:
             content += '<p>Objective job ' + e(execution['id']) + ' · ' + e(execution['state'].replace('_', ' ')) + (
                 ' · cancellation requested' if execution.get('cancellation_requested') else '') + '</p>'
+        if execution.get('graph_revision'):
+            content += '<p>Graph revision ' + e(execution['graph_revision']) + ' · active jobs ' + e(execution['graph_active']) + (
+                ' · open' if execution['graph_open'] else ' · closed') + '</p>'
+        for prior in rows(result.get('intake_history', []), 6):
+            content += '<p>Earlier revision ' + e(prior['previous_version']) + ' · ' + e(
+                (prior.get('intake') or {}).get('instructions', 'Unavailable')) + '</p>'
         if result.get('intake'):
             intake = record(result['intake'])
+            if result['state'] in ('ready_for_planning', 'clarification_required'):
+                content += action(request, path, fields_for('revise') + with_version + hidden('request_id', str(uuid4()))
+                                  + area('Edit objective contract and sources', 'contract', 24576,
+                                         json.dumps(intake, ensure_ascii=False, separators=(',', ':'))), 'Save new revision for review')
             content += '<p>' + e(intake['instructions']) + '</p>'
             given = result.get('answers') or {}
             for missing in rows(intake.get('missing_inputs', []), 8):
                 if missing['id'] in given:
                     content += '<p>' + e(missing['question']) + ' · ' + e(given[missing['id']]) + '</p>'
+                elif missing['id'] in ('source_evidence', 'objective_conflict'):
+                    content += '<p>' + e(missing['question']) + '</p>'
                 elif result['state'] == 'clarification_required':
                     content += action(request, path, fields_for('clarify') + with_version
                                       + hidden('question_id', missing['id']) + hidden('request_id', str(uuid4()))
@@ -2068,7 +2087,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             content += action(request, path, fields_for('propose') + with_version
                               + hidden('proposal_id', str(uuid4())), 'Propose plan')
         if result['state'] in ('ready_for_planning', 'clarification_required') or (
-                result['state'] == 'admitted' and execution.get('state') in ('queued', 'running')):
+                result['state'] == 'admitted' and (execution.get('graph_open') or execution.get('state') in ('queued', 'running'))):
             content += action(request, path, fields_for('cancel')
                               + '<label><input type="checkbox" name="confirm" value="yes" required>Confirm cancellation</label>',
                               'Cancel objective')
@@ -2084,6 +2103,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if proposal.get('plan'):
                 plan = record(proposal['plan'])
                 content += '<p>Strategy ' + e(plan['strategy'].replace('_', ' ')) + '</p>'
+                if plan.get('route_graph'):
+                    content += '<pre>' + e(json.dumps(plan['route_graph'], ensure_ascii=False, indent=2)) + '</pre>'
                 for task in rows(plan['tasks'], 15):
                     content += '<p>' + e(task['id']) + ' · ' + e(', '.join(task['deliverables'])) + (
                         ' · after ' + e(', '.join(task['after'])) if task['after'] else '') + '</p>'

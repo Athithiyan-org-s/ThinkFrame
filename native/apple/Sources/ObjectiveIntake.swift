@@ -12,6 +12,15 @@ private struct IntakeSnapshot: Decodable {
             struct Requirement: Decodable, Identifiable { let id, outcome, completion: String }
             struct Route: Decodable { let model, reason: String; let input_tokens: Int?; let output_ceiling: Int }
             struct Capability: Decodable { let local_text, gemini: String }
+            struct Graph: Decodable {
+                struct Operation: Decodable, Identifiable {
+                    let id, action, objective: String
+                    let tool, input, family, prompt: String?
+                    let seed: Int?
+                }
+                let tasks: [Operation]
+            }
+            let route_graph: Graph?
             let strategy: String
             let blockers: [String]
             let tasks: [Task]
@@ -33,7 +42,8 @@ private struct IntakeSnapshot: Decodable {
     struct Job: Decodable {
         let id: UUID
         let state: String
-        let cancellation_requested: Bool?
+        let cancellation_requested, graph_open: Bool?
+        let graph_revision, graph_active: Int?
     }
     let proposal_id: UUID?
     let digest, prompt: String?
@@ -53,6 +63,11 @@ private struct IntakeSnapshot: Decodable {
     let execution_authorized: Bool
     let state: String?
     let version: Int?
+    struct Previous: Decodable {
+        let previous_version: Int
+        let intake: Intake?
+    }
+    let intake_history: [Previous]?
     let intake: Intake?
     let answers: [String: String]?
     let proposals: [Proposal]?
@@ -61,6 +76,7 @@ private struct IntakeSnapshot: Decodable {
 struct ObjectiveIntake: View {
     let api: NativeAPI
     let workspace: UUID
+    @State private var revisionText = ""
     @State private var instructions = ""
     @State private var missing = ""
     @State private var id = ""
@@ -101,11 +117,31 @@ struct ObjectiveIntake: View {
                     Text("Objective job " + job.id.uuidString + " · " + label(job.state) +
                          (job.cancellation_requested == true ? " · cancellation requested" : "")).textSelection(.enabled)
                 }
+                if let graph = view.execution?.graph_revision {
+                    Text("Graph revision " + String(graph) + " · active jobs " +
+                         (view.execution?.graph_active.map { String($0) } ?? "unknown") +
+                         (view.execution?.graph_open == true ? " · open" : " · closed"))
+                }
+                ForEach(view.intake_history ?? [], id: \.previous_version) { prior in
+                    Text("Earlier revision " + String(prior.previous_version) + " · " + (prior.intake?.instructions ?? "Unavailable"))
+                }
                 if let intake = view.intake {
+                    if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") {
+                        DisclosureGroup("Edit objective contract and sources") {
+                            TextEditor(text: $revisionText).frame(minHeight: 160)
+                            Button("Save new revision for review") {
+                                guard let updated = try? JSONSerialization.jsonObject(with: Data(revisionText.utf8)) as? [String: Any]
+                                else { notice = "Invalid objective JSON"; return }
+                                send("revise", ["intake": updated, "version": version, "request_id": UUID().uuidString.lowercased()])
+                            }
+                        }
+                    }
                     Text(intake.instructions).textSelection(.enabled)
                     ForEach(intake.missing_inputs) { item in
                         if let answer = view.answers?[item.id] {
                             Text(item.question + " · " + answer)
+                        } else if ["source_evidence", "objective_conflict"].contains(item.id) {
+                            Text(item.question)
                         } else if view.state == "clarification_required" {
                             TextField(item.question, text: Binding(get: { answers[item.id] ?? "" },
                                 set: { answers[item.id] = $0 }))
@@ -123,7 +159,7 @@ struct ObjectiveIntake: View {
                     }
                 }
                 if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") ||
-                    (view.state == "admitted" && ["queued", "running"].contains(view.execution?.state ?? "")) {
+                    (view.state == "admitted" && (view.execution?.graph_open == true || ["queued", "running"].contains(view.execution?.state ?? ""))) {
                     Button("Cancel objective", role: .destructive) { confirmation = "cancel" }
                 }
                 ForEach(evaluations.filter { $0.state != "completed" }) { evaluation in
@@ -143,6 +179,10 @@ struct ObjectiveIntake: View {
                             ForEach(plan.tasks) { task in
                                 Text(task.id + " · " + task.deliverables.joined(separator: ", ") +
                                      (task.after.isEmpty ? "" : " · after " + task.after.joined(separator: ", ")))
+                            }
+                            ForEach(plan.route_graph?.tasks ?? []) { node in
+                                Text(node.action + " · " + node.objective)
+                                Text([node.tool, node.input, node.family, node.prompt, node.seed.map { String($0) }].compactMap { $0 }.joined(separator: " · "))
                             }
                             Text("Local text " + label(plan.capabilities.local_text) + " · Gemini " + label(plan.capabilities.gemini))
                             ForEach(plan.routes.indices, id: \.self) { index in
@@ -220,6 +260,7 @@ struct ObjectiveIntake: View {
             defer { if generation == epoch { pending = nil } }
             do {
                 let actor = try await api.approvalIdentity()
+                var rawContract = ""
                 func request(_ operation: String, _ values: [String: Any] = [:]) async throws -> IntakeSnapshot {
                     var body = values
                     body["operation"] = operation
@@ -232,6 +273,11 @@ struct ObjectiveIntake: View {
                     if isLaunch {
                         guard response.proposal_id?.uuidString.lowercased() == values["proposal_id"] as? String,
                               response.digest == values["digest"] as? String else { throw APIError.invalidResponse }
+                    }
+                    if response.intake != nil, let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let contract = envelope["intake"] as? [String: Any] {
+                        let encoded = try JSONSerialization.data(withJSONObject: contract, options: [.prettyPrinted, .sortedKeys])
+                        rawContract = String(decoding: encoded, as: UTF8.self)
                     }
                     return response
                 }
@@ -251,6 +297,7 @@ struct ObjectiveIntake: View {
                 }
                 try Task.checkCancellation()
                 guard generation == epoch, try await api.approvalIdentity() == actor else { return }
+                revisionText = rawContract
                 view = intake; proposals = history.proposals ?? []; evaluations = history.evaluations ?? []
                 answers = [:]; notice = ""
                 launch = isLaunch ? result : nil

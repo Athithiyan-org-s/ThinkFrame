@@ -7,7 +7,7 @@ type Intake = {
   id: string; state: string; version: number;
   intake: { instructions: string; sources?: Source[]; missing_inputs: { id: string; question: string }[] } | null;
   answers: Record<string, string> | null;
-  execution?: { id: string; state: string; cancellation_requested?: boolean } | null;
+  execution?: { id: string; state: string; cancellation_requested?: boolean; graph_open?: boolean; graph_revision?: number; graph_active?: number } | null;
   intake_history?: { request_id: string; previous_version: number; intake: { instructions: string } | null }[];
   assessment?: { signal: string; deliverables: { clause: string; intent: string; required: boolean }[] };
 };
@@ -219,6 +219,8 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
       <p>{label(open.state)} · revision {open.version}</p>
       {open.execution && <p>Objective job {open.execution.id} · {label(open.execution.state)}
         {open.execution.cancellation_requested ? ' · cancellation requested' : ''}</p>}
+      {open.execution?.graph_revision && <p>Graph revision {open.execution.graph_revision} · {open.execution.graph_active} active jobs ·
+        {open.execution.graph_open ? ' open for review' : ' closed'}</p>}
       {open.intake && <p>{open.intake.instructions}</p>}
       {open.assessment && <ul>{open.assessment.deliverables.map((item, index) =>
         <li key={index}>{item.clause} · {label(item.intent)}{item.required ? '' : ' · optional'}</li>)}</ul>}
@@ -235,7 +237,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
       {open.state === 'ready_for_planning' && <button type="button" disabled={busy}
         onClick={() => void send('propose', { proposal_id: crypto.randomUUID(), version: open.version })}>Propose plan</button>}
       {(['clarification_required', 'ready_for_planning'].includes(open.state) ||
-        (open.state === 'admitted' && ['queued', 'running'].includes(open.execution?.state ?? ''))) && <button type="button" disabled={busy}
+        (open.state === 'admitted' && (open.execution?.graph_open || ['queued', 'running'].includes(open.execution?.state ?? '')))) && <button type="button" disabled={busy}
         onClick={() => { if (window.confirm('Cancel this saved objective?')) void send('cancel'); }}>Cancel objective</button>}
       {open.intake && ['ready_for_planning', 'clarification_required'].includes(open.state) && !launch?.job && <details>
         <summary>Revise objective or add an exact source</summary>
