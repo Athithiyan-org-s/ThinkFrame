@@ -1919,6 +1919,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             fields=(hidden('propose_revision','yes')+hidden('id',root)+hidden('actor_id',view['actor_id'])
                 +hidden('graph_digest',view['graph_digest'])+'<label>Alternative target<select name="target_node"><option value="">Evaluate complete current graph</option>')
             fields+=''.join('<option value="'+e(node['id'])+'">'+e(node['id']+' · '+('Final synthesis' if node['id']==final_id else node['action']))+'</option>' for node in view['plan']['tasks'])+'</select></label>'
+            fields+='<label>Pending interpretation answer for work_1 (optional)<input name="interpretation_answer" maxlength="180"></label>'
             content+=action(request,path,fields,'Propose an alternative or continue a limited final')
         content+='<h3>Retained proposals</h3>'
         if not view['proposals']:
@@ -2193,7 +2194,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             exact(values,'adaptation_read')
             body={'id':uid(values['adaptation_read']),'operation':'graph_adaptation'}
         elif 'propose_revision' in values:
-            exact(values,'propose_revision','id','actor_id','graph_digest','target_node')
+            exact(values,'propose_revision','id','actor_id','graph_digest','target_node','interpretation_answer')
             if values['propose_revision']!='yes' or uid(values['actor_id'])!=str(session.user_id):
                 invalid()
             if (not re.fullmatch(r'[a-f0-9]{64}',values['graph_digest']) or values['target_node']
@@ -2201,6 +2202,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 invalid()
             root=uid(values['id'])
             body={'operation':'propose_revision','id':root,'graph_root':root,'graph_digest':values['graph_digest']}
+            if values['interpretation_answer'].strip():
+                body['interpretation_clarification']=values['interpretation_answer'].strip()
             if values['target_node']:
                 body['graph_node']=values['target_node']
         elif 'reject_revision' in values:

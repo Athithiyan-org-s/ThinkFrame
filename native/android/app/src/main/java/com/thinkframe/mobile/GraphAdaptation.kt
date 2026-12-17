@@ -54,6 +54,7 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
     var activeRequest by remember(owner){mutableStateOf<Job?>(null)}
     DisposableEffect(owner){onDispose{activeRequest?.cancel()}}
     var view by remember(owner){mutableStateOf<JSONObject?>(null)}
+    var clarification by remember(owner){mutableStateOf("")}
     var target by remember(owner){mutableStateOf("")}
     var consent by remember(owner){mutableStateOf<String?>(null)}
     var busy by remember(owner){mutableStateOf(false)}
@@ -79,6 +80,7 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
             proposal.optJSONObject("neural_replacements")==null || proposal.optString("status")!="review_required" ||
             adaptationRows(previous,"proposals").none{it.getString("id")==proposal.getString("id") && it.getString("digest")==proposal.getString("digest")}))return
         val chosenTarget=target
+        val answer=clarification.trim()
         busy=true;consent=null;notice="Reading or updating immutable plan history…"
         activeRequest=scope.launch {
             try{
@@ -90,6 +92,8 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                 }
                 val body=JSONObject().put("operation",operation)
                 if(operation!="graph_adaptation")body.put("graph_root",root).put("graph_digest",checkNotNull(previous).getString("graph_digest"))
+                if(operation=="propose_revision" && chosenTarget=="work_1" && answer.isNotEmpty())
+                    body.put("interpretation_clarification",answer)
                 if(operation=="propose_revision" && chosenTarget.isNotEmpty())body.put("graph_node",chosenTarget)
                 if(operation=="accept_revision" || operation=="reject_revision")body.put("proposal_id",checkNotNull(proposal).getString("id")).put("proposal_digest",proposal.getString("digest")).put("consent",true)
                 val result=call(body)
@@ -131,7 +135,7 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                     currentCoroutineContext().ensureActive();if(currentOwner!==owner)return@launch
                     view=refreshed;uncertain=false;target=""
                     notice=if(result.getString("state")=="no_safe_alternative")"No safe alternative was found under current evidence, capabilities and resources. Current observations are refreshed." else "Immutable alternative proposal recorded. Review its full changes before accepting the plan."
-                }else{view=result;uncertain=false;target="";notice="Authoritative observations, proposals and immutable revision history loaded."}
+                }else{view=result;uncertain=false;target="";clarification="";notice="Authoritative observations, proposals and immutable revision history loaded."}
             }catch(error:CancellationException){throw error}
             catch(_:Exception){
                 val currentActor=try{api.approvalIdentity()}catch(error:CancellationException){throw error}catch(_:Exception){null}
@@ -162,13 +166,16 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                     if(observed)SelectionContainer { Text(observation.toString(2)) }
                 }
                 Text("Alternative target",style=MaterialTheme.typography.titleSmall)
-                Row { RadioButton(target.isEmpty(),{target="";consent=null},enabled=!busy && !uncertain);Text("Evaluate complete current graph") }
+                Row { RadioButton(target.isEmpty(),{target="";clarification="";consent=null},enabled=!busy && !uncertain);Text("Evaluate complete current graph") }
                 val tasks=current.optJSONObject("plan")?.optJSONArray("tasks")?:JSONArray()
                 val finalId=if(tasks.length()>0)tasks.getJSONObject(tasks.length()-1).getString("id") else "finish"
                 repeat(tasks.length()){index->val node=tasks.getJSONObject(index)
                     val nodeId=node.getString("id")
-                    Row { RadioButton(target==nodeId,{target=nodeId;consent=null},enabled=!busy && !uncertain);Text(nodeId+" · "+(if(nodeId==finalId)"Final synthesis" else node.getString("action"))) }
+                    Row { RadioButton(target==nodeId,{target=nodeId;clarification="";consent=null},enabled=!busy && !uncertain);Text(nodeId+" · "+(if(nodeId==finalId)"Final synthesis" else node.getString("action"))) }
                 }
+                if(target=="work_1" && current.getInt("graph_revision")==1)
+                    OutlinedTextField(clarification,{if(it.length<=180)clarification=it},enabled=!busy && !uncertain,
+                        label={Text("Pending interpretation answer (optional)")})
                 Button({send("propose_revision")},enabled=!busy && !uncertain && current.getString("state")=="bound" && current.getInt("graph_revision")<8){Text("Propose an alternative or continue a limited final")}
                 val proposals=adaptationRows(current,"proposals")
                 if(proposals.isEmpty())Text("No retained alternative proposals.")

@@ -516,9 +516,12 @@ function routes(){
       const finalId=view.plan.tasks[view.plan.tasks.length-1]?.id??"finish";
       const target=menu(output,"Alternative target",[{value:"",label:"Evaluate complete current graph"},
         ...view.plan.tasks.map((node:Row)=>({value:node.id,label:node.id+" · "+(node.id===finalId?"Final synthesis":node.action)}))]);
+      const answer=document.createElement("input");answer.maxLength=180;
+      text(output,"Pending interpretation answer for work_1 (optional)","label").append(answer);
       button(output,"Propose an alternative or continue a limited final",async()=>{
         if(!current()||!target.isConnected)throw Error();
         const result=await routeRequest("routes",{operation:"propose_revision",id:root,graph_root:root,graph_digest:view.graph_digest,
+          ...(answer.value.trim()?{interpretation_clarification:answer.value.trim()}:{}),
           ...(target.value?{graph_node:target.value}:{})});
         if(result.id!==root||result.operation!=="propose_revision"||result.graph_digest!==view.graph_digest||result.graph_revision!==view.graph_revision||
             !["review_required","no_safe_alternative"].includes(result.state))throw Error();

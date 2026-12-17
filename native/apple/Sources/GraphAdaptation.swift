@@ -39,6 +39,7 @@ struct GraphAdaptation:View {
     let workspace,actor,root:UUID
     let accepted:(Data,String)->Void
     @State private var snapshot:AdaptiveView?
+    @State private var clarification=""
     @State private var target=""
     @State private var consent:String?
     @State private var busy=false
@@ -74,7 +75,11 @@ struct GraphAdaptation:View {
                     ForEach(Array(tasks.enumerated()),id:\.offset) { _,node in
                         if let id=node["id"]?.stringValue { Text(id+" · "+(id==finalId ? "Final synthesis" : (node["action"]?.stringValue ?? ""))).tag(id) }
                     }
-                }.disabled(uncertain).onChange(of:target) { _ in consent=nil }
+                }.disabled(uncertain).onChange(of:target) { _ in consent=nil;clarification="" }
+                if target=="work_1",current.graph_revision==1 {
+                    TextField("Pending interpretation answer (optional)",text:$clarification)
+                        .disabled(uncertain || busy)
+                }
                 Button("Propose an alternative or continue a limited final") { Task { await send("propose_revision") } }
                     .disabled(uncertain || current.state != "bound" || current.graph_revision>=8)
                 if (current.proposals ?? []).isEmpty { Text("No retained alternative proposals.") }
@@ -123,7 +128,7 @@ struct GraphAdaptation:View {
             proposal.previous_revision==current.graph_revision && proposal.previous_graph_digest==current.graph_digest &&
             proposal.observation_digest==current.observation?.digest && current.observation?.activation_blockers.isEmpty==true
     }
-    private func invalidate() { epoch=UUID();snapshot=nil;target="";consent=nil;busy=false;uncertain=false;notice="" }
+    private func invalidate() { epoch=UUID();snapshot=nil;target="";clarification="";consent=nil;busy=false;uncertain=false;notice="" }
     private func validate(_ proposal:AdaptiveProposal) throws {
         guard proposal.workspace_id==workspace,proposal.actor_id==actor,proposal.root_id==root,
               (1...7).contains(proposal.previous_revision),proposal.revision==proposal.previous_revision+1,
@@ -168,6 +173,9 @@ struct GraphAdaptation:View {
             guard try await api.approvalIdentity()==actor,epoch==requestEpoch,!Task.isCancelled else { throw APIError.denied }
             var body:[String:Any]=["operation":operation,"id":root.uuidString.lowercased()]
             if operation != "graph_adaptation",let previous { body["graph_root"]=root.uuidString.lowercased();body["graph_digest"]=previous.graph_digest }
+            if operation=="propose_revision",target=="work_1",!clarification.isEmpty {
+                body["interpretation_clarification"]=clarification
+            }
             if operation=="propose_revision",!target.isEmpty { body["graph_node"]=target }
             if (operation=="accept_revision" || operation=="reject_revision"),let proposal { body["proposal_id"]=proposal.id.uuidString.lowercased();body["proposal_digest"]=proposal.digest;body["consent"]=true }
             let result=try await call(body)

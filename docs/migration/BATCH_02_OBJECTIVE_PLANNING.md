@@ -271,3 +271,7 @@ Unit 177 confirmed at a247e29cccdf8d878ce12e78f9ea7302ba69237b. apps/core-api/ob
 ### Unit 179 · reviewed ambiguity resolution
 
 Unit 178 confirmed at 085187695f6fae31c0493cac4dc2dbf852091688. apps/core-api/hybrid_routes.py and apps/web/src/components/app-shell/graph-adaptation-panel.tsx submit a bounded owner clarification through the ordinary graph proposal lifecycle. supabase/migrations/20261216009000_interpretation_clarification.sql extends 08900 to recognize the accepted second revision only after structural observation. Preserve original instructions, work identity and existing resource checks. No operation grant carries forward. Remaining scope includes equivalent native answer entry, unsupported interpretation recovery and mixed-source handoff.
+
+### Unit 180 · clarification controls
+
+Unit 179 confirmed at 36f1038816e2893b1da03aa2872b131847d23ed3. apps/core-api/web_ai.py, native/desktop/src/workspace.ts, native/apple/Sources/GraphAdaptation.swift and native/android/app/src/main/java/com/thinkframe/mobile/GraphAdaptation.kt submit optional work_1 answers through existing secure graph review sessions. Acceptance remains separate from proposal and authorization. Depends on 09000.
