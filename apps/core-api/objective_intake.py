@@ -288,11 +288,15 @@ def stored_intake(intake: Intake):
         data["deadline"] = intake.deadline.astimezone(timezone.utc).isoformat()
     # A reference explicitly supplied by the intake resolves this question.
     # Quoted attachments in external context are never admitted by this check.
-    missing = [item for item in data["missing_inputs"] if item["id"] not in {"source_evidence", "objective_conflict"}]
+    from objective_assessment import GENERATED_QUESTIONS
+
+    missing = [item for item in data["missing_inputs"]
+               if item["id"] not in {"source_evidence", "objective_conflict"}
+               and GENERATED_QUESTIONS.get(item["id"]) != item["question"]]
     gaps = missing_objective_details(intake.instructions, has_sources=bool(intake.sources),
                                      has_outputs=bool(intake.deliverables))
-    if not missing:
-        missing.extend({"id": key, "question": question} for key, question in gaps.items())
+    missing.extend({"id": key, "question": question} for key, question in gaps.items()
+                   if not any(item["id"] == key for item in missing))
     if not intake.sources and re.search(
         r"^\s*(?:please\s+)?(?:analy[sz]e|review|summari[sz]e|transcribe|translate|read|extract from)\s+"
         r"(?:the|my|this)\s+(?:attached|uploaded)\s+(?:file|document|image|audio|video|recording|data)\b",

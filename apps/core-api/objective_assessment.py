@@ -121,18 +121,25 @@ def assess_objective(subject: str, *, permit_specialists: bool = True) -> Assess
     return Assessment(sha256(subject.encode()).hexdigest(), tuple(deliverables), strategy, signal)
 
 
+GENERATED_QUESTIONS = {
+    "comparison_target": "Which second option should I compare with the first?",
+    "objective_target": "What should I work on? Supply the missing text or revise the objective to attach a source.",
+    "translation_language": "Which language should I translate into?",
+}
+
+
 def missing_objective_details(instructions, *, has_sources, has_outputs):
     """Ask only when the complete request leaves a required argument unbound."""
     text = instructions.strip().rstrip(".!?").strip()
     if has_outputs or has_sources:
         return {}
     if re.fullmatch(r"(?:please\s+)?(?:compare|contrast|choose between)\s+[^,;]+?\s+(?:and|with|versus|vs)", text, re.I):
-        return {"comparison_target": "Which second option should I compare with the first?"}
+        return {"comparison_target": GENERATED_QUESTIONS["comparison_target"]}
     if re.fullmatch(r"(?:please\s+)?(?:fix|debug|analy[sz]e|explain|review|translate|summari[sz]e|rewrite|improve|use)"
                     r"(?:\s+(?:this|that|it|the above|the previous one))?", text, re.I):
-        return {"objective_target": "What should I work on? Supply the missing text or revise the objective to attach a source."}
+        return {"objective_target": GENERATED_QUESTIONS["objective_target"]}
     if re.fullmatch(r"(?:please\s+)?translate\s+.+\s+into", text, re.I):
-        return {"translation_language": "Which language should I translate into?"}
+        return {"translation_language": GENERATED_QUESTIONS["translation_language"]}
     return {}
 
 

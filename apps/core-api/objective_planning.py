@@ -177,6 +177,10 @@ def exact_direct_prompt(intake: "Intake", answers, route_graph=None):
 
 
 def output_ceiling(plan, intake: "Intake") -> int:
+    # Admission must reconstruct the reviewed root amount, including for
+    # proposals predating graph-wide allocation.
+    if plan.get("local_token_budget"):
+        return plan["local_token_budget"]["final_output_ceiling"]
     cap = intake.ceilings.local_output_tokens
     if plan["strategy"] == "direct" or cap is None:
         return min(256, cap or 256)
@@ -454,6 +458,13 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         if not execution_plan:
             route_graph = reviewed_operations(plan, intake, maximum, workflow and not restriction_reason(capacity, "knowledge"),
                                               tools_ready, families)
+        if route_graph and intake.ceilings.local_output_tokens is not None:
+            # One root, the downstream text operations and a synthesis.
+            # Tool, knowledge and media receipts consume no text output.
+            text_nodes = [node for node in route_graph["tasks"] if node["action"] == "local"]
+            maximum = min(maximum, intake.ceilings.local_output_tokens // (1 + len(text_nodes)))
+            for node in text_nodes:
+                node["max_output"] = min(node["max_output"], maximum)
         if not execution_plan and not route_graph:
             blockers.append("graph_operation_review_required")
     if not route_graph and (operations or any(knowledge_query(item["outcome"]) and item["required"] for item in plan["requirements"])):

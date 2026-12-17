@@ -50,6 +50,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
     setOutputs(outputs.map((item, position) => position === index ? { ...item, ...patch } : item));
   }
   const [instructions, setInstructions] = useState('');
+  const [contract, setContract] = useState<string>();
   const [revisionText, setRevisionText] = useState<string>();
   const [source, setSource] = useState({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
   const [options, setOptions] = useState<Source[]>([]);
@@ -99,6 +100,8 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
       else {
         setView(result);
         setRevisionText(undefined);
+        setContract(undefined);
+        setOptions([]);
         setSource({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
         setAnswers({});
         if (operation === 'read' || operation === 'revise' || operation === 'cancel') {
@@ -242,6 +245,23 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
         onClick={() => { if (window.confirm('Cancel this saved objective?')) void send('cancel'); }}>Cancel objective</button>}
       {open.intake && ['ready_for_planning', 'clarification_required'].includes(open.state) && !launch?.job && <details>
         <summary>Revise objective or add an exact source</summary>
+        <details>
+          <summary>Edit all constraints, outputs and references</summary>
+          <p>Saving this version replaces the whole intake. Previous reviews stay in history.</p>
+          <label>Full objective JSON<textarea rows={14} disabled={busy}
+            value={contract ?? JSON.stringify(open.intake, null, 2)}
+            onChange={(event) => setContract(event.target.value)} /></label>
+          <button type="button" disabled={busy || !contract} onClick={() => {
+            try {
+              const intake = JSON.parse(contract ?? '');
+              if (!intake || typeof intake.instructions !== 'string') throw Error();
+              void send('revise', { request_id: crypto.randomUUID(), version: open.version, intake });
+            } catch {
+              setNotice('Enter a JSON object with objective instructions.');
+            }
+          }}>Save full revision</button>
+          <button type="button" disabled={busy} onClick={() => setContract(undefined)}>Discard JSON edits</button>
+        </details>
         <label>Revised instructions<textarea maxLength={2400} value={revisionText ?? open.intake.instructions}
           onChange={(event) => setRevisionText(event.target.value)} disabled={busy} /></label>
         <label>Source type<select disabled={busy} value={source.kind} onChange={(event) => setSource({ ...source, kind: event.target.value })}>
@@ -262,7 +282,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
           onChange={(event) => setSource({ ...source, digest: event.target.value.trim().toLowerCase() })} /></label>
         {source.kind === 'document' && <label>Chunk ordinal<input type="number" min={0} max={511}
           disabled={busy} value={source.ordinal} onChange={(event) => setSource({ ...source, ordinal: event.target.value })} /></label>}
-        <button type="button" disabled={busy || (!revisionText?.trim() && !source.id)} onClick={() => {
+        <button type="button" disabled={busy || contract !== undefined || (!revisionText?.trim() && !source.id)} onClick={() => {
           const existing = open.intake!.sources ?? [];
           const sources = source.id ? [...existing, { ...source,
             ordinal: source.kind === 'document' && source.ordinal !== '' ? Number(source.ordinal) : undefined,
