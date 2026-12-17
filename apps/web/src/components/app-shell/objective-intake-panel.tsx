@@ -12,6 +12,8 @@ type Proposal = {
   id: string; digest: string; intake_version: number; revision: number; state: string;
   plan: {
     strategy: string; blockers: string[];
+    hosted_routes?: { model: string; state: string; reason: string; reserved_token_ceiling?: number }[];
+    sources?: { id: string; kind: string; state: string; ordinal?: number }[];
     requirements: { id: string; outcome: string; completion: string; required: boolean }[];
     tasks: { id: string; after: string[]; deliverables: string[] }[];
     routes: { model: string; state: string; reason: string; input_tokens: number | null; output_ceiling: number }[];
@@ -29,6 +31,8 @@ const label = (value: string) => value.replaceAll('_', ' ');
 export default function ObjectiveIntakePanel({ workspace }: { workspace: string }) {
   const [instructions, setInstructions] = useState('');
   const [missing, setMissing] = useState('');
+  const [surface, setSurface] = useState('chat');
+  const [considerHosted, setConsiderHosted] = useState(false);
   const [id, setId] = useState('');
   const [view, setView] = useState<Intake>();
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -94,10 +98,17 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
       onChange={(event) => setInstructions(event.target.value)} disabled={busy} /></label>
     <label>Missing information to request, if known<input maxLength={400} value={missing}
       onChange={(event) => setMissing(event.target.value)} disabled={busy} /></label>
+    <label>Objective origin<select value={surface} onChange={(event) => setSurface(event.target.value)} disabled={busy}>
+      <option value="chat">Chat</option><option value="agent_studio">Agent Studio</option>
+      <option value="workflow">Workflow</option><option value="productivity">Productivity</option>
+      <option value="knowledge">Knowledge</option><option value="media">Media</option>
+    </select></label>
+    <label><input type="checkbox" checked={considerHosted} disabled={busy}
+      onChange={(event) => setConsiderHosted(event.target.checked)} />Include strict-free Gemini readiness</label>
     <button type="button" disabled={busy || !!id || !instructions.trim()} onClick={() => {
       const target = crypto.randomUUID();
       setId(target);
-      void send('submit', { intake: { instructions, surface: 'chat',
+      void send('submit', { intake: { instructions, surface, privacy: considerHosted ? 'review_hosted' : 'local_only',
         missing_inputs: missing.trim() ? [{ id: 'details', question: missing }] : [] } }, target);
     }}>Save objective</button>
     <label>Saved objective ID<input maxLength={36} value={id} disabled={busy} onChange={(event) => {
@@ -135,6 +146,10 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
           <p>Local text {label(proposal.plan.capabilities.local_text)} · Gemini {label(proposal.plan.capabilities.gemini)}</p>
           {proposal.plan.routes.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
             {route.input_tokens !== null ? ' · ' + route.input_tokens + ' measured input tokens' : ''} · {route.output_ceiling} output ceiling</p>)}
+          {proposal.plan.hosted_routes?.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
+            {route.reserved_token_ceiling !== undefined ? ' · ' + route.reserved_token_ceiling + ' proposed token ceiling' : ''}</p>)}
+          {proposal.plan.sources?.map((source) => <p key={source.kind + source.id + (source.ordinal ?? '')}>
+            {label(source.kind)} {source.id} · {label(source.state)}</p>)}
           {proposal.plan.blockers.length > 0 && <ul>{proposal.plan.blockers.map((blocker) => <li key={blocker}>{label(blocker)}</li>)}</ul>}
         </>}
         {proposal.state === 'accepted' && proposal.plan &&

@@ -18,6 +18,7 @@ from offline_api import Bearer, rpc
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Note = Annotated[str, Field(min_length=1, max_length=400)]
+ModelId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._:/-]{0,95}$")]
 
 
 class Strict(BaseModel):
@@ -38,6 +39,13 @@ class SourceReference(Strict):
                   "released_evidence", "workflow"]
     version: str = Field(min_length=1, max_length=128)
     digest: Digest
+    ordinal: StrictInt | None = Field(default=None, ge=0, le=511)
+
+    @model_validator(mode="after")
+    def citation_scope(self):
+        if self.ordinal is not None and self.kind != "document":
+            raise ValueError("Chunk ordinal requires a document reference")
+        return self
 
 
 class MissingInput(Strict):
@@ -63,7 +71,7 @@ class Intake(Strict):
     sources: list[SourceReference] = Field(default_factory=list, max_length=12, repr=False)
     missing_inputs: list[MissingInput] = Field(default_factory=list, max_length=8, repr=False)
     privacy: Literal["local_only", "review_hosted"] = "local_only"
-    models: list[Key] = Field(default_factory=list, max_length=8)
+    models: list[ModelId] = Field(default_factory=list, max_length=8)
     ceilings: Ceilings = Field(default_factory=Ceilings)
     deadline: datetime | None = None
 
@@ -73,7 +81,7 @@ class Intake(Strict):
                 or len(self.instructions.encode()) > 2400
                 or self.deadline and self.deadline.utcoffset() is None):
             raise ValueError("Invalid objective text or deadline")
-        if (len({source.id for source in self.sources}) != len(self.sources)
+        if (len({(source.kind, source.id, source.ordinal) for source in self.sources}) != len(self.sources)
                 or len({item.id for item in self.missing_inputs}) != len(self.missing_inputs)
                 or len(set(self.models)) != len(self.models)):
             raise ValueError("Duplicate input identity")
@@ -250,6 +258,7 @@ def install_objective_intake(app, credentials, authenticated_user, client):
                 version = None
                 if isinstance(body, Submit):
                     data = body.intake.model_dump(mode="json")
+                    data["sources"] = [source.model_dump(mode="json", exclude_none=True) for source in body.intake.sources]
                     if body.intake.deadline:
                         data["deadline"] = body.intake.deadline.astimezone(timezone.utc).isoformat()
                 elif isinstance(body, Clarify):

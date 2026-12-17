@@ -1,7 +1,9 @@
 """Construct an advisory plan over retained intake and existing route discovery."""
+import asyncio
 from dataclasses import asdict
 from datetime import datetime, timezone
 from hashlib import sha256
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -110,8 +112,52 @@ def local_team(plan, intake: "Intake", maximum):
     )
 
 
+async def inspect_sources(upstream, headers, workspace, actor, sources):
+    """Check an exact scoped reference without placing its contents in any plan."""
+    from knowledge_lifecycle import exact_references
+
+    async def inspect(source):
+        status = "source_review_required"
+        try:
+            if source.kind == "document" and source.ordinal is not None:
+                references = await exact_references(upstream, headers, workspace, [
+                    SimpleNamespace(document_id=source.id, revision=source.version, ordinal=source.ordinal)
+                ], [], actor=actor)
+                status = ("retained_exact_reference" if references.documents[0].content_digest == source.digest
+                          else "reference_changed")
+            elif source.kind == "memory":
+                references = await exact_references(upstream, headers, workspace, [], [source], actor=actor)
+                memory = references.memories[0]
+                current = (memory.created_at == datetime.fromisoformat(source.version)
+                           and memory.content_digest == source.digest)
+                status = "retained_exact_reference" if current else "reference_changed"
+            elif source.kind in ("released_evidence", "workflow"):
+                snapshot = await rpc(upstream, headers, "intelligence_inventory", {
+                    "p_workspace": str(workspace), "p_hosted": False, "p_source": str(source.id),
+                }, dict)
+                if (snapshot.get("workspace_id"), snapshot.get("actor_id")) != (str(workspace), str(actor)):
+                    raise ValueError("Source workspace changed")
+                evidence = snapshot.get("source")
+                if evidence and source.kind == "workflow" and evidence.get("kind") != "workflow_run":
+                    evidence = None
+                if evidence is None:
+                    status = "reference_unavailable"
+                elif source.version == source.digest == evidence.get("digest"):
+                    status = "retained_exact_reference"
+                else:
+                    status = "reference_changed"
+        except HTTPException as error:
+            status = "reference_unavailable" if error.status_code in (400, 401, 403, 404, 409) else "observation_unavailable"
+        except (ValueError, KeyError, IndexError):
+            status = "reference_changed"
+        return {**source.model_dump(mode="json"), "state": status}
+
+    return await asyncio.gather(*(inspect(source) for source in sources))
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, intake: "Intake", answers):
-    from hybrid_routes import RouteCommand, local_candidates, media_capabilities
+    from gemini_chat_contracts import caller_allowed
+    from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities
     from neural_media import capacity_view
     from tool_registry import enabled as tools_enabled
     from workflow_runtime import enabled as workflows_enabled
@@ -124,8 +170,11 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
     blockers = []
     if len(plan["requirements"]) > 12:
         blockers.append("deliverable_review_required")
+    source_observations = await inspect_sources(upstream, headers, workspace, actor, intake.sources)
     if intake.sources:
         blockers.append("exact_source_review_required")
+        if any(item["state"] in ("reference_changed", "reference_unavailable") for item in source_observations):
+            blockers.append("referenced_evidence_unavailable")
     if any(item["intent"] in NON_TEXT for item in plan["assessment"]["deliverables"]):
         blockers.append("specialized_operation_review_required")
     # Physical time and storage caps have no reservation in this advisory plan.
@@ -151,10 +200,15 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
     if len(prompt.encode()) > 2000:
         blockers.append("context_payload_exceeds_route_limit")
 
-    routes = []
-    if not blockers:
+    routes, hosted_routes = [], []
+    gemini = "privacy_restricted"
+    wants_hosted = intake.privacy == "review_hosted"
+    allow_hosted = wants_hosted and caller_allowed(actor, workspace)
+    if wants_hosted:
+        gemini = "authorization_unavailable" if not allow_hosted else "separate_review_required"
+    if not set(blockers) - {"local_text_unavailable"}:
         inventory = await rpc(upstream, headers, "intelligence_inventory", {
-            "p_workspace": str(workspace), "p_hosted": False, "p_source": None,
+            "p_workspace": str(workspace), "p_hosted": allow_hosted, "p_source": None,
         }, dict)
         if (inventory.get("workspace_id"), inventory.get("actor_id")) != (str(workspace), str(actor)):
             raise HTTPException(502, "Objective route discovery scope changed")
@@ -175,16 +229,31 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
                            "context": route.get("context"), "deployment": route.get("deployment"), "processor": (route.get("deployment") or {}).get("device")})
         if not any(route["state"] == "eligible" for route in routes):
             blockers.append("no_eligible_local_route")
+        if allow_hosted and plan["strategy"] == "direct":
+            # This reads local eligibility and quota evidence. No payload leaves
+            # the private service. Actual Gemini consent is a separate route.
+            hosted_body = body.model_copy(update={"preference": "auto", "aggregate_total_limit": intake.ceilings.hosted_tokens})
+            for candidate in await hosted_candidates(hosted_body, actor, prompt, inventory, True, upstream, headers):
+                if intake.models and candidate["model"] not in intake.models:
+                    continue
+                hosted_routes.append({
+                    "model": candidate["model"], "state": candidate["state"], "reason": candidate["reason"],
+                    "strict_free": candidate.get("strict_free") is True,
+                    "input_upper_bound": candidate.get("input_bound"), "reserved_token_ceiling": candidate.get("hosted_tokens"),
+                })
+            gemini = ("eligible_requires_transfer_consent" if any(item["state"] == "eligible" for item in hosted_routes)
+                      else "unavailable")
     plan.update(
         capabilities={
             "local_text": "available_for_review" if any(route["state"] == "eligible" for route in routes)
             else "unknown" if text_ready else "unavailable",
-            "gemini": "requires_separate_transfer_review" if intake.privacy == "review_hosted" else "privacy_restricted",
+            "gemini": gemini,
             "workflow": workflow, "approved_tools": workflow and tools_enabled() and not restriction_reason(capacity, "tools"),
             "knowledge": workflow and not restriction_reason(capacity, "knowledge"),
             "media": media_capabilities(workspace, True, capacity),
         },
-        routes=routes, blockers=blockers, execution_authorized=False,
+        routes=routes, hosted_routes=hosted_routes, sources=source_observations,
+        blockers=blockers, execution_authorized=False,
         prompt_digest=sha256(prompt.encode()).hexdigest(),
         local_graph=execution_plan.model_dump() if execution_plan else None,
         local_policy=policy.model_dump() if policy else None,
