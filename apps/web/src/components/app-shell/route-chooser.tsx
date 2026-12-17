@@ -53,6 +53,7 @@ type MediaRoute = {
 type MediaSource = { title: string; mime: string; size: number; token: string; object: string };
 type GraphNode = {
   neural_execution?: NeuralExecutionFacts;
+  neural_replacement_reason?: string;
   authorization_status?: string;
   execution_status?: string;
   status_label?: string;
@@ -607,6 +608,7 @@ export default function RouteChooser({ workspace }: { workspace: string }) {
               </h4>
               <p>{node.objective}</p>
               {node.action === 'media' && node.job_id && <NeuralExecutionStatus facts={node.neural_execution} job={node.job_id} />}
+              {node.neural_replacement_reason && <p>Neural replacement: {node.neural_replacement_reason.replaceAll('_', ' ')}.</p>}
               <p>
                 Dependencies: {node.after.join(', ') || 'Planner release'} ·
                 Output cap {node.max_output}

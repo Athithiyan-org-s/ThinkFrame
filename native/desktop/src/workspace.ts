@@ -705,6 +705,8 @@ function routes(){
       }
       if(n.action==="media"){
         if(n.job_id)text(panel,neuralExecutionLabel(n.neural_execution,n.job_id));
+        if(typeof n.neural_replacement_reason==="string")
+          text(panel,"Neural replacement: "+n.neural_replacement_reason.replaceAll("_"," "));
         if(typeof n.family==="string")text(panel,"Media family: "+n.family);
         if(typeof n.prompt==="string")text(panel,n.prompt,"pre");
         if(Number.isInteger(n.seed))text(panel,"Seed: "+String(n.seed));

@@ -308,14 +308,41 @@ async def execution_facts(upstream,headers,workspace,job_ids):
         return {}
 
 
-async def graph_neural_facts(upstream,headers,workspace,graph):
-    nodes=graph.get("nodes",[])
-    found=await execution_facts(upstream,headers,workspace,
-                               [n["job_id"] for n in nodes if n.get("job_id")])
+class GraphNeuralReplacementStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: UUID
+    state: Literal["blocked", "review_required", "not_applicable"]
+    reason: str | None = Field(default=None, pattern=r"^[a-z_]{1,64}$")
+
+
+async def graph_neural_facts(upstream, headers, workspace, graph):
+    nodes = [node for node in graph.get("nodes", []) if node.get("action") == "media" and node.get("job_id")]
+    jobs = list(dict.fromkeys(str(node["job_id"]) for node in nodes))
+    if not jobs:
+        return graph
+    found = await execution_facts(upstream, headers, workspace, jobs)
+    replacement = {}
+    try:
+        values = await rpc(upstream, headers, "graph_neural_replacement_statuses", {
+            "p_workspace": str(workspace), "p_root": str(graph["id"]), "p_jobs": jobs,
+        }, list[GraphNeuralReplacementStatus])
+        candidate = {str(item.job_id): item for item in values}
+        if len(candidate) != len(values) or set(candidate) - set(jobs):
+            raise ValueError("Changed graph replacement facts")
+        replacement = candidate
+    except (HTTPException, ValueError, TypeError, KeyError):
+        pass
     for node in nodes:
-        row=found.get(str(node.get("job_id")))
-        if row is not None:
-            node["neural_execution"]=row.model_dump(mode="json")
+        job = str(node["job_id"])
+        if job in found:
+            facts = found[job].model_dump(mode="json")
+            state = replacement.get(job)
+            if state is not None:
+                facts["replacement_state"] = state.state
+            node["neural_execution"] = facts
+        state = replacement.get(job)
+        if state is not None and state.reason is not None:
+            node["neural_replacement_reason"] = state.reason
     return graph
 
 

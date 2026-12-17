@@ -1,4 +1,4 @@
-"""Fixed, bounded operator operations, isolated from neural_receipt_recovery import import_neural_receipt_page, read_release_envelope
+"""Fixed, bounded operator operations, isolated
 from user-facing Python APIs.
 
 Run this module in a separate private process with its own server-only
@@ -27,6 +27,7 @@ from pydantic import ValidationError
 from api_contracts import (AvatarCleanupReport, DurableReapReport, KnowledgeRetentionReport,
                             LocalRetentionReport, NeuralReconciliationReport, RecoveryReport,
                             failure, request_id_for, success)
+from neural_receipt_recovery import import_neural_receipt_page, read_release_envelope
 from worker_secret import worker_secret
 
 from catalog_publication import CatalogPublicationError, publish_catalog
@@ -153,7 +154,15 @@ async def reap_jobs(db: MaintenanceRPC) -> DurableReapReport:
 
 
 async def reconcile_neural(db: MaintenanceRPC) -> NeuralReconciliationReport:
-    await import_neural_receipt_page(db.rpc)
+    async def import_receipt(operation, params):
+        try:
+            return await db.rpc(operation, params)
+        except MaintenanceUnavailable:
+            if operation == "pending_neural_receipt_import":
+                raise
+            return None
+
+    await import_neural_receipt_page(import_receipt)
     await db.rpc("reconcile_neural_before_transfer", {"p_limit": 12})
     return NeuralReconciliationReport.replayed(await db.rpc(
         "reconcile_neural_invocations", {"p_limit": NEURAL_RECONCILIATION_BATCH}))
@@ -304,7 +313,7 @@ def create_app() -> FastAPI:
                     # turn absence, a worker flag or a decision into release.
                     if choice.decision=="confirm_release":
                         for speech in (False,True):
-                            envelope=read_release_envelope(str(dispatch),speech=speech)
+                            envelope=await asyncio.to_thread(read_release_envelope,str(dispatch),speech=speech)
                             if envelope is not None:
                                 await db.rpc("record_neural_speech_release" if speech else
                                              "record_neural_supervisor_release",envelope)

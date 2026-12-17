@@ -2268,6 +2268,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 content+='<h3>'+e(node['id']+' · '+label+' · '+node.get('status_label',node['state']))+'</h3><p>'+e(node['objective'])+'</p>'
                 if node.get('action')=='media' and node.get('job_id'):
                     content+='<p>'+e(neural_execution_label(node.get('neural_execution'),node['job_id']))+'</p>'
+                    if node.get('neural_replacement_reason'):
+                        content+='<p>Neural replacement: '+e(node['neural_replacement_reason'].replace('_',' '))+'</p>'
                 content+='<p>Authorization: '+e(node.get('authorization_status',node.get('auto_authorization_state','not_authorized')).replace('_',' '))+'</p>'
                 if node.get('status_reason'):
                     content+='<p>'+e(node['status_reason'])+'</p>'
