@@ -419,3 +419,7 @@ Unit 208 confirmed at 374e27c7. supabase/migrations/20261216011600_objective_com
 ### Unit 210 · knowledge, memory and media planning with durable query receipt binding
 
 Unit 209 confirmed at 7b750ef6. supabase/migrations/20261216011700_objective_knowledge_media_bindings.sql follows 11600 and adds a private table for knowledge/media binding tracking with RLS. apps/core-api/objective_planning.py adds bind_knowledge_media_source for linking citations/memory/media to planning decisions, evaluate_knowledge_media_readiness for checking binding readiness, and record_knowledge_media_binding for persisting bindings. 18 remains partial for deeper knowledge/media binding coverage across all source types. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 211 · strict plan validation with aggregate physical resource feasibility
+
+Unit 210 confirmed at 3b15e7df. supabase/migrations/20261216011800_objective_physical_feasibility.sql follows 11700 and adds a private table for physical resource feasibility tracking with RLS. apps/core-api/objective_planning.py adds evaluate_physical_resource_feasibility for checking CPU/GPU/storage requirements against observed capacity, and record_physical_feasibility for persisting feasibility results. Unit 202's whole-plan feasibility is extended with physical resource checks. 19 remains partial for unsupported transformations beyond physical resource feasibility. Runtime acceptance, migration application and external activation remain separate.

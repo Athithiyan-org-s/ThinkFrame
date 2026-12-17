@@ -2024,3 +2024,69 @@ async def record_knowledge_media_binding(upstream, headers, actor, workspace, ob
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+def evaluate_physical_resource_feasibility(plan, observed_resources):
+    """Evaluate aggregate physical resource feasibility for strict plan validation.
+
+    Checks CPU/GPU time and storage requirements against observed capacity.
+    Returns feasibility status and blocking reasons.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    blockers = []
+    cpu_feasible = True
+    gpu_feasible = True
+    storage_feasible = True
+    cpu_needed = sum(task.get("cpu_millis", 0) for task in plan.get("tasks", []))
+    gpu_needed = sum(task.get("gpu_millis", 0) for task in plan.get("tasks", []))
+    storage_needed = sum(task.get("storage_bytes", 0) for task in plan.get("tasks", []))
+    observed_cpu = observed_resources.get("cpu_millis", 0) or 0
+    observed_gpu = observed_resources.get("gpu_millis", 0) or 0
+    observed_storage = observed_resources.get("storage_bytes", 0) or 0
+    if cpu_needed > observed_cpu:
+        cpu_feasible = False
+        blockers.append(f"CPU time needed {cpu_needed}ms exceeds observed {observed_cpu}ms")
+    if gpu_needed > observed_gpu:
+        gpu_feasible = False
+        blockers.append(f"GPU time needed {gpu_needed}ms exceeds observed {observed_gpu}ms")
+    if storage_needed > observed_storage:
+        storage_feasible = False
+        blockers.append(f"Storage needed {storage_needed} bytes exceeds observed {observed_storage} bytes")
+    aggregate_feasible = cpu_feasible and gpu_feasible and storage_feasible
+    return {
+        "cpu_feasible": cpu_feasible,
+        "gpu_feasible": gpu_feasible,
+        "storage_feasible": storage_feasible,
+        "aggregate_feasible": aggregate_feasible,
+        "blocking_reasons": blockers,
+        "cpu_needed": cpu_needed,
+        "gpu_needed": gpu_needed,
+        "storage_needed": storage_needed,
+        "observed_cpu_millis": observed_cpu,
+        "observed_gpu_millis": observed_gpu,
+        "observed_storage_bytes": observed_storage,
+    }
+
+
+async def record_physical_feasibility(upstream, headers, actor, workspace, objective_id, intake_version, plan_digest, cpu_feasible, gpu_feasible, storage_feasible, aggregate_feasible, blocking_reasons, observed_cpu_millis=None, observed_gpu_millis=None, observed_storage_bytes=None):
+    """Record physical resource feasibility result.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_physical_feasibility", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_plan_digest": plan_digest, "p_cpu_feasible": cpu_feasible,
+            "p_gpu_feasible": gpu_feasible, "p_storage_feasible": storage_feasible,
+            "p_aggregate_feasible": aggregate_feasible,
+            "p_blocking_reasons": blocking_reasons,
+            "p_observed_cpu_millis": observed_cpu_millis,
+            "p_observed_gpu_millis": observed_gpu_millis,
+            "p_observed_storage_bytes": observed_storage_bytes,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
