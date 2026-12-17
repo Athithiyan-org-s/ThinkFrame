@@ -197,7 +197,7 @@ function objectiveIntake(){
     }
     for(const proposal of history.proposals){
       details(view,"Plan "+proposal.revision+" · "+proposal.state.replaceAll("_"," "),{
-        strategy:proposal.plan?.strategy,operations:proposal.plan?.route_graph,requirements:proposal.plan?.requirements,tasks:proposal.plan?.tasks,
+        review:proposal.review_notes, strategy:proposal.plan?.strategy,operations:proposal.plan?.route_graph,requirements:proposal.plan?.requirements,tasks:proposal.plan?.tasks,
         routes:proposal.plan?.routes,capabilities:proposal.plan?.capabilities,blockers:proposal.plan?.blockers,
       });
       if(proposal.state==="accepted"&&proposal.plan&&!proposal.plan.blockers.length)

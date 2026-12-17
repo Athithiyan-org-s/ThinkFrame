@@ -94,3 +94,5 @@ Unit 151 confirmed at `6f5b7142c00fcf6c48429d58a7f972f0318f307f`. Unit 152 divid
 Unit 152 confirmed at `9533104cb570d4ddb01c2b930cdb1c04e11cf2d2`. Unit 153 extends `apps/core-api/objective_planning.py` and `supabase/migrations/20261216007500_intake_graph_dependencies.sql` after 07400 to admit up to twelve typed deliverables when the existing graph envelope permits. PostgreSQL rejects changed root obligations, knowledge downgrades and joins dropping a direct root dependency.
 
 Unit 153 confirmed at `d5c30fdfc8d960d91fd79568a52d76bd15730b2c`. Unit 154 adds `supabase/migrations/20261216007600_intake_evidence_release.sql` after 07500. Retained route evidence must still pass the original release controls and current intake lineage checks before reuse. No settlement history is rewritten.
+
+Unit 154 confirmed at `53d1c6318a7abe842d16bf60e9208aed4b39f8f0`. Unit 155 adds owner-scoped review notes outside the plan digest in `apps/core-api/objective_intake.py`. All five Unit 140 client files show shared ceilings, assignment coverage, retained evidence status, hosted constraints and independent approvals from saved proposals.

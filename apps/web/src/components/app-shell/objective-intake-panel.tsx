@@ -12,6 +12,7 @@ type Intake = {
   assessment?: { signal: string; deliverables: { clause: string; intent: string; required: boolean }[] };
 };
 type Proposal = {
+  review_notes?: string[];
   id: string; digest: string; intake_version: number; revision: number; state: string;
   plan: {
     recommended_route?: { provider: string; model: string; reason: string };
@@ -306,6 +307,8 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
       {proposals.map((proposal) => <details key={proposal.id}>
         <summary>Plan {proposal.revision} · {label(proposal.state)}{proposal.plan ? ' · ' + label(proposal.plan.strategy) : ''}</summary>
         {proposal.plan && <>
+          {proposal.review_notes && <details><summary>Assignments, evidence and authorization</summary>
+            <ul>{proposal.review_notes.map((note, i) => <li key={i}>{note}</li>)}</ul></details>}
           <ul>{proposal.plan.requirements.map((item) => <li key={item.id}>{item.outcome} · {item.completion}</li>)}</ul>
           <ul>{proposal.plan.tasks.map((task) => <li key={task.id}>{task.id} covers {task.deliverables.join(', ')}
             {task.after.length ? ' after ' + task.after.join(', ') : ''}</li>)}</ul>

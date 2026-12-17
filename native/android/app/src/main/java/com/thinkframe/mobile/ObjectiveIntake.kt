@@ -173,6 +173,9 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                 val plan = proposal.optJSONObject("plan")
                 if (plan != null) {
                     Text(label(plan.getString("strategy")))
+                    proposal.optJSONArray("review_notes")?.let { notes ->
+                        for (index in 0 until notes.length()) Text(notes.getString(index))
+                    }
                     plan.optJSONObject("route_graph")?.let { SelectionContainer { Text(it.toString(2)) } }
                     for (requirement in plan.optJSONArray("requirements").objects())
                         Text(requirement.getString("outcome") + " · " + requirement.getString("completion"))

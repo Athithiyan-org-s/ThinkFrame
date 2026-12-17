@@ -2103,6 +2103,8 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             if proposal.get('plan'):
                 plan = record(proposal['plan'])
                 content += '<p>Strategy ' + e(plan['strategy'].replace('_', ' ')) + '</p>'
+                for note in proposal.get('review_notes', []):
+                    content += '<p>' + e(note) + '</p>'
                 if plan.get('route_graph'):
                     content += '<pre>' + e(json.dumps(plan['route_graph'], ensure_ascii=False, indent=2)) + '</pre>'
                 for task in rows(plan['tasks'], 15):

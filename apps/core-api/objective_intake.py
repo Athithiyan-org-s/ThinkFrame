@@ -261,7 +261,39 @@ def scoped_plan(result, actor, body):
         str(body.id), str(body.workspace_id), str(actor), False
     ):
         raise HTTPException(502, "Plan review response scope changed")
+    for proposal in result.get("proposals", []):
+        if proposal.get("plan"):
+            # Keep derived presentation outside the immutable reviewed digest.
+            proposal["review_notes"] = review_notes(proposal["plan"])
     return result
+
+
+def review_notes(plan):
+    notes = []
+    budget = plan.get("local_token_budget")
+    if budget:
+        notes.append(f"Shared local ceilings · {budget['input_ceiling']} input · {budget['output_ceiling']} output tokens")
+    complexity = plan.get("complexity") or {}
+    if "dependency_depth" in complexity:
+        notes.append(f"Dependency depth {complexity['dependency_depth']} · {complexity.get('source_count', 0)} source references")
+    for worker in (plan.get("local_graph") or {}).get("tasks", []):
+        covers = [task["id"] for task in plan["tasks"] if task.get("assignment") == worker["id"]]
+        notes.append(f"{worker['id']} · {worker['role']} · {', '.join(covers) or worker['objective']}")
+    for item in plan.get("obligations", []):
+        scope = "Required" if item["required"] else "Optional"
+        evidence = " · evidence requested" if item.get("evidence_required") else ""
+        notes.append(f"{scope} · {item['id']} · {', '.join(item['intents'])}{evidence}")
+    for source in plan.get("sources", []):
+        notes.append(f"{source['kind']} · {source['id']} · {source['state'].replace('_', ' ')}")
+    for route in plan.get("hosted_routes", []):
+        ceiling = route.get("reserved_token_ceiling")
+        notes.append(f"Gemini · {route['model']} · {route['state']} · {route['reason']}" +
+                     (f" · proposed ceiling {ceiling} tokens" if ceiling is not None else ""))
+    if plan.get("hosted_routes"):
+        notes.append("Hosted transfer and execution each require confirmation. No capacity reserved by this plan.")
+    if plan.get("route_graph"):
+        notes.append("Each downstream operation requires independent authorization.")
+    return notes
 
 
 def project(row, *, actor, workspace, objective_id):

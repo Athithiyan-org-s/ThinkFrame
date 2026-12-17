@@ -31,6 +31,7 @@ private struct IntakeSnapshot: Decodable {
         let id: UUID
         let digest, state: String
         let revision, intake_version: Int
+        let review_notes: [String]?
         let plan: Plan?
     }
     struct ExecutionRoute: Decodable, Identifiable {
@@ -175,6 +176,9 @@ struct ObjectiveIntake: View {
                     DisclosureGroup("Plan " + String(proposal.revision) + " · " + label(proposal.state)) {
                         if let plan = proposal.plan {
                             Text(label(plan.strategy))
+                            if let notes = proposal.review_notes {
+                                ForEach(notes.indices, id: \.self) { index in Text(notes[index]) }
+                            }
                             ForEach(plan.requirements) { Text($0.outcome + " · " + $0.completion) }
                             ForEach(plan.tasks) { task in
                                 Text(task.id + " · " + task.deliverables.joined(separator: ", ") +
