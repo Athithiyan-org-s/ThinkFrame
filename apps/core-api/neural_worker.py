@@ -25,6 +25,7 @@ class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt",
         "begin_neural_invocation","interrupt_neural_invocation",
         "prepare_neural_bound_release","record_neural_supervisor_release","record_neural_speech_release",
+        "record_neural_termination_request",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
@@ -93,7 +94,7 @@ class Store(WorkerStore):
         return job
 
 
-async def generate(payload, *, seconds=240, maximum_bytes=524288, release_binding=None):
+async def generate(payload, *, seconds=240, maximum_bytes=524288, release_binding=None, termination_requested=None):
     if not 0 < seconds <= 240 or not 44 <= maximum_bytes <= 524288:
         raise JobFailure("MEDIA_RESOURCE_CEILING_CHANGED")
     async with asyncio.timeout(seconds):
@@ -112,6 +113,17 @@ async def generate(payload, *, seconds=240, maximum_bytes=524288, release_bindin
             if not 44<=size<=maximum_bytes:
                 raise JobFailure("GENERATION_UNAVAILABLE")
             return await reader.readexactly(size)
+        except (asyncio.CancelledError,OSError,asyncio.IncompleteReadError):
+            # Closing this exact invocation requests the supervisor stop. It
+            # does not establish termination or release of either allocation.
+            writer.close()
+            if termination_requested is not None:
+                try:
+                    async with asyncio.timeout(1):
+                        await termination_requested()
+                except (TimeoutError,WorkerUnavailable):
+                    pass
+            raise
         finally:
             writer.close()
 
@@ -237,7 +249,12 @@ def handler(rpc,worker,client):
                     budget=min(remaining,(deadline-datetime.now(timezone.utc)).total_seconds())
                     if budget<=0:
                         raise JobOutcomeUnknown()
-                    return await generate(request,seconds=budget,maximum_bytes=maximum_bytes,release_binding=release_binding)
+                    async def requested():
+                        if release_binding is not None:
+                            await rpc("record_neural_termination_request",{
+                                **binding,"p_dispatch":release_binding["dispatch_id"]})
+                    return await generate(request,seconds=budget,maximum_bytes=maximum_bytes,
+                                          release_binding=release_binding,termination_requested=requested)
                 try:
                     async with asyncio.timeout(remaining):
                         return await with_source_authority(invoke,require_consumed)

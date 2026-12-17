@@ -149,6 +149,11 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
         {notice} {pending}
       </p>
       {view && !view.jobs.length && <p>No matching retained jobs.</p>}
+      {view && view.erased_history == null && <p>Erased execution history unavailable.</p>}
+      {view?.erased_history?.length ? <section><h4>Recent erased execution history</h4>
+        {view.erased_history.map(h => <p key={h.job_id}>{h.job_id} · History erased ·
+          {h.confirmed_attempts} of {h.attempts} releases confirmed · {h.primary_holds} primary and {h.delegated_holds} delegated holds retained.</p>)}
+        <p>Only execution metadata remains; no replacement or artifact action is available.</p></section> : null}
       {view?.deployments.map((route) => (
         <details key={route.family + route.digest}>
           <summary>

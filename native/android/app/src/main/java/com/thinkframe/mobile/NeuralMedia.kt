@@ -172,6 +172,17 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                 }
             }
         }
+        val erased=view.optJSONArray("erased_history")
+        if(erased==null)Text("Erased execution history unavailable.")
+        else if(erased.length()>0){
+            Text("Recent erased execution history")
+            repeat(erased.length()){i->
+                val h=erased.getJSONObject(i)
+                Text(h.getString("job_id")+" · History erased · "+h.getInt("confirmed_attempts")+" of "+
+                    h.getInt("attempts")+" releases confirmed; "+h.getInt("primary_holds")+" primary and "+
+                    h.getInt("delegated_holds")+" delegated holds retained.")
+            }
+        }
         val jobs=view.getJSONArray("jobs")
         repeat(jobs.length()){i->
             val j=jobs.getJSONObject(i)

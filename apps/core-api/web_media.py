@@ -167,6 +167,12 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
                 for j in candidates)+'</select></label>'
             content+=action(request,path+"/submit",hidden("id",str(uuid4()))+hidden("route",json.dumps(route))+source
                 +fields+replacement+confirm("Authorize this exact deployment and inputs; if replacing, create a new independently authorized job"),"Process private upload" if vision else "Generate locally")
+        if result.get("erased_history") is None:
+            content+="<p>Erased execution history unavailable.</p>"
+        elif result["erased_history"]:
+            content+="<h2>Recent erased execution history</h2>"
+            for history in rows(result["erased_history"],20):
+                content+="<p>"+e(uid(history["job_id"],upstream=True))+" · History erased · "+e(history["confirmed_attempts"])+                    " of "+e(history["attempts"])+" releases confirmed · "+e(history["primary_holds"])+                    " primary and "+e(history["delegated_holds"])+" delegated holds retained.</p>"
         for job in result["jobs"]:
             ref=hidden("id",uid(job["id"],upstream=True))
             content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"

@@ -47,7 +47,14 @@ private struct NeuralSnapshot:Decodable {
     }
     let workspace_id,actor_id:UUID
     let deployments:[Route]
+    struct Erased:Decodable,Identifiable {
+        let job_id:UUID
+        let state:String
+        let attempts,primary_holds,delegated_holds,confirmed_attempts:Int
+        var id:UUID{job_id}
+    }
     let jobs:[Job]
+    let erased_history:[Erased]?
 }
 
 struct NeuralMedia:View {
@@ -126,6 +133,14 @@ struct NeuralMedia:View {
                         }
                     }
                 }
+                if let history=current.erased_history {
+                    if !history.isEmpty {
+                        Text("Recent erased execution history").font(.headline)
+                        ForEach(history){ h in
+                            Text(h.job_id.uuidString+" · History erased · "+String(h.confirmed_attempts)+" of "+String(h.attempts)+" releases confirmed; "+String(h.primary_holds)+" primary and "+String(h.delegated_holds)+" delegated holds retained.")
+                        }
+                    }
+                }else{Text("Erased execution history unavailable.")}
                 ForEach(current.jobs){ job in
                     DisclosureGroup(job.route.model+" · "+job.state){
                         Text("Seed \(job.seed) · Attempt \(job.attempt) · Expires \(job.expires_at)")

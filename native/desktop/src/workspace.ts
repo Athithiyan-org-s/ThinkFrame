@@ -802,6 +802,12 @@ function media(){
     output.replaceChildren();
     if(!view.deployments.length&&!query)text(output,"No available deployments.");
     if(query&&!view.jobs.length)text(output,"No matching private results.");
+    if(!Array.isArray(view.erased_history))text(output,"Erased execution history unavailable.");
+    else if(view.erased_history.length){
+      const history=card("Recent erased execution history");
+      for(const h of view.erased_history)text(history,h.job_id+" · History erased · "+h.confirmed_attempts+
+        " of "+h.attempts+" releases confirmed · "+h.primary_holds+" primary and "+h.delegated_holds+" delegated holds retained.");
+    }
     for(const route of view.deployments){
       const node=card(route.family+" · "+route.model);text(node,JSON.stringify(route,null,2),"pre");
       const vision=view.inputs[route.family];

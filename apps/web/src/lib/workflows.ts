@@ -261,10 +261,10 @@ const neuralRoute = z
   .strict();
 export const neuralExecutionFacts = z.object({
   job_id: id,
-  processing_state: z.enum(['queued','waiting_for_resources','admitted','processing','cancellation_requested','process_stopped','finished']),
+  processing_state: z.enum(['queued','waiting_for_resources','admitted','processing','cancellation_requested','termination_requested','process_stopped','finished']),
   release_state: z.enum(['pending','uncertain','confirmed','not_started','unavailable']),
   publication_state: z.enum(['published','pending','not_published','not_yet_published']),
-  settlement_state: z.enum(['settled','pending','reconciliation_required','unavailable']),
+  settlement_state: z.enum(['settled','pending','reconciliation_required','reconciled_without_publication','unavailable']),
   replacement_state: z.enum(['blocked','review_required','not_applicable']),
   cancel_requested: z.boolean(), can_cancel: z.boolean(), reconciliation_required: z.boolean(),
   attempts: z.number().int().nonnegative(),
@@ -293,6 +293,11 @@ export const neuralView = z
           .strict(),
       )
       .max(20),
+    erased_history: z.array(z.object({
+      job_id: id, state: z.literal('history_erased'), attempts: z.number().int().positive(),
+      primary_holds: z.number().int().nonnegative(), delegated_holds: z.number().int().nonnegative(),
+      confirmed_attempts: z.number().int().nonnegative(),
+    }).strict()).max(20).nullish(),
     deployments: z.array(neuralRoute).max(16),
     jobs: z
       .array(

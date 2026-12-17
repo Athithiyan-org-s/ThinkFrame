@@ -269,10 +269,10 @@ class Receipt(BaseModel):
 class NeuralExecutionFacts(BaseModel):
     model_config=ConfigDict(extra="forbid")
     job_id: UUID
-    processing_state: Literal["queued","waiting_for_resources","admitted","processing","cancellation_requested","process_stopped","finished"]
+    processing_state: Literal["queued","waiting_for_resources","admitted","processing","cancellation_requested","termination_requested","process_stopped","finished"]
     release_state: Literal["pending","uncertain","confirmed","not_started","unavailable"]
     publication_state: Literal["published","pending","not_published","not_yet_published"]
-    settlement_state: Literal["settled","pending","reconciliation_required","unavailable"]
+    settlement_state: Literal["settled","pending","reconciliation_required","reconciled_without_publication","unavailable"]
     replacement_state: Literal["blocked","review_required","not_applicable"]
     cancel_requested: bool = Field(strict=True)
     can_cancel: bool = Field(strict=True)
@@ -378,6 +378,22 @@ class StreamingPCMSource(VisionSource):
     size: int = Field(strict=True, ge=44, le=33554432)
 
 
+class NeuralErasedAttempt(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    job_id: UUID
+    state: Literal["history_erased"]
+    attempts: int = Field(strict=True,ge=1)
+    primary_holds: int = Field(strict=True,ge=0)
+    delegated_holds: int = Field(strict=True,ge=0)
+    confirmed_attempts: int = Field(strict=True,ge=0)
+
+    @model_validator(mode="after")
+    def evidence(self):
+        if max(self.primary_holds,self.delegated_holds,self.confirmed_attempts)>self.attempts:
+            raise ValueError("Invalid historical evidence")
+        return self
+
+
 class NeuralView(BaseModel):
     inputs: dict[str,list[str]] = Field(default_factory=lambda:SOURCES)
     presets: dict[str,list[str]] = Field(default_factory=lambda:PRESETS)
@@ -386,6 +402,7 @@ class NeuralView(BaseModel):
     actor_id: UUID
     deployments: list[Deployment]
     jobs: list[NeuralJob]
+    erased_history: list[NeuralErasedAttempt] | None = None
 
 
 async def capacity_view(upstream,headers,workspace,actor):
@@ -450,4 +467,14 @@ async def execute_neural(body,upstream,headers,actor):
         await signal_job()
     facts=await execution_facts(upstream,headers,body.workspace_id,[job.id for job in jobs])
     jobs=[job.model_copy(update={"execution":facts.get(str(job.id))}) for job in jobs]
-    return NeuralView(sources=sources,workspace_id=body.workspace_id,actor_id=actor,deployments=routes,jobs=jobs)
+    history=None
+    if body.action!="read":
+        try:
+            candidate=await rpc(upstream,headers,"neural_erased_execution_history",{
+                "p_workspace":str(body.workspace_id)},list[NeuralErasedAttempt])
+            if len(candidate)<=20 and len({x.job_id for x in candidate})==len(candidate):
+                history=candidate
+        except (HTTPException,ValueError,TypeError):
+            pass
+    return NeuralView(sources=sources,workspace_id=body.workspace_id,actor_id=actor,
+                      deployments=routes,jobs=jobs,erased_history=history)
