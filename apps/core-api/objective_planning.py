@@ -678,7 +678,9 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     routes, hosted_routes = [], []
     gemini = "privacy_restricted"
     wants_hosted = intake.privacy == "review_hosted"
-    allow_hosted = wants_hosted and plan["strategy"] == "direct" and not intake.sources and caller_allowed(actor, workspace)
+    allow_hosted = (wants_hosted and not intake.sources and caller_allowed(actor, workspace)
+                    and (plan["strategy"] == "direct" or
+                         (intake.continue_after_interpretation and route_graph and not hosted_nodes)))
     if hosted_nodes and (not caller_allowed(actor, workspace) or not route_graph or intake.sources or seconds < 35):
         blockers.append("hosted_specialist_review_unavailable")
     if wants_hosted:
@@ -739,7 +741,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                            "context": route.get("context"), "deployment": route.get("deployment"), "processor": (route.get("deployment") or {}).get("device")})
         if not any(route["state"] == "eligible" for route in routes):
             blockers.append("no_eligible_local_route")
-        if allow_hosted and plan["strategy"] == "direct":
+        if allow_hosted:
             # This reads local eligibility and quota evidence. No payload leaves
             # the private service. Actual Gemini consent is a separate route.
             hosted_body = body.model_copy(update={"preference": "auto", "aggregate_total_limit": intake.ceilings.hosted_tokens})
@@ -755,7 +757,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                 })
             gemini = ("eligible_requires_transfer_consent" if any(item["state"] == "eligible" for item in hosted_routes)
                       else "unavailable")
-    if any(item["state"] == "eligible" for item in hosted_routes):
+    if not route_graph and any(item["state"] == "eligible" for item in hosted_routes):
         blockers = [reason for reason in blockers if reason not in {"no_eligible_local_route", "local_text_unavailable"}]
     if has_knowledge and ("context_payload_exceeds_route_limit" in blockers or "exact_source_review_required" in blockers
                           or "no_eligible_local_route" in blockers):
@@ -876,7 +878,9 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
         )
         if digest != binding["plan"].get("context_digest") or len(measured_prompt.encode()) > 2000:
             raise HTTPException(409, "The exact approved source context changed")
-    hosted = (intake.privacy == "review_hosted" and not intake.sources and binding["plan"]["strategy"] == "direct"
+    hosted = (intake.privacy == "review_hosted" and not intake.sources and (
+                  binding["plan"]["strategy"] == "direct" or
+                  (intake.continue_after_interpretation and binding["plan"].get("route_graph") and not intake.followup_model))
               and caller_allowed(actor, body.workspace_id) and body.seconds >= 35)
     inventory = await rpc(upstream, headers, "intelligence_inventory", {
         "p_workspace": str(body.workspace_id), "p_hosted": hosted, "p_source": None,

@@ -311,3 +311,7 @@ Unit 183 records updated in docs/AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md, docs/PRO
 21/30 source complete (70%). 05 now supports bounded local interpretation, conflict review and separately authorized work under the original graph budget. 06 remains partial. Resume at the hosted-root graph boundary and mixed media extraction. See docs/migration/BATCH_02_OBJECTIVE_PLANNING.md for the delivery ledger. No new monitoring payloads. Runtime acceptance, external activation and deployment remain separate.
 
 277 tracked SQL files. After 08800, preserve target-specific history and stage 20261216008900_interpretation_graph_gate.sql, 20261216009000_interpretation_clarification.sql, 20261216009100_interpretation_review_state.sql and 20261216009200_interpretation_local_evidence.sql in order.
+
+### Unit 184 · AAI-02/03 · hosted interpretation to local execution
+
+Starting HEAD cc03ddcef306326d6af7200e1d8a1b02b5428d0f. Requirement 06 needs both hosted-origin transitions, exact retained extraction and bounded grounded inputs. apps/core-api/objective_planning.py and apps/core-api/objective_intake.py expose the separately reviewed strict-free interpretation choice through the existing launch clients. supabase/migrations/20261216009300_hosted_interpretation_root.sql extends 06600/08000/08400/09000 after 09200. Bind the actual Gemini job and local budget to one accepted graph and recheck its owner connection, release, usage settlement and unresolved effect state. No fabricated local run or new worker. Hosted follow-up from this source and extraction remain open.

@@ -488,6 +488,8 @@ def scoped_plan(result, actor, body):
 def review_notes(plan):
     notes = []
     if plan.get("continue_after_interpretation"):
+        if any(route.get("state") == "eligible" for route in plan.get("hosted_routes", [])):
+            notes.append("Gemini interpretation requires exact transfer approval. Downstream work waits for verified zero-cost settlement and fresh authorization.")
         notes.append("Interpretation runs first. Review the released interpretation before authorizing work_1 and final synthesis under the same budget.")
     elif plan.get("interpretation_only"):
         notes.append("Interpretation only. This consumes the reviewed request. No task execution is authorized.")
