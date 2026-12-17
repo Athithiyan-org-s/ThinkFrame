@@ -185,7 +185,7 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
           <label><input type="checkbox" checked={consent === item.digest} disabled={busy || !eligible}
             onChange={(event) => setConsent(event.target.checked ? item.digest : undefined)} />Accept this exact plan revision, proposed graph digest and immutable attempt replacements. Execution authorizations remain separate.</label>
           <button type="button" disabled={busy || !eligible || consent !== item.digest} onClick={() => void send('accept_revision', item)}>Confirm this exact plan revision</button>
-          {item.neural_replacements && item.status === 'review_required' && (
+          {object(item.neural_replacements) && item.status === 'review_required' && (
             <button type="button" disabled={busy || uncertain} onClick={() => void send('reject_revision', item)}>Reject neural replacement</button>
           )}
         </article>;
