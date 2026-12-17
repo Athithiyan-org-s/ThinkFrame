@@ -160,8 +160,13 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
             if presets:
                 fields=hidden("seed","0")+'<label>Offline operation<select name="prompt" required>'+''.join(
                     '<option>'+e(x)+'</option>' for x in presets)+'</select></label>'
+            candidates=[j for j in result["jobs"] if j.get("route")==route and
+                (j.get("execution") or {}).get("replacement_state")=="review_required"]
+            replacement='<label>Request identity<select name="replaces"><option value="">New independent request</option>'+''.join(
+                '<option value="'+e(uid(j["id"],upstream=True))+'">Fresh exact review of '+e(j["id"])+" (seed "+e(j["seed"])+')</option>'
+                for j in candidates)+'</select></label>'
             content+=action(request,path+"/submit",hidden("id",str(uuid4()))+hidden("route",json.dumps(route))+source
-                +fields+confirm("Use this exact deployment and retain the result privately"),"Process private upload" if vision else "Generate locally")
+                +fields+replacement+confirm("Authorize this exact deployment and inputs; if replacing, create a new independently authorized job"),"Process private upload" if vision else "Generate locally")
         for job in result["jobs"]:
             ref=hidden("id",uid(job["id"],upstream=True))
             content+="<h3>"+e(job["route"]["model"])+" · "+e(job["state"])+"</h3><pre>"+e(json.dumps(job,indent=2))+"</pre>"
@@ -196,13 +201,14 @@ def install_media(app, *, invoke, access, ui, action, hidden, read_form, redirec
         values=await read_form(request)
         if not read and values.pop("confirm",None)!="yes":
             invalid()
-        exact(values,"id",*(["route","prompt","seed","source","caption_source"] if op=="submit" else []))
+        exact(values,"id",*(["route","prompt","seed","source","caption_source","replaces"] if op=="submit" else []))
         workspace=str(workspace_id)
         params={"id":uid(values["id"]),"consent":op in ("submit","erase")}
         if op=="submit":
             try:
                 params.update(route=json.loads(values["route"]),source=values["source"] or None,
-                    caption_source=values["caption_source"] or None,prompt=values["prompt"],seed=int(values["seed"]))
+                    caption_source=values["caption_source"] or None,prompt=values["prompt"],seed=int(values["seed"]),
+                    replaces=uid(values["replaces"]) if values["replaces"] else None)
             except (ValueError,RecursionError):
                 invalid()
         result=await neural_call(session,workspace,"read" if read else op,**params)

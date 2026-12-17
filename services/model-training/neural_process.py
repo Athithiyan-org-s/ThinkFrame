@@ -153,7 +153,12 @@ class NeuralProcess:
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
-                return process is None or await release(process)
+                if process is None:
+                    return True
+                released = await release(process)
+                if released and on_release is not None:
+                    on_release(result)
+                return released
 
             cleanup = self._track(asyncio.create_task(finish()))
             try:
@@ -164,5 +169,3 @@ class NeuralProcess:
             if not released:
                 self.poisoned = True
                 raise RuntimeError("Neural process release is unresolved")
-            if process is not None and on_release is not None:
-                on_release(result)

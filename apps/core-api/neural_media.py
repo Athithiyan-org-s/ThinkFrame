@@ -218,6 +218,7 @@ class NeuralCommand(BaseModel):
     action: Literal["submit","list","read","erase","cancel"]
     workspace_id: UUID
     id: UUID | None = None
+    replaces: UUID | None = None
     route: Deployment | None = None
     source: str | None = Field(default=None,pattern="^[0-9a-f]{64}$")
     caption_source: str | None = Field(default=None,pattern="^[0-9a-f]{64}$")
@@ -227,6 +228,8 @@ class NeuralCommand(BaseModel):
 
     @model_validator(mode="after")
     def exact(self):
+        if self.replaces is not None and (self.action!="submit" or self.replaces==self.id):
+            raise ValueError("Replacement requires a distinct reviewed submission")
         if self.query is not None and (self.action!="list" or not self.query.strip() or not self.query.isprintable()):
             raise ValueError("Invalid private search")
         if ((self.action=="list")!=(self.id is None) or self.consent!=(self.action in ("submit","erase"))
@@ -270,7 +273,7 @@ class NeuralExecutionFacts(BaseModel):
     release_state: Literal["pending","uncertain","confirmed","not_started","unavailable"]
     publication_state: Literal["published","pending","not_published","not_yet_published"]
     settlement_state: Literal["settled","pending","reconciliation_required","unavailable"]
-    replacement_state: Literal["blocked","not_applicable"]
+    replacement_state: Literal["blocked","review_required","not_applicable"]
     cancel_requested: bool = Field(strict=True)
     can_cancel: bool = Field(strict=True)
     reconciliation_required: bool = Field(strict=True)
@@ -426,6 +429,11 @@ async def execute_neural(body,upstream,headers,actor):
     if body.query:
         jobs=await rpc(upstream,headers,"search_private_outputs",{
             "p_workspace":str(body.workspace_id),"p_query":body.query},list[NeuralJob])
+    elif body.replaces is not None:
+        jobs=await rpc(upstream,headers,"submit_neural_replacement",{
+            "p_workspace":str(body.workspace_id),"p_previous":str(body.replaces),"p_id":str(body.id),
+            "p_route":body.route.model_dump(exclude_none=True),"p_prompt":body.prompt,"p_seed":body.seed,
+            "p_consent":body.consent,"p_source":body.source,"p_caption_source":body.caption_source},list[NeuralJob])
     else:
         jobs=await rpc(upstream,headers,"neural_jobs",{
             "p_workspace":str(body.workspace_id),"p_id":str(body.id) if body.id else None,

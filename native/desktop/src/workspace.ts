@@ -776,7 +776,7 @@ function neuralExecutionLabel(facts:Row|undefined, job:string):string {
     " · "+facts.confirmed_attempts+" of "+facts.attempts+" attempts confirmed; "+
     facts.primary_holds+" primary and "+facts.delegated_holds+" delegated holds retained."+
     (facts.reconciliation_required?" Reconciliation required; native release is not inferred.":"")+
-    (facts.replacement_state==="blocked"?" Replacement not authorized.":"");
+    (facts.replacement_state==="blocked"?" Replacement not authorized.":facts.replacement_state==="review_required"?" Fresh exact replacement review available; not an automatic retry.":"");
 }
 
 function media(){
@@ -826,9 +826,16 @@ function media(){
         text(node,"Optional subtitle or caption file","label").append(captionMenu);
         text(node,"Video frames, local audio transcript and optional sidecar captions share one source-bound job.");
       }
-      button(node,vision?"Process selected upload":"Generate privately",async()=>{
+      const replacement=document.createElement("select");
+      replacement.add(new Option("New independent request",""));
+      for(const job of view.jobs)if(job.execution?.replacement_state==="review_required" &&
+        ["digest","family","revision","device"].every(key=>job.route[key]===route[key]))
+        replacement.add(new Option("Fresh exact review of "+job.id+" (seed "+job.seed+")",job.id));
+      text(node,"Request identity","label").append(replacement);
+      button(node,vision?"Process selected upload":"Authorize generation",async()=>{
         if((!operations&&!prompt.value)||(vision&&!menu.value))throw Error();
-        show(await mediaRequest({...base,action:"submit",id:uuid(),consent:true,route,
+        if(replacement.value&&!window.confirm("Authorize a new job using the exact previously reviewed deployment and inputs?"))return;
+        show(await mediaRequest({...base,action:"submit",id:uuid(),consent:true,route,replaces:replacement.value||undefined,
           source:vision?menu.value:undefined,caption_source:route.family==="video-understanding"&&captionMenu.value?captionMenu.value:undefined,
           prompt:operations?preset.value:prompt.value,seed:operations?0:Number(seed.value)}));
       });

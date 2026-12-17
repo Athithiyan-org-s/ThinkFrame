@@ -18,7 +18,7 @@ internal fun neuralExecutionLabel(facts:JSONObject?,job:String):String {
         " · "+facts.optInt("confirmed_attempts")+" of "+facts.optInt("attempts")+" attempts confirmed; "+
         facts.optInt("primary_holds")+" primary and "+facts.optInt("delegated_holds")+" delegated holds retained."+
         (if(facts.optBoolean("reconciliation_required"))" Reconciliation required; native release is not inferred." else "")+
-        (if(facts.optString("replacement_state")=="blocked")" Replacement not authorized." else "")
+        (when(facts.optString("replacement_state")){"blocked"->" Replacement not authorized.";"review_required"->" Fresh exact replacement review available; not an automatic retry.";else->""})
 }
 
 private data class GeneratedPreview(val actor:String,val path:String,val bytes:ByteArray)
@@ -35,6 +35,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     var captionSource by remember(workspace){mutableStateOf("")}
     var seed by remember(workspace){mutableStateOf("0")}
     var busy by remember(workspace){mutableStateOf(false)}
+    var replacing by remember(workspace){mutableStateOf<String?>(null)}
     var pending by remember(workspace){mutableStateOf<String?>(null)}
     var erasing by remember(workspace){mutableStateOf<String?>(null)}
     var notice by remember(workspace){mutableStateOf("")}
@@ -42,6 +43,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
     fun send(action:String,id:String?=null,route:JSONObject?=null,preset:String?=null,terms:String?=null){
         if(!ready)return
         preview=null;busy=true;erasing=null
+        val replacement=replacing
         val text=preset?:prompt
         val number=if(preset==null)seed.toIntOrNull() else 0
         scope.launch {
@@ -54,6 +56,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                 var key=id
                 if(route!=null){
                     require(number!=null && number>=0 && pending==null)
+                    if(replacement!=null)body.put("replaces",replacement)
                     key=UUID.randomUUID().toString()
                     pending=key
                     if(history?.getJSONObject("inputs")?.has(route.getString("family"))==true)body.put("source",source)
@@ -92,7 +95,7 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                         require(job.getString("id")==key && job.getInt("seed")==number &&
                             job.getJSONObject("route").getString("digest")==route.getString("digest"))
                     }
-                    history=data;pending=null
+                    history=data;pending=null;replacing=null
                     notice=if(action=="submit")"Queued. Refresh for progress." else "Updated private jobs."
                 }
             } catch(e:CancellationException){throw e}
@@ -144,7 +147,20 @@ internal fun NeuralMedia(api:NativeApi,workspace:String,enabled:Boolean,
                     }
                 }
             }
-            val allowed=ready&&pending==null&&(accepted==null||choices.any{it.getString("token")==source})
+            val retained=view.getJSONArray("jobs")
+            val candidates=(0 until retained.length()).map{retained.getJSONObject(it)}.filter{j->
+                j.optJSONObject("execution")?.optString("replacement_state")=="review_required" &&
+                    listOf("family","digest","revision","device").all{k->j.getJSONObject("route").optString(k)==r.optString(k)}
+            }
+            FilterChip(selected=replacing==null,onClick={replacing=null},enabled=ready,label={Text("New independent request")})
+            candidates.forEach{job->
+                val previous=job.getString("id")
+                FilterChip(selected=replacing==previous,onClick={replacing=previous},enabled=ready,
+                    label={Text("Fresh exact review of "+previous+" (seed "+job.getInt("seed")+")")})
+            }
+            if(replacing!=null)Text("Authorize a fresh job with the exact prior inputs, not a retry.")
+            val allowed=ready&&pending==null&&(replacing==null||candidates.any{it.getString("id")==replacing})&&
+                (accepted==null||choices.any{it.getString("token")==source})
             if(presets!=null){
                 repeat(presets.length()){index->
                     val operation=presets.getString(index)

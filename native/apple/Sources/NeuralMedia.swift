@@ -14,6 +14,7 @@ struct NeuralExecutionFacts:Decodable {
         result+=" · \(confirmed_attempts) of \(attempts) attempts confirmed; \(primary_holds) primary and \(delegated_holds) delegated holds retained."
         if reconciliation_required { result+=" Reconciliation required; native release is not inferred." }
         if replacement_state=="blocked" { result+=" Replacement not authorized." }
+        if replacement_state=="review_required" { result+=" Fresh exact replacement review available; not an automatic retry." }
         return result
     }
 }
@@ -61,6 +62,7 @@ struct NeuralMedia:View {
     @State private var captionSource=""
     @State private var seed="0"
     @State private var busy=false
+    @State private var replacing:UUID?
     @State private var pending:UUID?
     @State private var notice=""
     @State private var erase:UUID?
@@ -103,14 +105,23 @@ struct NeuralMedia:View {
                                     }
                                 }
                             }
+                            let candidates=current.jobs.filter{$0.route==route && $0.execution?.replacement_state=="review_required"}
+                            Picker("Request identity",selection:$replacing){
+                                Text("New independent request").tag(UUID?.none)
+                                ForEach(candidates){job in
+                                    Text("Fresh exact review of "+job.id.uuidString+" (seed "+String(job.seed)+")").tag(Optional(job.id))
+                                }
+                            }
+                            let reviewed=replacing==nil || candidates.contains{$0.id==replacing}
+                            if replacing != nil {Text("Authorize a fresh job with the exact prior inputs, not a retry.")}
                             if let presets=current.presets[route.family] {
                                 ForEach(presets,id:\.self) { op in
                                     Button("Apply "+op){send("submit",route:route,preset:op)}
-                                        .disabled(pending != nil || !choices.contains{$0.token==source})
+                                        .disabled(!reviewed || pending != nil || !choices.contains{$0.token==source})
                                 }
                             } else {
                                 Button(accepted != nil ? "Process private upload" : "Authorize this private generation"){send("submit",route:route)}
-                                    .disabled(pending != nil || prompt.isEmpty || (accepted != nil && !choices.contains{$0.token==source}))
+                                    .disabled(!reviewed || pending != nil || prompt.isEmpty || (accepted != nil && !choices.contains{$0.token==source}))
                             }
                         }
                     }
@@ -170,7 +181,7 @@ struct NeuralMedia:View {
 
     private func invalidate(){
         requestEpoch=UUID();preview=nil;history=nil;busy=false;pending=nil;erase=nil;notice=""
-        query="";prompt="";source="";captionSource="";seed="0"
+        query="";prompt="";source="";captionSource="";seed="0";replacing=nil
     }
 
     private func send(_ action:String,id:UUID?=nil,route:NeuralSnapshot.Route?=nil,preset:String?=nil,query:String?=nil){
@@ -178,6 +189,7 @@ struct NeuralMedia:View {
         let epoch=requestEpoch
         busy=true;preview=nil;erase=nil
         let value=preset ?? prompt,number=preset == nil ? Int(seed) : 0
+        let replacement=replacing
         Task { @MainActor in
             defer{if requestEpoch==epoch{busy=false}}
             do{
@@ -189,6 +201,10 @@ struct NeuralMedia:View {
                 var key=id
                 if let route {
                     guard let number,(0...2147483647).contains(number),pending==nil else{throw APIError.invalidResponse}
+                    if let replacement {
+                        guard history?.jobs.contains(where:{$0.id==replacement && $0.route==route && $0.execution?.replacement_state=="review_required"})==true else {throw APIError.denied}
+                        command["replaces"]=replacement.uuidString.lowercased()
+                    }
                     key=UUID();pending=key
                     if history?.inputs[route.family] != nil {command["source"]=source}
                     if route.family=="video-understanding" && !captionSource.isEmpty {command["caption_source"]=captionSource}
@@ -218,7 +234,7 @@ struct NeuralMedia:View {
                     if let route {
                         guard result.jobs.first?.id==key,result.jobs.first?.route==route,result.jobs.first?.seed==number else{throw APIError.invalidResponse}
                     }
-                    history=result;pending=nil
+                    history=result;pending=nil;replacing=nil
                     notice=action=="submit" ? "Queued. Refresh for progress." : "History refreshed."
                 }
             }catch{ if requestEpoch==epoch{notice="Action unconfirmed. Refresh before retrying."} }

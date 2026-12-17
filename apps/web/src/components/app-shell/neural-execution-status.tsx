@@ -8,6 +8,7 @@ export default function NeuralExecutionStatus({ facts, job }: { facts?: NeuralEx
     <p>Publication: {label(facts.publication_state)} · Settlement: {label(facts.settlement_state)}</p>
     <p>{facts.confirmed_attempts} of {facts.attempts} attempts have confirmed release · {facts.primary_holds} primary and {facts.delegated_holds} delegated holds retained.</p>
     {facts.reconciliation_required && <p>Reconciliation required. This is not evidence of native process failure or release.</p>}
+    {facts.replacement_state === 'review_required' && <p>Fresh exact replacement review is available. This is not a retry of the prior attempt.</p>}
     {facts.replacement_state === 'blocked' && <p>Replacement is not authorized. Do not retry this attempt.</p>}
   </div>;
 }

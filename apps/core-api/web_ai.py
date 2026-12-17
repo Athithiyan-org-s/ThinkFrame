@@ -49,6 +49,8 @@ def neural_execution_label(facts,job):
     label+=f"; {facts.get('primary_holds','?')} primary and {facts.get('delegated_holds','?')} delegated holds retained."
     if facts.get("reconciliation_required") is True:
         label+=" Reconciliation required; native release is not inferred."
+    if facts.get("replacement_state")=="review_required":
+        label+=" Fresh exact replacement review available; not an automatic retry."
     if facts.get("replacement_state")=="blocked":
         label+=" Replacement not authorized."
     return label

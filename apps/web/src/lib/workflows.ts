@@ -265,7 +265,7 @@ export const neuralExecutionFacts = z.object({
   release_state: z.enum(['pending','uncertain','confirmed','not_started','unavailable']),
   publication_state: z.enum(['published','pending','not_published','not_yet_published']),
   settlement_state: z.enum(['settled','pending','reconciliation_required','unavailable']),
-  replacement_state: z.enum(['blocked','not_applicable']),
+  replacement_state: z.enum(['blocked','review_required','not_applicable']),
   cancel_requested: z.boolean(), can_cancel: z.boolean(), reconciliation_required: z.boolean(),
   attempts: z.number().int().nonnegative(),
   primary_holds: z.number().int().nonnegative(),
@@ -451,6 +451,7 @@ export const workflowCommand = z.discriminatedUnion('operation', [
     .object({
       ...scope,
       operation: z.literal('neural_media'),
+      replaces: id.optional(),
       action: z.enum(['submit', 'list', 'read', 'cancel', 'erase']),
       query: z.string().trim().min(1).max(100).optional(),
       id: id.optional(),

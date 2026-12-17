@@ -161,8 +161,10 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
             onSubmit={(e) => {
               e.preventDefault();
               const fields = new FormData(e.currentTarget);
+              const replaces = fields.get('replaces') || undefined;
+              if (replaces && !window.confirm('Authorize a new job using the exact previously reviewed inputs and deployment?')) return;
               void run('submit', crypto.randomUUID(), {
-                route,
+                route, replaces,
                 source: fields.get('source') || undefined,
                 caption_source: fields.get('caption_source') || undefined,
                 prompt: fields.get('prompt'),
@@ -241,6 +243,15 @@ export default function NeuralPanel({ workspace }: { workspace: string }) {
                 </label>
               </>
             )}
+            <label>Request identity
+              <select name="replaces">
+                <option value="">New independent request</option>
+                {view.jobs.filter(j => j.execution?.replacement_state === 'review_required' &&
+                  j.route.digest === route.digest && j.route.family === route.family &&
+                  j.route.revision === route.revision && j.route.device === route.device).map(j =>
+                  <option key={j.id} value={j.id}>Fresh review of {j.id} (seed {j.seed})</option>)}
+              </select>
+            </label>
             <button disabled={busy || !!pending}>
               {view.inputs[route.family]
                 ? 'Process this private upload'
