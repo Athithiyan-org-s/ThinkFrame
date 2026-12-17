@@ -14,6 +14,7 @@ from time import time_ns
 from uuid import UUID, uuid4
 
 DOMAIN = b"thinkframe-neural-process-release-v1\n"
+ADMISSION_DOMAIN = b"thinkframe-neural-admission-v1\n"
 RECEIPT_DIRECTORY = Path("/run/thinkframe/neural/receipts")
 MARKER = 0xffffffff
 MAX_BINDING = 8192
@@ -43,7 +44,17 @@ class ReceiptAuthority:
             raise RuntimeError("Invalid neural receipt directory")
 
     def admit(self, binding, raw, request):
-        if not isinstance(binding, dict) or set(binding) != {
+        if not isinstance(binding, dict):
+            raise ValueError("Invalid neural release binding")
+        unsigned = {name: value for name, value in binding.items()
+                    if name not in {"admission_tag", "speech_admission_tag"}}
+        encoded = json.dumps(unsigned, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=False, allow_nan=False).encode("utf-8")
+        tag = binding.get("admission_tag")
+        if not isinstance(tag, str) or not re.fullmatch("[0-9a-f]{64}", tag) or not hmac.compare_digest(
+                tag, hmac.digest(self.key, ADMISSION_DOMAIN + encoded, "sha256").hex()):
+            raise ValueError("Neural admission authentication failed")
+        if set(unsigned) != {
             "schema", "dispatch_id", "job_id", "workspace_id", "attempt", "fence",
             "worker_id", "root_id", "node", "graph_revision", "graph_digest",
             "route", "allocation", "request_sha256", "deadline", "key_id", "opened_at"

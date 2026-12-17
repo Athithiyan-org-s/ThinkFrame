@@ -26,7 +26,7 @@ class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt",
         "begin_neural_invocation","interrupt_neural_invocation",
         "prepare_neural_bound_release","record_neural_supervisor_release","record_neural_speech_release",
-        "record_neural_termination_request","pending_neural_receipt_import",
+        "record_neural_termination_request","pending_neural_receipt_import","reconcile_neural_before_transfer",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
@@ -49,6 +49,7 @@ async def healthy_routes(*, operation_report=False):
             writer.close()
     import os
     if (not isinstance(status, dict) or status.get("supervised_process_v1") is not True
+            or status.get("signed_admission_v1") is not True
             or status.get("authenticated_checkpoint_receipts_v1") is not True
             or status.get("process_release") not in {"active", "idle"}
             or status.get("registry") != os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]):
@@ -158,6 +159,8 @@ async def recover_neural_receipts(rpc, stop):
     while not stop.is_set():
         try:
             cursor = await import_neural_receipt_page(read, cursor)
+            if cursor is None:
+                await read("reconcile_neural_before_transfer", {"p_limit": 12})
         except (WorkerUnavailable, TimeoutError, ValueError, RecursionError):
             cursor = None
         try:

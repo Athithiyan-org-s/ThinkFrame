@@ -611,7 +611,7 @@ async def serve():
                             mounted.append(key)
                     writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted,speech=speech,
                         video_intervals_ctc_v1=isinstance(speech,dict) and speech.get("caption_offsets") is True,
-                        supervised_process_v1=True,authenticated_checkpoint_receipts_v1=authority is not None,process_release="active" if slot.locked() else "idle",
+                        supervised_process_v1=True,signed_admission_v1=authority is not None,authenticated_checkpoint_receipts_v1=authority is not None,process_release="active" if slot.locked() else "idle",
                         pcm_stream_ctc_v2=device=="cpu" and isinstance(speech,dict)
                             and speech.get("device")=="cpu" and speech.get("caption_offsets") is True)).encode()+b"\n")
                     await writer.drain()

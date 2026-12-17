@@ -14,6 +14,7 @@ SEAL = b"SEAL-DELEGATED".ljust(64, b"\0")
 DIRECTORY = Path("/run/thinkframe/speech/receipts")
 DOMAIN = b"thinkframe-delegated-speech-release-v1\n"
 MAX_SPOOL_ENTRIES = 8192
+ADMISSION_DOMAIN = b"thinkframe-speech-admission-v1\n"
 
 
 def canonical(value):
@@ -43,6 +44,16 @@ class SpeechAuthority:
             os.close(fd)
 
     def admit(self, binding, status, raw=None):
+        if not isinstance(binding, dict):
+            raise ValueError("Invalid speech binding")
+        unsigned = {name: value for name, value in binding.items()
+                    if name not in {"admission_tag", "speech_admission_tag"}}
+        encoded = json.dumps(unsigned, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=False, allow_nan=False).encode("utf-8")
+        tag = binding.get("speech_admission_tag")
+        if not isinstance(tag, str) or not re.fullmatch("[0-9a-f]{64}", tag) or not hmac.compare_digest(
+                tag, hmac.digest(self.key, ADMISSION_DOMAIN + encoded, "sha256").hex()):
+            raise ValueError("Speech admission authentication failed")
         speech = binding["allocation"]["speech"]
         dispatch = str(UUID(binding["dispatch_id"]))
         if (dispatch != binding["dispatch_id"] or str(UUID(speech["invocation_id"])) != speech["invocation_id"]

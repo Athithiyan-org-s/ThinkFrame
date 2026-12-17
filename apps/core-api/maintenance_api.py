@@ -43,7 +43,7 @@ RPC_NAMES = frozenset({
     "expire_due_ai_free_executions", "reap_durable_jobs", "purge_expired_local_ai_runs",
     "purge_expired_knowledge",
     "reconcile_neural_invocations", "neural_release_review", "record_neural_release_decision",
-    "record_neural_supervisor_release", "record_neural_speech_release", "pending_neural_receipt_import",
+    "record_neural_supervisor_release", "record_neural_speech_release", "pending_neural_receipt_import", "reconcile_neural_before_transfer",
     "store_ai_catalog_snapshot", "store_ai_direct_catalog_snapshot",
 })
 
@@ -154,6 +154,7 @@ async def reap_jobs(db: MaintenanceRPC) -> DurableReapReport:
 
 async def reconcile_neural(db: MaintenanceRPC) -> NeuralReconciliationReport:
     await import_neural_receipt_page(db.rpc)
+    await db.rpc("reconcile_neural_before_transfer", {"p_limit": 12})
     return NeuralReconciliationReport.replayed(await db.rpc(
         "reconcile_neural_invocations", {"p_limit": NEURAL_RECONCILIATION_BATCH}))
 
