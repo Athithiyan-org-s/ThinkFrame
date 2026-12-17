@@ -423,7 +423,12 @@ async def attach_assessment(view, upstream, headers, body):
             if sha256(output.encode()).hexdigest() != receipt["digest"]:
                 raise ValueError("Partial release")
             rows = validate_interpretation(contract["instructions"], output)
-            view["model_assessment"] = {"rows": rows, "model": receipt["model"],
+            structure = await rpc(upstream, headers, "record_interpretation_structure", {
+                "p_workspace": str(body.workspace_id), "p_id": str(body.id),
+                "p_version": view["version"], "p_digest": receipt["digest"]}, dict)
+            if structure.get("needs_clarification") is not any(r["ambiguous"] for r in rows):
+                raise ValueError("Review structure changed")
+            view["model_assessment"] = {"observed_at": structure["observed_at"], "rows": rows, "model": receipt["model"],
                 "proposal_id": receipt["proposal_id"], "input_digest": receipt["input_digest"],
                 "digest": receipt["digest"], "revision": view["version"],
                 "state": "clarification_required" if any(r["ambiguous"] for r in rows) else "review_required"}

@@ -239,3 +239,7 @@ apps/core-api/objective_assessment.py, apps/core-api/objective_intake.py, apps/c
 ### Unit 172 · interpretation review
 
 Unit 171 confirmed at 659c3ba928f5b29379fff345f5e4a382cd539560. apps/core-api/objective_intake.py derives review notes for the accepted version and validates non-ambiguous output proposals with the ordinary Intake contract. apps/web/src/components/app-shell/objective-intake-panel.tsx offers an explicit revision before launch and displays the resulting suggested outputs. No automatic resubmission or new root. Same 08700 dependency and remaining 05/06 criteria as Unit 171.
+
+### Unit 173 · structural receipt recovery
+
+Unit 172 confirmed at 34e7940610149572056af1130113cb59d9152023. apps/core-api/objective_intake.py and apps/core-api/offline_api.py call supabase/migrations/20261216008800_interpretation_structure.sql after 08700. Re-read the exact release and compare reviewed anchors, dependencies and ambiguity before returning the retained timestamp. First observation wins. Erasure removes the metadata. An observation never replaces independent Python validation or grants execution. Same-root continuation and semantic conflict review remain open.
