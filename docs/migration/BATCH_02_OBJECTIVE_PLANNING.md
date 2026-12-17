@@ -423,3 +423,22 @@ Unit 209 confirmed at 7b750ef6. supabase/migrations/20261216011700_objective_kno
 ### Unit 211 · strict plan validation with aggregate physical resource feasibility
 
 Unit 210 confirmed at 3b15e7df. supabase/migrations/20261216011800_objective_physical_feasibility.sql follows 11700 and adds a private table for physical resource feasibility tracking with RLS. apps/core-api/objective_planning.py adds evaluate_physical_resource_feasibility for checking CPU/GPU/storage requirements against observed capacity, and record_physical_feasibility for persisting feasibility results. Unit 202's whole-plan feasibility is extended with physical resource checks. 19 remains partial for unsupported transformations beyond physical resource feasibility. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 212 · intelligent clarification - cross-turn discovery, ranking, replay
+
+Unit 211 confirmed at fbf79cfe. supabase/migrations/20261216011900_objective_clarification_extended.sql follows 11800 and adds private tables for extended clarification candidates and clarification history with RLS. apps/core-api/objective_intake.py adds:
+
+- discover_cross_turn_candidates - Cross-turn candidate discovery from conversation history with relevance, recency, semantic scoring and deduplication
+- rank_clarification_candidates - Conversation-relative ranking with ambiguity penalty
+- retrieve_historical_candidates - Historical candidate retrieval with selection/correction/invalidation tracking
+- correct_candidate_selection - Candidate correction marking previous as corrected
+- invalidate_candidate_selection - Candidate invalidation with reason tracking
+- preview_candidate - Candidate preview without selection
+- compare_candidates - Side-by-side candidate comparison
+- detect_candidate_ambiguity - Ambiguity detection for vague references and missing anchors
+- get_clarification_history - Complete clarification history retrieval
+- replan_after_candidate_selection - Objective replanning after candidate selection
+
+New command classes: DiscoverCandidates, RankCandidates, RetrieveCandidates, CorrectCandidate, InvalidateCandidate, PreviewCandidate, CompareCandidates, DetectAmbiguity, GetClarificationHistory, ReplanCandidate. All integrated into the OBJECTIVE_COMMAND TypeAdapter and install_objective_intake handler.
+
+Batch 02 item 08 remains partial for deeper candidate visualization and UI integration. Runtime acceptance, migration application and external activation remain separate.
