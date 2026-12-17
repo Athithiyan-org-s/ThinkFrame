@@ -395,3 +395,7 @@ Unit 202 confirmed at 7edbf3a2. supabase/migrations/20261216011000_objective_spe
 ### Unit 204 · conversation-relative candidate choice for intelligent clarification
 
 Unit 203 confirmed at 6ea6acbc. supabase/migrations/20261216011100_objective_clarification_candidates.sql follows 11000 and adds a private table for conversation-relative candidate selection with RLS and service-only insert RPC. apps/core-api/objective_intake.py adds the ClarifyCandidate command and select_clarification_candidate handler: the owner selects a candidate answer from the conversation relative to an anchor turn, the candidate is bound to the objective, and released evidence is never rewritten. 08 remains partial for deeper conversation-relative candidate visualization and cross-turn candidate ranking. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 205 · dynamic capability discovery with live specialist registry coverage
+
+Unit 204 confirmed at 91425dc2. supabase/migrations/20261216011200_objective_specialist_registry_coverage.sql follows 11100 and adds a private table for specialist registry coverage with RLS. apps/core-api/objective_planning.py adds observe_specialist_registry_coverage and record_specialist_registry_coverage for live specialist registry observation, and integrates specialist_registry into supporting_capabilities. 09 remains partial for broader live specialist registry coverage across all connector types. Runtime acceptance, migration application and external activation remain separate.

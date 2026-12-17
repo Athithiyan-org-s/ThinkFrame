@@ -501,6 +501,7 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
         "persistent_agents": {"state": "synthetic_only" if offline_enabled() else "disabled", "executable": False},
         "schedules": {"state": "not_requested" if workflow and schedules_enabled() else "disabled"},
         "connectors": {"state": "not_requested"},
+        "specialist_registry": {"state": "not_requested"},
     }
 
     async def indexes():
@@ -576,6 +577,10 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
                  "operations": [node.tool for node in row.plan], "execution_granted": False,
                  "remaining_runs": row.max_runs - row.runs_created} for row in rows]
 
+    async def specialist_registry():
+        coverage = await observe_specialist_registry_coverage(upstream, headers, workspace, actor)
+        return coverage
+
     async def definitions():
         from agent_runtime import AgentDefinition
 
@@ -599,6 +604,7 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
         reads.append(observe("index", indexes))
     if intake.surface in {"productivity", "workflow", "agent_studio"} or domains & {"research", "workflow"} or intake.privacy == "review_hosted":
         reads.append(observe("connectors", connectors))
+    reads.append(observe("specialist_registry", specialist_registry))
     if (intake.surface == "workflow" or "workflow" in domains) and workflow and schedules_enabled():
         reads.append(observe("schedules", schedules))
     if intake.surface == "agent_studio" and agents and offline_enabled():
@@ -1546,7 +1552,73 @@ async def record_specialist_isolation(upstream, headers, actor, workspace, objec
             "p_objective": str(objective_id), "p_intake_version": intake_version,
             "p_isolated": isolated,
             "p_boundary_violations": boundary_violations,
-            "p_shared_context_nodes": shared_context_nodes,
+            except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
+async def observe_specialist_registry_coverage(upstream, headers, workspace, actor):
+    """Observe live specialist registry coverage for dynamic capability discovery.
+
+    Returns coverage information for each registered specialist registry,
+    including reachability and advertised capabilities. No remote probe
+    beyond the existing connector registry; no execution authority granted.
+    """
+    from connector_contracts import CONNECTORS
+    from connector_registry import definition
+    try:
+        observation = await rpc(upstream, headers, "read_connector_registry", {
+            "p_workspace": str(workspace), "p_connector": None, "p_offset": 0,
+        }, dict)
+    except (HTTPException, ValueError, KeyError, TypeError):
+        return {"registries": [], "coverage_available": False}
+    if ((observation.get("workspace_id"), observation.get("actor_id")) != (str(workspace), str(actor))):
+        return {"registries": [], "coverage_available": False}
+    registries = []
+    for entry in observation.get("entries", []):
+        entry_id = entry.get("id")
+        if entry_id not in CONNECTORS:
+            continue
+        try:
+            contract = definition(entry_id, workspace)
+        except (ValueError, KeyError, TypeError):
+            continue
+        connection = entry.get("connection", {}) or {}
+        health = entry.get("health", {}) or {}
+        capabilities = []
+        for cap in (entry.get("capabilities") or []):
+            if isinstance(cap, dict):
+                capabilities.append({
+                    "id": cap.get("id"),
+                    "operator_enabled": cap.get("operator_enabled", False),
+                    "automatic": cap.get("automatic", False),
+                })
+        fresh = health.get("observation_within_window", False)
+        registries.append({
+            "alias": entry_id,
+            "revision": connection.get("credential_revision", ""),
+            "coverage_scope": contract.authorization if isinstance(contract.authorization, str) else "unknown",
+            "capabilities": capabilities,
+            "reachable": fresh and health.get("status") == "observed_success",
+            "observed_at": health.get("observed_at"),
+            "last_check": health.get("observed_at"),
+        })
+    return {"registries": registries, "coverage_available": len(registries) > 0}
+
+
+async def record_specialist_registry_coverage(upstream, headers, actor, workspace, registry_alias, registry_revision, coverage_scope, capabilities, reachable):
+    """Record specialist registry coverage observation.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_specialist_registry_coverage", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_registry_alias": registry_alias, "p_registry_revision": registry_revision,
+            "p_coverage_scope": coverage_scope, "p_capabilities": capabilities,
+            "p_reachable": reachable,
         }, dict)
     except HTTPException:
         raise
