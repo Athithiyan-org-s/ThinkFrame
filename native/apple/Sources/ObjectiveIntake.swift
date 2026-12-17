@@ -27,6 +27,7 @@ private struct IntakeSnapshot: Decodable {
     struct ExecutionRoute: Decodable, Identifiable {
         var id: String { decision }
         let decision, model, processor: String
+        let transfer: String?
         let input_tokens, output_ceiling: Int
     }
     struct Job: Decodable {
@@ -73,19 +74,22 @@ struct ObjectiveIntake: View {
     @State private var selected: IntakeSnapshot.Proposal?
     @State private var launch: IntakeSnapshot?
     @State private var selectedRoute: IntakeSnapshot.ExecutionRoute?
+    @State private var hosted = false
+    @State private var transferDecision: String?
     @State private var generation = UUID()
 
     private func label(_ value: String) -> String { value.replacingOccurrences(of: "_", with: " ") }
 
     var body: some View {
         DisclosureGroup("Plan an objective") {
+            Toggle("Consider strict-free Gemini for separate review", isOn: $hosted)
             TextField("Objective instructions", text: $instructions, axis: .vertical)
             TextField("Missing information to request, if known", text: $missing)
             Button("Save objective") {
                 id = UUID().uuidString.lowercased()
                 let question = missing.trimmingCharacters(in: .whitespacesAndNewlines)
                 let inputs = question.isEmpty ? [] : [["id": "details", "question": question]]
-                send("submit", ["intake": ["instructions": instructions, "surface": "chat", "missing_inputs": inputs]])
+                send("submit", ["intake": ["instructions": instructions, "surface": "chat", "privacy": hosted ? "review_hosted" : "local_only", "missing_inputs": inputs]])
             }.disabled(!id.isEmpty || instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || missing.count > 400)
             TextField("Saved objective ID", text: $id)
                 .onChange(of: id) { _, _ in view = nil; proposals = []; evaluations = []; answers = [:]; launch = nil }
@@ -94,7 +98,7 @@ struct ObjectiveIntake: View {
             if let view, view.id == UUID(uuidString: id), let version = view.version {
                 Text(label(view.state ?? "unavailable") + " · revision " + String(version))
                 if let job = view.execution {
-                    Text("Local job " + job.id.uuidString + " · " + label(job.state) +
+                    Text("Objective job " + job.id.uuidString + " · " + label(job.state) +
                          (job.cancellation_requested == true ? " · cancellation requested" : "")).textSelection(.enabled)
                 }
                 if let intake = view.intake {
@@ -150,22 +154,28 @@ struct ObjectiveIntake: View {
                             ForEach(plan.blockers, id: \.self) { Text(label($0)) }
                         }
                         if proposal.state == "accepted", let plan = proposal.plan, plan.blockers.isEmpty {
-                            Button("Review exact local execution") {
+                            Button("Review exact execution") {
                                 send("launch_preview", ["proposal_id": proposal.id.uuidString.lowercased(),
-                                     "digest": proposal.digest, "seconds": plan.strategy == "direct" ? 30 : 180])
+                                     "digest": proposal.digest, "seconds": plan.strategy == "direct" ? 60 : 180])
                             }
                         }
                         if let launch, launch.proposal_id == proposal.id {
                             if let job = launch.job {
-                                Text("Local job " + job.id.uuidString + " · " + label(job.state)).textSelection(.enabled)
+                                Text("Objective job " + job.id.uuidString + " · " + label(job.state)).textSelection(.enabled)
                             } else {
                                 Text(launch.prompt ?? "").textSelection(.enabled)
-                                if launch.routes?.isEmpty != false { Text("Current approved local deployment unavailable.") }
+                                if launch.routes?.isEmpty != false { Text("No reviewed route is currently available.") }
                                 ForEach(launch.routes ?? []) { route in
-                                    Text(route.model + " · " + route.processor + " · " + String(route.input_tokens) + " measured input tokens")
-                                    Button("Authorize local execution") {
-                                        selected = proposal; selectedRoute = route; confirmation = "launch"
+                                    Text(route.model + " · " + route.processor + " · " + String(route.input_tokens) + (route.transfer == nil ? " measured input tokens" : " input token upper bound"))
+                                    if let transfer = route.transfer {
+                                        Text(transfer).textSelection(.enabled)
+                                        Toggle("Consent to this exact Gemini transfer", isOn: Binding(
+                                            get: { transferDecision == route.decision },
+                                            set: { transferDecision = $0 ? route.decision : nil }))
                                     }
+                                    Button(route.transfer == nil ? "Authorize local execution" : "Authorize Gemini execution") {
+                                        selected = proposal; selectedRoute = route; confirmation = "launch"
+                                    }.disabled(route.transfer != nil && transferDecision != route.decision)
                                 }
                             }
                         }
@@ -184,7 +194,9 @@ struct ObjectiveIntake: View {
                 guard let operation = confirmation else { return }
                 if operation == "launch", let proposal = selected, let route = selectedRoute, let seconds = launch?.seconds {
                     send(operation, ["proposal_id": proposal.id.uuidString.lowercased(),
-                                     "digest": proposal.digest, "decision": route.decision, "seconds": seconds, "confirmed": true])
+                                     "digest": proposal.digest, "decision": route.decision, "seconds": seconds, "confirmed": true,
+                                     "transfer_confirmed": route.transfer != nil && transferDecision == route.decision])
+                    transferDecision = nil
                 } else if let proposal = selected, ["accept", "reject"].contains(operation) {
                     send(operation, ["proposal_id": proposal.id.uuidString.lowercased(),
                                      "digest": proposal.digest, "version": proposal.intake_version, "confirmed": true])
@@ -194,7 +206,7 @@ struct ObjectiveIntake: View {
                 confirmation = nil; selected = nil; selectedRoute = nil
             }
         } message: {
-            Text(confirmation == "launch" ? "Authorize the reviewed local request and deployment." :
+            Text(confirmation == "launch" ? "Authorize the exact reviewed request." :
                  confirmation == "accept" ? "Execution requires separate authorization." : "This updates the saved objective or proposal.")
         }
         .onDisappear { generation = UUID(); pending?.cancel(); pending = nil }

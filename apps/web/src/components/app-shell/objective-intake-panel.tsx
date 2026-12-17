@@ -19,7 +19,7 @@ type Proposal = {
     hosted_routes?: { model: string; state: string; reason: string; reserved_token_ceiling?: number }[];
     sources?: { id: string; kind: string; state: string; ordinal?: number }[];
     requirements: { id: string; outcome: string; completion: string; required: boolean }[];
-    tasks: { id: string; after: string[]; deliverables: string[] }[];
+    tasks: { id: string; action: string; authorization: string; after: string[]; deliverables: string[] }[];
     routes: { model: string; state: string; reason: string; input_tokens: number | null; output_ceiling: number }[];
     capabilities: { local_text: string; gemini: string; workflow: boolean; approved_tools: boolean; knowledge: boolean };
   } | null;
@@ -28,7 +28,7 @@ type Evaluation = { proposal_id: string; intake_version: number; state: string; 
 type Launch = {
   proposal_id: string; digest: string; prompt?: string; seconds?: number;
   job: { id: string; state: string; deadline: string } | null;
-  routes: { model: string; processor: string; decision: string; input_tokens: number; output_ceiling: number }[];
+  routes: { model: string; processor: string; transfer?: string; decision: string; input_tokens: number; output_ceiling: number }[];
 };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const label = (value: string) => value.replaceAll('_', ' ');
@@ -138,7 +138,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
     <p role="status">{notice}</p>
     {open && <>
       <p>{label(open.state)} · revision {open.version}</p>
-      {open.execution && <p>Local job {open.execution.id} · {label(open.execution.state)}
+      {open.execution && <p>Objective job {open.execution.id} · {label(open.execution.state)}
         {open.execution.cancellation_requested ? ' · cancellation requested' : ''}</p>}
       {open.intake && <p>{open.intake.instructions}</p>}
       {open.assessment && <ul>{open.assessment.deliverables.map((item, index) =>
@@ -207,6 +207,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
             {proposal.plan.local_token_budget.output_ceiling} output tokens ·{' '}
             {proposal.plan.local_token_budget.specialist_output_ceiling} for specialists
           </p>}
+          {proposal.plan.tasks.map(task => <p key={task.id}>{task.id} · {task.action} · {label(task.authorization ?? "review required")}</p>)}
           {proposal.plan.routes.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
             {route.input_tokens !== null ? ' · ' + route.input_tokens + ' measured input tokens' : ''} · {route.output_ceiling} output ceiling</p>)}
           {proposal.plan.hosted_routes?.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
@@ -218,20 +219,22 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
         {proposal.state === 'accepted' && proposal.plan &&
           proposal.plan.blockers.length === 0 && open.state === 'ready_for_planning' &&
           <button type="button" disabled={busy} onClick={() => void send('launch_preview', {
-            proposal_id: proposal.id, digest: proposal.digest, seconds: proposal.plan?.strategy === "direct" ? 30 : 180,
-          })}>Review exact local execution</button>}
+            proposal_id: proposal.id, digest: proposal.digest, seconds: proposal.plan?.strategy === "direct" ? 60 : 180,
+          })}>Review exact execution</button>}
         {launch?.proposal_id === proposal.id && <div>
-          {launch.job ? <p role="status">Local job {launch.job.id} · {label(launch.job.state)} · deadline {launch.job.deadline}</p> : <>
+          {launch.job ? <p role="status">Objective job {launch.job.id} · {label(launch.job.state)} · deadline {launch.job.deadline}</p> : <>
             <p>{launch.prompt}</p>
-            {launch.routes.length === 0 && <p>Current approved local deployment unavailable.</p>}
+            {launch.routes.length === 0 && <p>No reviewed route is currently available.</p>}
             {launch.routes.map((route) => <div key={route.decision}>
-              <p>{route.model} · {route.processor} · {route.input_tokens} measured input tokens · {route.output_ceiling} output ceiling</p>
+              <p>{route.model} · {route.processor} · {route.input_tokens} {route.transfer ? "input token upper bound" : "measured input tokens"} · {route.output_ceiling} output ceiling</p>
+              {route.transfer && <pre>{route.transfer}</pre>}
               <button type="button" disabled={busy} onClick={() => {
-                if (window.confirm('Authorize this exact local request on ' + route.model + '?')) {
+                if (route.transfer && !window.confirm('Transfer this exact request to Gemini?')) return;
+                if (window.confirm('Authorize this exact request on ' + route.model + '?')) {
                   void send('launch', { proposal_id: proposal.id, digest: proposal.digest, decision: route.decision,
-                    seconds: launch.seconds, confirmed: true });
+                    seconds: launch.seconds, confirmed: true, transfer_confirmed: Boolean(route.transfer) });
                 }
-              }}>Authorize local execution</button>
+              }}>{route.transfer ? 'Review Gemini transfer and execution' : 'Authorize local execution'}</button>
             </div>)}
           </>}
         </div>}

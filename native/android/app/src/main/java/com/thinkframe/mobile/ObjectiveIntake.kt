@@ -88,7 +88,9 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
         Text(if (expanded) "Hide objective planning" else "Plan an objective")
     }
     if (!expanded) return
+    var hosted by remember { mutableStateOf(false) }
     Column {
+        Button({ hosted = !hosted }, enabled = !pending) { Text(if (hosted) "Consider Gemini for separate review" else "Local only · change") }
         OutlinedTextField(instructions, { if (it.length <= 2400) instructions = it },
             label = { Text("Objective instructions") }, enabled = !pending)
         OutlinedTextField(missing, { if (it.length <= 400) missing = it },
@@ -98,7 +100,7 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
             val required = JSONArray()
             if (missing.isNotBlank()) required.put(JSONObject().put("id", "details").put("question", missing))
             send("submit", JSONObject().put("intake", JSONObject()
-                .put("instructions", instructions).put("surface", "chat").put("missing_inputs", required)))
+                .put("instructions", instructions).put("surface", "chat").put("privacy", if (hosted) "review_hosted" else "local_only").put("missing_inputs", required)))
         }, enabled = !pending && id.isBlank() && instructions.isNotBlank()) { Text("Save objective") }
         OutlinedTextField(id, {
             id = it.trim().take(36).lowercase()
@@ -115,7 +117,7 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
             val version = retained.getInt("version")
             Text(label(state) + " · revision " + version)
             val execution = retained.optJSONObject("execution")
-            if (execution != null) Text("Local job " + execution.getString("id") + " · " + label(execution.getString("state")) +
+            if (execution != null) Text("Objective job " + execution.getString("id") + " · " + label(execution.getString("state")) +
                 if (execution.optBoolean("cancellation_requested")) " · cancellation requested" else "")
             val contract = retained.optJSONObject("intake")
             contract?.optString("instructions")?.let { SelectionContainer { Text(it) } }
@@ -171,25 +173,30 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
                     Button({
                         send("launch_preview", JSONObject().put("proposal_id", proposal.getString("id"))
                             .put("digest", proposal.getString("digest"))
-                            .put("seconds", if (plan.getString("strategy") == "direct") 30 else 180))
-                    }, enabled = !pending) { Text("Review exact local execution") }
+                            .put("seconds", if (plan.getString("strategy") == "direct") 60 else 180))
+                    }, enabled = !pending) { Text("Review exact execution") }
                 val reviewed = launch
                 if (reviewed?.optString("proposal_id") == proposal.getString("id")) {
                     val job = reviewed?.optJSONObject("job")
-                    if (job != null) Text("Local job " + job.getString("id") + " · " + label(job.getString("state")))
+                    if (job != null) Text("Objective job " + job.getString("id") + " · " + label(job.getString("state")))
                     else {
                         SelectionContainer { Text(reviewed?.optString("prompt").orEmpty()) }
                         val routes = reviewed?.optJSONArray("routes").objects()
-                        if (routes.isEmpty()) Text("Current approved local deployment unavailable.")
+                        if (routes.isEmpty()) Text("No reviewed route is currently available.")
                         for (route in routes) {
                             Text(route.getString("model") + " · " + route.getString("processor") + " · " +
-                                route.getInt("input_tokens") + " measured input tokens")
+                                route.getInt("input_tokens") + if (route.has("transfer")) " input token upper bound" else " measured input tokens")
+                            var consent by remember(route.getString("decision")) { mutableStateOf(false) }
+                            if (route.has("transfer")) {
+                                SelectionContainer { Text(route.getString("transfer")) }
+                                Button({ consent = !consent }) { Text(if (consent) "Revoke transfer consent" else "Consent to this Gemini transfer") }
+                            }
                             Button({
                                 executionChoice = JSONObject().put("proposal_id", proposal.getString("id"))
                                     .put("digest", proposal.getString("digest")).put("decision", route.getString("decision"))
-                                    .put("seconds", reviewed?.getInt("seconds") ?: 30).put("confirmed", true)
+                                    .put("transfer_confirmed", consent).put("seconds", reviewed?.getInt("seconds") ?: 30).put("confirmed", true)
                                 confirmation = "launch" to proposal
-                            }, enabled = !pending) { Text("Authorize local execution") }
+                            }, enabled = !pending && (!route.has("transfer") || consent)) { Text("Authorize execution") }
                         }
                     }
                 }
@@ -204,7 +211,7 @@ fun ObjectiveIntake(api: NativeApi, workspace: String) {
         AlertDialog(onDismissRequest = { confirmation = null },
             title = { Text("Confirm objective action") },
             text = { Text(when (operation) {
-                "launch" -> "Authorize the reviewed local request and deployment."
+                "launch" -> "Authorize the exact reviewed request."
                 "accept" -> "Execution requires separate authorization."
                 else -> "This updates your saved objective or proposal."
             }) },

@@ -1954,6 +1954,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         return ('<details><summary>Plan an objective</summary>'
                 + action(request, path, hidden('op', 'submit') + hidden('id', identity)
                          + area('Objective instructions', 'instructions', 2400)
+                         + '<label>Routes<select name="privacy"><option value="local_only">Local only</option><option value="review_hosted">Consider Gemini for separate review</option></select></label>'
                          + '<label>Missing information to request, if known<input name="question" maxlength="400"></label>'
                          + '<p>Draft objective ID <code>' + e(identity) + '</code></p>', 'Save objective')
                 + action(request, path, hidden('op', 'read')
@@ -1973,9 +1974,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
         identity = uid(values.get('id'))
         body = {'operation': operation, 'workspace_id': workspace, 'id': identity}
         if operation == 'submit':
-            exact(values, 'op', 'id', 'instructions', 'question')
+            exact(values, 'op', 'id', 'instructions', 'question', 'privacy')
             question = values['question'].strip()
-            body['intake'] = {'instructions': values['instructions'], 'surface': 'chat',
+            body['intake'] = {'instructions': values['instructions'], 'surface': 'chat', 'privacy': values['privacy'],
                               'missing_inputs': [{'id': 'details', 'question': question}] if question else []}
         elif operation == 'clarify':
             exact(values, 'op', 'id', 'version', 'question_id', 'answer', 'request_id')
@@ -1983,6 +1984,9 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                         answers={values['question_id']: values['answer']})
         elif operation in ('launch_preview', 'launch'):
             fields = ('op', 'id', 'proposal_id', 'digest', 'seconds')
+            if operation == 'launch' and 'transfer' in values:
+                fields += ('transfer',)
+                body['transfer_confirmed'] = values['transfer'] == 'yes'
             exact(values, *fields, *(() if operation == 'launch_preview' else ('decision', 'confirm')))
             body.update(proposal_id=uid(values['proposal_id']), digest=values['digest'],
                         seconds=integer(values['seconds'], 30, 300))
@@ -2045,7 +2049,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             result['state'].replace('_', ' ')) + ' · revision ' + str(version) + '</p>'
         execution = result.get('execution') or {}
         if execution:
-            content += '<p>Local job ' + e(execution['id']) + ' · ' + e(execution['state'].replace('_', ' ')) + (
+            content += '<p>Objective job ' + e(execution['id']) + ' · ' + e(execution['state'].replace('_', ' ')) + (
                 ' · cancellation requested' if execution.get('cancellation_requested') else '') + '</p>'
         if result.get('intake'):
             intake = record(result['intake'])
@@ -2089,24 +2093,28 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 for blocker in plan.get('blockers', []):
                     content += '<p>' + e(blocker.replace('_', ' ')) + '</p>'
             if proposal['state'] == 'accepted' and proposal.get('plan') and not proposal['plan']['blockers']:
-                seconds = 30 if proposal['plan']['strategy'] == 'direct' else 180
+                seconds = 60 if proposal['plan']['strategy'] == 'direct' else 180
                 review_fields = (hidden('proposal_id', proposal['id']) + hidden('digest', proposal['digest'])
                                  + hidden('seconds', str(seconds)))
                 content += action(request, path, fields_for('launch_preview') + review_fields,
-                                  'Review exact local execution')
+                                  'Review exact execution')
                 if launch and launch['proposal_id'] == proposal['id']:
                     if launch.get('job'):
                         job = record(launch['job'])
-                        content += '<p>Local job ' + e(job['id']) + ' · ' + e(job['state']) + '</p>'
+                        content += '<p>Objective job ' + e(job['id']) + ' · ' + e(job['state']) + '</p>'
                     else:
                         content += '<pre>' + e(launch.get('prompt', '')) + '</pre>'
                         for route in rows(launch.get('routes', []), 64):
                             content += '<p>' + e(route['model']) + ' · ' + e(route['processor']) + ' · ' + e(
-                                route['input_tokens']) + ' measured input tokens</p>'
+                                route['input_tokens']) + (' input token upper bound</p>' if route.get('transfer') else ' measured input tokens</p>')
+                            consent = ''
+                            if route.get('transfer'):
+                                content += '<pre>' + e(route['transfer']) + '</pre>'
+                                consent = '<label><input type="checkbox" name="transfer" value="yes" required>Consent to this Gemini transfer</label>'
                             content += action(request, path, fields_for('launch') + review_fields
-                                + hidden('decision', route['decision'])
-                                + '<label><input type="checkbox" name="confirm" value="yes" required>Confirm exact local execution</label>',
-                                'Authorize local execution')
+                                + hidden('decision', route['decision']) + consent
+                                + '<label><input type="checkbox" name="confirm" value="yes" required>Confirm exact execution</label>',
+                                'Authorize execution')
             if proposal['state'] == 'awaiting_review' and result['state'] == 'ready_for_planning':
                 for op in ('accept', 'reject'):
                     content += action(request, path, fields_for(op) + with_version + hidden('proposal_id', proposal['id'])
