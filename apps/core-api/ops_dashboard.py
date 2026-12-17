@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse
 
-from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, NEURAL_KEYS, OBJECTIVE_KEYS, token
+from worker_observability import READINESS_FLAGS, READINESS_COUNTS, READINESS_SCOPES, NEURAL_KEYS, OBJECTIVE_KEYS, ROUTE_PLANNING_KEYS, token
 
 TARGETS = {"core": 8000, "gateway": 8080, "knowledge": 8061,
            "local": 8062, "workflows": 8063, "gemini": 8064, "speech": 8065, "neural": 8066, "hardware": 8067,
@@ -153,6 +153,14 @@ def ledger_rows(name,current):
                    +". Complete ledger counts. Replacement reasons select one primary blocker per candidate.",
                    "Review unresolved release receipts before replacement" if unresolved else "")
     if name == "local":
+        if gauges.get("available") != 1 or not ROUTE_PLANNING_KEYS.issubset(gauges):
+            yield ("hosted and graph planning", "Unavailable", "Route observations unavailable", "Coverage unknown")
+        else:
+            attention = gauges["objective_hosted_uncertain"] or gauges["objective_admission_history_missing"]
+            yield ("hosted and graph planning", "Attention" if attention else "Current",
+                   ", ".join(key.removeprefix("objective_").replace("_", " ") + " " + str(gauges[key])
+                             for key in sorted(ROUTE_PLANNING_KEYS)),
+                   "Retained proposals from the last 24 hours. Categories overlap. Unresolved claims include in-flight work.")
         if gauges.get("available") != 1 or not OBJECTIVE_KEYS.issubset(gauges):
             yield ("objective planning", "Unavailable", "No complete 24-hour intake observation",
                    "Objective activity is unknown")
