@@ -34,7 +34,7 @@ from workflow_runtime import enabled as workflows_enabled
 
 class RouteCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph", "authorize_nodes", "revoke_node_authorization", "cancel_node", "cancel_branch", "graph_adaptation", "propose_revision", "accept_revision"]
+    operation: Literal["preview", "submit", "history", "stop", "graph", "bind_graph", "authorize_nodes", "revoke_node_authorization", "cancel_node", "cancel_branch", "graph_adaptation", "propose_revision", "accept_revision", "reject_revision"]
     workspace_id: UUID
     id: UUID
     objective: str = Field(default="", max_length=2400, repr=False)
@@ -534,10 +534,25 @@ def install_hybrid(app, credentials, authenticated_user, client):
                 scope = {"actor_id": str(actor), "workspace_id": workspace}
                 hosted = request.url.path != "/v1/local/routes" and caller_allowed(actor, body.workspace_id)
                 graph_fields = body.graph_root is not None or body.graph_node is not None or body.graph_digest is not None
-                if body.operation in ("graph_adaptation", "propose_revision", "accept_revision"):
+                if body.operation in ("graph_adaptation", "propose_revision", "accept_revision", "reject_revision"):
                     if (not local or body.graph_outline or body.source_id or body.decision or body.graph_nodes
                             or body.graph_root not in (None, body.id)):
                         raise HTTPException(400, "Select an exact private graph objective")
+                    if body.operation == "reject_revision":
+                        if (body.graph_root != body.id or not body.graph_digest or not body.proposal_id
+                                or not body.proposal_digest or not body.consent or body.graph_node
+                                or body.revision_plan is not None):
+                            raise HTTPException(400, "Confirm rejection of the exact neural replacement proposal")
+                        result = await rpc(upstream, headers, "reject_graph_neural_revision", {
+                            "p_workspace": workspace, "p_root": str(body.id), "p_graph_digest": body.graph_digest,
+                            "p_proposal": str(body.proposal_id), "p_proposal_digest": body.proposal_digest, "p_consent": True,
+                        }, dict)
+                        expected = {**scope, "id": str(body.id), "operation": "reject_revision",
+                                    "graph_digest": body.graph_digest, "proposal_id": str(body.proposal_id),
+                                    "proposal_digest": body.proposal_digest, "state": "rejected", "execution_authorized": False}
+                        if any(result.get(key) != value for key, value in expected.items()):
+                            raise HTTPException(502, "Invalid immutable proposal rejection receipt")
+                        return result
                     if body.operation == "accept_revision":
                         if (body.graph_root != body.id or not body.graph_digest or not body.proposal_id
                                 or not body.proposal_digest or not body.consent or body.graph_node

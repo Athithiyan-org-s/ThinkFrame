@@ -48,7 +48,7 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
         !Number.isInteger(value.previous_revision) || Number(value.previous_revision) < 1 || Number(value.previous_revision) > 7 || value.revision !== Number(value.previous_revision) + 1 ||
         !digest(value.previous_graph_digest) || !digest(value.new_graph_digest) || !digest(value.observation_digest) ||
         typeof value.reason !== 'string' || typeof value.expires_at !== 'string' || typeof value.created_at !== 'string' ||
-        !['review_required', 'accepted', 'expired', 'erased', 'superseded', 'observation_changed'].includes(String(value.status)) ||
+        !['review_required', 'accepted', 'expired', 'erased', 'superseded', 'observation_changed', 'rejected'].includes(String(value.status)) ||
         !object(value.authorization_state) || value.authorization_state.plan_only !== true ||
         (value.plan != null && (!object(value.plan) || value.plan.version !== 1 || !Array.isArray(value.plan.tasks) || value.plan.tasks.length < 2 || value.plan.tasks.length > 15)) ||
         (value.status === 'review_required' && !object(value.plan))) throw Error();
@@ -81,7 +81,7 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
     }
     scoped(value); return value;
   }
-  async function send(operation: 'graph_adaptation' | 'propose_revision' | 'accept_revision', selected?: Proposal) {
+  async function send(operation: 'graph_adaptation' | 'propose_revision' | 'accept_revision' | 'reject_revision', selected?: Proposal) {
     if (request.current || !active.current) return;
     const snapshot = view;
     if (operation !== 'graph_adaptation' && (!snapshot || snapshot.state !== 'bound' || uncertain)) return;
@@ -89,13 +89,16 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
         selected.previous_revision !== snapshot.graph_revision || selected.previous_graph_digest !== snapshot.graph_digest ||
         selected.observation_digest !== snapshot.observation.digest || snapshot.observation.activation_blockers.length ||
         !snapshot.proposals.some((item) => item.id === selected.id && item.digest === selected.digest))) return;
+    if (operation === 'reject_revision' && (!snapshot || !selected || !selected.neural_replacements ||
+        selected.status !== 'review_required' || selected.previous_graph_digest !== snapshot.graph_digest ||
+        !snapshot.proposals.some((item) => item.id === selected.id && item.digest === selected.digest))) return;
     const controller = new AbortController(); request.current = controller;
     setBusy(true); setConsent(undefined); setNotice('Reading or updating immutable plan history…');
     try {
       const body: ObjectValue = { operation };
       if (operation !== 'graph_adaptation') Object.assign(body, { graph_root: root, graph_digest: snapshot!.graph_digest });
       if (operation === 'propose_revision' && target) body.graph_node = target;
-      if (operation === 'accept_revision') Object.assign(body, { proposal_id: selected!.id, proposal_digest: selected!.digest, consent: true });
+      if (operation === 'accept_revision' || operation === 'reject_revision') Object.assign(body, { proposal_id: selected!.id, proposal_digest: selected!.digest, consent: true });
       const result = await call(body, controller);
       if (!active.current || current.current !== identity || request.current !== controller) return;
       if (result.operation !== operation) throw Error();
@@ -111,6 +114,15 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
         setUncertain(false);
         onAccepted({ ...graph, capabilities: [], history: [] } as RouteGraphReport,
           'Plan revision ' + result.graph_revision + ' confirmed from proposal ' + selected!.id + '. Execution permissions remain separate; current graph state is refreshed.');
+        return;
+      }
+      if (operation === 'reject_revision') {
+        if (result.state !== 'rejected' || result.execution_authorized !== false ||
+            result.proposal_id !== selected!.id || result.proposal_digest !== selected!.digest ||
+            result.graph_digest !== snapshot!.graph_digest) throw Error();
+        const refreshed = readView(await call({ operation: 'graph_adaptation' }, controller));
+        if (!active.current || current.current !== identity || request.current !== controller) return;
+        setView(refreshed); setUncertain(false); setNotice('Neural replacement proposal rejected.');
         return;
       }
       if (operation === 'propose_revision') {
@@ -173,6 +185,9 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
           <label><input type="checkbox" checked={consent === item.digest} disabled={busy || !eligible}
             onChange={(event) => setConsent(event.target.checked ? item.digest : undefined)} />Accept this exact plan revision, proposed graph digest and immutable attempt replacements. Execution authorizations remain separate.</label>
           <button type="button" disabled={busy || !eligible || consent !== item.digest} onClick={() => void send('accept_revision', item)}>Confirm this exact plan revision</button>
+          {item.neural_replacements && item.status === 'review_required' && (
+            <button type="button" disabled={busy || uncertain} onClick={() => void send('reject_revision', item)}>Reject neural replacement</button>
+          )}
         </article>;
       })}
       <details><summary>Immutable accepted revision history ({view.history.length})</summary>

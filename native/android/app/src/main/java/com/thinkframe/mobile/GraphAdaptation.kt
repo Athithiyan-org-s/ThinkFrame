@@ -23,7 +23,7 @@ private fun validateAdaptiveProposal(value:JSONObject,workspace:String,actor:Str
         UUID.fromString(value.getString("id")).toString()==value.getString("id") &&
         value.getInt("previous_revision") in 1..7 && value.getInt("revision")==value.getInt("previous_revision")+1 &&
         listOf("digest","previous_graph_digest","new_graph_digest","observation_digest").all{adaptationDigest(value.getString(it))} &&
-        value.getString("status") in setOf("review_required","accepted","expired","erased","superseded","observation_changed") &&
+        value.getString("status") in setOf("review_required","accepted","expired","erased","superseded","observation_changed","rejected") &&
         value.getJSONObject("authorization_state").getBoolean("plan_only") &&
         (value.getString("status")!="review_required" || value.optJSONObject("plan")!=null))
 }
@@ -75,6 +75,9 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
         if(operation!="graph_adaptation" && (previous==null || previous.optString("state")!="bound" || uncertain))return
         if(operation=="accept_revision" && (previous==null || proposal==null || consent!=proposal.getString("digest") || !eligible(proposal,previous) ||
             adaptationRows(previous,"proposals").none{it.getString("id")==proposal.getString("id") && it.getString("digest")==proposal.getString("digest")}))return
+        if(operation=="reject_revision" && (previous==null || proposal==null ||
+            proposal.optJSONObject("neural_replacements")==null || proposal.optString("status")!="review_required" ||
+            adaptationRows(previous,"proposals").none{it.getString("id")==proposal.getString("id") && it.getString("digest")==proposal.getString("digest")}))return
         val chosenTarget=target
         busy=true;consent=null;notice="Reading or updating immutable plan history…"
         activeRequest=scope.launch {
@@ -88,7 +91,7 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                 val body=JSONObject().put("operation",operation)
                 if(operation!="graph_adaptation")body.put("graph_root",root).put("graph_digest",checkNotNull(previous).getString("graph_digest"))
                 if(operation=="propose_revision" && chosenTarget.isNotEmpty())body.put("graph_node",chosenTarget)
-                if(operation=="accept_revision")body.put("proposal_id",checkNotNull(proposal).getString("id")).put("proposal_digest",proposal.getString("digest")).put("consent",true)
+                if(operation=="accept_revision" || operation=="reject_revision")body.put("proposal_id",checkNotNull(proposal).getString("id")).put("proposal_digest",proposal.getString("digest")).put("consent",true)
                 val result=call(body)
                 currentCoroutineContext().ensureActive();if(currentOwner!==owner)return@launch
                 require(result.getString("operation")==operation && api.approvalIdentity()==actor)
@@ -105,6 +108,16 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                         (0 until nodes.length()).map{nodes.getJSONObject(it).getString("id")}.toSet().size==nodes.length())
                     uncertain=false
                     accepted(graph,"Plan revision "+selected.getInt("revision")+" confirmed from proposal "+selected.getString("id")+". Execution permissions remain separate; current graph state is refreshed.")
+                }else if(operation=="reject_revision"){
+                    val reviewed=checkNotNull(proposal)
+                    require(result.getString("state")=="rejected" && !result.getBoolean("execution_authorized") &&
+                        result.getString("proposal_id")==reviewed.getString("id") && result.getString("proposal_digest")==reviewed.getString("digest") &&
+                        result.getString("graph_digest")==checkNotNull(previous).getString("graph_digest"))
+                    val refreshed=call(JSONObject().put("operation","graph_adaptation"))
+                    currentCoroutineContext().ensureActive();if(currentOwner!==owner)return@launch
+                    require(refreshed.getString("operation")=="graph_adaptation" && api.approvalIdentity()==actor)
+                    currentCoroutineContext().ensureActive();if(currentOwner!==owner)return@launch
+                    view=refreshed;uncertain=false;notice="Neural replacement proposal rejected."
                 }else if(operation=="propose_revision"){
                     require(result.getString("graph_digest")==checkNotNull(previous).getString("graph_digest") && result.getInt("graph_revision")==previous.getInt("graph_revision") &&
                         result.getString("state") in setOf("review_required","no_safe_alternative"))
@@ -170,6 +183,9 @@ fun GraphAdaptation(api:NativeApi,workspace:String,actor:String,root:String,acce
                     else Text("The private plan payload was erased. Its immutable identity remains in history.")
                     val allowed=!busy && eligible(proposal,current)
                     Row { Checkbox(consent==proposal.getString("digest"),{consent=if(it)proposal.getString("digest") else null},enabled=allowed);Text("Accept this exact plan revision, graph digest and immutable attempt replacements. Execution permissions remain separate") }
+                    if(proposal.optJSONObject("neural_replacements")!=null && proposal.optString("status")=="review_required"){
+                        Button({send("reject_revision",proposal)},enabled=!busy && !uncertain){Text("Reject neural replacement")}
+                    }
                     Button({send("accept_revision",proposal)},enabled=allowed && consent==proposal.getString("digest")){Text("Confirm this exact plan revision")}
                 }
                 OutlinedButton({historyShown=!historyShown}){Text("Immutable accepted revision history")}

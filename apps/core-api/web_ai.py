@@ -1875,7 +1875,7 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                 or item.get('revision')!=item['previous_revision']+1
                 or any(not isinstance(item.get(key),str) or not re.fullmatch(r'[a-f0-9]{64}',item[key])
                     for key in ('digest','previous_graph_digest','new_graph_digest','observation_digest'))
-                or item.get('status') not in ('review_required','accepted','erased','expired','superseded','observation_changed')
+                or item.get('status') not in ('review_required','accepted','erased','expired','superseded','observation_changed','rejected')
                 or not isinstance(item.get('authorization_state'),dict) or item['authorization_state'].get('plan_only') is not True
                 or item['status']=='review_required' and not isinstance(item.get('plan'),dict)):
             bad_core()
@@ -1939,6 +1939,11 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
                     +hidden('previous_revision',proposal['previous_revision'])+hidden('new_graph_digest',proposal['new_graph_digest'])
                     +confirm('Accept this exact plan revision, proposed graph digest and immutable attempt replacements. Execution permissions remain separate'))
                 content+=action(request,path,fields,'Confirm this exact plan revision')
+            if proposal['status']=='review_required' and proposal.get('neural_replacements'):
+                rejection=(hidden('reject_revision','yes')+hidden('id',root)+hidden('actor_id',view['actor_id'])
+                    +hidden('graph_digest',view['graph_digest'])+hidden('proposal_id',proposal['id'])
+                    +hidden('proposal_digest',proposal['digest'])+confirm('Reject this exact neural replacement proposal'))
+                content+=action(request,path,rejection,'Reject proposal')
             content+='</article>'
         content+='<details><summary>Immutable accepted revision history ('+e(len(view['history']))+')</summary>'
         return content+''.join('<pre>'+e(json.dumps(item,indent=2))+'</pre>' for item in view['history'])+'</details>'
@@ -1994,6 +1999,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             body={'operation':'propose_revision','id':root,'graph_root':root,'graph_digest':values['graph_digest']}
             if values['target_node']:
                 body['graph_node']=values['target_node']
+        elif 'reject_revision' in values:
+            exact(values,'reject_revision','id','actor_id','graph_digest','proposal_id','proposal_digest','confirm')
+            if (values['reject_revision']!='yes' or values['confirm']!='yes' or uid(values['actor_id'])!=str(session.user_id)
+                    or any(not re.fullmatch(r'[a-f0-9]{64}',values[key]) for key in ('graph_digest','proposal_digest'))):
+                invalid()
+            root=uid(values['id'])
+            body={'operation':'reject_revision','id':root,'graph_root':root,'graph_digest':values['graph_digest'],
+                  'proposal_id':uid(values['proposal_id']),'proposal_digest':values['proposal_digest'],'consent':True}
         elif 'accept_revision' in values:
             exact(values,'accept_revision','id','actor_id','graph_digest','proposal_id','proposal_digest','previous_revision','new_graph_digest','confirm')
             if (values['accept_revision']!='yes' or values['confirm']!='yes' or uid(values['actor_id'])!=str(session.user_id)
@@ -2146,6 +2159,14 @@ def install_ai_routes(app, auth, invoke, visible, *, render, form, hidden, csrf_
             except HTTPException:
                 return ui(request,'Adaptive plans',content+'<p>Current history could not be refreshed. Read it before another change.</p>'
                     +action(request,path,hidden('adaptation_read',body['id']),'Read current adaptation state'),row=row)
+            body={**body,'operation':'graph_adaptation'}
+        if body['operation']=='reject_revision':
+            if (result.get('state')!='rejected' or result.get('execution_authorized') is not False
+                    or any(result.get(key)!=body[key] for key in ('operation','proposal_id','proposal_digest','graph_digest'))):
+                bad_core()
+            content+='<p>Neural replacement proposal rejected.</p>'
+            result=adaptation_report(await invoke(session,'POST',endpoint,
+                {'operation':'graph_adaptation','workspace_id':workspace,'id':body['id']}),workspace,str(session.user_id),body['id'])
             body={**body,'operation':'graph_adaptation'}
         if body['operation']=='accept_revision':
             if (result.get('operation')!='accept_revision' or result.get('state')!='accepted' or result.get('execution_authorized') is not False

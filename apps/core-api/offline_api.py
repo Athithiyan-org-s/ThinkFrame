@@ -31,7 +31,7 @@ RPC_NAMES = {"search_private_outputs","route_siblings","submit_reviewed_turn","s
              "review_graph_model_operation","authorize_graph_model_operation","read_graph_model_operation_authorization",
              "caption_revisions","caption_regeneration_candidates","review_caption_regeneration","adopt_caption_regeneration","read_caption_adoption_ack",
              "billing_command_ack","template_governance_ack","read_graph_budget_acknowledgement","read_graph_resource_usage","configure_graph_resource_limits",
-             "read_graph_adaptation","propose_graph_revision","accept_graph_revision",
+             "read_graph_adaptation","propose_graph_revision","accept_graph_revision","reject_graph_neural_revision",
              "workspace_entitlements","check_workspace_execution_entitlement","read_neural_longform_progress",
              "read_streaming_pcm_sources","read_neural_streaming_progress",
              "review_template_installation","template_governance","read_connector_registry","training_jobs","knowledge_lifecycle","read_knowledge_references",

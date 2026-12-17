@@ -17,6 +17,7 @@ private struct AdaptiveView:Decodable {
         let activation_blockers:[String]
         let nodes,released_evidence:[RouteJSONValue]
         let capabilities,budget:RouteJSONValue
+        let neural_replacement_blockers:RouteJSONValue?
     }
     let workspace_id,actor_id,id:UUID
     let operation,state,graph_digest:String
@@ -54,6 +55,7 @@ struct GraphAdaptation:View {
                 Text("State: "+current.state+" · Graph revision \(current.graph_revision)")
                 Text("Objective: "+root.uuidString+" · Current graph: "+current.graph_digest).textSelection(.enabled)
                 if let observation=current.observation {
+                    if let blockers=observation.neural_replacement_blockers { Text("Neural replacement: "+blockers.displayed) }
                     Text("Observation: "+observation.digest).textSelection(.enabled)
                     Text("Current activation blockers").font(.headline)
                     if observation.activation_blockers.isEmpty { Text("No activation blocker was reported in this snapshot. Acceptance rechecks current state.") }
@@ -100,6 +102,10 @@ struct GraphAdaptation:View {
                         }
                         Toggle("Accept this exact plan revision, graph digest and immutable attempt replacements. Execution permissions remain separate",isOn:Binding(
                             get:{consent==proposal.digest},set:{consent=$0 ? proposal.digest : nil})).disabled(!eligible(proposal,current))
+                        if proposal.neural_replacements != nil && proposal.status=="review_required" {
+                            Button("Reject neural replacement",role:.destructive) { Task { await send("reject_revision",proposal:proposal) } }
+                                .disabled(busy || uncertain)
+                        }
                         Button("Confirm this exact plan revision") { Task { await send("accept_revision",proposal:proposal) } }
                             .disabled(!eligible(proposal,current) || consent != proposal.digest)
                     }
@@ -122,7 +128,7 @@ struct GraphAdaptation:View {
         guard proposal.workspace_id==workspace,proposal.actor_id==actor,proposal.root_id==root,
               (1...7).contains(proposal.previous_revision),proposal.revision==proposal.previous_revision+1,
               [proposal.digest,proposal.previous_graph_digest,proposal.new_graph_digest,proposal.observation_digest].allSatisfy({$0.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil}),
-              ["review_required","accepted","expired","erased","superseded","observation_changed"].contains(proposal.status),
+              ["review_required","accepted","expired","erased","superseded","observation_changed","rejected"].contains(proposal.status),
               proposal.authorization_state["plan_only"]?.boolValue==true,
               proposal.status != "review_required" || proposal.plan != nil else { throw APIError.invalidResponse }
     }
@@ -152,6 +158,10 @@ struct GraphAdaptation:View {
             guard let previous,let proposal,consent==proposal.digest,eligible(proposal,previous),
                   previous.proposals?.contains(where:{$0.id==proposal.id && $0.digest==proposal.digest})==true else { return }
         }
+        if operation=="reject_revision" {
+            guard let previous,let proposal,proposal.neural_replacements != nil,proposal.status=="review_required",
+                  previous.proposals?.contains(where:{$0.id==proposal.id && $0.digest==proposal.digest})==true else { return }
+        }
         busy=true;consent=nil;notice="Reading or updating immutable plan history…"
         defer { if epoch==requestEpoch { busy=false } }
         do {
@@ -159,7 +169,7 @@ struct GraphAdaptation:View {
             var body:[String:Any]=["operation":operation,"id":root.uuidString.lowercased()]
             if operation != "graph_adaptation",let previous { body["graph_root"]=root.uuidString.lowercased();body["graph_digest"]=previous.graph_digest }
             if operation=="propose_revision",!target.isEmpty { body["graph_node"]=target }
-            if operation=="accept_revision",let proposal { body["proposal_id"]=proposal.id.uuidString.lowercased();body["proposal_digest"]=proposal.digest;body["consent"]=true }
+            if (operation=="accept_revision" || operation=="reject_revision"),let proposal { body["proposal_id"]=proposal.id.uuidString.lowercased();body["proposal_digest"]=proposal.digest;body["consent"]=true }
             let result=try await call(body)
             guard epoch==requestEpoch,!Task.isCancelled else { return }
             guard result.operation==operation,try await api.approvalIdentity()==actor else { throw APIError.invalidResponse }
@@ -175,6 +185,13 @@ struct GraphAdaptation:View {
                       let nodes=graph["nodes"]?.arrayValue,(2...15).contains(nodes.count) else { throw APIError.invalidResponse }
                 uncertain=false
                 accepted(try JSONEncoder().encode(graph),"Plan revision \(proposal.revision) confirmed from proposal "+proposal.id.uuidString+". Execution permissions remain separate; current graph state is refreshed.")
+            } else if operation=="reject_revision",let proposal {
+                guard result.state=="rejected",result.execution_authorized==false,result.proposal_id==proposal.id,
+                      result.proposal_digest==proposal.digest,result.graph_digest==previous?.graph_digest else { throw APIError.invalidResponse }
+                let refreshed=try await call(["operation":"graph_adaptation","id":root.uuidString.lowercased()])
+                guard epoch==requestEpoch,!Task.isCancelled,refreshed.operation=="graph_adaptation",
+                      try await api.approvalIdentity()==actor else { throw APIError.invalidResponse }
+                snapshot=refreshed;uncertain=false;notice="Neural replacement proposal rejected."
             } else if operation=="propose_revision" {
                 guard result.graph_digest==previous?.graph_digest,result.graph_revision==previous?.graph_revision,
                       ["review_required","no_safe_alternative"].contains(result.state) else { throw APIError.invalidResponse }

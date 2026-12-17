@@ -345,7 +345,7 @@ function routes(){
         typeof value.id!=="string"||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value.id)||
         !Number.isInteger(value.previous_revision)||value.previous_revision<1||value.previous_revision>7||value.revision!==value.previous_revision+1||
         ["digest","previous_graph_digest","new_graph_digest","observation_digest"].some(key=>typeof value[key]!=="string"||!/^[a-f0-9]{64}$/.test(value[key]))||
-        !["review_required","accepted","expired","erased","superseded","observation_changed"].includes(value.status)||
+        !["review_required","accepted","expired","erased","superseded","observation_changed","rejected"].includes(value.status)||
         value.authorization_state?.plan_only!==true||(value.status==="review_required"&&(!value.plan||!Array.isArray(value.plan.tasks))))throw Error();
   }
   function validateAdaptation(value:Row,root:string){
@@ -406,6 +406,18 @@ function routes(){
       else text(panel,"The private plan payload was erased. Its immutable identity remains in history.");
       const eligible=proposal.status==="review_required"&&proposal.previous_revision===view.graph_revision&&proposal.previous_graph_digest===view.graph_digest&&
         proposal.observation_digest===view.observation?.digest&&view.observation?.activation_blockers.length===0;
+      if(proposal.status==="review_required" && proposal.neural_replacements){
+        button(panel,"Reject neural replacement",async()=>{
+          if(!current()||!panel.isConnected)throw Error();
+          const result=await routeRequest("routes",{operation:"reject_revision",id:root,graph_root:root,
+            graph_digest:proposal.previous_graph_digest,proposal_id:proposal.id,proposal_digest:proposal.digest,consent:true});
+          if(result.id!==root||result.operation!=="reject_revision"||result.state!=="rejected"||
+            result.execution_authorized!==false||result.proposal_id!==proposal.id||result.proposal_digest!==proposal.digest||
+            result.graph_digest!==view.graph_digest)throw Error();
+          status.textContent="Neural replacement proposal rejected. Read current adaptation state.";
+          panel.remove();
+        });
+      }
       if(!eligible)continue;
       const consent=document.createElement("input");consent.type="checkbox";
       const label=text(panel,"","label");label.append(consent,document.createTextNode("Accept this exact plan revision, proposed graph digest and immutable attempt replacements. Execution permissions remain separate"));

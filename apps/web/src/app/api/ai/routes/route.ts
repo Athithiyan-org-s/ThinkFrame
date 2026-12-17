@@ -63,7 +63,7 @@ export async function POST(request: Request) {
           : 503,
       );
     }
-    const adaptation = ['graph_adaptation', 'propose_revision', 'accept_revision'].includes(cmd.operation);
+    const adaptation = ['graph_adaptation', 'propose_revision', 'accept_revision', 'reject_revision'].includes(cmd.operation);
     const data = JSON.parse(await boundedText(response, adaptation ? 2 * 1024 * 1024 : 262144));
     if (
       data.workspace_id !== cmd.workspace_id ||
