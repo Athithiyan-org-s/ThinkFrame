@@ -1,4 +1,5 @@
 FROM rust:1.92-slim AS build
+RUN apt-get update && apt-get install -y --no-recommends build-essential libc6-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Cargo.toml ./
 COPY src ./src

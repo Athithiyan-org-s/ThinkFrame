@@ -20,6 +20,13 @@ const MAX_FRAME: usize = 64 * 1024;
 const MAX_INPUT: usize = 16 * 1024;
 const EXCHANGE_BUDGET: Duration = Duration::from_secs(2);
 
+// Resource limits for pure-tool execution
+const MAX_CPU_SECS: u64 = 5;
+const MAX_MEMORY_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_FSIZE: u64 = 1024 * 1024;
+const MAX_FILES: u64 = 16;
+const MAX_PROCESSES: u64 = 1;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
@@ -42,6 +49,50 @@ fn canonical_uuid(value: &str) -> bool {
         if matches!(i, 8 | 13 | 18 | 23) { b == b'-' }
         else { b.is_ascii_digit() || (b'a'..=b'f').contains(&b) }
     })
+}
+
+fn set_resource_limits() -> Result<(), &'static str> {
+    // CPU time limit (seconds)
+    let cpu_limit = nix::sys::resource::Rlimit {
+        rlim_cur: MAX_CPU_SECS,
+        rlim_max: MAX_CPU_SECS,
+    };
+    nix::sys::resource::setrlimit(nix::sys::resource::Resource::RLIMIT_CPU, cpu_limit)
+        .map_err(|_| "SET_RLIMIT_CPU_FAILED")?;
+
+    // Address space limit (virtual memory)
+    let as_limit = nix::sys::resource::Rlimit {
+        rlim_cur: MAX_MEMORY_BYTES,
+        rlim_max: MAX_MEMORY_BYTES,
+    };
+    nix::sys::resource::setrlimit(nix::sys::resource::Resource::RLIMIT_AS, as_limit)
+        .map_err(|_| "SET_RLIMIT_AS_FAILED")?;
+
+    // File size limit
+    let fsize_limit = nix::sys::resource::Rlimit {
+        rlim_cur: MAX_FSIZE,
+        rlim_max: MAX_FSIZE,
+    };
+    nix::sys::resource::setrlimit(nix::sys::resource::Resource::RLIMIT_FSIZE, fsize_limit)
+        .map_err(|_| "SET_RLIMIT_FSIZE_FAILED")?;
+
+    // Open files limit
+    let nofile_limit = nix::sys::resource::Rlimit {
+        rlim_cur: MAX_FILES,
+        rlim_max: MAX_FILES,
+    };
+    nix::sys::resource::setrlimit(nix::sys::resource::Resource::RLIMIT_NOFILE, nofile_limit)
+        .map_err(|_| "SET_RLIMIT_NOFILE_FAILED")?;
+
+    // Process limit
+    let nproc_limit = nix::sys::resource::Rlimit {
+        rlim_cur: MAX_PROCESSES,
+        rlim_max: MAX_PROCESSES,
+    };
+    nix::sys::resource::setrlimit(nix::sys::resource::Resource::RLIMIT_NPROC, nproc_limit)
+        .map_err(|_| "SET_RLIMIT_NPROC_FAILED")?;
+
+    Ok(())
 }
 
 fn execute(req: &Request) -> Result<Value, &'static str> {
@@ -146,6 +197,11 @@ fn exchange(mut socket: UnixStream) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
+    // Apply resource limits before any tool execution
+    if let Err(e) = set_resource_limits() {
+        eprintln!("Warning: Failed to set resource limits: {}", e);
+    }
+
     // Never unlink a pre-existing file or bind a caller-supplied path.
     let listener = UnixListener::bind(Path::new(SOCKET))?;
     std::fs::set_permissions(SOCKET, std::fs::Permissions::from_mode(0o600))?;
