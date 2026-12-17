@@ -1,6 +1,7 @@
 """Construct an advisory plan over retained intake and existing route discovery."""
 from dataclasses import asdict
 from datetime import datetime, timezone
+from hashlib import sha256
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -133,7 +134,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
             routes.append({"model": route["model"], "state": route["state"] if within else "blocked",
                            "reason": route["reason"] if within else "Objective local input ceiling exceeded",
                            "input_tokens": measured, "output_ceiling": maximum,
-                           "context": route.get("context"), "processor": (route.get("deployment") or {}).get("device")})
+                           "context": route.get("context"), "deployment": route.get("deployment"), "processor": (route.get("deployment") or {}).get("device")})
         if not any(route["state"] == "eligible" for route in routes):
             blockers.append("no_eligible_local_route")
     plan.update(
@@ -146,6 +147,82 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
             "media": media_capabilities(workspace, True, capacity),
         },
         routes=routes, blockers=blockers, execution_authorized=False,
+        prompt_digest=sha256(prompt.encode()).hexdigest(),
         observed_at=now.isoformat(),
     )
     return plan
+
+
+async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
+    """Repeat current exact measurement and admit through the existing route transaction."""
+    from hybrid_routes import RouteCommand, local_candidates
+    from neural_media import capacity_view
+    from redis_coordination import signal_job
+
+    scope = {"p_workspace": str(body.workspace_id), "p_id": str(body.id)}
+    proposal = {"p_proposal": str(body.proposal_id), "p_digest": body.digest}
+    binding = await rpc(upstream, headers, "read_objective_launch", {**scope, **proposal}, dict)
+    if (binding.get("id"), binding.get("workspace_id"), binding.get("actor_id"),
+            binding.get("proposal_id"), binding.get("digest")) != (
+        str(body.id), str(body.workspace_id), str(actor), str(body.proposal_id), body.digest
+    ):
+        raise HTTPException(502, "Objective launch scope changed")
+    response = {key: binding[key] for key in ("id", "workspace_id", "actor_id", "proposal_id", "digest")}
+    if binding["admitted"]:
+        job = binding.get("job")
+        if body.operation == "launch" and (not job or job["decision"] != body.decision):
+            raise HTTPException(409, "Objective was already admitted. Consult activity before another execution.")
+        return {**response, "execution_authorized": True, "job": job, "routes": []}
+
+    intake = intake_schema.model_validate(binding["intake"])
+    prompt = exact_direct_prompt(intake, binding["answers"])
+    maximum = min(256, intake.ceilings.local_output_tokens or 256)
+    expiry = datetime.fromisoformat(binding["expires_at"])
+    if (sha256(prompt.encode()).hexdigest() != binding["plan"].get("prompt_digest")
+            or (expiry - datetime.now(timezone.utc)).total_seconds() < body.seconds + 1
+            or len(prompt.encode()) > 2000):
+        raise HTTPException(409, "The exact approved input or deadline is unavailable")
+    inventory = await rpc(upstream, headers, "intelligence_inventory", {
+        "p_workspace": str(body.workspace_id), "p_hosted": False, "p_source": None,
+    }, dict)
+    if (inventory.get("workspace_id"), inventory.get("actor_id")) != (str(body.workspace_id), str(actor)):
+        raise HTTPException(502, "Objective route discovery scope changed")
+    capacity = await capacity_view(upstream, headers, body.workspace_id, actor)
+    inventory.update(denied=capacity["denied"], listeners=capacity["listeners"],
+                     execution_policy=capacity["execution_policy"])
+    command = RouteCommand(operation="preview", workspace_id=body.workspace_id, id=body.id,
+                           objective=prompt, max_output=maximum, seconds=body.seconds)
+    routes = []
+    selected = None
+    for candidate in await local_candidates(command, actor, prompt, inventory, True):
+        measure = candidate.get("context_input_bound")
+        if (not candidate.get("decision") or type(measure) is not int
+                or intake.ceilings.local_input_tokens is not None and measure > intake.ceilings.local_input_tokens):
+            continue
+        if not any(item["state"] == "eligible" and item["model"] == candidate["model"]
+                   and item["deployment"] == candidate["deployment"] for item in binding["plan"]["routes"]):
+            continue
+        decision = sha256(canonical([binding["digest"], candidate["decision"], measure]).encode()).hexdigest()
+        routes.append({"model": candidate["model"], "decision": decision, "input_tokens": measure,
+                       "output_ceiling": maximum, "context": candidate["context"], "processor": candidate["deployment"]["device"]})
+        if decision == body.decision:
+            selected = candidate
+    if body.operation == "launch_preview":
+        return {**response, "execution_authorized": False, "routes": routes,
+                "prompt": prompt, "seconds": body.seconds, "job": None}
+    if selected is None:
+        raise HTTPException(409, "Current exact route no longer matches the review")
+    result = await rpc(upstream, headers, "launch_objective_intake", {
+        **scope, **proposal, "p_prompt": prompt, "p_maximum": maximum, "p_decision": body.decision,
+        "p_route": selected["deployment"], "p_model": selected["model"], "p_context": selected["context"],
+        "p_context_profile": selected["context_profile"], "p_seconds": body.seconds, "p_consent": True,
+    }, dict)
+    if (result.get("id"), result.get("workspace_id"), result.get("actor_id"), result.get("proposal_id"),
+            result.get("decision"), result.get("kind")) != (
+        str(body.id), str(body.workspace_id), str(actor), str(body.proposal_id), body.decision, "local_chat"
+    ):
+        raise HTTPException(502, "Objective admission receipt scope changed")
+    await signal_job()
+    return {**response, "execution_authorized": True, "job": {
+        key: result[key] for key in ("id", "state", "deadline", "decision")
+    }, "routes": []}

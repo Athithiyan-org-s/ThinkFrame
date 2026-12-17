@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
 from objective_assessment import assess_objective
-from objective_planning import propose_intake
+from objective_planning import finalize_direct_route, propose_intake
 from offline_api import Bearer, rpc
 
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
@@ -124,12 +124,29 @@ class Review(Propose):
     confirmed: Literal[True]
 
 
+class Launch(Command):
+    operation: Literal["launch_preview", "launch"]
+    proposal_id: UUID
+    digest: Digest
+    decision: Digest | None = None
+    confirmed: bool = Field(default=False, strict=True)
+    seconds: StrictInt = Field(default=30, ge=30, le=300)
+
+    @model_validator(mode="after")
+    def exact_consent(self):
+        if (self.operation == "launch") != (self.confirmed and self.decision is not None):
+            raise ValueError("Confirm the exact route before launch")
+        if self.operation == "launch_preview" and (self.confirmed or self.decision):
+            raise ValueError("Preview cannot authorize launch")
+        return self
+
+
 class PlanHistory(Command):
     operation: Literal["plans"]
 
 
 OBJECTIVE_COMMAND = TypeAdapter(Annotated[
-    Submit | Read | Clarify | Propose | Review | PlanHistory, Field(discriminator="operation"),
+    Submit | Read | Clarify | Propose | Review | Launch | PlanHistory, Field(discriminator="operation"),
 ])
 
 
@@ -201,6 +218,8 @@ def install_objective_intake(app, credentials, authenticated_user, client):
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
                 await authorize_workspace(upstream, headers, body.workspace_id, actor)
+                if isinstance(body, Launch):
+                    return await finalize_direct_route(upstream, headers, actor, body, Intake)
                 if isinstance(body, (PlanHistory, Propose)):
                     return await planning_command(upstream, headers, actor, body)
                 data = None

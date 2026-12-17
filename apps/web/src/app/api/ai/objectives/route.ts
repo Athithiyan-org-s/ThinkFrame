@@ -33,8 +33,10 @@ export async function POST(request: Request) {
       return unavailable([400, 401, 403, 404, 409, 413, 429].includes(response.status) ? response.status : 503);
     }
     const value = JSON.parse(await boundedText(response, 1024 * 1024));
-    if (value.id !== command.id || value.workspace_id !== command.workspace_id ||
-        value.actor_id !== user.id || value.execution_authorized !== false) return unavailable(502);
+    const launch = ['launch_preview', 'launch'].includes(command.operation);
+    if (value.id !== command.id || value.workspace_id !== command.workspace_id || value.actor_id !== user.id ||
+        typeof value.execution_authorized !== 'boolean' || (!launch && value.execution_authorized) ||
+        (launch && (value.proposal_id !== command.proposal_id || value.digest !== command.digest))) return unavailable(502);
     return Response.json(value, { headers });
   } catch {
     return unavailable(503);

@@ -18,6 +18,11 @@ type Proposal = {
     capabilities: { local_text: string; gemini: string; workflow: boolean; approved_tools: boolean; knowledge: boolean };
   } | null;
 };
+type Launch = {
+  proposal_id: string; digest: string; prompt?: string; seconds?: number;
+  job: { id: string; state: string; deadline: string } | null;
+  routes: { model: string; processor: string; decision: string; input_tokens: number; output_ceiling: number }[];
+};
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const label = (value: string) => value.replaceAll('_', ' ');
 
@@ -28,6 +33,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
   const [view, setView] = useState<Intake>();
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [launch, setLaunch] = useState<Launch>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -38,6 +44,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
+    if (operation !== 'launch') setLaunch(undefined);
     setNotice(operation === 'propose' ? 'Assessing deliverables and current routes…' : 'Reading objective state…');
     const call = async (command: string, values = {}) => {
       const response = await fetch('/api/ai/objectives', {
@@ -47,13 +54,16 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
       });
       if (!response.ok) throw Error();
       const value = await response.json();
-      if (value.id !== target || value.workspace_id !== workspace || value.execution_authorized !== false) throw Error();
+      const launchOperation = ['launch_preview', 'launch'].includes(command);
+      if (value.id !== target || value.workspace_id !== workspace || typeof value.execution_authorized !== 'boolean' ||
+          (!launchOperation && value.execution_authorized)) throw Error();
       return value;
     };
     try {
       const result = await call(operation, extra);
       if (controller.signal.aborted) return;
-      if (Array.isArray(result.proposals)) setProposals(result.proposals);
+      if (operation === 'launch' || operation === 'launch_preview') setLaunch(result);
+      else if (Array.isArray(result.proposals)) setProposals(result.proposals);
       else {
         setView(result);
         setAnswers({});
@@ -68,6 +78,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
         setView(undefined);
         setProposals([]);
         setAnswers({});
+        setLaunch(undefined);
         setNotice('Objective state could not be confirmed. Read the saved ID and proposal history before trying again.');
       }
     } finally {
@@ -90,11 +101,11 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
         missing_inputs: missing.trim() ? [{ id: 'details', question: missing }] : [] } }, target);
     }}>Save objective</button>
     <label>Saved objective ID<input maxLength={36} value={id} disabled={busy} onChange={(event) => {
-      setId(event.target.value.trim().toLowerCase()); setView(undefined); setProposals([]); setAnswers({});
+      setId(event.target.value.trim().toLowerCase()); setView(undefined); setProposals([]); setAnswers({}); setLaunch(undefined);
     }} /></label>
     <button type="button" disabled={busy || !uuid.test(id)} onClick={() => void send('read')}>Read objective and history</button>
     <button type="button" disabled={busy || !id} onClick={() => {
-      setId(''); setView(undefined); setProposals([]); setAnswers({}); setNotice('');
+      setId(''); setView(undefined); setProposals([]); setAnswers({}); setLaunch(undefined); setNotice('');
     }}>Clear selection</button>
     <p role="status">{notice}</p>
     {open && <>
@@ -126,6 +137,26 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
             {route.input_tokens !== null ? ' · ' + route.input_tokens + ' measured input tokens' : ''} · {route.output_ceiling} output ceiling</p>)}
           {proposal.plan.blockers.length > 0 && <ul>{proposal.plan.blockers.map((blocker) => <li key={blocker}>{label(blocker)}</li>)}</ul>}
         </>}
+        {proposal.state === 'accepted' && proposal.plan?.strategy === 'direct' &&
+          proposal.plan.blockers.length === 0 && open.state === 'ready_for_planning' &&
+          <button type="button" disabled={busy} onClick={() => void send('launch_preview', {
+            proposal_id: proposal.id, digest: proposal.digest,
+          })}>Review exact local execution</button>}
+        {launch?.proposal_id === proposal.id && <div>
+          {launch.job ? <p role="status">Local job {launch.job.id} · {label(launch.job.state)} · deadline {launch.job.deadline}</p> : <>
+            <p>{launch.prompt}</p>
+            {launch.routes.length === 0 && <p>Current approved local deployment unavailable.</p>}
+            {launch.routes.map((route) => <div key={route.decision}>
+              <p>{route.model} · {route.processor} · {route.input_tokens} measured input tokens · {route.output_ceiling} output ceiling</p>
+              <button type="button" disabled={busy} onClick={() => {
+                if (window.confirm('Authorize this exact local request on ' + route.model + '?')) {
+                  void send('launch', { proposal_id: proposal.id, digest: proposal.digest, decision: route.decision,
+                    seconds: launch.seconds, confirmed: true });
+                }
+              }}>Authorize local execution</button>
+            </div>)}
+          </>}
+        </div>}
         {proposal.state === 'awaiting_review' && open.state === 'ready_for_planning' &&
           (['accept', 'reject'] as const).map((operation) => <button key={operation} type="button" disabled={busy} onClick={() => {
             if (window.confirm(operation === 'accept' ? 'Accept this plan for review history? Execution requires separate authorization.' : 'Reject this plan?')) {
