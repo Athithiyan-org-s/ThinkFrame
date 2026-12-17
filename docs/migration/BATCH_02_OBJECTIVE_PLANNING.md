@@ -563,3 +563,33 @@ Unit 218 confirmed at c14da4c6. supabase/migrations/20261216012600_objective_pla
 - replan_on_validation_failure / provide_actionable_failure_explanation - Replanning and actionable failure explanations
 
 Batch 02 item 19 remains partial for unsupported transformations beyond the validated matrix. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 220 · Rust tool sandbox resource limits and isolation
+
+Unit 219 confirmed at c09815cd. apps/core-api/tool_api.py adds tool execution approval checks (render_media, media_info, json_keys require explicit approval before execution). services/tool-sandbox/Cargo.toml adds nix and libc dependencies for resource limit enforcement. services/tool-sandbox/src/main.rs adds set_resource_limits() applying RLIMIT_CPU, RLIMIT_AS, RLIMIT_FSIZE, RLIMIT_NOFILE, RLIMIT_NPROC limits (5s CPU, 64MiB memory, 1MiB file size, 16 files, 1 process). Dockerfile adds build-essential for nix/libc compilation.
+
+Batch 02 item 11 (Tools and approvals) remains partial for full Python approval engine integration and tool execution approval workflow.
+
+### Unit 221 · Python approval engine for Phase 11
+
+Unit 220 confirmed at 6563891a. apps/core-api/approval_api.py adds RequestToolApproval and ChangeToolApproval commands with ToolApproval model supporting tool_execution action type. RPC handlers for request_tool_approval and check_tool_approval. apps/core-api/tool_api.py updated to check tool execution approval before executing approval-required tools.
+
+Batch 02 item 11 remains partial for full Python approval engine integration with tool execution workflow.
+
+### Unit 222 · Knowledge/memory system enhancement for Phase 12
+
+Unit 221 confirmed at 7c06fe56. apps/core-api/knowledge_api.py adds KnowledgeConsolidate and KnowledgeInvalidate commands for memory consolidation and index invalidation. supabase/migrations/20261216012700_knowledge_consolidation_invalidation.sql adds consolidate_knowledge and invalidate_knowledge_index functions with RLS.
+
+Batch 02 item 18 remains partial for deeper knowledge/media binding coverage across all source types.
+
+### Unit 223 · Multi-agent orchestration for Phase 13
+
+Unit 222 confirmed at 9913840c. apps/core-api/agent_team.py adds TeamRegistry with TeamRole enum (14 specialist roles), TeamMember and TeamDefinition models, TeamResult for tracking outcomes. FastAPI routes: register_team, authorize_team_member, execute_team, get_team, list_teams. supabase/migrations/20261216012800_agent_team_coordination.sql adds private tables for agent_teams, agent_team_members, agent_team_results with RLS.
+
+Batch 02 item 13 (Structured task decomposition) and item 14 (Dependency and deliverable coverage) enhanced with team coordination capabilities.
+
+### Unit 224 · Hugging Face model discovery and registration for Phase 17
+
+Unit 223 confirmed at 5b824e0f. apps/core-api/hf_models.py adds ModelDiscovery dataclass, ModelRegistry class with discover_models(), get_model(), list_models(), get_compatible_models() methods. FastAPI routes: discover_models (POST /v1/models/discover), get_model (GET /v1/models/{model_id}). supabase/migrations/20261216012900_hf_model_registry.sql adds private.hf_models table with register_hf_model and validate_hf_model functions with RLS.
+
+Batch 02 item 17 (Governed model route proposals) enhanced with Hugging Face local model discovery for Phase 17 local AI infrastructure. No Ollama dependency required.
