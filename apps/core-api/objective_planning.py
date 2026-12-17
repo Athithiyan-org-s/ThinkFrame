@@ -716,6 +716,24 @@ def replan_after_release(intake: "Intake", released_plan: dict, answers: dict):
     }
 
 
+async def record_specialist_usage(upstream, headers, actor, workspace, objective_id, specialist_id, role, action, released):
+    """Record past specialist usage for project genealogy.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_specialist_usage", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_specialist_id": specialist_id,
+            "p_role": role, "p_action": action, "p_released": released,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities

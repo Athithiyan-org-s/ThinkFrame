@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
 from objective_assessment import EXTRACTION_KINDS, extraction_domains, followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details, post_release_clarification_questions
-from objective_planning import finalize_direct_route, propose_intake
+from objective_planning import finalize_direct_route, propose_intake, record_specialist_usage
 from offline_api import Bearer, rpc
 
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
@@ -871,6 +871,55 @@ async def clarify_after_release(upstream, headers, actor, workspace, body):
         "replay_id": result.get("replay_id"), "state": "clarified",
         "execution_authorized": False, "released_preserved": True,
     }
+
+
+async def record_upload_chronology(upstream, headers, actor, workspace, objective_id, sources):
+    """Record upload chronology for sources attached to an objective.
+
+    Observable history only; does not grant execution authority.
+    """
+    rows = []
+    for source in sources:
+        if source.kind not in {"attachment", "document", "image", "audio", "video", "artifact"}:
+            continue
+        rows.append({
+            "workspace_id": str(workspace), "actor_id": str(actor),
+            "objective_id": str(objective_id), "source_id": str(source.id),
+            "source_kind": source.kind, "version": source.version,
+            "digest": source.digest, "size_bytes": 0, "mime": "application/octet-stream",
+        })
+    if not rows:
+        return {"recorded": 0}
+    try:
+        result = await rpc(upstream, headers, "record_objective_upload_chronology", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_rows": rows,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": 0}
+    return {"recorded": len(rows)}
+
+
+async def record_project_genealogy(upstream, headers, actor, workspace, objective_id, ancestor_objective, relationship):
+    """Record project genealogy linking an objective to its ancestor.
+
+    Observable history only; does not grant execution authority.
+    """
+    if not ancestor_objective or relationship not in {"follow_up", "revision", "continuation", "branch", "synthesis"}:
+        return {"recorded": False}
+    try:
+        result = await rpc(upstream, headers, "record_objective_project_genealogy", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_ancestor": str(ancestor_objective),
+            "p_relationship": relationship,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
 
 
 def install_objective_intake(app, credentials, authenticated_user, client):
