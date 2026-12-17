@@ -567,7 +567,7 @@ def project(row, *, actor, workspace, objective_id):
         raise HTTPException(502, "Stored objective contract unavailable") from None
     assessment = assess_objective(intake.instructions)
     return {**row, "assessment": asdict(assessment),
-            "can_continue_interpretation": bool(not intake.sources and len(intake.instructions.encode()) <= 200 and not intake.exclusions),
+            "can_continue_interpretation": bool(len(intake.instructions.encode()) <= 200 and not intake.exclusions),
             "can_interpret": bool(not intake.interpretation_only and not intake.constraints
                                   and all(s.kind in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
                                   and not intake.missing_inputs and not intake.deliverables
@@ -590,10 +590,11 @@ def stored_intake(intake: Intake):
         if intake.followup_model:
             work[1]["hosted_model"] = intake.followup_model
         if (not intake.interpretation_only or not instruction or len(instruction) > 400
-                or len(intake.instructions.encode()) > 200 or intake.sources or intake.exclusions
+                or len(intake.instructions.encode()) > 200 or intake.exclusions
+                or any(s.kind not in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
                 or intake.missing_inputs or data["deliverables"] not in ([], work)
                 or intake.constraints not in ([], [instruction])):
-            raise HTTPException(409, "Use a short, independent text objective for reviewed continuation")
+            raise HTTPException(409, "Use a short objective with supported local text evidence for reviewed continuation")
         data.update(deliverables=work, constraints=[instruction])
     elif intake.interpretation_only:
         instruction = interpretation_constraint(intake.instructions)

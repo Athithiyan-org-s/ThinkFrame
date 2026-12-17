@@ -840,6 +840,18 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         knowledge_allowed, media_available)
                 elif graph_node:
                     task = model_prompt(body, graph_node)
+                    if body.graph_node == "work_1" and graph_node["action"] == "local":
+                        envelope = await rpc(upstream, headers, "interpretation_local_context", {
+                            "p_workspace": workspace, "p_root": str(body.graph_root),
+                            "p_graph_digest": body.graph_digest, "p_prompt": task}, dict)
+                        if envelope:
+                            expanded = envelope.get("input")
+                            if ((envelope.get("workspace_id"), envelope.get("actor_id"), envelope.get("id"),
+                                 envelope.get("graph_digest")) != (workspace, str(actor), str(body.graph_root), body.graph_digest)
+                                    or not isinstance(expanded, str) or not expanded.startswith(task + "\n\n")
+                                    or len(expanded.encode()) > 2000 or sha256(expanded.encode()).hexdigest() != envelope.get("digest")):
+                                raise HTTPException(409, "Review the exact local source context again")
+                            task = expanded
                 else:
                     task = objective(body, snapshot["source"], peers)
                 choices = []

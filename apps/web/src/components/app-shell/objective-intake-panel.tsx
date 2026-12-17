@@ -242,7 +242,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
       {open.intake?.continue_after_interpretation && <p>Interpretation is the first step. Review the released result, then authorize each graph operation separately. All steps share this objective’s budget.</p>}
       {open.state === 'ready_for_planning' && open.can_interpret && open.can_continue_interpretation &&
         <fieldset disabled={busy}>
-        {open.intake?.privacy === 'review_hosted' && <label>Optional Gemini follow-up model ID
+        {open.intake?.privacy === 'review_hosted' && !open.intake.sources?.length && <label>Optional Gemini follow-up model ID
           <input maxLength={96} value={followupModel} onChange={event => setFollowupModel(event.target.value)} />
           Leave blank for local work. Sharing requires separate review.
         </label>}

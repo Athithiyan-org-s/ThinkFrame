@@ -279,3 +279,7 @@ Unit 179 confirmed at 36f1038816e2893b1da03aa2872b131847d23ed3. apps/core-api/we
 ### Unit 181 · recovered review state
 
 Unit 180 delivered as eb7f6525d6a08193fa3f2310b78796a8b9278a8e. supabase/migrations/20261216009100_interpretation_review_state.sql wraps the 08800 structure receipt with the 09000 review gate and current shared reservation headroom. apps/core-api/objective_intake.py projects clarification, independent review, admitted work and released final evidence through existing client history. Budget figures describe remaining reservations, not utilization. No additional inference on read.
+
+### Unit 182 · scoped local evidence continuation
+
+Unit 181 confirmed at 594d8bfb0c71e1a1ae839dc99c1bc5e0a037343c. apps/core-api/objective_intake.py, apps/core-api/hybrid_routes.py, apps/core-api/offline_api.py and apps/web/src/components/app-shell/objective-intake-panel.tsx use supabase/migrations/20261216009200_interpretation_local_evidence.sql after 09100. Resolve selected retained document, memory, artifact and released text again only for local work_1. Measure the complete prompt. PostgreSQL independently reconstructs it inside 02300 budget review, preserving 01500 model authorization. Source-bearing requests have no hosted route. No claim of raw media support or hosted-root continuation.
