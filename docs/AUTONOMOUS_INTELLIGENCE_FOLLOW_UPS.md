@@ -732,3 +732,11 @@ The [authoritative Batch 01 checklist](migration/BATCH_01_NEURAL_EXECUTION.md) r
 Durable caller-scoped intake and immutable proposal review now connect to exact local admission for direct and bounded reviewed teams. Required outputs and graph dependencies remain explicit. The local planner can retain model-generated interpretation grounded in verbatim objective text. Wider pre-execution semantics, resource feasibility and guarded cross-capability graph admission remain open.
 
 [Batch 02 checklist and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+AAI-02 and AAI-03 remain open for semantic ambiguity, operation-first teams, live specialist readiness, compact evidence and whole-root physical accounting.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.

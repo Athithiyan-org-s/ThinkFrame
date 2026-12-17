@@ -675,3 +675,11 @@ The [authoritative Batch 01 checklist](migration/BATCH_01_NEURAL_EXECUTION.md) r
 Phases 06, 08, 09, 10, 13, 16 and 20 receive objective intake, review, capability observations and reviewed local execution source. Existing phase status and acceptance gates still apply.
 
 [Batch 02 checklist and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+Phases 06, 08–10, 13, 16 and 20 gained governed routing, task coverage, mixed operations, source rechecks and identity-free observations. Existing acceptance gates remain open.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.

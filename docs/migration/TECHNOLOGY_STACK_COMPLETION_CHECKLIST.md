@@ -1365,3 +1365,11 @@ The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the
 AAI-02/03 and S5-05/S5-06/S6-01/S7 source advance with scoped Python intake, PostgreSQL planning fences, existing Redis execution signaling, reviewed LangGraph teams, and Next.js, Python compatibility, Tauri, SwiftUI and Compose planning controls. Preserve existing stack and runtime acceptance statuses.
 
 [Batch 02 checklist and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+S5-05, S5-06, S6-01 and S7 receive Python, graph, shared resource and five-client source evidence. Existing verification statuses are unchanged.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.

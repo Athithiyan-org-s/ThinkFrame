@@ -85,3 +85,11 @@ Migration `20261216005800_objective_planning_recovery.sql` adds identity-free pr
 Objective planning metrics describe pre-execution evaluation and related private planning pressure. Existing graph execution, neural release and hold metrics remain independent. For unavailable proposal payloads or stale collection, use the reported coverage state.
 
 [Batch 02 checklist and resume checkpoint](../migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+Unit 141 adds the retained 24-hour hosted and graph planning cohort, route restrictions, uncertain admissions, graph revisions and budget pressure to the private observer. Missing or stale observations remain unavailable. Cohort counts can overlap and should not be summed.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](../migration/BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.

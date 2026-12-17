@@ -3088,3 +3088,11 @@ The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the
 The authoritative Batch 02 continuation records exact source files and confirmed commits. Core owner planning lives in `apps/core-api/objective_intake.py`, `apps/core-api/objective_assessment.py` and `apps/core-api/objective_planning.py`. Existing local agent and worker files execute and account for approved text teams. Retained intake and reviewed local admission use forward migrations 05500–06500.
 
 [Batch 02 checklist and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+The linked file contains exact source paths, immutable delivery SHAs, migration order, unresolved criteria and the next resume point. Preserve all five client implementations.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.

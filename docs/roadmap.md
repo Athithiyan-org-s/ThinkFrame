@@ -946,3 +946,11 @@ The [authoritative Batch 01 checklist](migration/BATCH_01_NEURAL_EXECUTION.md) r
 Private intake and independently confirmed local execution now reuse the existing routes, durable local worker and LangGraph driver. Direct and reviewed text-team execution have source coverage. Broader graph planning, hosted execution from intake and general semantic clarification remain open.
 
 [Batch 02 checklist and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+Autonomous planning now groups compatible tasks by scope and dependencies and rechecks original evidence before graph reuse. Direct work avoids a separate planner.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.

@@ -6,38 +6,38 @@ AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep
 
 ## Source checklist
 
-1. [~] **Existing source reconciliation** — Unit 121 inspected local/Gemini planning, LangGraph, graph review, and planning-related policies. Trace all remaining intake surfaces as they are integrated.
-2. [~] **Unified objective intake** — Unit 122 adds a common private intake command preserving original instructions, explicit deliverables, source IDs and digests, privacy, model constraints, resource ceilings and deadlines. Existing dispatch callers still need integration.
+1. [x] **Existing source reconciliation** — Units 121 and 138–156 traced intake, route admission, planning and release across the five clients, scoped registries, graph workers and migration history. Remaining gaps are listed below.
+2. [x] **Unified objective intake** — Units 122, 124–125, 140, 142, 148 and 152 use a single private Python intake and versioned revision contract. Dashboard handoffs copy drafts explicitly. Attachments need explicit references. Legacy direct submissions remain independent.
 3. [x] **Durable root identity** — Units 122 and 126 persist a unique caller- and workspace-bound intake ID. The exact direct admission carries that same identity into the existing durable job and route root, holds the intake lock and binds one accepted proposal. Existing reviewed graphs and hosted jobs retain their own scoped durable roots.
 4. [x] **Objective lifecycle** — Units 122, 126 and 131 implement scoped submission, read, cancellation and resumption from clarification, explicit revision, linked durable admission and cancellation once admitted, and authoritative job state. Existing job and graph lifecycles remain in service.
-5. [~] **Structured intent assessment** — Unit 121 adds read-only assessment of explicit objective clauses, intent, evidence, and dependencies. Unit 133 adds model-backed, verbatim-grounded interpretation to the existing local planner. The durable intake contract captures typed requirements. Pre-execution semantic assessment across engines remains.
-6. [~] **Multi-intent interpretation** — Units 121 and 133 distinguish declared capabilities and dependencies, and retain source-grounded semantic interpretation from the authorized local planner. Hosted and pre-execution semantic parity remain.
-7. [~] **Dynamic complexity assessment** — Units 121, 128 and 132 combine explicit demand, task depth, parallel roots, source review, runtime capacity, context and ceilings to distinguish direct and bounded text-team strategy. Broader capability-aware strategy remains.
-8. [~] **Intelligent clarification** — Units 122 and 131 retain explicit missing inputs, revision-bound responses, and detect explicit missing attachments and contradictory required/excluded outputs, and require a scoped intake revision for those structural blockers. The Next.js revision form can bind an exact source. General semantic ambiguity and source selection on other clients remain.
-9. [~] **Dynamic capability discovery** — Existing route candidates, deployments, tool registry, policies and readiness evidence need a unified planning projection.
-10. [~] **Capability eligibility and policy** — Existing execution policy and graph grant boundaries apply. Include explicit feasibility and unknown states in planning.
-11. [~] **Single-agent fast path** — Unit 121 retains direct local execution for ordinary requests and same-scope deliverables; extend intake and history across engines.
-12. [~] **Dynamic specialist selection** — Units 121 and 128 select eligible text specialists from actual requirements and execute the exact reviewed bounded team through the existing LangGraph worker. Hosted, multi-capability and larger graph admission remain.
-13. [~] **Structured task decomposition** — Unit 132 projects bounded topological dependencies, requirement mappings, criteria, evidence references, output type, authorization and failure classification. Complete typed execution contracts for broader operations remain.
-14. [~] **Dependency and deliverable coverage** — Existing DAG and final-sink checks enforce graph integrity. Preserve all mandatory outputs across revisions.
-15. [~] **Resource-aware planning** — Unit 136 installs immutable local input and output ceilings in the existing aggregate reservation ledger at intake admission. The local tokenizer, route readiness, graph budgets and neural holds remain authoritative. Physical resource, storage and hosted ceilings still need integrated reviewed admission.
-16. [~] **Context-aware planning** — Existing local admission measures exact tokenizer input and packs bounded evidence. Extend explicit context feasibility in proposals.
-17. [~] **Governed model route proposals** — Unit 130 uses existing strict-free connection, profile, quota, model and effect-capacity facts in advisory plan review. Gemini execution still needs a separate exact transfer review and remains disconnected from durable intake dispatch.
-18. [~] **Knowledge, memory and media planning** — Unit 130 verifies currently retained document chunks, private or shared memory, and released workflow/evidence identities with their existing authorization boundaries. Unit 134 admits eligible direct local document and memory objectives using their exact retained context and rechecks that evidence at publication. Media, other source types and source-backed teams still require separate review.
-19. [~] **Strict plan validation** — Existing DAG and operation validators enforce structural and action limits. Enforce deliverable coverage and proposal-policy restrictions.
+5. [~] **Structured intent assessment** — Units 121, 133, 143 and 156 bind typed outcomes, action clauses, evidence and operation modalities. Extend grounded model interpretation to pre-execution intake without invoking a planner for routine requests.
+6. [~] **Multi-intent interpretation** — Units 133, 143 and 156 retain mixed intents, lists, dependencies and grounded local interpretations. Unstructured requests still need semantic coverage across engines.
+7. [x] **Dynamic complexity assessment** — Units 121, 128, 132, 143, 151–153 evaluate dependency depth, independent demand, evidence, operation boundaries, coordination cost, context, capacity, deadlines and shared ceilings. Worker grouping uses observed parallel capacity.
+8. [~] **Intelligent clarification** — Units 122, 131, 143, 152 and 156 retain questions and answers, recompute missing arguments on edits and require revisions for source and exclusion conflicts. Broader semantic conflicts and ambiguous references need resolution.
+9. [~] **Dynamic capability discovery** — Units 130, 143, 145 and 149 combine registered candidates, readiness, source catalogs, tool contracts, connectors, schedules and productivity profiles. Persistent offline definitions are synthetic. Live specialist discovery and semantic index availability remain.
+10. [~] **Capability eligibility and policy** — Units 137–139, 144 and 149 enforce current scope, policy, registration, entitlement and independent approvals on supported routes. Unobserved capacity and connector execution eligibility need more granular projections.
+11. [x] **Single-agent fast path** — Units 126, 136, 139, 150 and 152 retain direct measured local and separately reviewed single-call strict-free Gemini execution. A direct answer has no specialist or synthesis reservation.
+12. [~] **Dynamic specialist selection** — Units 128, 138, 147, 151 and 153 group compatible obligations into the smallest supported local team and bind mixed graph operations. Extend beyond local-first teams to operation-first objectives, broader joins and hosted specialists.
+13. [x] **Structured task decomposition** — Units 132, 143, 147, 151 and 156 bind task IDs to root and revision, inputs, dependencies, criteria, required status, authorization, resource and model constraints, failure handling and typed outputs.
+14. [x] **Dependency and deliverable coverage** — Units 144, 151, 153 and 156 enforce task mapping, ordered dependencies, exact grouped assignments, terminal coverage and mandatory/optional boundaries for the declared contract. Unsupported graphs remain blocked.
+15. [~] **Resource-aware planning** — Units 136, 138–139, 150 and 152 bind shared token ceilings, device observations and quota reservations. Whole-root CPU/GPU time and artifact bytes still require accounting before capped objectives may run.
+16. [~] **Context-aware planning** — Units 130, 134, 143 and 145 measure exact local prompts and preserve retained evidence. Add reviewed compaction with provenance for oversized inputs and alternative decomposition under context pressure.
+17. [x] **Governed model route proposals** — Units 130, 139–140 and 149 use local measured fit and strict-free Gemini for eligible source-free intake with exact payload review, credential binding, transfer and launch consent, shared quota and existing provider accounting. No automatic evidence transfer.
+18. [~] **Knowledge, memory and media planning** — Units 134, 138, 145 and 154 recheck document, memory, project artifact and complete released evidence. Upload tokens identify storage versions. Bind authorized byte-level media inputs and semantic retrieval to graph operations.
+19. [~] **Strict plan validation** — Units 144, 147, 151, 153 and 154 enforce declared coverage and operation/release authority. Complete cross-operation input compatibility and aggregate feasibility checks for the remaining routes before admitting them.
 20. [x] **Plan review and revision** — Units 123, 126, 128 and 131 expose proposal alternatives, exact owner acceptance and rejection, intake edits, supersession and historical review. Separate confirmation is required for local execution.
 21. [x] **Durable planning persistence** — Units 122, 123, 127 and 131 retain intake, clarification, assessment, capability observations, strategy, proposals, review and bounded evaluation recovery state under objective identity. Existing local and graph checkpoints retain execution facts.
-22. [~] **Recovery and idempotency** — Existing durable dispatch forbids uncertain replay. Unit 127 fences one active advisory evaluation per objective and allows bounded reacquisition of expired read-only evaluations. Launch stays idempotent under the existing route transaction. Unit 135 exposes safe evaluation resumption by exact proposal ID on all five surfaces. Broader cross-capability execution recovery remains.
-23. [~] **Next.js integration** — Unit 124 adds saved objective intake, clarification, plan review, blockers, measured direct token estimates, history and cancellation to the existing Next.js routes panel. Units 126 and 128 add exact local admission for direct and eligible team plans. More intake origins and operation kinds remain.
-24. [~] **Python compatibility integration** — Unit 124 adds equivalent caller- and CSRF-scoped forms to the explicit compatibility profile. Unit 129 adds exact local execution review and admission receipts. Additional intake origins and operation kinds remain.
-25. [~] **Tauri integration** — Unit 125 adds scoped intake, clarification, review history, blockers, and cancellation through the Rust-scoped desktop session. Unit 129 adds exact local execution review and admission receipts. Remaining intake origins and operation kinds still need integration.
-26. [~] **SwiftUI integration** — Unit 125 adds scoped intake, clarification, review history, blockers, and cancellation through the Apple secure session. Unit 129 adds exact local execution review and admission receipts. Remaining intake origins and operation kinds still need integration.
-27. [~] **Jetpack Compose integration** — Unit 125 adds scoped intake, clarification, review history, blockers, and cancellation through the Android secure session. Unit 129 adds exact local execution review and admission receipts. Remaining intake origins and operation kinds still need integration.
-28. [~] **Private operational observability** — Unit 127 extends the existing local worker observer with identity-free intake, clarification, plan selection, evaluation duration, invalid proposals, blockers, interruption and recovery counts. Unknown or expired projections are identified. Future hosted and adaptive graph planning telemetry remains.
-29. [x] **Migration and documentation synchronization** — Units 121–137 preserve the 239 baseline migrations and append 05500–06500 only. Unit 133 synchronizes the current implementation, roadmaps, phase, AAI, technology-stack, graph, observability and migration records.
-30. [x] **Confirmed GitHub delivery** — Units 121 and 122 confirmed at `3a5b7764ec68d1841614d03397d579a1dd38f54a` and `5fa44e61e2b49dc37a0462f001886f519ba09de8`. Units 123 and 124 confirmed at `716f250f7ac61bdae488451fdb6db76657812dbc` and `efad5d552064180ce7d880de2f084e8710634b4d`. Unit 125 confirmed at `e42be88224d0fb1849e5f777f51e2888b22454ea`. Unit 126 confirmed at `b14a796314be076dd01b25276ab6935ee2d89cab`. Unit 127 confirmed at `46a52ba3dcfafa7189bdf5924df381a7544bc722`. Unit 128 confirmed at `46f2634f70e958bca0ca4a064381186fcfeb1c8a`. Unit 129 confirmed at `f0da7b7d5d9b00692929839ebae36505fbe07340`. Unit 130 confirmed at `8090a5c66db900217dd211c7dc35917f37aced69`. Unit 131 confirmed at `ced1803315ae5b9abbce6a0634df36732e7e08e4`. Unit 132 confirmed at `65b212d750b5f068971ec81b620fed2ddd7ba99e`. Unit 133 confirmed at `4b3766dbea79b176e2afd8e3b3c3f9da670116bd`. Units 134 and 135 confirmed at `66b800437821bd5c31de817d4fa908a737d1b00b` and `909460c6a0833ba4381d87580593ef8430f4b6b8`. Unit 136 confirmed at `49c8123110da49ece8d616727bcd6940b8bf8023`. Unit 137 is the current source checkpoint.
+22. [x] **Recovery and idempotency** — Units 127, 135, 138–139 and 148 combine fenced advisory retry with accepted proposal identity, atomic one-root admission, current route rechecks and graph activity. Recover launch uncertainty by reading durable state. Never replay an uncertain provider call.
+23. [x] **Next.js integration** — Units 124, 126, 128, 140, 142, 145, 147, 148, 152 and 155 integrate draft handoffs, typed outputs, source discovery, revision, plan history, budget, consent, recovery and cancellation in Next.js.
+24. [x] **Python compatibility integration** — Units 124, 129, 135, 140, 148 and 155 provide equivalent scoped planning, contract editing and operation review in the explicit CSRF-protected Python profile.
+25. [x] **Tauri integration** — Units 125, 129, 135, 140, 148 and 155 expose planning, recovery, contract revisions, graph status, consent and cancellation through the Rust-owned Tauri session.
+26. [x] **SwiftUI integration** — Units 125, 129, 135, 140, 148 and 155 provide scoped planning, recovery, history, revisions, graph activity and transfer review through SwiftUI.
+27. [x] **Jetpack Compose integration** — Units 125, 129, 135, 140, 148 and 155 provide scoped planning, history, recovery, revisions, graph activity and transfer review through Compose.
+28. [x] **Private operational observability** — Units 127 and 141 expose private bounded planning, hosted and adaptive graph observations, including missing telemetry and uncertain requests, without objective identities.
+29. [x] **Migration and documentation synchronization** — Units 121–156 preserve the 239 Batch 01 files and all 250 files at Unit 137. Unit 146 records the history-aware staging repair. Unit 157 synchronizes migration and continuation records.
+30. [x] **Confirmed GitHub delivery** — Units 121 and 122 confirmed at `3a5b7764ec68d1841614d03397d579a1dd38f54a` and `5fa44e61e2b49dc37a0462f001886f519ba09de8`. Units 123 and 124 confirmed at `716f250f7ac61bdae488451fdb6db76657812dbc` and `efad5d552064180ce7d880de2f084e8710634b4d`. Unit 125 confirmed at `e42be88224d0fb1849e5f777f51e2888b22454ea`. Unit 126 confirmed at `b14a796314be076dd01b25276ab6935ee2d89cab`. Unit 127 confirmed at `46a52ba3dcfafa7189bdf5924df381a7544bc722`. Unit 128 confirmed at `46f2634f70e958bca0ca4a064381186fcfeb1c8a`. Unit 129 confirmed at `f0da7b7d5d9b00692929839ebae36505fbe07340`. Unit 130 confirmed at `8090a5c66db900217dd211c7dc35917f37aced69`. Unit 131 confirmed at `ced1803315ae5b9abbce6a0634df36732e7e08e4`. Unit 132 confirmed at `65b212d750b5f068971ec81b620fed2ddd7ba99e`. Unit 133 confirmed at `4b3766dbea79b176e2afd8e3b3c3f9da670116bd`. Units 134 and 135 confirmed at `66b800437821bd5c31de817d4fa908a737d1b00b` and `909460c6a0833ba4381d87580593ef8430f4b6b8`. Unit 136 confirmed at `49c8123110da49ece8d616727bcd6940b8bf8023`. Units 137–156 are confirmed in the continuation below.
 
-Source status after Unit 137: 6 complete, 24 partial, 0 pending, 0 blocked. Source completion 20.0%. Status markers cover the full requirement, including existing evidence.
+Source after Units 138–156 totals 20 complete, 10 partial, 0 pending and 0 wholly blocked out of 30 (66.7%). The Unit 137 baseline was 6/30. Completion covers source only.
 
 ## Increments and resume checkpoint
 
@@ -58,7 +58,7 @@ Source status after Unit 137: 6 complete, 24 partial, 0 pending, 0 blocked. Sour
 - Unit 135 — `apps/core-api/web_ai.py`, `apps/web/src/components/app-shell/objective-intake-panel.tsx`, `native/desktop/src/workspace.ts`, `native/apple/Sources/ObjectiveIntake.swift`, `native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveIntake.kt` and `supabase/migrations/20261216006300_objective_planning_progress.sql` project interrupted evaluations and recover them by their original identity. Inventory: 248 SQL migrations.
 - Unit 136 — `apps/core-api/objective_planning.py`, `apps/web/src/components/app-shell/objective-intake-panel.tsx` and `supabase/migrations/20261216006400_objective_intake_token_ceilings.sql` bind declared limits and the original instructions, exclusions and clarifications to atomic local admission and the existing measured reservation ledger. Inventory: 249 SQL files.
 - Unit 137 — `supabase/migrations/20261216006500_objective_intake_route_fences.sql` prevents legacy budget revision from raising an admitted intake ceiling and protects route extensions against elapsed retention, cancellation, hosted source restrictions, local-only preferences and the declared hosted ceiling. Inventory: 250 SQL migrations.
-- Next Unit 138 — Fetch PR #90 and read this checklist. Extend the existing route-root graph review to accept a retained reviewed intake without assuming a released legacy planner result. Bind mixed-capability or source-backed teams with a fresh grant per operation and the same root budget. Continue exact strict-free Gemini admission, broader semantic clarification and automatic intake from the remaining entry points. Source implementation, runtime acceptance, activation and production deployment remain independently tracked.
+- Historical handoff to Unit 138 — Fetch PR #90 and read this checklist. Extend the existing route-root graph review to accept a retained reviewed intake without assuming a released legacy planner result. Bind mixed-capability or source-backed teams with a fresh grant per operation and the same root budget. Continue exact strict-free Gemini admission, broader semantic clarification and automatic intake from the remaining entry points. Source implementation, runtime acceptance, activation and production deployment remain independently tracked.
 
 ## AAI-02/03 continuation after Unit 137
 Unit 137 confirmed at `aa9b3a607238ecd41e1c3a9b1e6f857dba5e7cd6`. The acceptance criteria are exact retained lineage, no inferred operation grants, no synthetic evidence and one shared ledger. Unit 138 adds `apps/core-api/objective_planning.py` changes and `supabase/migrations/20261216006600_reviewed_intake_graph.sql` after 06500. The first explicit deliverable runs locally. Remaining bounded local and workspace knowledge operations bind to revision one during admission. The controller waits for real released inputs. Document and memory references also support reviewed local teams. Unrepresentable joins and unsupported operations remain blocked.
@@ -98,3 +98,58 @@ Unit 153 confirmed at `d5c30fdfc8d960d91fd79568a52d76bd15730b2c`. Unit 154 adds 
 Unit 154 confirmed at `53d1c6318a7abe842d16bf60e9208aed4b39f8f0`. Unit 155 adds owner-scoped review notes outside the plan digest in `apps/core-api/objective_intake.py`. All five Unit 140 client files show shared ceilings, assignment coverage, retained evidence status, hosted constraints and independent approvals from saved proposals.
 
 Unit 155 confirmed at `53c5e300a389aa4beaa7ff07909fa37042726da1`. Unit 156 updates `apps/core-api/objective_assessment.py`, `apps/core-api/objective_intake.py` and `apps/core-api/objective_planning.py`. Preserve unclassified list outputs, distinguish typed tool and media demands independently of their arguments, block required dependencies on optional work and tolerate missing historical review details.
+
+Unit 156 confirmed at `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`. Unit 157 reconciles source evidence and continuation records.
+
+## Delivery and resume checkpoint
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+Resume at Unit 158 on PR #90 after fetching the current branch. Start with grounded pre-execution interpretation and durable ambiguous-reference resolution in apps/core-api/objective_assessment.py and apps/core-api/objective_intake.py. Keep routine direct work planner-free. Then address the remaining partial items before Batch 03.
+
+The existing authentication, model registrations, local tokenizer, workers, private observer, approved strict-free credentials and quotas must be available for their respective routes. No service was activated. Native and compatibility advanced revisions use full JSON contracts.
+
+Changes from `aa9b3a607238ecd41e1c3a9b1e6f857dba5e7cd6` including this record. Forward SQL files below depend on the preceding migration in order.
+
+```text
+apps/core-api/hybrid_routes.py
+apps/core-api/objective_assessment.py
+apps/core-api/objective_intake.py
+apps/core-api/objective_planning.py
+apps/core-api/offline_api.py
+apps/core-api/ops_dashboard.py
+apps/core-api/web_ai.py
+apps/core-api/worker_observability.py
+apps/web/src/components/app-shell/agent-workspace.tsx
+apps/web/src/components/app-shell/knowledge-workspace.tsx
+apps/web/src/components/app-shell/local-workspace.tsx
+apps/web/src/components/app-shell/objective-intake-panel.tsx
+apps/web/src/components/app-shell/productivity-workspace.tsx
+apps/web/src/components/app-shell/workflow-workspace.tsx
+docs/AUTONOMOUS_INTELLIGENCE_FOLLOW_UPS.md
+docs/PROMPT-STAGE-CHECKLIST.md
+docs/ROADMAP.md
+docs/migration/BATCH_02_OBJECTIVE_PLANNING.md
+docs/migration/CONTINUATION_FILES.md
+docs/migration/GRAPH_OPERATION_CONTINUATION.md
+docs/migration/INTEGRATION_IMPLEMENTATION.md
+docs/migration/MIGRATION_66000_RECONCILIATION.md
+docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md
+docs/operations/GRAPH_OBSERVABILITY.md
+docs/roadmap.md
+native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveIntake.kt
+native/apple/Sources/ObjectiveIntake.swift
+native/desktop/src/workspace.ts
+scripts/stage_migrations.py
+supabase/migrations/20261216006600_reviewed_intake_graph.sql
+supabase/migrations/20261216006700_objective_gemini_admission.sql
+supabase/migrations/20261216006800_objective_route_pressure.sql
+supabase/migrations/20261216006900_objective_coverage_authority.sql
+supabase/migrations/20261216007000_objective_source_bindings.sql
+supabase/migrations/20261216007100_objective_operation_contract.sql
+supabase/migrations/20261216007200_objective_graph_activity.sql
+supabase/migrations/20261216007300_objective_exact_root_allocation.sql
+supabase/migrations/20261216007400_objective_assignment_coverage.sql
+supabase/migrations/20261216007500_intake_graph_dependencies.sql
+supabase/migrations/20261216007600_intake_evidence_release.sql
+```

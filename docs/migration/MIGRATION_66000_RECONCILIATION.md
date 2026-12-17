@@ -161,3 +161,11 @@ The Unit 120 inventory of 239 historical SQL files is preserved. Eleven forward 
 ## Unit 146 offline source boundary
 
 The pinned graph media blob contains an interrupted seed predicate and duplicate function tail before the complete media arm. For an unapplied graph media output only, `scripts/stage_migrations.py` retains the complete arm and records `graph-media-interrupted-arm-v1` in the existing manifest. The history-selected output version determines whether the graph media implementation was already recorded. Both historical sources, their original identities, the credential source and the reserved staging slot remain unchanged. No staging or replay was executed.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+Inventory totals 261 tracked SQL files. Append 20261216006600 through 20261216007600 in sequence after 20261216006500. Preserve both historical 20261214066000 sources and reserved 20261215000100. Retain the pinned copy repair and applied-history checks above.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.

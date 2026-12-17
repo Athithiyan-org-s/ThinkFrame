@@ -267,3 +267,11 @@ The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the
 Units 121–137 add private intake, durable clarification and edit history, recoverable planning fences, independent review, registered local direct and text-team execution, exact retained document and memory admission, measured local token ceilings, identity-free pressure and Gemini readiness review. Existing Batch 01 holds, publication fences and verified history are preserved. The batch remains at 6 of 30 source-complete, with 24 partial.
 
 [Batch 02 checklist and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+Use objective_intake.py for intake and objective_planning.py for current candidate selection. Accepted proposals bind to the existing route root. Grants stay independent. No fabricated planner result or provider replay.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.

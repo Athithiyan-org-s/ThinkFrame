@@ -960,3 +960,11 @@ The [authoritative Batch 01 checklist](migration/BATCH_01_NEURAL_EXECUTION.md) r
 AAI-02 and AAI-03 now have durable private intake, bounded clarification and editing, immutable proposals, independent review and exact local admission for eligible direct and text-team objectives. All five clients expose these flows. Source-backed execution, hosted admission and wider graph coverage remain open.
 
 [Batch 02 checklist and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.
+
+## Units 138–157 · AAI-02 and AAI-03
+
+Dashboard drafts, native review and private compatibility intake now share retained proposals, reviewed graph admission and separately consented strict-free routes.
+
+Batch 02 has 20/30 source-complete (66.7%) and 10 partial. Batch 01 remains 23/23. Historical reconciliation, runtime acceptance, activation and production deployment are separate. No migrations were applied.
+
+[Source inventory and resume checkpoint](migration/BATCH_02_OBJECTIVE_PLANNING.md) through functional commit `06fcaf95e3b3b4dc3cb5c290d31ce477bc55013f`.
