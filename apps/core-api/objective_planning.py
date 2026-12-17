@@ -53,7 +53,10 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
     # Optional work cannot by itself justify extra specialists. A small budget
     # can still cover text-only work through a single measured answer.
     required_count = sum(item["required"] for item in requirements)
-    if required_count < 2 or (intake.ceilings.local_output_tokens is not None
+    common_scope = (len({tuple(item["intents"]) for item in obligations if item["required"]}) == 1
+                    and not any(item["after"] or item.get("operation") or knowledge_query(item["outcome"])
+                                for item in requirements))
+    if common_scope or required_count < 2 or (intake.ceilings.local_output_tokens is not None
                               and intake.ceilings.local_output_tokens < 96 * (required_count + 1)):
         specialize = False
     # Only split individually addressable jobs. A single model call can satisfy
@@ -181,26 +184,57 @@ def output_ceiling(plan, intake: "Intake") -> int:
 
 
 def local_team(plan, intake: "Intake", maximum):
-    """Translate a fully covered text proposal into the existing local DAG."""
+    """Fit compatible obligations into the fewest supported worker assignments."""
     requirements = plan["requirements"]
-    if not 2 <= len(requirements) <= 3:
+    if not 2 <= len(requirements) <= 12:
         return None, None
-    support = min(768, (intake.ceilings.local_output_tokens or 1024) - maximum)
-    if support < len(requirements) * min(96, maximum):
-        return None, None
-    aliases = {item["id"]: f"part_{index + 1}" for index, item in enumerate(requirements)}
-    tasks = []
-    for item in requirements:
-        demand = assess_objective(item["outcome"], permit_specialists=False)
-        role = ROLES.get(demand.deliverables[0].intent, "compose") if demand.deliverables else "compose"
-        objective = item["outcome"] + "\n" + item["completion"]
-        if len(objective) > 220:
+    # Search the bounded worker contract, never the model catalog. An output
+    # can share a call only with work of identical scope, inputs and intent.
+    def partition(index, limit, groups, owners):
+        if index == len(requirements):
+            return groups, owners
+        item = requirements[index]
+        obligation = plan["obligations"][index]
+        key = (tuple(obligation["intents"]), tuple(item["after"]), item["required"],
+               obligation["evidence_required"])
+        text = item["outcome"] + "\n" + item["completion"]
+        deps = list(dict.fromkeys(owners[parent] for parent in item["after"]))
+        if len(text) > 220 or len(deps) > 2:
+            return None
+        for position, (scope, task) in enumerate(groups):
+            joined = task.objective + "\n\n" + text
+            if scope == key and len(joined) <= 220:
+                candidate = groups.copy()
+                candidate[position] = (scope, task.model_copy(update={"objective": joined}))
+                fit = partition(index + 1, limit, candidate, {**owners, item["id"]: task.id})
+                if fit:
+                    return fit
+        if len(groups) < limit:
+            role = ROLES.get(obligation["intents"][0], "compose") if obligation["intents"] else "compose"
+            task = Specialist(id=f"part_{len(groups) + 1}", role=role, objective=text, after=deps)
+            return partition(index + 1, limit, groups + [(key, task)], {**owners, item["id"]: task.id})
+        return None
+
+    for limit in (2, 3):
+        result = partition(0, limit, [], {})
+        if not result:
+            continue
+        groups, owners = result
+        if len(groups) < 2:
             return None, None
-        tasks.append(Specialist(id=aliases[item["id"]], role=role, objective=objective,
-                                after=[aliases[parent] for parent in item["after"]]))
-    return LocalGraph(tasks=tasks), AgentPolicy(
-        roles=sorted({item.role for item in tasks}), support_tokens=support, parallelism=2,
-    )
+        support = min(768, len(groups) * maximum, (intake.ceilings.local_output_tokens or 1024) - maximum)
+        if support < len(groups) * min(96, maximum):
+            return None, None
+        tasks = [task for _, task in groups]
+        for item in plan["tasks"][:-1]:
+            item["assignment"] = owners[item["id"]]
+        plan["complexity"].update(specialist_calls=len(tasks),
+                                  parallel_roots=sum(not task.after for task in tasks),
+                                  coordination_steps=len(tasks))
+        return LocalGraph(tasks=tasks), AgentPolicy(
+            roles=sorted({task.role for task in tasks}), support_tokens=support, parallelism=2,
+        )
+    return None, None
 
 
 async def inspect_sources(upstream, headers, workspace, actor, sources):
@@ -414,11 +448,12 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     if plan["strategy"] != "direct":
         if not agents:
             blockers.append("workspace_restricts_agents")
-        if operations or len(plan["requirements"]) > 3 or any(knowledge_query(item["outcome"]) for item in plan["requirements"]):
+        needs_operation = operations or any(knowledge_query(item["outcome"]) for item in plan["requirements"])
+        if not needs_operation:
+            execution_plan, policy = local_team(plan, intake, maximum)
+        if not execution_plan:
             route_graph = reviewed_operations(plan, intake, maximum, workflow and not restriction_reason(capacity, "knowledge"),
                                               tools_ready, families)
-        else:
-            execution_plan, policy = local_team(plan, intake, maximum)
         if not execution_plan and not route_graph:
             blockers.append("graph_operation_review_required")
     if not route_graph and (operations or any(knowledge_query(item["outcome"]) and item["required"] for item in plan["requirements"])):
