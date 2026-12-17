@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+type Source = { kind: string; id: string; version: string; digest: string; ordinal?: number };
 type Intake = {
   id: string; state: string; version: number;
-  intake: { instructions: string; missing_inputs: { id: string; question: string }[] } | null;
+  intake: { instructions: string; sources?: Source[]; missing_inputs: { id: string; question: string }[] } | null;
   answers: Record<string, string> | null;
   execution?: { id: string; state: string; cancellation_requested?: boolean } | null;
   intake_history?: { request_id: string; previous_version: number; intake: { instructions: string } | null }[];
@@ -33,6 +34,7 @@ const label = (value: string) => value.replaceAll('_', ' ');
 export default function ObjectiveIntakePanel({ workspace }: { workspace: string }) {
   const [instructions, setInstructions] = useState('');
   const [revisionText, setRevisionText] = useState<string>();
+  const [source, setSource] = useState({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
   const [missing, setMissing] = useState('');
   const [surface, setSurface] = useState('chat');
   const [considerHosted, setConsiderHosted] = useState(false);
@@ -74,6 +76,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
       else {
         setView(result);
         setRevisionText(undefined);
+        setSource({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
         setAnswers({});
         if (operation === 'read') {
           const history = await call('plans');
@@ -131,7 +134,7 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
       {open.assessment && <ul>{open.assessment.deliverables.map((item, index) =>
         <li key={index}>{item.clause} · {label(item.intent)}{item.required ? '' : ' · optional'}</li>)}</ul>}
       {open.state === 'clarification_required' && open.intake?.missing_inputs.map((item) =>
-        item.id === "source_evidence" ? <p key={item.id}>{item.question}</p> :
+        ["source_evidence", "objective_conflict"].includes(item.id) ? <p key={item.id}>{item.question}</p> :
           open.answers?.[item.id] ? <p key={item.id}>{item.question} — {open.answers[item.id]}</p> :
           <label key={item.id}>{item.question}<input maxLength={400} value={answers[item.id] ?? ''}
             disabled={busy} onChange={(event) => setAnswers({ ...answers, [item.id]: event.target.value })} /></label>)}
@@ -146,12 +149,29 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
         (open.state === 'admitted' && ['queued', 'running'].includes(open.execution?.state ?? ''))) && <button type="button" disabled={busy}
         onClick={() => { if (window.confirm('Cancel this saved objective?')) void send('cancel'); }}>Cancel objective</button>}
       {open.intake && ['ready_for_planning', 'clarification_required'].includes(open.state) && !launch?.job && <details>
-        <summary>Revise objective instructions</summary>
+        <summary>Revise objective or add an exact source</summary>
         <label>Revised instructions<textarea maxLength={2400} value={revisionText ?? open.intake.instructions}
           onChange={(event) => setRevisionText(event.target.value)} disabled={busy} /></label>
-        <button type="button" disabled={busy || !revisionText?.trim() || revisionText === open.intake.instructions}
-          onClick={() => void send('revise', { request_id: crypto.randomUUID(), version: open.version,
-            intake: { ...open.intake, instructions: revisionText } })}>Save objective revision</button>
+        <label>Source type<select disabled={busy} value={source.kind} onChange={(event) => setSource({ ...source, kind: event.target.value })}>
+          <option value="document">Document chunk</option><option value="memory">Memory</option>
+          <option value="released_evidence">Released evidence</option><option value="workflow">Released workflow evidence</option>
+        </select></label>
+        <label>Exact source ID<input disabled={busy} maxLength={36} value={source.id}
+          onChange={(event) => setSource({ ...source, id: event.target.value.trim().toLowerCase() })} /></label>
+        <label>Source version<input disabled={busy} maxLength={128} value={source.version}
+          onChange={(event) => setSource({ ...source, version: event.target.value.trim() })} /></label>
+        <label>Source digest<input disabled={busy} maxLength={64} value={source.digest}
+          onChange={(event) => setSource({ ...source, digest: event.target.value.trim().toLowerCase() })} /></label>
+        {source.kind === 'document' && <label>Chunk ordinal<input type="number" min={0} max={511}
+          disabled={busy} value={source.ordinal} onChange={(event) => setSource({ ...source, ordinal: event.target.value })} /></label>}
+        <button type="button" disabled={busy || (!revisionText?.trim() && !source.id)} onClick={() => {
+          const existing = open.intake!.sources ?? [];
+          const sources = source.id ? [...existing, { ...source,
+            ordinal: source.kind === 'document' && source.ordinal !== '' ? Number(source.ordinal) : undefined,
+          }] : existing;
+          void send('revise', { request_id: crypto.randomUUID(), version: open.version,
+            intake: { ...open.intake, instructions: revisionText ?? open.intake!.instructions, sources } });
+        }}>Save objective revision</button>
       </details>}
       {open.intake_history?.map((entry) => <details key={entry.request_id}>
         <summary>Previous objective revision {entry.previous_version}</summary>

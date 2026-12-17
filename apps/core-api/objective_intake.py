@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
-from objective_assessment import assess_objective
+from objective_assessment import assess_objective, explicit_requirement_conflict
 from objective_planning import finalize_direct_route, propose_intake
 from offline_api import Bearer, rpc
 
@@ -89,7 +89,8 @@ class Intake(Strict):
         known = set()
         required = set()
         for item in self.deliverables:
-            if (item.id in known or len(set(item.after)) != len(item.after) or set(item.after) - known
+            if (not item.outcome.strip() or not item.completion.strip()
+                    or item.id in known or len(set(item.after)) != len(item.after) or set(item.after) - known
                     or item.required and set(item.after) - required):
                 raise ValueError("Invalid deliverable dependency")
             if item.required:
@@ -243,15 +244,17 @@ def stored_intake(intake: Intake):
         data["deadline"] = intake.deadline.astimezone(timezone.utc).isoformat()
     # A reference explicitly supplied by the intake resolves this question.
     # Quoted attachments in external context are never admitted by this check.
-    missing = [item for item in data["missing_inputs"] if item["id"] != "source_evidence"]
+    missing = [item for item in data["missing_inputs"] if item["id"] not in {"source_evidence", "objective_conflict"}]
     if not intake.sources and re.search(
         r"^\s*(?:please\s+)?(?:analy[sz]e|review|summari[sz]e|transcribe|translate|read|extract from)\s+"
         r"(?:the|my|this)\s+(?:attached|uploaded)\s+(?:file|document|image|audio|video|recording|data)\b",
         intake.instructions, re.I,
     ):
-        if len(missing) >= 8:
-            raise HTTPException(400, "Select the exact source before submitting this objective")
         missing.append({"id": "source_evidence", "question": "Select the exact attachment or revise the source requirement."})
+    if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
+        missing.append({"id": "objective_conflict", "question": "Revise the required output that is also excluded."})
+    if len(missing) > 8:
+        raise HTTPException(400, "The objective has more than eight missing inputs. Revise its constraints or source requirements.")
     data["missing_inputs"] = missing
     return data
 

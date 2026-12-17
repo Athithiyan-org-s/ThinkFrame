@@ -61,6 +61,15 @@ class Assessment:
     signal: str
 
 
+def explicit_requirement_conflict(deliverables, exclusions):
+    """Only classify contradictions provable from caller-authored fields."""
+    excluded = {" ".join(text.casefold().split()).rstrip(".") for text in exclusions}
+    return any(
+        entry.required and " ".join(entry.outcome.casefold().split()).rstrip(".") in excluded
+        for entry in deliverables
+    )
+
+
 def assess_objective(subject: str, *, permit_specialists: bool = True) -> Assessment:
     """Identify explicit deliverables and dependencies without giving evidence authority."""
     prose = re.sub(r'```[^\n]*\n[\s\S]*?(?:```|$)|```[\s\S]*?(?:```|$)|`[^`\n]*`|^\s*>[^\n]*',

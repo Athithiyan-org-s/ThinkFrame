@@ -14,7 +14,7 @@ from capability_policy import restriction_reason
 from graph_adaptation import canonical
 from local_agent import AgentPolicy, LocalGraph, Specialist
 from local_run_contracts import enabled
-from objective_assessment import assess_objective
+from objective_assessment import assess_objective, explicit_requirement_conflict
 from offline_api import rpc
 
 if TYPE_CHECKING:
@@ -29,7 +29,13 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
     assessment = assess_objective(intake.instructions, permit_specialists=can_delegate)
     if intake.deliverables:
         requirements = [item.model_dump() for item in intake.deliverables]
-        specialize = can_delegate and any(item["after"] for item in requirements if item["required"])
+        required_domains = {
+            deliverable.intent for item in requirements if item["required"]
+            for deliverable in assess_objective(item["outcome"], permit_specialists=False).deliverables
+        } - {"unclassified", "question"}
+        specialize = can_delegate and (len(required_domains) > 1 or any(
+            item["after"] for item in requirements if item["required"]
+        ))
     else:
         requirements = [{
             "id": f"output_{index + 1}",
@@ -66,8 +72,25 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
     }
     if sinks != {tasks[-1]["id"]} or set(tasks[-1]["deliverables"]) != {item["id"] for item in requirements}:
         raise HTTPException(409, "The proposal does not preserve every deliverable")
-    return {"strategy": strategy, "tasks": tasks, "requirements": requirements,
-            "assessment": asdict(assessment), "objective_id": str(root)}
+    by_id = {item["id"]: item for item in requirements}
+    depth = {}
+    for task in tasks:
+        depth[task["id"]] = 1 + max((depth[parent] for parent in task["after"]), default=0)
+        task["criteria"] = [by_id[item]["completion"] for item in task["deliverables"]]
+        task["required"] = any(by_id[item]["required"] for item in task["deliverables"])
+        task["inputs"] = {"dependencies": task["after"], "exact_sources": [str(source.id) for source in intake.sources]}
+        task["output"] = "text"
+        task["authorization"] = "separate_local_execution_review"
+        task["on_failure"] = "report_unresolved_required_work" if task["required"] else "report_optional_omission"
+    return {
+        "strategy": strategy, "tasks": tasks, "requirements": requirements,
+        "assessment": asdict(assessment), "objective_id": str(root),
+        "complexity": {"required_deliverables": sum(item["required"] for item in requirements),
+                       "optional_deliverables": sum(not item["required"] for item in requirements),
+                       "dependency_depth": max(depth.values()), "source_count": len(intake.sources),
+                       "parallel_roots": sum(not task["after"] for task in tasks),
+                       "references_requiring_review": len(intake.sources)},
+    }
 
 
 def exact_direct_prompt(intake: "Intake", answers):
@@ -101,7 +124,7 @@ def local_team(plan, intake: "Intake", maximum):
     tasks = []
     for item in requirements:
         demand = assess_objective(item["outcome"], permit_specialists=False)
-        role = ROLES.get(demand.deliverables[0].intent, "compose")
+        role = ROLES.get(demand.deliverables[0].intent, "compose") if demand.deliverables else "compose"
         objective = item["outcome"] + "\n" + item["completion"]
         if len(objective) > 220:
             return None, None
@@ -168,6 +191,8 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
     text_ready = enabled() and "local_chat" not in capacity["denied"]
     plan = plan_tasks(intake, root, can_delegate=text_ready and agents)
     blockers = []
+    if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
+        blockers.append("required_output_conflicts_with_exclusion")
     if len(plan["requirements"]) > 12:
         blockers.append("deliverable_review_required")
     source_observations = await inspect_sources(upstream, headers, workspace, actor, intake.sources)
