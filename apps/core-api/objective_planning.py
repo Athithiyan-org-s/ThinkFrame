@@ -1490,3 +1490,66 @@ async def record_plan_feasibility(upstream, headers, actor, workspace, objective
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+def check_specialist_isolation(plan):
+    """Check complete specialist isolation across all plan nodes.
+
+    Each specialist must see only its own assigned inputs and dependencies.
+    Returns isolation status, boundary violations and shared context nodes.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    violations = []
+    shared_context = []
+    tasks = plan.get("tasks", [])
+    task_by_id = {task["id"]: task for task in tasks}
+    isolated = True
+
+    for task in tasks:
+        task_id = task["id"]
+        inputs = task.get("inputs", {}) or {}
+        deps = inputs.get("dependencies", []) or []
+        exact_sources = inputs.get("exact_sources", []) or []
+
+        for dep in deps:
+            if dep not in task_by_id:
+                violations.append(f"{task_id}: dependency {dep} not in plan")
+                isolated = False
+
+        for source in exact_sources:
+            for other in tasks:
+                if other["id"] != task_id and source in (other.get("inputs", {}) or {}).get("exact_sources", []):
+                    if source not in shared_context:
+                        shared_context.append(source)
+                    isolated = False
+
+        if task.get("action") in {"tool", "knowledge", "media"}:
+            if task.get("max_output", 0) != 0:
+                violations.append(f"{task_id}: {task['action']} reserves model output tokens")
+                isolated = False
+
+    return {
+        "isolated": isolated and not violations,
+        "boundary_violations": violations,
+        "shared_context_nodes": shared_context,
+    }
+
+
+async def record_specialist_isolation(upstream, headers, actor, workspace, objective_id, intake_version, isolated, boundary_violations, shared_context_nodes):
+    """Record specialist isolation validation result.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_specialist_isolation", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_isolated": isolated,
+            "p_boundary_violations": boundary_violations,
+            "p_shared_context_nodes": shared_context_nodes,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}

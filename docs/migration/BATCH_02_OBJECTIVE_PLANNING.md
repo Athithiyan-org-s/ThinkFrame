@@ -387,3 +387,7 @@ Unit 200 confirmed at 4c92d9ba. supabase/migrations/20261216010800_objective_com
 ### Unit 202 · whole-plan feasibility and complete type compatibility
 
 Unit 201 confirmed at d417ab3f. supabase/migrations/20261216010900_objective_plan_feasibility.sql follows 10800 and adds a private table for plan feasibility validation results with RLS. apps/core-api/objective_planning.py adds validate_whole_plan_feasibility to check dependency closure, cycles, output budgets and host budget across all tasks; check_type_compatibility to validate output types and token reservations per node; and record_plan_feasibility to persist validation results. 19 remains partial for aggregate physical resource feasibility and unsupported transformations beyond whole-plan checks. Runtime acceptance, migration application and external activation remain separate.
+
+### Unit 203 · complete specialist isolation
+
+Unit 202 confirmed at 7edbf3a2. supabase/migrations/20261216011000_objective_specialist_isolation.sql follows 10900 and adds a private table for specialist isolation validation results with RLS. apps/core-api/objective_planning.py adds check_specialist_isolation to verify each specialist sees only its own assigned inputs and dependencies, detecting boundary violations and shared context nodes; and record_specialist_isolation to persist isolation results. 18 remains partial for deeper cross-specialist isolation enforcement and shared local team isolation at runtime. Runtime acceptance, migration application and external activation remain separate.
