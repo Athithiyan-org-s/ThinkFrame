@@ -121,7 +121,7 @@ def knowledge_query(outcome):
 def reviewed_operations(plan, intake, maximum, knowledge_ready, tools_ready, families):
     """Use real work as the root. Only downstream operations consume its released output."""
     items = plan["requirements"]
-    if not intake.deliverables or not 2 <= len(items) <= 5 or items[0].get("operation") or knowledge_query(items[0]["outcome"]):
+    if not intake.deliverables or not 2 <= len(items) <= 12 or items[0].get("operation") or knowledge_query(items[0]["outcome"]):
         return None
     aliases = {item["id"]: f"work_{index}" for index, item in enumerate(items)}
     nodes = []
@@ -153,6 +153,10 @@ def reviewed_operations(plan, intake, maximum, knowledge_ready, tools_ready, fam
         consumed.update(deps)
     nodes.append(dict(id="finish", action="local", objective="Synthesize the requested deliverables and report missing evidence.",
                       max_output=maximum, after=[node["id"] for node in nodes if node["id"] not in consumed]))
+    # Respect the existing reviewable_graph admission envelope even where
+    # the exact operation grants will ultimately reserve less.
+    if sum(768 + node["max_output"] for node in nodes if node["action"] == "local") > 5120:
+        return None
     for task, node in zip(plan["tasks"][1:], nodes, strict=True):
         task.update(action=node["action"], operation_id=node["id"], authorization="independent_operation_review")
         if node["action"] == "media":
