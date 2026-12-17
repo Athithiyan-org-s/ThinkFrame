@@ -74,3 +74,12 @@ The staging utility additionally recognizes the exact original61000 blob with ma
 ## Continuing scope
 
 The broad phase and eight-sprint checklists remain incomplete. Continue source work on bounded long-form media and timestamp provenance, caption regeneration/alignment with retained evidence, complete GPU/training lifecycle, shared connector and marketplace gaps, enterprise entitlements and administrative parity, wider native capabilities and remaining operational definitions. Cross-engine accounting still depends on actual worker/provider receipts and must retain unknowns. Automatic observation and proposal generation do not replace user approval at changed payload or external-effect boundaries.
+
+
+## Batch 01 source completion (17 December 2026)
+
+Units 104–119 complete the Batch 01 source checklist on PR #90 through functional commit `dfed47ea3956c7a9e9d8e22c07ed64d2718a37bf`. The implementation extends reviewed graph successors, aggregate resource accounting and inherited checkpoint provenance. It adds independent receipt recovery, supervisor interruption classification, signed admission, exact source and publication fencing, and permanent evidence-loss classification. The five clients use the existing graph review interface for acceptance and rejection. Operations expose complete replacement blocker counts with unavailable evaluation reported separately.
+
+Phases 16/17/20/21, AAI-06/07/09 and S5-07/S6-01/S6-03. Forward migrations 20261216003900–20261216005400 extend the existing neural dispatch and reviewed graph contracts. The source inventory now contains 239 SQL files. Historic migrations, both 66000 originals and reserved 15000100 are preserved. Runtime acceptance, external activation and production deployment remain separate. Historical attempts remain unresolved wherever exact evidence is unavailable.
+
+The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the 23 source-complete items, confirmed functional SHAs, exact changed files, migration filenames, and activation dependencies. Unit 120 is the source completion record. Batch 02 is the next assignment and remains unstarted.
