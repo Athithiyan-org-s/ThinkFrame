@@ -24,7 +24,7 @@ SOCKET="/run/thinkframe/neural/generator.sock"
 class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt",
         "begin_neural_invocation","interrupt_neural_invocation",
-        "prepare_neural_supervisor_release","prepare_neural_checkpoint_release","record_neural_supervisor_release",
+        "prepare_neural_bound_release","record_neural_supervisor_release","record_neural_speech_release",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
@@ -58,14 +58,14 @@ async def healthy_routes(*, operation_report=False):
         if route.device!=status["device"] or route.digest not in status["mounted"]:
             continue
         if route.family in CAPTION_FAMILIES:
-            if (not isinstance(speech,dict) or speech.get("caption_offsets") is not True or
+            if (not isinstance(speech,dict) or speech.get("delegated_receipts_v1") is not True or speech.get("caption_offsets") is not True or
                 (speech.get("model"),speech.get("revision"),speech.get("digest"),speech.get("device"),speech.get("workspace"))!=
                 (route.model,route.revision,route.digest,"cpu",route.workspace)):
                 continue
             operations.append({"route":route.model_dump(exclude_none=True),"operation":"pcm_stream_ctc_v2",
                                "ready":status.get("pcm_stream_ctc_v2") is True})
         if route.family=="video-understanding":
-            if not isinstance(speech,dict) or (
+            if not isinstance(speech,dict) or speech.get("delegated_receipts_v1") is not True or (
                     speech.get("model"),speech.get("revision"),speech.get("digest"),speech.get("device"),speech.get("workspace")) != (
                     route.speech_model,route.speech_revision,route.speech_digest,route.speech_device,route.workspace):
                 continue
@@ -116,12 +116,12 @@ async def generate(payload, *, seconds=240, maximum_bytes=524288, release_bindin
             writer.close()
 
 
-async def record_supervisor_release(rpc, dispatch_id):
+async def record_supervisor_release(rpc, dispatch_id, *, speech=False):
     # Read-only supervisor spool; the database authenticates the exact body.
     # Missing/invalid evidence never releases a compute hold.
     if not re.fullmatch(r"[0-9a-f-]{36}",dispatch_id):
         raise JobOutcomeUnknown()
-    path="/run/thinkframe/neural/receipts/"+dispatch_id+".receipt"
+    path="/run/thinkframe/"+("speech" if speech else "neural")+"/receipts/"+dispatch_id+".receipt"
     try:
         fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
         with os.fdopen(fd,"rb") as stream:
@@ -134,7 +134,7 @@ async def record_supervisor_release(rpc, dispatch_id):
         envelope=json.loads(data)
         if not isinstance(envelope,dict) or set(envelope)!={"body","signature"}:
             raise ValueError()
-        status=json.loads(await rpc("record_neural_supervisor_release",{
+        status=json.loads(await rpc("record_neural_speech_release" if speech else "record_neural_supervisor_release",{
             "p_body":envelope["body"],"p_signature":envelope["signature"]}))
         if status not in ("RECORDED","ALREADY_RECORDED"):
             raise ValueError()
@@ -244,22 +244,33 @@ def handler(rpc,worker,client):
                 except (TimeoutError,OSError,WorkerUnavailable):
                     raise JobOutcomeUnknown() from None
 
+            async def record_bound_release(dispatch_id):
+                await record_supervisor_release(rpc,str(dispatch_id))
+                if cmd.route.family in CAPTION_FAMILIES or cmd.route.family=="video-understanding":
+                    await record_supervisor_release(rpc,str(dispatch_id),speech=True)
+
+            async def prepare_bound_release(request,dispatch_id,*,checkpoint):
+                digest=sha256(request).hexdigest()
+                payload=json.loads(request)
+                result=json.loads(await rpc("prepare_neural_bound_release",{
+                    **binding,"p_dispatch":str(dispatch_id),"p_request_sha":digest,
+                    "p_input_sha":(payload.get("vision") or {}).get("sha256"),"p_checkpoint":checkpoint}))
+                if (not isinstance(result,dict) or result.get("dispatch_id")!=str(dispatch_id)
+                        or result.get("request_sha256")!=digest):
+                    raise JobOutcomeUnknown()
+                return result
+
             async def checkpoint_generate(request, *, dispatch_id, seconds, maximum_bytes):
                 try:
-                    digest=sha256(request).hexdigest()
-                    proof=json.loads(await rpc("prepare_neural_checkpoint_release",{
-                        **binding,"p_dispatch":str(dispatch_id),"p_request_sha":digest}))
-                    if (not isinstance(proof,dict) or proof.get("dispatch_id")!=str(dispatch_id)
-                            or proof.get("request_sha256")!=digest):
-                        raise JobOutcomeUnknown()
+                    proof=await prepare_bound_release(request,dispatch_id,checkpoint=True)
                     output=await guarded_generate(request,seconds=seconds,maximum_bytes=maximum_bytes,
                                                   release_binding=proof)
-                    await record_supervisor_release(rpc,str(dispatch_id))
+                    await record_bound_release(dispatch_id)
                     return output
                 except (OSError,TimeoutError,ValueError,TypeError,asyncio.IncompleteReadError,
                         WorkerUnavailable,JobFailure,JobOutcomeUnknown):
                     try:
-                        await record_supervisor_release(rpc,str(dispatch_id))
+                        await record_bound_release(dispatch_id)
                     except JobOutcomeUnknown:
                         pass
                     raise JobOutcomeUnknown() from None
@@ -318,17 +329,16 @@ def handler(rpc,worker,client):
                     # logical invocation again, even from the same worker.
                     raise JobOutcomeUnknown()
                 try:
-                    release_binding=json.loads(await rpc("prepare_neural_supervisor_release",{
-                        **binding,"p_dispatch":dispatch["dispatch_id"]}))
+                    release_binding=await prepare_bound_release(request,dispatch["dispatch_id"],checkpoint=False)
                     if (not isinstance(release_binding,dict) or release_binding.get("dispatch_id")!=dispatch["dispatch_id"]
                             or release_binding.get("request_sha256")!=request_sha):
                         raise JobOutcomeUnknown()
                     raw=await guarded_generate(request,seconds=seconds,maximum_bytes=maximum_bytes,
                                                release_binding=release_binding)
-                    await record_supervisor_release(rpc,dispatch["dispatch_id"])
+                    await record_bound_release(dispatch["dispatch_id"])
                 except (OSError,TimeoutError,ValueError,TypeError,asyncio.IncompleteReadError,WorkerUnavailable,JobFailure,JobOutcomeUnknown):
                     try:
-                        await record_supervisor_release(rpc,dispatch["dispatch_id"])
+                        await record_bound_release(dispatch["dispatch_id"])
                     except JobOutcomeUnknown:
                         pass
                     try:
@@ -375,15 +385,20 @@ def handler(rpc,worker,client):
 
 
 async def main():
-    import os
-    store=Store(NeuralRPC(await connection("THINKFRAME_NEURAL_WORKER_SECRET")))
-    worker=DurableWorker(store,{"neural_media":handler(store._rpc,None,None)},lease_seconds=15)
+    if os.getenv("THINKFRAME_NEURAL_ENABLED")!="true":
+        raise RuntimeError("Neural worker disabled")
+    origin,key=connection()
+    worker=uuid4()
     stop=asyncio.Event()
     loop=asyncio.get_running_loop()
     for number in (signal.SIGINT,signal.SIGTERM):
         loop.add_signal_handler(number,stop.set)
-    await worker.serve(stop)
+    async with httpx.AsyncClient(base_url=origin,headers={"apikey":key,"Authorization":"Bearer "+key},
+                                  trust_env=False,follow_redirects=False,timeout=10) as client:
+        rpc=NeuralRPC(client)
+        await DurableWorker(Store(rpc),{"neural_media":handler(rpc,worker,client)},
+                            lease_seconds=15,worker_id=worker).serve(stop)
 
 
 if __name__ == "__main__":
-    await main()
+    asyncio.run(main())

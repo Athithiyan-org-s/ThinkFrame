@@ -17,6 +17,7 @@ import wave
 from time import monotonic
 from datetime import datetime, timezone
 from neural_receipts import ReceiptAuthority, MARKER, MAX_BINDING
+from speech_receipts import DELEGATED, SEAL
 
 from admission import admit_cuda
 from neural_process import NeuralProcess, REAP_SECONDS, enable_subreaper, parent_death
@@ -238,9 +239,9 @@ def speech_status():
             if not 1<=length<=1024:
                 return None
             value=json.loads(_socket_read(client,length))
-            if (not isinstance(value,dict) or set(value)!={"model","revision","digest","device","workspace","caption_offsets"}
+            if (not isinstance(value,dict) or set(value)!={"model","revision","digest","device","workspace","caption_offsets","delegated_receipts_v1"}
                     or not re.fullmatch(r"[a-f0-9]{64}",value["digest"])
-                    or value["device"] not in ("cpu","cuda") or type(value["caption_offsets"]) is not bool):
+                    or value.get("delegated_receipts_v1") is not True or value["device"] not in ("cpu","cuda") or type(value["caption_offsets"]) is not bool):
                 return None
             return value
     except (OSError,ValueError,TimeoutError,UnicodeError,RecursionError,TypeError):
@@ -274,7 +275,11 @@ def transcribe_video(route,source,timed=False):
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
         client.settimeout(90)
         client.connect("/run/thinkframe/speech/recognizer.sock")
-        client.sendall(identity.encode("ascii")+(len(raw)|(1<<31 if timed else 0)).to_bytes(4,"big")+raw)
+        binding=os.environ.get("THINKFRAME_DELEGATED_SPEECH_BINDING","").encode("ascii")
+        if not 1<=len(binding)<=8192:
+            raise ValueError("Bound delegated speech invocation required")
+        client.sendall(DELEGATED+len(binding).to_bytes(4,"big")+binding+
+                       (len(raw)|(1<<31 if timed else 0)).to_bytes(4,"big")+raw)
         size=int.from_bytes(_socket_read(client,4),"big")
         if size==0:
             return None
@@ -538,6 +543,21 @@ def compute(*, pcm=False):
     sys.stdout.buffer.write(data)
 
 
+def seal_unused_speech(binding):
+    metadata=json.dumps(binding,ensure_ascii=True,allow_nan=False).encode("ascii")
+    if not 1<=len(metadata)<=8192:
+        return
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as client:
+            client.settimeout(1)
+            client.connect("/run/thinkframe/speech/recognizer.sock")
+            client.sendall(SEAL+len(metadata).to_bytes(4,"big")+metadata)
+            _socket_read(client,4)
+    except (OSError,ValueError):
+        # An unavailable or still running speech supervisor proves nothing.
+        pass
+
+
 async def serve():
     enable_subreaper()
     process = NeuralProcess()
@@ -626,9 +646,14 @@ async def serve():
                 if binding is not None:
                     bound=authority.admit(binding,raw,selected)
                     deadline=min(deadline,monotonic()+(bound-datetime.now(timezone.utc)).total_seconds()-REAP_SECONDS)
-                    on_release=lambda result: authority.release(binding,result,output_limit)
+                    def on_release(result):
+                        authority.release(binding,result,output_limit)
+                        if binding["allocation"].get("speech") is not None:
+                            seal_unused_speech(binding)
                 code,output=await process.run(raw,reader,__file__,pcm=pcm,
-                    deadline=deadline,output_limit=output_limit,on_release=on_release)
+                    deadline=deadline,output_limit=output_limit,on_release=on_release,
+                    speech_binding=json.dumps(binding,ensure_ascii=True,allow_nan=False)
+                    if binding["allocation"].get("speech") is not None else None)
                 if code!=0 or not 44<=len(output)<=output_limit:
                     if pcm:
                         return

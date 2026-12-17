@@ -23,16 +23,16 @@ locals {
     "speech-recognizer" = {
       network = "none"
       command = []
-      env = {
+      env = merge({
         THINKFRAME_SPEECH_DIGEST = var.speech.sha256
         THINKFRAME_SPEECH_WORKSPACE = var.speech.workspace
         THINKFRAME_SPEECH_CPU_MEMORY_MIB = "4096"
-      }
-      mounts = [
+      }, var.speech.receipt_key == null ? {} : { THINKFRAME_SPEECH_SUPERVISOR_RECEIPT_KEY_FILE = "/run/secrets/speech-supervisor-receipt" })
+      mounts = concat([
         { source = var.speech.socket_dir, target = "/run/thinkframe/speech", ro = false },
         { source = var.speech.directory, target = "/models/approved", ro = true },
         { source = var.speech.manifest, target = "/models/manifest.json", ro = true }
-      ]
+      ], var.speech.receipt_key == null ? [] : [{ source = var.speech.receipt_key, target = "/run/secrets/speech-supervisor-receipt", ro = true }])
       memory = 4096
     }
   }

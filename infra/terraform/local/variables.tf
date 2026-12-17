@@ -252,6 +252,7 @@ variable "speech" {
     directory  = string
     manifest   = string
     socket_dir = string
+    receipt_key = optional(string)
   })
   default = null
   validation {
@@ -261,6 +262,7 @@ variable "speech" {
       can(regex("^[0-9a-f]{64}$", var.speech.sha256)) &&
       alltrue([for path in [var.speech.directory, var.speech.manifest, var.speech.socket_dir] :
         startswith(path, "/") && path != "/" && !strcontains(path, "/../")]) &&
+      (var.speech.receipt_key == null ? true : startswith(var.speech.receipt_key, "/") && var.speech.receipt_key != "/") &&
       !contains([var.pdf_socket_dir, var.tool_socket_dir, var.redis_socket_dir, var.speech.directory], var.speech.socket_dir)
     )
     error_message = "Speech requires workflows, an independent worker secret, an approved workspace, a model digest and separate local mounts."

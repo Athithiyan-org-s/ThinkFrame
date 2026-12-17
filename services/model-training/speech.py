@@ -21,6 +21,8 @@ import sys
 import wave
 
 from provenance import approved_model, object_pairs
+from speech_receipts import SpeechAuthority, DELEGATED, SEAL
+from datetime import datetime, timezone
 
 SOCKET = Path("/run/thinkframe/speech/recognizer.sock")
 LIMIT = 4 * 1024 * 1024
@@ -443,6 +445,8 @@ class CPURecognizer:
     def __init__(self):
         self.slot=asyncio.Lock()
         self.status=None
+        key_path=os.getenv('THINKFRAME_SPEECH_SUPERVISOR_RECEIPT_KEY_FILE')
+        self.authority=SpeechAuthority(key_path) if key_path else None
         self.poisoned=False
         self.connections=set()
         self.pending_cleanup=set()
@@ -464,9 +468,10 @@ class CPURecognizer:
         self.pending_cleanup.add(cleanup)
         cleanup.add_done_callback(self.pending_cleanup.discard)
 
-    async def child(self,mode,message=b"",closed=None):
+    async def child(self,mode,message=b"",closed=None,on_release=None,seconds=CPU_CHILD_WALL_SECONDS):
         proc=None
         exchange=None
+        result=None
         try:
             spawning=asyncio.create_task(asyncio.create_subprocess_exec(sys.executable,__file__,mode,str(os.getpid()),
                 stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,
@@ -489,7 +494,7 @@ class CPURecognizer:
 
             exchange=asyncio.create_task(transfer())
             waiting={exchange} if closed is None else {exchange,closed}
-            done,_=await asyncio.wait(waiting,timeout=CPU_CHILD_WALL_SECONDS,return_when=asyncio.FIRST_COMPLETED)
+            done,_=await asyncio.wait(waiting,timeout=seconds,return_when=asyncio.FIRST_COMPLETED)
             if closed in done or exchange not in done:
                 raise TimeoutError("Speech request interrupted")
             output=exchange.result()
@@ -516,12 +521,16 @@ class CPURecognizer:
                         released=await cleanup
                         if not released:
                             self.poisoned=True
+                        elif on_release is not None:
+                            on_release(None)
                         raise
                     if not released:
                         # No new readiness or execution is advertised when a
                         # killed process group has not disappeared and reaped.
                         self.poisoned=True
                         raise RuntimeError("Speech process release is unresolved")
+                    if on_release is not None:
+                        on_release(result if proc.returncode==0 else None)
             finally:
                 if exchange is not None:
                     exchange.cancel()
@@ -541,11 +550,27 @@ class CPURecognizer:
             if self.poisoned or self.slot.locked():
                 raise ValueError("Speech worker is unavailable")
             if identity==STATUS and flags==0:
-                status=json.dumps(self.status,separators=(",",":"),ensure_ascii=False).encode()
+                status=json.dumps({**self.status,"delegated_receipts_v1":self.authority is not None},separators=(",",":"),ensure_ascii=False).encode()
                 writer.write((0xffffffff).to_bytes(4,"big")+len(status).to_bytes(4,"big")+status)
                 async with asyncio.timeout(5):
                     await writer.drain()
                 return
+            binding=None
+            if identity in (DELEGATED,SEAL):
+                if self.authority is None or not 1<=flags<=8192:
+                    raise ValueError("Delegated speech authority unavailable")
+                async with asyncio.timeout(5):
+                    binding=json.loads(await reader.readexactly(flags),object_pairs_hook=object_pairs)
+                    if identity==SEAL:
+                        # Only the independent supervisor can establish that
+                        # this dispatch did not consume its invocation slot.
+                        self.authority.admit(binding,self.status)
+                        self.authority.release(binding,None,None)
+                        writer.write(bytes(4))
+                        await writer.drain()
+                        return
+                    flags=int.from_bytes(await reader.readexactly(4),"big")
+                identity=binding["allocation"]["speech"]["digest"].encode("ascii")
             timed=bool(flags&TIMED)
             size=flags&~TIMED
             if (identity!=self.status["digest"].encode("ascii") or not 44<=size<=LIMIT
@@ -555,7 +580,16 @@ class CPURecognizer:
                 async with asyncio.timeout(5):
                     raw=await reader.readexactly(size)
                 closed=asyncio.create_task(reader.read(1))
-                _,result=await self.child("recognize",flags.to_bytes(4,"big")+raw,closed)
+                on_release=None
+                seconds=CPU_CHILD_WALL_SECONDS
+                if binding is not None:
+                    deadline,input_sha=self.authority.admit(binding,self.status,raw)
+                    seconds=min(seconds,(deadline-datetime.now(timezone.utc)).total_seconds()-5)
+                    if seconds<=0:
+                        raise TimeoutError("Delegated speech deadline elapsed")
+                    on_release=lambda result: self.authority.release(binding,input_sha,result)
+                _,result=await self.child("recognize",flags.to_bytes(4,"big")+raw,closed,
+                                          on_release=on_release,seconds=seconds)
                 if self.poisoned or len(result)>(CAPTION_LIMIT if timed else 4096):
                     raise ValueError("Speech output unavailable")
                 # child() returns only after the child and its descendants have
@@ -564,7 +598,7 @@ class CPURecognizer:
                 writer.write(len(result).to_bytes(4,"big")+result)
                 async with asyncio.timeout(5):
                     await writer.drain()
-        except (OSError,TimeoutError,ValueError,RuntimeError,asyncio.IncompleteReadError):
+        except (OSError,TimeoutError,ValueError,RuntimeError,TypeError,KeyError,RecursionError,asyncio.IncompleteReadError):
             with contextlib.suppress(OSError,TimeoutError):
                 writer.write((0xffffffff).to_bytes(4,"big"))
                 async with asyncio.timeout(2):

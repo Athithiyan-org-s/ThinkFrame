@@ -34,6 +34,7 @@ services:
       - ${THINKFRAME_NEURAL_REGISTRY:-./.local-models/neural.json}:/run/thinkframe/neural.json:ro
       - ${THINKFRAME_REDIS_SOCKET_DIR:-./.local-runtime/redis}:/run/thinkframe/redis:ro
       - ${THINKFRAME_NEURAL_SOCKET_DIR:-./.local-runtime/neural}:/run/thinkframe/neural:ro
+      - ${THINKFRAME_SPEECH_SOCKET_DIR:-./.local-runtime/speech}:/run/thinkframe/speech:ro
       - ${THINKFRAME_NEURAL_SECRET_PATH:-./.local-runtime/neural-worker-key}:/run/secrets/neural-worker:ro
     read_only: true
     cap_drop: ["ALL"]

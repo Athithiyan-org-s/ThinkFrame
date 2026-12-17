@@ -76,6 +76,12 @@ class ReceiptAuthority:
                         "thinkframe.neural-video-intervals.v1",
                         "thinkframe.neural-pcm-streaming.v2"}):
                 raise ValueError("Changed checkpoint source binding")
+        speech = binding["allocation"].get("speech")
+        delegated = binding["route"]["family"] in {"speech-caption-srt", "speech-caption-vtt", "video-understanding"}
+        if delegated != (speech is not None) or speech is not None and (
+                (request.get("vision") or {}).get("sha256") != speech["source_sha256"]
+                or speech["device"] != "cpu"):
+            raise ValueError("Changed delegated speech binding")
         # Retain a durable, exclusive dispatch marker even if the supervisor
         # disappears before it can issue a receipt. Never replay that identity.
         claim = RECEIPT_DIRECTORY / (dispatch + ".claim")

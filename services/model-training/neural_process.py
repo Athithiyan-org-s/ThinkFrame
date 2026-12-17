@@ -104,7 +104,7 @@ class NeuralProcess:
 
         self._track(asyncio.create_task(collect()))
 
-    async def run(self, payload, reader, entrypoint, *, pcm, deadline, output_limit, on_release=None):
+    async def run(self, payload, reader, entrypoint, *, pcm, deadline, output_limit, on_release=None, speech_binding=None):
         if self.poisoned:
             raise RuntimeError("Neural process release requires reconciliation")
         process = exchange = result = None
@@ -116,8 +116,14 @@ class NeuralProcess:
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise TimeoutError("Neural execution deadline elapsed")
+            env = dict(os.environ)
+            env.pop("THINKFRAME_NEURAL_SUPERVISOR_RECEIPT_KEY_FILE", None)
+            if speech_binding is not None:
+                env["THINKFRAME_DELEGATED_SPEECH_BINDING"] = speech_binding
+            else:
+                env.pop("THINKFRAME_DELEGATED_SPEECH_BINDING", None)
             spawning = asyncio.create_task(asyncio.create_subprocess_exec(
-                sys.executable, entrypoint, mode, str(os.getpid()), start_new_session=True,
+                sys.executable, entrypoint, mode, str(os.getpid()), start_new_session=True, env=env,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL, limit=8192,
             ))

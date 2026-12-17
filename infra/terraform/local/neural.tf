@@ -42,7 +42,7 @@ locals {
       mounts = concat(local.redis_mount,local.metrics_mount,local.neural_registry,[
         {source=var.neural.socket_dir,target="/run/thinkframe/neural",ro=true},
         {source=var.worker_secret_files["neural-worker"],target="/run/secrets/worker-role",ro=true}
-      ])
+      ], var.speech == null ? [] : [{ source = var.speech.socket_dir, target = "/run/thinkframe/speech", ro = true }])
       memory = 256
     }
     "neural-generator" = {
