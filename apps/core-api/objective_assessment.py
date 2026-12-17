@@ -227,10 +227,10 @@ def revision_questions(intake):
         "document": {"document"}, "project": {"artifact"}, "workflow": {"workflow"},
         "result": {"released_evidence", "workflow"}, "analysis": {"released_evidence", "artifact"},
         "file": {"attachment", "document", "image", "audio", "video"},
-        "video": {"video"}, "image": {"image"}, "audio": {"audio"},
+        "data": {"document", "attachment"}, "recording": {"audio", "video"}, "video": {"video"}, "image": {"image"}, "audio": {"audio"},
     }
     pattern = (r"\b(this|that|the previous|the earlier|the current|the latest|the second|the selected|"
-               r"the|my)\s+(?:(attached|uploaded)\s+)?(document|project|workflow|result|analysis|file|video|image|audio)\b")
+               r"the|my)\s+(?:(attached|uploaded)\s+)?(document|project|workflow|result|analysis|file|video|image|audio|data|recording)\b")
     for match in re.finditer(pattern, text, re.I):
         qualifier, uploaded, noun = match.groups()
         if qualifier.lower() in {"the", "my"} and not uploaded:

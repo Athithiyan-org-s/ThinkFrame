@@ -337,6 +337,24 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
         "connectors": {"state": "not_requested"},
     }
 
+    async def indexes():
+        from semantic_embeddings import semantic_enabled, embedding_identity
+
+        version = revision = None
+        if semantic_enabled():
+            try:
+                version, _, revision = embedding_identity()
+            except ValueError:
+                pass
+        coverage = await rpc(upstream, headers, "objective_index_readiness", {
+            **params, "p_version": version, "p_revision": revision,
+            "p_documents": sorted({str(s.id) for s in intake.sources if s.kind == "document"}),
+        }, dict)
+        if (coverage.pop("actor_id"), coverage.pop("workspace_id")) != (str(actor), str(workspace)):
+            raise ValueError("Index scope changed")
+        return {**coverage, "configured": bool(version), "query_service": "unobserved",
+                "embedding_version": version, "dimensions": 256 if version else None}
+
     async def connectors():
         observation = await rpc(upstream, headers, "read_connector_registry", {
             **params, "p_connector": None, "p_offset": 0,
@@ -347,7 +365,28 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
         rows = []
         for entry in observation.entries:
             contract = definition(entry.id, workspace)
-            rows.append({"id": entry.id, "enabled": contract.operator_enabled,
+            connection = entry.connection
+            public = entry.id in ("crossref", "datacite")
+            fresh = entry.health.observation_within_window
+            verified = (connection.state == "credential_verified" and connection.verification_expires_at is not None
+                        and connection.verification_expires_at > datetime.now(timezone.utc)
+                        and connection.verification_outcome == "verified")
+            bound = (entry.id == "orcid" and connection.state == "connected" and not connection.credential_stored
+                     and connection.granted_scopes == ["/authenticate"])
+            stored = connection.credential_stored and not connection.rotation_pending
+            available = public or bound or (stored and (
+                entry.id == "github" and connection.state == "connected" and not connection.granted_scopes
+                or entry.id == "gemini" and verified))
+            rows.append({"id": entry.id, "credential_available": available if not public else None,
+                         "configured": public or connection.state in ("connected", "credential_verified"),
+                         "credential_revision": connection.credential_revision,
+                         "reauthorization": connection.state in ("reauthorization_required", "verification_expired"),
+                         "scope": contract.authorization, "write_authorized": False, "read_authorized": False,
+                         "exact_consent_required": entry.policy.new_exact_authorization_required,
+                         "capacity": "rate_limited" if fresh and entry.health.status == "rate_limited" else "unknown",
+                         "read_review_possible": available and contract.operator_enabled
+                             and entry.policy.workspace_feature_allowed is True and fresh
+                             and entry.health.status == "observed_success", "enabled": contract.operator_enabled,
                          "state": entry.connection.state, "observed_health": entry.health.status,
                          "fresh": entry.health.observation_within_window,
                          "entitled": entry.policy.workspace_feature_allowed,
@@ -371,7 +410,8 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
         if len(rows) > 50 or any(row.workspace_id != workspace for row in rows):
             raise ValueError("Invalid agent scope")
         return [{"id": str(row.id), "revision": row.version, "step_limit": row.step_limit,
-                 "model": row.model, "executable": False} for row in rows]
+                 "model": row.model, "unit_limit": row.unit_limit, "timeout_seconds": row.timeout_seconds,
+                 "workload": "unknown", "operations": [], "grants": [], "executable": False} for row in rows]
 
     async def observe(key, load, state="observed"):
         try:
@@ -381,6 +421,9 @@ async def supporting_capabilities(upstream, headers, workspace, actor, intake, p
             registry[key] = {"state": "unknown", "execution_granted": False}
 
     reads = []
+    if intake.sources or intake.surface == "knowledge" or domains & {"research", "document"} or any(
+            knowledge_query(item["outcome"]) for item in plan["requirements"]):
+        reads.append(observe("index", indexes))
     if intake.surface in {"productivity", "workflow"} or domains & {"research", "workflow"}:
         reads.append(observe("connectors", connectors))
     if (intake.surface == "workflow" or "workflow" in domains) and workflow and schedules_enabled():

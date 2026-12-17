@@ -157,3 +157,5 @@ supabase/migrations/20261216007600_intake_evidence_release.sql
 Previous delivery f7f51433bd311f945e0efd83c3c093af6c74a94e. Unit 158: ground mixed objective interpretation in immutable instruction spans. AAI-02 and AAI-03 require original text, output formats, dependencies and ungranted permissions on both direct providers. Model interpretation remains separate.
 
 Previous delivery 5148b9e9444e27069160205f3a92f63a3c66fb60. Unit 159: retain applicable answers and require exact revisions for ambiguous targets and privacy conflicts. 07700 follows 07600. Revisions never infer authority from recency or free text.
+
+Previous delivery 33cce724d5c6e01a17e9c807843b89ee2fca8bf7. Unit 160: distinguish attested index coverage, connector readiness and synthetic agent scope. 07800 follows 07700. Scoped coverage is sampled at 32 documents and never asserts service readiness.

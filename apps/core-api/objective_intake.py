@@ -279,6 +279,16 @@ def review_notes(plan):
         for item in interpretation["outputs"]:
             if item["formats"]:
                 notes.append(item["id"] + " · requested format · " + ", ".join(item["formats"]))
+    registry = (plan.get("capabilities") or {}).get("registry") or {}
+    if "index" in registry:
+        index = registry["index"].get("items")
+        notes.append(("Visible index sample" if index["sampled"] else "Visible index scope") +
+                     f" · text {index['text']} · attested vector {index['vector']} · hybrid {index['hybrid']} · pending {index['pending']} · query service unconfirmed"
+                     if index else "Index coverage unavailable")
+    for entry in registry.get("connectors", {}).get("items", []):
+        notes.append(f"{entry['id']} · {entry['state']} · {entry.get('capacity', 'unknown')} capacity · no operation granted")
+    if registry.get("persistent_agents", {}).get("state") == "synthetic_only":
+        notes.append("Saved fixture agents cannot execute live objectives.")
     budget = plan.get("local_token_budget")
     if budget:
         notes.append(f"Shared local ceilings · {budget['input_ceiling']} input · {budget['output_ceiling']} output tokens")
