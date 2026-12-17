@@ -150,7 +150,7 @@ async def generate_longform(job, worker, rpc, generate, current, expected, paylo
         if seconds <= 0:
             raise JobFailure("DEADLINE_EXCEEDED")
         try:
-            output = await generate(_canonical(chunk_payload).encode(), seconds=seconds, maximum_bytes=16384)
+            output = await generate(_canonical(chunk_payload).encode(), dispatch_id=receipt.id, seconds=seconds, maximum_bytes=16384)
             # This path receives bytes only after the generator's child exits.
             # A closed socket or timeout is not proof that processing released.
             elapsed_ms = round((monotonic()-started)*1000)

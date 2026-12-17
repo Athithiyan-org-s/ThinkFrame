@@ -591,7 +591,7 @@ async def serve():
                             mounted.append(key)
                     writer.write(json.dumps(dict(registry=checksum,device=device,mounted=mounted,speech=speech,
                         video_intervals_ctc_v1=isinstance(speech,dict) and speech.get("caption_offsets") is True,
-                        supervised_process_v1=True,process_release="active" if slot.locked() else "idle",
+                        supervised_process_v1=True,authenticated_checkpoint_receipts_v1=authority is not None,process_release="active" if slot.locked() else "idle",
                         pcm_stream_ctc_v2=device=="cpu" and isinstance(speech,dict)
                             and speech.get("device")=="cpu" and speech.get("caption_offsets") is True)).encode()+b"\n")
                     await writer.drain()
@@ -604,7 +604,7 @@ async def serve():
                         return
                     binding=json.loads(await reader.readexactly(binding_length),object_pairs_hook=object_pairs)
                     length=int.from_bytes(await reader.readexactly(4),"big")
-                if not 1<=length<=5700000:
+                if binding is None or not 1<=length<=5700000:
                     return
                 raw=await reader.readexactly(length)
             if process.poisoned:

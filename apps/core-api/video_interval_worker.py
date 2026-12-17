@@ -116,7 +116,7 @@ async def generate_video_intervals(job, worker, rpc, generate, current, expected
         if seconds <= 0:
             raise JobFailure("DEADLINE_EXCEEDED")
         try:
-            output = await generate(canonical(interval_payload).encode(), seconds=seconds, maximum_bytes=ARTIFACT_BYTES)
+            output = await generate(canonical(interval_payload).encode(), dispatch_id=receipt.id, seconds=seconds, maximum_bytes=ARTIFACT_BYTES)
             elapsed_ms = round((monotonic()-started)*1000)
             retained_document(output, spec)
         except (OSError, TimeoutError, asyncio.IncompleteReadError):

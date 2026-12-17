@@ -66,6 +66,16 @@ class ReceiptAuthority:
                 or binding["route"]["device"] != os.getenv("THINKFRAME_GPU_UUID", "cpu")
                 or binding["allocation"]["device"] != binding["route"]["device"]):
             raise ValueError("Changed neural release binding")
+        checkpoint = binding["allocation"].get("checkpoint")
+        if checkpoint is not None:
+            if ((request.get("vision") or {}).get("sha256") != checkpoint["input_sha256"]
+                    or type(checkpoint["ordinal"]) is not int
+                    or type(checkpoint["attempt"]) is not int
+                    or checkpoint["contract_schema"] not in {
+                        "thinkframe.neural-longform-execution.v1",
+                        "thinkframe.neural-video-intervals.v1",
+                        "thinkframe.neural-pcm-streaming.v2"}):
+                raise ValueError("Changed checkpoint source binding")
         # Retain a durable, exclusive dispatch marker even if the supervisor
         # disappears before it can issue a receipt. Never replay that identity.
         claim = RECEIPT_DIRECTORY / (dispatch + ".claim")

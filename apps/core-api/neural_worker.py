@@ -24,7 +24,7 @@ SOCKET="/run/thinkframe/neural/generator.sock"
 class NeuralRPC(WorkerRPC):
     _names=WorkerRPC._names | {"claim_neural_job","neural_context","neural_publication_receipt",
         "begin_neural_invocation","interrupt_neural_invocation",
-        "prepare_neural_supervisor_release","record_neural_supervisor_release",
+        "prepare_neural_supervisor_release","prepare_neural_checkpoint_release","record_neural_supervisor_release",
         "read_neural_longform_checkpoint","begin_neural_longform_chunk",
         "publish_neural_longform_chunk","interrupt_neural_longform_chunk",
         "read_neural_video_checkpoint","begin_neural_video_interval",
@@ -47,6 +47,7 @@ async def healthy_routes(*, operation_report=False):
             writer.close()
     import os
     if (not isinstance(status, dict) or status.get("supervised_process_v1") is not True
+            or status.get("authenticated_checkpoint_receipts_v1") is not True
             or status.get("process_release") not in {"active", "idle"}
             or status.get("registry") != os.environ["THINKFRAME_NEURAL_REGISTRY_SHA256"]):
         return ([],[]) if operation_report else []
@@ -243,6 +244,26 @@ def handler(rpc,worker,client):
                 except (TimeoutError,OSError,WorkerUnavailable):
                     raise JobOutcomeUnknown() from None
 
+            async def checkpoint_generate(request, *, dispatch_id, seconds, maximum_bytes):
+                try:
+                    digest=sha256(request).hexdigest()
+                    proof=json.loads(await rpc("prepare_neural_checkpoint_release",{
+                        **binding,"p_dispatch":str(dispatch_id),"p_request_sha":digest}))
+                    if (not isinstance(proof,dict) or proof.get("dispatch_id")!=str(dispatch_id)
+                            or proof.get("request_sha256")!=digest):
+                        raise JobOutcomeUnknown()
+                    output=await guarded_generate(request,seconds=seconds,maximum_bytes=maximum_bytes,
+                                                  release_binding=proof)
+                    await record_supervisor_release(rpc,str(dispatch_id))
+                    return output
+                except (OSError,TimeoutError,ValueError,TypeError,asyncio.IncompleteReadError,
+                        WorkerUnavailable,JobFailure,JobOutcomeUnknown):
+                    try:
+                        await record_supervisor_release(rpc,str(dispatch_id))
+                    except JobOutcomeUnknown:
+                        pass
+                    raise JobOutcomeUnknown() from None
+
             payload=cmd.model_dump(include={"prompt","seed","route"},exclude_none=True)
             streaming=authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-pcm-streaming.v2"
             if streaming:
@@ -271,13 +292,13 @@ def handler(rpc,worker,client):
             seconds=min(seconds,(execution_deadline-datetime.now(timezone.utc)).total_seconds())
             if streaming:
                 from streaming_caption_worker import generate_streaming
-                raw=await generate_streaming(job,worker,rpc,generate,current,(cmd,media,captions,authorization),client)
+                raw=await generate_streaming(job,worker,rpc,checkpoint_generate,current,(cmd,media,captions,authorization),client)
             elif authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-video-intervals.v1":
                 from video_interval_worker import generate_video_intervals
-                raw=await generate_video_intervals(job,worker,rpc,guarded_generate,current,(cmd,media,captions,authorization),payload)
+                raw=await generate_video_intervals(job,worker,rpc,checkpoint_generate,current,(cmd,media,captions,authorization),payload)
             elif authorization is not None and authorization["execution_contract"].get("schema")=="thinkframe.neural-longform-execution.v1":
                 from longform_worker import generate_longform
-                raw=await generate_longform(job,worker,rpc,guarded_generate,current,(cmd,media,captions,authorization),payload)
+                raw=await generate_longform(job,worker,rpc,checkpoint_generate,current,(cmd,media,captions,authorization),payload)
             else:
                 request=json.dumps(payload,ensure_ascii=False,allow_nan=False).encode()
                 request_sha=sha256(request).hexdigest()

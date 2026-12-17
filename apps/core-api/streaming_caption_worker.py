@@ -133,7 +133,7 @@ async def _generate_ranges(job, worker, rpc, generate, current, expected, stream
             remaining = min(seconds, (deadline-datetime.now(timezone.utc)).total_seconds())
             if remaining <= 0:
                 raise JobOutcomeUnknown()
-            return await generate(_canonical(chunk_payload).encode(), seconds=remaining, maximum_bytes=16384)
+            return await generate(_canonical(chunk_payload).encode(), dispatch_id=receipt.id, seconds=remaining, maximum_bytes=16384)
 
         try:
             # Interrupt the private socket on a lost fence, revoked grant or
