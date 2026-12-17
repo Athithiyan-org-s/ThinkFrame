@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
-from objective_assessment import interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details
+from objective_assessment import followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details
 from objective_planning import finalize_direct_route, propose_intake
 from offline_api import Bearer, rpc
 
@@ -455,7 +455,8 @@ async def attach_assessment(view, upstream, headers, body):
             if contract.get("continue_after_interpretation"):
                 continuation = structure.get("continuation") or {"state": "continuation_unavailable"}
                 view["model_assessment"].update(continuation=continuation, state=continuation["state"])
-            if view["model_assessment"]["state"] in {"review_required", "operation_review_required"}:
+            if (view["model_assessment"]["state"] in {"review_required", "operation_review_required"}
+                    and all(r["anchor"][1] - r["anchor"][0] <= 400 and len(r["after"]) <= 8 for r in rows)):
                 outputs = [{
                     "id": f"output_{index}",
                     "outcome": contract["instructions"][slice(*item["anchor"])],
@@ -488,6 +489,7 @@ def scoped_plan(result, actor, body):
 def review_notes(plan):
     notes = []
     if plan.get("continue_after_interpretation"):
+        notes.append("Original instructions are restored before exact operation measurement. The 2,000-byte prompt limit includes all evidence.")
         if any(route.get("state") == "eligible" for route in plan.get("hosted_routes", [])):
             notes.append("Gemini interpretation requires exact transfer approval. Downstream work waits for verified zero-cost settlement and fresh authorization.")
         notes.append("Interpretation runs first. Review the released interpretation before authorizing work_1 and final synthesis under the same budget.")
@@ -569,7 +571,7 @@ def project(row, *, actor, workspace, objective_id):
         raise HTTPException(502, "Stored objective contract unavailable") from None
     assessment = assess_objective(intake.instructions)
     return {**row, "assessment": asdict(assessment),
-            "can_continue_interpretation": bool(len(intake.instructions.encode()) <= 200 and not intake.exclusions),
+            "can_continue_interpretation": not intake.exclusions,
             "can_interpret": bool(not intake.interpretation_only and not intake.constraints
                                   and all(s.kind in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
                                   and not intake.missing_inputs and not intake.deliverables
@@ -587,16 +589,16 @@ def stored_intake(intake: Intake):
         instruction = interpretation_constraint(intake.instructions)
         work = [{"id": "interpret", "outcome": "Interpret the objective only", "completion": "Return the constrained JSON.",
                  "required": True, "after": []},
-                {"id": "execute", "outcome": intake.instructions, "completion": "Address every required clause.",
+                {"id": "execute", "outcome": followup_reference(intake.instructions), "completion": "Address every required clause.",
                  "required": True, "after": ["interpret"]}]
         if intake.followup_model:
             work[1]["hosted_model"] = intake.followup_model
         if (not intake.interpretation_only or not instruction or len(instruction) > 400
-                or len(intake.instructions.encode()) > 200 or intake.exclusions
+                or intake.exclusions
                 or any(s.kind not in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
                 or intake.missing_inputs or data["deliverables"] not in ([], work)
                 or intake.constraints not in ([], [instruction])):
-            raise HTTPException(409, "Use a short objective with supported local text evidence for reviewed continuation")
+            raise HTTPException(409, "Use supported local text evidence for reviewed continuation")
         data.update(deliverables=work, constraints=[instruction])
     elif intake.interpretation_only:
         instruction = interpretation_constraint(intake.instructions)

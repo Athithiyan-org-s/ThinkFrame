@@ -616,7 +616,8 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         node = plan["tasks"][0]
                         if node["id"] != "work_1":
                             raise HTTPException(409, "The reviewed follow-up changed")
-                        node["objective"] = view["intake"]["instructions"] + "\nClarification: " + answer
+                        from objective_assessment import followup_reference
+                        node["objective"] = followup_reference(view["intake"]["instructions"]) + "\nClarification: " + answer
                         if len(node["objective"].encode()) > 240:
                             raise HTTPException(413, "Shorten the clarification. The original instructions must remain intact.")
                         body = body.model_copy(update={"revision_plan": plan, "revision_reason": "owner_revision"})
@@ -847,6 +848,19 @@ def install_hybrid(app, credentials, authenticated_user, client):
                         knowledge_allowed, media_available)
                 elif graph_node:
                     task = model_prompt(body, graph_node)
+                    if body.graph_node == "work_1":
+                        original = await rpc(upstream, headers, "interpretation_instructions", {
+                            "p_workspace": workspace, "p_root": str(body.graph_root),
+                            "p_graph_digest": body.graph_digest}, dict)
+                        if original:
+                            from objective_assessment import followup_reference
+                            from graph_routing import canonical
+                            text = original.get("original_instructions")
+                            if not isinstance(text, str) or not graph_node["objective"].startswith(followup_reference(text) + "\n"):
+                                raise HTTPException(409, "Retained instruction binding changed")
+                            task = canonical({**json.loads(task), "original_instructions": text})
+                            if len(task.encode()) > 2000:
+                                raise HTTPException(413, "Review smaller assignments. Full instructions exceed the exact route limit.")
                     if body.graph_node == "work_1" and graph_node["action"] == "local":
                         envelope = await rpc(upstream, headers, "interpretation_local_context", {
                             "p_workspace": workspace, "p_root": str(body.graph_root),

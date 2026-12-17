@@ -296,10 +296,17 @@ def revision_questions(intake):
     return questions
 
 
+def followup_reference(subject):
+    raw = subject.encode()
+    if len(raw) <= 200:
+        return subject
+    return "Perform the full retained instructions SHA256 " + sha256(raw).hexdigest()
+
+
 def interpretation_constraint(subject):
     assessment = assess_objective(subject)
     parts = assessment.deliverables
-    if assessment.strategy != "assess_team" or not 2 <= len(parts) <= 6:
+    if assessment.strategy != "assess_team" or not 2 <= len(parts) <= 12:
         return None
     spans = []
     cursor = 0
@@ -309,6 +316,10 @@ def interpretation_constraint(subject):
             return None
         cursor = start + len(part.clause)
         spans.append([start, cursor])
+    if len(parts) > 6:
+        return ('Interpret. JSON {"v":1,"rows":[[start,end,"intent",[parent indexes],false]]}. '
+                'Per span, 0-based. Flag ambiguity. ' +
+                ",".join([*DOMAINS, *MEDIA, "question", "unclassified"]) + " " + str(spans).replace(" ", ""))
     return ("Interpret only, no execution. JSON: "
             '{"v":1,"rows":[[start,end,"intent",[earlier row indexes],false]]}. '
             "Row per span in order. Flag ambiguity. "
