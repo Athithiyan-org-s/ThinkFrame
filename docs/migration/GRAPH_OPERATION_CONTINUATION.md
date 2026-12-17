@@ -531,6 +531,6 @@ The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the
 
 ## Batch 02 reviewed intake and local teams
 
-Accepted source-free local intake can initiate a separately confirmed request or reviewed bounded text team. The immutable graph remains local to the existing durable worker and uses measured prompt admission and membership and entitlement checks. The existing route-root graph controller still owns cross-capability execution. Binding accepted source-backed intake to that controller remains open.
+Accepted source-free local intake can initiate a separately confirmed request or reviewed bounded text team. The immutable graph remains local to the existing durable worker and uses measured prompt admission and membership and entitlement checks. The existing route-root graph controller still owns cross-capability execution. Unit 134 admits exact document and memory refs for an eligible direct local call. Binding source-backed teams and mixed operations to the controller remains open.
 
 [Batch 02 checklist and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.

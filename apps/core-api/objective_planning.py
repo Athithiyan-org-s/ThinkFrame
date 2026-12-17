@@ -178,7 +178,18 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
     return await asyncio.gather(*(inspect(source) for source in sources))
 
 
-async def propose_intake(upstream, headers, actor, workspace, root, intake: "Intake", answers):
+async def knowledge_prompt(upstream, headers, actor, workspace, root, version, prompt):
+    result = await rpc(upstream, headers, "preview_objective_knowledge", {
+        "p_workspace": str(workspace), "p_id": str(root), "p_version": version, "p_prompt": prompt,
+    }, dict)
+    context = result.get("input")
+    if ((result.get("id"), result.get("workspace_id"), result.get("actor_id")) != (str(root), str(workspace), str(actor))
+            or not isinstance(context, str) or sha256(context.encode()).hexdigest() != result.get("digest")):
+        raise HTTPException(502, "Exact objective context could not be verified")
+    return context, result["digest"]
+
+
+async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities
     from neural_media import capacity_view
@@ -189,14 +200,18 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
     workflow = workflows_enabled() and "workflow_run" not in capacity["denied"]
     agents = not restriction_reason(capacity, "agents")
     text_ready = enabled() and "local_chat" not in capacity["denied"]
-    plan = plan_tasks(intake, root, can_delegate=text_ready and agents)
+    plan = plan_tasks(intake, root, can_delegate=text_ready and agents and not intake.sources)
     blockers = []
     if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
         blockers.append("required_output_conflicts_with_exclusion")
     if len(plan["requirements"]) > 12:
         blockers.append("deliverable_review_required")
     source_observations = await inspect_sources(upstream, headers, workspace, actor, intake.sources)
-    if intake.sources:
+    has_knowledge = bool(intake.sources) and all(
+        item["kind"] in ("document", "memory") and item["state"] == "retained_exact_reference"
+        for item in source_observations
+    )
+    if intake.sources and not has_knowledge:
         blockers.append("exact_source_review_required")
         if any(item["state"] in ("reference_changed", "reference_unavailable") for item in source_observations):
             blockers.append("referenced_evidence_unavailable")
@@ -222,15 +237,22 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
         execution_plan, policy = local_team(plan, intake, maximum)
         if not execution_plan:
             blockers.append("graph_operation_review_required")
-    if len(prompt.encode()) > 2000:
+    measured_prompt, context_digest = prompt, None
+    if has_knowledge and not blockers:
+        try:
+            measured_prompt, context_digest = await knowledge_prompt(upstream, headers, actor, workspace, root, version, prompt)
+        except HTTPException:
+            blockers.append("exact_source_review_required")
+    if len(measured_prompt.encode()) > 2000:
         blockers.append("context_payload_exceeds_route_limit")
 
     routes, hosted_routes = [], []
     gemini = "privacy_restricted"
     wants_hosted = intake.privacy == "review_hosted"
-    allow_hosted = wants_hosted and caller_allowed(actor, workspace)
+    allow_hosted = wants_hosted and not intake.sources and caller_allowed(actor, workspace)
     if wants_hosted:
-        gemini = "authorization_unavailable" if not allow_hosted else "separate_review_required"
+        gemini = ("source_transfer_review_required" if intake.sources else
+                  "authorization_unavailable" if not allow_hosted else "separate_review_required")
     if not set(blockers) - {"local_text_unavailable"}:
         inventory = await rpc(upstream, headers, "intelligence_inventory", {
             "p_workspace": str(workspace), "p_hosted": allow_hosted, "p_source": None,
@@ -241,7 +263,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
                          execution_policy=capacity["execution_policy"])
         body = RouteCommand(operation="preview", workspace_id=workspace, id=root,
                             objective=prompt, max_output=maximum, seconds=seconds)
-        for route in await local_candidates(body, actor, prompt, inventory, True):
+        for route in await local_candidates(body, actor, measured_prompt, inventory, True):
             if intake.models and route["model"] not in intake.models:
                 continue
             measured = route.get("context_input_bound")
@@ -279,7 +301,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
         },
         routes=routes, hosted_routes=hosted_routes, sources=source_observations,
         blockers=blockers, execution_authorized=False,
-        prompt_digest=sha256(prompt.encode()).hexdigest(),
+        prompt_digest=sha256(prompt.encode()).hexdigest(), context_digest=context_digest,
         local_graph=execution_plan.model_dump() if execution_plan else None,
         local_policy=policy.model_dump() if policy else None,
         observed_at=now.isoformat(),
@@ -316,6 +338,13 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
             or (expiry - datetime.now(timezone.utc)).total_seconds() < body.seconds + 1
             or len(prompt.encode()) > 2000):
         raise HTTPException(409, "The exact approved input or deadline is unavailable")
+    measured_prompt = prompt
+    if intake.sources:
+        measured_prompt, digest = await knowledge_prompt(
+            upstream, headers, actor, body.workspace_id, body.id, binding["intake_version"], prompt,
+        )
+        if digest != binding["plan"].get("context_digest") or len(measured_prompt.encode()) > 2000:
+            raise HTTPException(409, "The exact approved source context changed")
     inventory = await rpc(upstream, headers, "intelligence_inventory", {
         "p_workspace": str(body.workspace_id), "p_hosted": False, "p_source": None,
     }, dict)
@@ -328,7 +357,7 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
                            objective=prompt, max_output=maximum, seconds=body.seconds)
     routes = []
     selected = None
-    for candidate in await local_candidates(command, actor, prompt, inventory, True):
+    for candidate in await local_candidates(command, actor, measured_prompt, inventory, True):
         measure = candidate.get("context_input_bound")
         if (not candidate.get("decision") or type(measure) is not int
                 or intake.ceilings.local_input_tokens is not None and measure > intake.ceilings.local_input_tokens):
@@ -343,7 +372,7 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
             selected = candidate
     if body.operation == "launch_preview":
         return {**response, "execution_authorized": False, "routes": routes,
-                "prompt": prompt, "seconds": body.seconds, "job": None}
+                "prompt": measured_prompt, "seconds": body.seconds, "job": None}
     if selected is None:
         raise HTTPException(409, "Current exact route no longer matches the review")
     result = await rpc(upstream, headers, "launch_objective_intake", {

@@ -152,8 +152,8 @@ Phases 16/17/20/21, AAI-06/07/09 and S5-07/S6-01/S6-03. Forward migrations 20261
 
 The [authoritative Batch 01 checklist](BATCH_01_NEURAL_EXECUTION.md) records the 23 source-complete items, confirmed functional SHAs, exact changed files, migration filenames, and activation dependencies. Unit 120 is the source completion record. Batch 02 is the next assignment and remains unstarted.
 
-## Batch 02 forward inventory through Unit 133
+## Batch 02 forward inventory through Unit 134
 
-The Unit 120 inventory of 239 historical SQL files is preserved. Seven forward source migrations increase the tracked inventory to 246. Both original 20261214066000 files, reserved 20261215000100 staging identity, and the approved history-aware staging procedure are preserved. No migration has been applied or replayed here.
+The Unit 120 inventory of 239 historical SQL files is preserved. Eight forward source migrations increase the tracked inventory to 247. Unit 134 appends `20261216006200_objective_local_knowledge_admission.sql`. Both original 20261214066000 files, reserved 20261215000100 staging identity, and the approved history-aware staging procedure are preserved. No migration has been applied or replayed here.
 
 [Batch 02 checklist and resume checkpoint](BATCH_02_OBJECTIVE_PLANNING.md). Runtime acceptance, external activation and production deployment remain separate.

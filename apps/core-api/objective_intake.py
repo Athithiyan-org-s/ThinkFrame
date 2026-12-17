@@ -189,7 +189,7 @@ async def planning_command(upstream, headers, actor, body):
             attempt = {**scope, "p_proposal": str(body.proposal_id), "p_version": body.version, "p_fence": fence}
             await rpc(upstream, headers, "objective_planning_attempt", {**attempt, "p_operation": "begin"}, dict)
             try:
-                plan = await propose_intake(upstream, headers, actor, body.workspace_id, body.id, intake, retained["answers"])
+                plan = await propose_intake(upstream, headers, actor, body.workspace_id, body.id, body.version, intake, retained["answers"])
                 plan["planning_fence"] = fence
                 params.update(p_operation="propose", p_plan=plan, p_proposal=str(body.proposal_id), p_version=body.version)
                 result = await rpc(upstream, headers, "objective_plan_review", params, dict)
