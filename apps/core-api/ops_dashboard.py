@@ -150,7 +150,7 @@ def ledger_rows(name,current):
             unresolved=gauges["neural_unresolved_release"]
             yield ("neural retained holds","Attention" if unresolved else "Current",
                    "; ".join(key.removeprefix("neural_").replace("_"," ")+" "+str(gauges[key]) for key in sorted(NEURAL_KEYS))
-                   +". Complete ledger counts; overlapping categories, not hardware utilization.",
+                   +". Complete ledger counts. Replacement reasons select one primary blocker per candidate.",
                    "Review unresolved release receipts before replacement" if unresolved else "")
     if gauges.get("available")!=1:
         yield (name+" queue","Unavailable","No fresh ledger sample","Check worker RPC and migration 53000")

@@ -465,6 +465,8 @@ def propose_alternative(context, *, target=None):
             continue
         status = observed[identity]
         reviewed_media = original["action"] == "media" and target == identity and identity in neural_replacements
+        if original["action"] == "media" and not reviewed_media:
+            continue
         if not reviewed_media and (status["released"] or status["unresolved"] or status.get("cancellation_requested") is True
                 or status.get("state") in {"cancelled", "unavailable"}
                 or status.get("execution_state") in {"queued", "running", "cancelled", "history_erased"}):

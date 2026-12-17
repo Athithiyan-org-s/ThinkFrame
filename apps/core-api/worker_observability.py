@@ -15,7 +15,15 @@ OUTCOMES = frozenset({"LOST", "SUCCEEDED", "FAILED", "QUEUED", "CANCELLED",
 
 QUEUE_KEYS=frozenset({"ready","delayed","oldest_seconds","leased","expired","reconciliation","cancelling"})
 DEVICE_KEYS=frozenset({"cpu_leases","gpu_leases","gpu_devices_in_use","gpu_routes","cpu_routes"})
-NEURAL_KEYS=frozenset({"neural_active_attempts","neural_primary_holds","neural_cpu_holds","neural_gpu_holds",
+NEURAL_REPLACEMENT_KEYS = frozenset({"neural_replacement_candidates"} | {
+    "neural_replacement_" + name for name in (
+        "primary_hold", "delegated_hold", "missing_release_receipt", "uncertain_execution",
+        "insufficient_budget", "device_unavailable", "entitlement_restricted",
+        "authorization_unavailable", "stale_graph_revision", "source_not_retained",
+        "awaiting_review", "evaluation_unavailable",
+    )
+})
+NEURAL_KEYS=NEURAL_REPLACEMENT_KEYS | frozenset({"neural_active_attempts","neural_primary_holds","neural_cpu_holds","neural_gpu_holds",
     "neural_speech_holds","neural_pending_receipts","neural_missing_receipts","neural_uncertain_dispatch",
     "neural_interrupted_attempts","neural_unresolved_release","neural_pending_settlement",
     "neural_reconciliation_required","neural_oldest_hold_seconds","neural_blocked_replacement"})
