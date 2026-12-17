@@ -15,7 +15,7 @@ from capability_policy import restriction_reason
 from graph_adaptation import canonical
 from local_agent import AgentPolicy, LocalGraph, Specialist
 from local_run_contracts import enabled
-from objective_assessment import DIRECT, assess_objective, explicit_requirement_conflict
+from objective_assessment import DIRECT, assess_objective, explicit_requirement_conflict, requirement_evidence
 from offline_api import rpc
 
 if TYPE_CHECKING:
@@ -49,6 +49,13 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
             "after": [f"output_{parent + 1}" for parent in item.after],
         } for index, item in enumerate(assessment.deliverables)]
         specialize = can_delegate and assessment.strategy == "assess_team"
+    obligations = requirement_evidence(requirements)
+    # Optional work cannot by itself justify extra specialists. A small budget
+    # can still cover text-only work through a single measured answer.
+    required_count = sum(item["required"] for item in requirements)
+    if required_count < 2 or (intake.ceilings.local_output_tokens is not None
+                              and intake.ceilings.local_output_tokens < 96 * (required_count + 1)):
+        specialize = False
     # Only split individually addressable jobs. A single model call can satisfy
     # several requirements and avoids a planner and a synthesis call.
     if not specialize or not 2 <= len(requirements) <= 12:
@@ -87,9 +94,15 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
         task["authorization"] = "separate_local_execution_review"
         task["on_failure"] = "report_unresolved_required_work" if task["required"] else "report_optional_omission"
     return {
+        "obligations": obligations,
         "strategy": strategy, "tasks": tasks, "requirements": requirements,
         "assessment": asdict(assessment), "objective_id": str(root),
-        "complexity": {"required_deliverables": sum(item["required"] for item in requirements),
+        "complexity": {"capability_diversity": len({intent for item in obligations for intent in item["intents"]
+                                                   if item["required"] and intent != "unclassified"}),
+                       "evidence_obligations": sum(item["evidence_required"] for item in obligations),
+                       "authorization_boundaries": sum(item["requires_external_review"] for item in obligations),
+                       "coordination_steps": len(tasks) - 1,
+                       "required_deliverables": sum(item["required"] for item in requirements),
                        "optional_deliverables": sum(not item["required"] for item in requirements),
                        "dependency_depth": max(depth.values()), "source_count": len(intake.sources),
                        "parallel_roots": sum(not task["after"] for task in tasks),
@@ -243,11 +256,12 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities
     from neural_media import capacity_view
-    from tool_registry import enabled as tools_enabled
+    from tool_registry import CAPABILITIES, enabled as tools_enabled
     from workflow_runtime import enabled as workflows_enabled
 
     capacity = await capacity_view(upstream, headers, workspace, actor)
-    workflow = workflows_enabled() and "workflow_run" not in capacity["denied"]
+    workflow = (workflows_enabled() and "workflow_run" not in capacity["denied"]
+                and not restriction_reason(capacity, "workflows"))
     agents = not restriction_reason(capacity, "agents")
     text_ready = enabled() and "local_chat" not in capacity["denied"]
     plan = plan_tasks(intake, root, can_delegate=text_ready and agents)
@@ -265,7 +279,8 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         blockers.append("exact_source_review_required")
         if any(item["state"] in ("reference_changed", "reference_unavailable") for item in source_observations):
             blockers.append("referenced_evidence_unavailable")
-    if any(item["intent"] in NON_TEXT for item in plan["assessment"]["deliverables"]):
+    if (any(item["intent"] in NON_TEXT for item in plan["assessment"]["deliverables"])
+            or any(NON_TEXT.intersection(item["intents"]) for item in plan["obligations"] if item["required"])):
         blockers.append("specialized_operation_review_required")
     # Physical time and storage caps have no reservation in this advisory plan.
     if any(value is not None for value in (
@@ -288,6 +303,9 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         else:
             execution_plan, policy = local_team(plan, intake, maximum)
         if not execution_plan and not route_graph:
+            blockers.append("graph_operation_review_required")
+    if not route_graph and any(knowledge_query(item["outcome"]) and item["required"] for item in plan["requirements"]):
+        if "graph_operation_review_required" not in blockers:
             blockers.append("graph_operation_review_required")
     prompt = exact_direct_prompt(intake, answers, route_graph)
     downstream = sum(node["max_output"] for node in route_graph["tasks"]) if route_graph else 0
@@ -329,6 +347,9 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             routes.append({"model": route["model"], "state": route["state"] if within else "blocked",
                            "reason": route["reason"] if within else "Objective local input ceiling exceeded",
                            "input_tokens": measured, "output_ceiling": maximum,
+                           "headroom": route.get("context_remaining"), "measurement_scope": route.get("context_input_scope"),
+                           "context_state": route.get("context_state"), "slots": route.get("slots"),
+                           "availability": route.get("health", "unknown"), "reservation": "none",
                            "context": route.get("context"), "deployment": route.get("deployment"), "processor": (route.get("deployment") or {}).get("device")})
         if not any(route["state"] == "eligible" for route in routes):
             blockers.append("no_eligible_local_route")
@@ -350,8 +371,24 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
                       else "unavailable")
     if any(item["state"] == "eligible" for item in hosted_routes):
         blockers = [reason for reason in blockers if reason not in {"no_eligible_local_route", "local_text_unavailable"}]
+    eligible = [item for item in routes if item["state"] == "eligible"]
+    parallel_capacity = max((item.get("slots") or 0 for item in eligible), default=0)
+    if policy and (parallel_capacity < 2 or plan["complexity"]["parallel_roots"] < 2):
+        policy = policy.model_copy(update={"parallelism": 1})
+    plan["complexity"].update(available_routes=len(eligible), observed_max_slots=parallel_capacity,
+                              input_bytes=len(measured_prompt.encode()), seconds_remaining=seconds)
+    for task in plan["tasks"]:
+        task["model_constraints"] = intake.models if task["action"] == "local" else []
+        task["resource_limits"] = {"scope": "shared_root", "limits": intake.ceilings.model_dump(exclude_none=True)}
+        task["authorization"] = ("independent_operation_review" if task.get("operation_id")
+                                 else "exact_route_and_transfer_review" if hosted_routes else task["authorization"])
     plan.update(
         capabilities={
+            "policy_revision": capacity["execution_policy"]["revision"],
+            "tools": [{"name": name, "input_bytes": tool.input_bytes, "outputs": list(tool.fields),
+                       "available_for_review": workflow and (not restriction_reason(capacity, "knowledge")
+                            if name == "knowledge_search" else tools_enabled() and not restriction_reason(capacity, "tools")),
+                       "execution_granted": False} for name, tool in CAPABILITIES.items()],
             "local_text": "available_for_review" if any(route["state"] == "eligible" for route in routes)
             else "unknown" if text_ready else "unavailable",
             "gemini": gemini,

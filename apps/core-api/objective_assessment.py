@@ -119,3 +119,34 @@ def assess_objective(subject: str, *, permit_specialists: bool = True) -> Assess
     elif any(item.evidence_requested and CONSTRAINED.search(item.clause) for item in required):
         strategy, signal = "assess_team", "evidence-intensive constrained decision"
     return Assessment(sha256(subject.encode()).hexdigest(), tuple(deliverables), strategy, signal)
+
+
+def missing_objective_details(instructions, *, has_sources, has_outputs):
+    """Ask only when the complete request leaves a required argument unbound."""
+    text = instructions.strip().rstrip(".!?").strip()
+    if has_outputs or has_sources:
+        return {}
+    if re.fullmatch(r"(?:please\s+)?(?:compare|contrast|choose between)\s+[^,;]+?\s+(?:and|with|versus|vs)", text, re.I):
+        return {"comparison_target": "Which second option should I compare with the first?"}
+    if re.fullmatch(r"(?:please\s+)?(?:fix|debug|analy[sz]e|explain|review|translate|summari[sz]e|rewrite|improve|use)"
+                    r"(?:\s+(?:this|that|it|the above|the previous one))?", text, re.I):
+        return {"objective_target": "What should I work on? Supply the missing text or revise the objective to attach a source."}
+    if re.fullmatch(r"(?:please\s+)?translate\s+.+\s+into", text, re.I):
+        return {"translation_language": "Which language should I translate into?"}
+    return {}
+
+
+def requirement_evidence(requirements):
+    """Keep each interpreted obligation tied to an immutable caller or inferred output."""
+    result = []
+    for item in requirements:
+        parts = assess_objective(item["outcome"], permit_specialists=False).deliverables
+        intents = sorted({part.intent for part in parts})
+        result.append({
+            "id": item["id"], "intents": intents, "required": item["required"],
+            "evidence_required": any(part.evidence_requested for part in parts) or bool(EVIDENCE.search(item["completion"])),
+            "input_from": item["after"],
+            "requires_external_review": "workflow" in intents,
+            "outcome_digest": sha256(item["outcome"].encode()).hexdigest(),
+        })
+    return result

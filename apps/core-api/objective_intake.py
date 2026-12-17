@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
-from objective_assessment import assess_objective, explicit_requirement_conflict
+from objective_assessment import assess_objective, explicit_requirement_conflict, missing_objective_details
 from objective_planning import finalize_direct_route, propose_intake
 from offline_api import Bearer, rpc
 
@@ -86,6 +86,10 @@ class Intake(Strict):
                 or len({item.id for item in self.missing_inputs}) != len(self.missing_inputs)
                 or len(set(self.models)) != len(self.models)):
             raise ValueError("Duplicate input identity")
+        contracts = {(" ".join(item.outcome.split()).casefold(), " ".join(item.completion.split()).casefold(),
+                      frozenset(item.after)) for item in self.deliverables}
+        if len(contracts) != len(self.deliverables):
+            raise ValueError("Duplicate deliverable contract")
         known = set()
         required = set()
         for item in self.deliverables:
@@ -246,6 +250,10 @@ def stored_intake(intake: Intake):
     # A reference explicitly supplied by the intake resolves this question.
     # Quoted attachments in external context are never admitted by this check.
     missing = [item for item in data["missing_inputs"] if item["id"] not in {"source_evidence", "objective_conflict"}]
+    gaps = missing_objective_details(intake.instructions, has_sources=bool(intake.sources),
+                                     has_outputs=bool(intake.deliverables))
+    if not missing:
+        missing.extend({"id": key, "question": question} for key, question in gaps.items())
     if not intake.sources and re.search(
         r"^\s*(?:please\s+)?(?:analy[sz]e|review|summari[sz]e|transcribe|translate|read|extract from)\s+"
         r"(?:the|my|this)\s+(?:attached|uploaded)\s+(?:file|document|image|audio|video|recording|data)\b",
