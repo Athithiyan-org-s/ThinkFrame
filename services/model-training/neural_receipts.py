@@ -77,6 +77,15 @@ class ReceiptAuthority:
                         "thinkframe.neural-video-intervals.v1",
                         "thinkframe.neural-pcm-streaming.v2"}):
                 raise ValueError("Changed checkpoint source binding")
+        source_proof = binding["allocation"].get("source_proof")
+        if source_proof is not None:
+            source = request.get("vision") or {}
+            captions = request.get("captions") or {}
+            if (source.get("sha256") != source_proof["input_sha256"]
+                    or (checkpoint is None and source.get("token") != source_proof["token"])
+                    or captions.get("sha256") != source_proof["caption_sha256"]
+                    or captions.get("token") != source_proof["caption_token"]):
+                raise ValueError("Changed source proof binding")
         speech = binding["allocation"].get("speech")
         delegated = binding["route"]["family"] in {"speech-caption-srt", "speech-caption-vtt", "video-understanding"}
         if delegated != (speech is not None) or speech is not None and (

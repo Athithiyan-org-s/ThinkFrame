@@ -284,7 +284,8 @@ def handler(rpc,worker,client):
                 payload=json.loads(request)
                 result=json.loads(await rpc("prepare_neural_bound_release",{
                     **binding,"p_dispatch":str(dispatch_id),"p_request_sha":digest,
-                    "p_input_sha":(payload.get("vision") or {}).get("sha256"),"p_checkpoint":checkpoint}))
+                    "p_input_sha":(payload.get("vision") or {}).get("sha256"),"p_checkpoint":checkpoint,
+                    "p_caption_sha":(payload.get("captions") or {}).get("sha256")}))
                 if (not isinstance(result,dict) or result.get("dispatch_id")!=str(dispatch_id)
                         or result.get("request_sha256")!=digest):
                     raise JobOutcomeUnknown()
