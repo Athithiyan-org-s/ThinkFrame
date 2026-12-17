@@ -137,10 +137,10 @@ export default function ObjectiveIntakePanel({ workspace }: { workspace: string 
             {route.input_tokens !== null ? ' · ' + route.input_tokens + ' measured input tokens' : ''} · {route.output_ceiling} output ceiling</p>)}
           {proposal.plan.blockers.length > 0 && <ul>{proposal.plan.blockers.map((blocker) => <li key={blocker}>{label(blocker)}</li>)}</ul>}
         </>}
-        {proposal.state === 'accepted' && proposal.plan?.strategy === 'direct' &&
+        {proposal.state === 'accepted' && proposal.plan &&
           proposal.plan.blockers.length === 0 && open.state === 'ready_for_planning' &&
           <button type="button" disabled={busy} onClick={() => void send('launch_preview', {
-            proposal_id: proposal.id, digest: proposal.digest,
+            proposal_id: proposal.id, digest: proposal.digest, seconds: proposal.plan?.strategy === "direct" ? 30 : 180,
           })}>Review exact local execution</button>}
         {launch?.proposal_id === proposal.id && <div>
           {launch.job ? <p role="status">Local job {launch.job.id} · {label(launch.job.state)} · deadline {launch.job.deadline}</p> : <>

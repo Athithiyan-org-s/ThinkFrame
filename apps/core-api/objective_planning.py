@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from agent_plan import Plan
 from capability_policy import restriction_reason
 from graph_adaptation import canonical
+from local_agent import AgentPolicy, LocalGraph, Specialist
 from local_run_contracts import enabled
 from objective_assessment import assess_objective
 from offline_api import rpc
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
     from objective_intake import Intake
 
 NON_TEXT = {"audio", "video", "image", "workflow"}
+ROLES = {"reasoning": "analyze", "research": "analyze", "data_analysis": "analyze",
+         "mathematics": "analyze", "debugging": "critique", "document": "outline"}
 
 
 def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
@@ -77,6 +80,36 @@ def exact_direct_prompt(intake: "Intake", answers):
     })
 
 
+def output_ceiling(plan, intake: "Intake") -> int:
+    cap = intake.ceilings.local_output_tokens
+    if plan["strategy"] == "direct" or cap is None:
+        return min(256, cap or 256)
+    return max(1, min(256, cap // 2))
+
+
+def local_team(plan, intake: "Intake", maximum):
+    """Translate a fully covered text proposal into the existing local DAG."""
+    requirements = plan["requirements"]
+    if not 2 <= len(requirements) <= 3 or intake.ceilings.local_input_tokens is not None:
+        return None, None
+    support = min(768, (intake.ceilings.local_output_tokens or 1024) - maximum)
+    if support < len(requirements) * min(96, maximum):
+        return None, None
+    aliases = {item["id"]: f"part_{index + 1}" for index, item in enumerate(requirements)}
+    tasks = []
+    for item in requirements:
+        demand = assess_objective(item["outcome"], permit_specialists=False)
+        role = ROLES.get(demand.deliverables[0].intent, "compose")
+        objective = item["outcome"] + "\n" + item["completion"]
+        if len(objective) > 220:
+            return None, None
+        tasks.append(Specialist(id=aliases[item["id"]], role=role, objective=objective,
+                                after=[aliases[parent] for parent in item["after"]]))
+    return LocalGraph(tasks=tasks), AgentPolicy(
+        roles=sorted({item.role for item in tasks}), support_tokens=support, parallelism=2,
+    )
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, intake: "Intake", answers):
     from hybrid_routes import RouteCommand, local_candidates, media_capabilities
     from neural_media import capacity_view
@@ -102,14 +135,19 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
         blockers.append("resource_review_required")
     if not text_ready:
         blockers.append("local_text_unavailable")
-    if plan["strategy"] != "direct":
-        blockers.append("graph_operation_review_required")
     now = datetime.now(timezone.utc)
     seconds = min(300, int((intake.deadline - now).total_seconds())) if intake.deadline else 300
     if seconds < 30:
         blockers.append("deadline_too_close")
     prompt = exact_direct_prompt(intake, answers)
-    maximum = min(256, intake.ceilings.local_output_tokens or 256)
+    maximum = output_ceiling(plan, intake)
+    execution_plan, policy = None, None
+    if plan["strategy"] != "direct":
+        if not agents:
+            blockers.append("workspace_restricts_agents")
+        execution_plan, policy = local_team(plan, intake, maximum)
+        if not execution_plan:
+            blockers.append("graph_operation_review_required")
     if len(prompt.encode()) > 2000:
         blockers.append("context_payload_exceeds_route_limit")
 
@@ -148,6 +186,8 @@ async def propose_intake(upstream, headers, actor, workspace, root, intake: "Int
         },
         routes=routes, blockers=blockers, execution_authorized=False,
         prompt_digest=sha256(prompt.encode()).hexdigest(),
+        local_graph=execution_plan.model_dump() if execution_plan else None,
+        local_policy=policy.model_dump() if policy else None,
         observed_at=now.isoformat(),
     )
     return plan
@@ -176,7 +216,7 @@ async def finalize_direct_route(upstream, headers, actor, body, intake_schema):
 
     intake = intake_schema.model_validate(binding["intake"])
     prompt = exact_direct_prompt(intake, binding["answers"])
-    maximum = min(256, intake.ceilings.local_output_tokens or 256)
+    maximum = output_ceiling(binding["plan"], intake)
     expiry = datetime.fromisoformat(binding["expires_at"])
     if (sha256(prompt.encode()).hexdigest() != binding["plan"].get("prompt_digest")
             or (expiry - datetime.now(timezone.utc)).total_seconds() < body.seconds + 1

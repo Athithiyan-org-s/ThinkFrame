@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from durable_worker import DurableJob
-from local_agent import AgentPolicy, ExplicitGraph, LocalPlanResult, Role, TaskId, ToolAssignment, ToolAgent, PureTool
+from local_agent import AgentPolicy, ExplicitGraph, LocalGraph, LocalPlanResult, Role, TaskId, ToolAssignment, ToolAgent, PureTool
 from provider_contracts import Message
 from local_registry import ModelRoute, RegisteredRoute
 
@@ -259,6 +259,7 @@ class LocalRun(DurableJob):
 
 
 class Context(Strict):
+    reviewed_plan: LocalGraph | None = None
     explicit_plan: ExplicitGraph | None = None
     grant: AnswerToolGrant | None = None
     policy: AgentPolicy | None = None
@@ -271,6 +272,11 @@ class Context(Strict):
 
     @model_validator(mode="after")
     def valid_context(self):
+        if self.reviewed_plan and (
+            self.explicit_plan or self.grant or self.mode != "team" or not self.policy
+            or not 2 <= len(self.reviewed_plan.tasks) <= 3 or not self.policy.permits(self.reviewed_plan)
+        ):
+            raise ValueError("Invalid reviewed local context")
         if self.explicit_plan and (self.grant or self.mode != "team" or not self.policy
                                    or not self.explicit_plan.permits(self.policy)):
             raise ValueError("Invalid explicit graph context")

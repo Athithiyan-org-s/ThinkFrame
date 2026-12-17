@@ -110,6 +110,7 @@ def make_handler(rpc,store,worker_id):
         try:
             context = await read()
             graph_authorization=await read_graph_authorization()
+            reviewed_plan = context.reviewed_plan
             request=LocalChatRequest(workspace_id=job.workspace_id,messages=context.messages,
                 max_output_tokens=context.max_output)
             if graph_authorization is not None and (
@@ -479,13 +480,14 @@ def make_handler(rpc,store,worker_id):
             result = await execute_local_plan(bound_runtime, request,
                 mode=context.mode, policy=context.policy, reauthorize=authorize, initial=initial, save=save,
                 bound_tool_for=tool_for if grant else None,
-                delegate=delegate if distributed() and graph_authorization is None else None,
+                delegate=delegate if distributed() and graph_authorization is None and reviewed_plan is None else None,
                 reserve_prompt=reserve_prompt if saved.mode=="registered" else None,
                 dispatch_prompt=dispatch_prompt if saved.mode=="registered" else None,
                 settle_prompt=settle_prompt if saved.mode=="registered" else None,
                 uncertain_prompt=uncertain_prompt if saved.mode=="registered" else None,
                 explicit_plan=explicit, execute_tool_node=execute_node if explicit else None,
-                exact_prompt_measurement=graph_authorization.prompt_measurement if graph_authorization else None)
+                exact_prompt_measurement=graph_authorization.prompt_measurement if graph_authorization else None,
+                reviewed_plan=reviewed_plan)
             if saved.mode=="registered":
                 if (result.total_prompt_tokens>reserved_input_tokens
                         or result.total_completion_tokens>reserved_output_tokens):

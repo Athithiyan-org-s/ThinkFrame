@@ -644,10 +644,17 @@ async def execute_local_plan(
     explicit_plan: ExplicitGraph | None = None,
     execute_tool_node: Callable[[ToolAssignment], Awaitable[PureToolResult]] | None = None,
     exact_prompt_measurement: PromptMeasurement | None = None,
+    reviewed_plan: LocalGraph | None = None,
 ) -> LocalPlanResult:
     if (mode not in ("chat", "team") or request.messages[-1].role != "user"
             or sum(len(msg.content.encode()) for msg in request.messages) > MAX_CONTEXT_BYTES):
         raise JobFailure("INVALID_LOCAL_CONTEXT")
+
+    if reviewed_plan is not None and (
+            exact_prompt_measurement is not None or explicit_plan is not None or mode != "team" or policy is None
+            or tool_for is not None or bound_tool_for is not None or delegate is not None
+            or not 2 <= len(reviewed_plan.tasks) <= 3 or not policy.permits(reviewed_plan)):
+        raise JobFailure("INVALID_REVIEWED_LOCAL_PLAN")
 
     if exact_prompt_measurement is not None:
         # The outer adaptive graph has already selected this operation. Its
@@ -868,6 +875,15 @@ async def execute_local_plan(
         step_limit = min(256, request.max_output_tokens, support // max(1, model_count))
     elif checkpoint is not None and isinstance(checkpoint.proposal, ExplicitGraph):
         raise JobFailure("INVALID_EXPLICIT_GRAPH")
+    if reviewed_plan is not None and checkpoint is None:
+        checkpoint = Checkpoint(
+            proposal=reviewed_plan, structured=True,
+            reservations=reserve_specialists(
+                reviewed_plan.tasks, len(reviewed_plan.tasks), policy.support_tokens, request.max_output_tokens,
+            ),
+        )
+        if save:
+            await save(checkpoint)
     # A structural graph makes no planner call. The planner template's byte
     # length cannot tell us whether the specialist calls fit the tokenizer.
     if checkpoint is None and slots and needs_planning(request,mode):
@@ -923,11 +939,15 @@ async def execute_local_plan(
             await save(checkpoint)
 
     if checkpoint.structured:
-        source = structured_graph(request.messages[-1].content,policy)
+        source = reviewed_plan or structured_graph(request.messages[-1].content,policy)
         if not source or source.tasks != checkpoint.proposal.tasks[:len(source.tasks)]:
             raise JobFailure("INVALID_STRUCTURED_CONTEXT")
-        slots = 3
+        if reviewed_plan and (checkpoint.proposal != reviewed_plan or checkpoint.previous_proposal or not checkpoint.reservations):
+            raise JobFailure("REVIEWED_LOCAL_PLAN_CHANGED")
+        slots = len(reviewed_plan.tasks) if reviewed_plan else 3
         step_limit = min(256, request.max_output_tokens, policy.support_tokens // slots)
+    if reviewed_plan and not checkpoint.structured:
+        raise JobFailure("REVIEWED_LOCAL_PLAN_CHANGED")
     permitted = (explicit_plan.permits(policy) if explicit_plan else policy.permits(checkpoint.proposal))
     if not permitted or len(checkpoint.proposal.tasks) > slots:
         raise JobFailure("INVALID_AGENT_POLICY")
@@ -1085,7 +1105,7 @@ async def execute_local_plan(
 
     if assignments:
         await run_graph(Plan(plan.tasks[:-1]))
-    if not explicit_plan and checkpoint.structured and "answer" not in checkpoint.outputs:
+    if not explicit_plan and not reviewed_plan and checkpoint.structured and "answer" not in checkpoint.outputs:
         revision = expand_structured(checkpoint,policy)
         if revision:
             checkpoint = checkpoint.update(proposal=revision.model_dump(),
