@@ -222,6 +222,18 @@ def grounded_interpretation(intake, requirements, obligations, answers):
             "answered": sorted(answers or {}), "execution_authorized": False}
 
 
+EXTRACTION_KINDS = {"image_extraction", "audio_extraction", "video_extraction"}
+
+
+def extraction_domains(intake):
+    """A prior observation can support text analysis, never a fresh media operation."""
+    if not intake.interpretation_only or re.search(
+        r"\b(generate|create|transcribe|render|extract|edit|convert|enhance|upload|publish)\b", intake.instructions, re.I
+    ):
+        return set()
+    return {s.kind.removesuffix("_extraction") for s in intake.sources if s.kind in EXTRACTION_KINDS}
+
+
 def revision_questions(intake):
     """Resolve only against explicitly attached references, never recency guesses."""
     text = intake.instructions.strip()
@@ -232,6 +244,9 @@ def revision_questions(intake):
         "file": {"attachment", "document", "image", "audio", "video"},
         "data": {"document", "attachment"}, "recording": {"audio", "video"}, "video": {"video"}, "image": {"image"}, "audio": {"audio"},
     }
+    for kind in EXTRACTION_KINDS:
+        kinds[kind.removesuffix("_extraction")].add(kind)
+        kinds["file"].add(kind)
     pattern = (r"\b(this|that|the previous|the earlier|the current|the latest|the second|the selected|"
                r"an?|the|my)\s+(?:(attached|uploaded)\s+)?(document|project|workflow|result|analysis|file|video|image|audio|data|recording)\b")
     for match in re.finditer(pattern, text, re.I):

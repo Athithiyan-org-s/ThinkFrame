@@ -15,7 +15,7 @@ from capability_policy import restriction_reason
 from graph_adaptation import canonical, validate_plan
 from local_agent import AgentPolicy, LocalGraph, Specialist
 from local_run_contracts import enabled
-from objective_assessment import DIRECT, revision_questions, grounded_interpretation, assess_objective, explicit_requirement_conflict, requirement_evidence
+from objective_assessment import EXTRACTION_KINDS, extraction_domains, DIRECT, revision_questions, grounded_interpretation, assess_objective, explicit_requirement_conflict, requirement_evidence
 from offline_api import rpc
 
 if TYPE_CHECKING:
@@ -289,7 +289,7 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
     from knowledge_lifecycle import exact_references
 
     catalog = []
-    catalog_kinds = {"artifact", "image", "audio", "video", "attachment"}
+    catalog_kinds = {*EXTRACTION_KINDS, "artifact", "image", "audio", "video", "attachment"}
     if any(source.kind in catalog_kinds for source in sources):
         result = await rpc(upstream, headers, "objective_source_options", {"p_workspace": str(workspace)}, dict)
         if (result.get("workspace_id"), result.get("actor_id")) != (str(workspace), str(actor)):
@@ -322,7 +322,7 @@ async def inspect_sources(upstream, headers, workspace, actor, sources):
                 status = "retained_exact_reference" if current else "reference_changed"
             elif source.kind in catalog_kinds:
                 if source.model_dump(mode="json", exclude_none=True) in catalog:
-                    status = "retained_exact_reference" if source.kind == "artifact" else "storage_version_confirmed"
+                    status = "retained_exact_reference" if source.kind in {"artifact", *EXTRACTION_KINDS} else "storage_version_confirmed"
                 else:
                     status = "not_in_current_catalog"
             elif source.kind in ("released_evidence", "workflow"):
@@ -572,8 +572,9 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     hosted_nodes = {f"work_{index}": item["hosted_model"] for index, item in enumerate(plan["requirements"])
                     if item.get("hosted_model")}
     operations = {item["id"] for item in plan["requirements"] if item.get("operation") or item.get("hosted_model")}
-    if (any(item["intent"] in NON_TEXT for item in plan["assessment"]["deliverables"]) and not operations
-            or any(NON_TEXT.intersection(item["intents"]) for item in plan["obligations"]
+    needs_runtime = NON_TEXT - extraction_domains(intake)
+    if (any(item["intent"] in needs_runtime for item in plan["assessment"]["deliverables"]) and not operations
+            or any(needs_runtime.intersection(item["intents"]) for item in plan["obligations"]
                    if item["required"] and item["id"] not in operations)):
         blockers.append("specialized_operation_review_required")
     # Time caps need whole-root occupancy proof across every selected runtime.

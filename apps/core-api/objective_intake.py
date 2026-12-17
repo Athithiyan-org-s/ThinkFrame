@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
-from objective_assessment import followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details
+from objective_assessment import EXTRACTION_KINDS, extraction_domains, followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details
 from objective_planning import finalize_direct_route, propose_intake
 from offline_api import Bearer, rpc
 
@@ -116,7 +116,7 @@ class SourceReference(Strict):
     excerpt: ReviewedExcerpt | None = None
     id: UUID
     kind: Literal["attachment", "document", "collection", "memory", "artifact", "image", "audio", "video",
-                  "released_evidence", "workflow"]
+                  "released_evidence", "workflow", "image_extraction", "video_extraction", "audio_extraction"]
     version: str = Field(min_length=1, max_length=128)
     digest: Digest
     ordinal: StrictInt | None = Field(default=None, ge=0, le=511)
@@ -439,7 +439,7 @@ async def attach_assessment(view, upstream, headers, body):
             rows = validate_interpretation(contract["instructions"], output)
             if contract.get("continue_after_interpretation"):
                 for item in rows:
-                    if item["intent"] in {"workflow", "audio", "image", "video", "unclassified"}:
+                    if item["intent"] in {"workflow", "audio", "image", "video", "unclassified"} - extraction_domains(Intake.model_validate(contract)):
                         view["model_assessment"] = {"state": "operation_clarification_required",
                                                     "proposal_id": receipt["proposal_id"], "rows": rows}
                         return
@@ -536,6 +536,8 @@ def review_notes(plan):
         evidence = " · evidence requested" if item.get("evidence_required") else ""
         notes.append(f"{scope} · {item['id']} · {', '.join(item['intents'])}{evidence}")
     for source in plan.get("sources", []):
+        if source.get("kind") in EXTRACTION_KINDS:
+            notes.append("Retained extraction only. Video observations are sampled. No new source processing or hosted transfer.")
         if source.get("retrieval"):
             provenance = source["retrieval"]
             notes.append(f"{provenance['method']} citation · revision {source['version']} · chunk {source['ordinal']} · verify against current document")
@@ -573,7 +575,7 @@ def project(row, *, actor, workspace, objective_id):
     return {**row, "assessment": asdict(assessment),
             "can_continue_interpretation": not intake.exclusions,
             "can_interpret": bool(not intake.interpretation_only and not intake.constraints
-                                  and all(s.kind in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
+                                  and all(s.kind in {"document", "memory", "artifact", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
                                   and not intake.missing_inputs and not intake.deliverables
                                   and interpretation_constraint(intake.instructions)), "execution_authorized": False,
             "source_authorization": "review_required" if intake.sources else "not_requested"}
@@ -595,7 +597,7 @@ def stored_intake(intake: Intake):
             work[1]["hosted_model"] = intake.followup_model
         if (not intake.interpretation_only or not instruction or len(instruction) > 400
                 or intake.exclusions
-                or any(s.kind not in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
+                or any(s.kind not in {"document", "memory", "artifact", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
                 or intake.missing_inputs or data["deliverables"] not in ([], work)
                 or intake.constraints not in ([], [instruction])):
             raise HTTPException(409, "Use supported local text evidence for reviewed continuation")
@@ -603,7 +605,7 @@ def stored_intake(intake: Intake):
     elif intake.interpretation_only:
         instruction = interpretation_constraint(intake.instructions)
         if (not instruction or len(instruction) > 400
-                or any(s.kind not in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
+                or any(s.kind not in {"document", "memory", "artifact", "released_evidence", *EXTRACTION_KINDS} for s in intake.sources)
                 or intake.deliverables or intake.missing_inputs
                 or intake.constraints not in ([], [instruction])):
             raise HTTPException(409, "Assessment requires compound instructions and supported retained text evidence")

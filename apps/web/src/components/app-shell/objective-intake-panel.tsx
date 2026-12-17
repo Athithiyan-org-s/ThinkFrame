@@ -302,10 +302,10 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
           onChange={(event) => setRevisionText(event.target.value)} disabled={busy} /></label>
         <label>Source type<select disabled={busy} value={source.kind} onChange={(event) => setSource({ ...source, kind: event.target.value })}>
           <option value="document">Document chunk</option><option value="memory">Memory</option>
-          {['artifact', 'image', 'video', 'audio', 'attachment'].map(kind => <option key={kind} value={kind}>{kind}</option>)}
+          {['artifact', 'image', 'video', 'audio', 'attachment', 'image_extraction', 'audio_extraction', 'video_extraction'].map(kind => <option key={kind} value={kind}>{kind}</option>)}
           <option value="released_evidence">Released evidence</option><option value="workflow">Released workflow evidence</option>
         </select></label>
-        <button type="button" disabled={busy} onClick={() => void send('source_options')}>Find my recent artifacts and media</button>
+        <button type="button" disabled={busy} onClick={() => void send('source_options')}>Find artifacts, uploads and released extractions</button>
         <label>Find document evidence<input maxLength={256} value={query} onChange={event => setQuery(event.target.value)} /></label>
         <label>Collection (optional)<input maxLength={80} value={collection} onChange={event => setCollection(event.target.value)} /></label>
         <select aria-label="Private retrieval method" value={method} onChange={event => setMethod(event.target.value)}>
@@ -318,7 +318,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
         {options.map(item => <button type="button" key={item.id + item.version + item.ordinal} disabled={busy}
           onClick={() => setSource({ ...item, ordinal: item.ordinal?.toString() ?? '' })}>
           {item.kind} · {item.id} · {item.version} {item.ordinal !== undefined && ' · chunk ' + item.ordinal}</button>)}
-        <p>Media tokens identify a storage version. Processing still requires a separate operation review.</p>
+        <p>Video extractions contain sampled evidence only. Media tokens identify a storage version. Processing still requires a separate operation review.</p>
         <label>Exact source ID<input disabled={busy} maxLength={36} value={source.id}
           onChange={(event) => setSource({ ...source, id: event.target.value.trim().toLowerCase() })} /></label>
         <label>Source version<input disabled={busy} maxLength={128} value={source.version}
