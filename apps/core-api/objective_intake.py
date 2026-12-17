@@ -74,11 +74,14 @@ class RequestedDeliverable(Strict):
     completion: Note = Field(repr=False)
     required: bool = Field(default=True, strict=True)
     after: list[Key] = Field(default_factory=list, max_length=8)
+    hosted_model: ModelId | None = None
     operation: ToolOutput | GeneratedOutput | None = None
 
     @model_serializer(mode="wrap")
     def retained_contract(self, handler):
         data = handler(self)
+        if self.hosted_model is None:
+            data.pop("hosted_model", None)
         if self.operation is None:
             data.pop("operation", None)
         return data
@@ -162,6 +165,9 @@ class Intake(Strict):
                     or item.id in known or len(set(item.after)) != len(item.after) or set(item.after) - known
                     or item.required and set(item.after) - required):
                 raise ValueError("Invalid deliverable dependency")
+            if item.hosted_model and (not known or item.operation or self.sources or self.privacy != "review_hosted"
+                    or not item.hosted_model.startswith("models/") or self.models and item.hosted_model not in self.models):
+                raise ValueError("Hosted specialists require source-free, separately reviewed downstream model tasks")
             if item.required:
                 required.add(item.id)
             known.add(item.id)
@@ -321,6 +327,8 @@ def review_notes(plan):
         notes.append(f"{entry['id']} · {entry['state']} · {entry.get('capacity', 'unknown')} capacity · no operation granted")
     if registry.get("persistent_agents", {}).get("state") == "synthetic_only":
         notes.append("Saved fixture agents cannot execute live objectives.")
+    for node, route in plan.get("specialist_routes", {}).items():
+        notes.append(f"{node} · {route['model']} · {route['ceiling']} proposed tokens · separate evidence transfer and exact request consent required")
     for upload in plan.get("media_inputs", []):
         notes.append(f"Measured {upload['mime']} · {upload['size']} bytes · SHA-256 {upload['sha256']} · separate media grant required")
     projection = plan.get("resource_projection")

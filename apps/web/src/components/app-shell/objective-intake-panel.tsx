@@ -39,7 +39,7 @@ const generators = ['stable-diffusion', 'musicgen', 'vits', 'text-to-video', 'bl
 const tools = ['sha256', 'text_stats', 'line_diff', 'json_keys', 'media_info'];
 type Operation = { action: 'tool'; tool: string; input: string } |
   { action: 'media'; family: string; prompt: string; seed: number };
-type Output = { operation?: Operation; id: string; outcome: string; completion: string; required: boolean; after: string[] };
+type Output = { hosted_model?: string; operation?: Operation; id: string; outcome: string; completion: string; required: boolean; after: string[] };
 
 export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
   workspace: string; origin?: string; draft?: string;
@@ -166,6 +166,10 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
             <option value="">Automatic text or knowledge planning</option>
             {[...tools, ...(index ? generators : [])].map(name => <option key={name} value={name}>{label(name)}</option>)}
           </select></label>}
+          {index > 0 && considerHosted && !item.operation && <label>Optional strict-free specialist model
+            <input value={item.hosted_model ?? ''} placeholder="models/…" maxLength={96}
+              onChange={event => updateOutput(index, { hosted_model: event.target.value || undefined })} />
+          </label>}
           {item.operation?.action === 'tool' && <label>Exact tool input<textarea value={item.operation.input}
             maxLength={512} onChange={event => {
               if (item.operation?.action === 'tool') updateOutput(index, { operation: { ...item.operation, input: event.target.value } });

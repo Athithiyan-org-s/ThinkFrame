@@ -36,7 +36,7 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
             for deliverable in assess_objective(item["outcome"], permit_specialists=False).deliverables
         } - {"unclassified", "question"}
         specialize = can_delegate and (len(required_domains) > 1 or any(
-            item.get("operation") or knowledge_query(item["outcome"]) for item in requirements if item["required"]
+            item.get("operation") or item.get("hosted_model") or knowledge_query(item["outcome"]) for item in requirements if item["required"]
         ) or any(
             item["after"] for item in requirements if item["required"]
         ))
@@ -54,7 +54,7 @@ def plan_tasks(intake: "Intake", root: UUID, *, can_delegate: bool):
     # can still cover text-only work through a single measured answer.
     required_count = sum(item["required"] for item in requirements)
     common_scope = (len({tuple(item["intents"]) for item in obligations if item["required"]}) == 1
-                    and not any(item["after"] or item.get("operation") or knowledge_query(item["outcome"])
+                    and not any(item["after"] or item.get("operation") or item.get("hosted_model") or knowledge_query(item["outcome"])
                                 for item in requirements))
     if common_scope or required_count < 2 or (intake.ceilings.local_output_tokens is not None
                               and intake.ceilings.local_output_tokens < 96 * (required_count + 1)):
@@ -137,7 +137,11 @@ def reviewed_operations(plan, intake, maximum, knowledge_ready, tools_ready, fam
         node = dict(id=aliases[item["id"]], objective=objective, after=deps,
                     action="local", max_output=min(160, maximum))
         operation = item.get("operation")
-        if operation:
+        if item.get("hosted_model"):
+            if query or operation or any(parent["action"] != "local" for parent in nodes if parent["id"] in deps):
+                return None
+            node.update(action="gemini")
+        elif operation:
             if operation["action"] == "media":
                 if operation["family"] not in families or intake.models:
                     return None
@@ -549,7 +553,9 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
         blockers.append("exact_source_review_required")
         if any(item["state"] in ("reference_changed", "reference_unavailable") for item in source_observations):
             blockers.append("referenced_evidence_unavailable")
-    operations = {item["id"] for item in plan["requirements"] if item.get("operation")}
+    hosted_nodes = {f"work_{index}": item["hosted_model"] for index, item in enumerate(plan["requirements"])
+                    if item.get("hosted_model")}
+    operations = {item["id"] for item in plan["requirements"] if item.get("operation") or item.get("hosted_model")}
     if (any(item["intent"] in NON_TEXT for item in plan["assessment"]["deliverables"]) and not operations
             or any(NON_TEXT.intersection(item["intents"]) for item in plan["obligations"]
                    if item["required"] and item["id"] not in operations)):
@@ -639,7 +645,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
             for device in sorted({row["deployment"]["device"] for row in allocations})},
     }
     prompt = exact_direct_prompt(intake, answers, route_graph)
-    downstream = sum(node["max_output"] for node in route_graph["tasks"]) if route_graph else 0
+    downstream = sum(node["max_output"] for node in route_graph["tasks"] if node["action"] == "local") if route_graph else 0
     if maximum + downstream > (intake.ceilings.local_output_tokens or 5120):
         blockers.append("aggregate_output_exceeded")
     measured_prompt, context_digest = prompt, None
@@ -655,17 +661,48 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     gemini = "privacy_restricted"
     wants_hosted = intake.privacy == "review_hosted"
     allow_hosted = wants_hosted and plan["strategy"] == "direct" and not intake.sources and caller_allowed(actor, workspace)
+    if hosted_nodes and (not caller_allowed(actor, workspace) or not route_graph or intake.sources or seconds < 35):
+        blockers.append("hosted_specialist_review_unavailable")
     if wants_hosted:
         gemini = ("source_transfer_review_required" if intake.sources else
                   "authorization_unavailable" if not allow_hosted else "separate_review_required")
     if not set(blockers) - {"local_text_unavailable"}:
         inventory = await rpc(upstream, headers, "intelligence_inventory", {
-            "p_workspace": str(workspace), "p_hosted": allow_hosted, "p_source": None,
+            "p_workspace": str(workspace), "p_hosted": allow_hosted or bool(hosted_nodes), "p_source": None,
         }, dict)
         if (inventory.get("workspace_id"), inventory.get("actor_id")) != (str(workspace), str(actor)):
             raise HTTPException(502, "Objective route discovery scope changed")
         inventory.update(denied=capacity["denied"], listeners=capacity["listeners"],
                          execution_policy=capacity["execution_policy"])
+        if hosted_nodes:
+            import os
+            from gemini_chat_contracts import profile_for
+            choices = {}
+            try:
+                for node, model in hosted_nodes.items():
+                    entry = next((item for item in inventory["models"] if item["model_id"] == model
+                                  and item["primary_model"] and model == os.getenv("AI_GEMINI_MODEL_ID")), None)
+                    if not entry or inventory["hosted_active"] or "gemini_chat" in capacity["denied"]:
+                        raise ValueError("Provider unavailable")
+                    profile = profile_for(model)
+                    output = next(row["max_output"] for row in route_graph["tasks"] if row["id"] == node)
+                    bound = profile.input_tokens_upper_bound
+                    if bound + output > 1000000 or output > entry["output_limit"] or bound > entry["input_limit"] or bound + output > profile.context_window:
+                        raise ValueError("Profile does not fit")
+                    ready = await rpc(upstream, headers, "hosted_route_readiness", {
+                        "p_workspace": str(workspace), "p_binding": entry["binding"], "p_model": model,
+                        "p_profile": profile.evidence_sha256, "p_bound": bound, "p_maximum": output}, dict)
+                    if ((ready.get("workspace_id"), ready.get("actor_id")) != (str(workspace), str(actor))
+                            or not all(ready.get(key) is True for key in ("live", "quota", "effect_capacity"))):
+                        raise ValueError("Provider availability changed")
+                    choices[node] = {"model": model, "credential_binding": entry["binding"],
+                                     "profile": profile.evidence_sha256, "ceiling": bound + output}
+                if sum(choice["ceiling"] for choice in choices.values()) > (intake.ceilings.hosted_tokens or 4001280):
+                    blockers.append("hosted_specialist_budget_exceeded")
+                plan["specialist_routes"] = choices
+                gemini = "independent_operation_review_required"
+            except (KeyError, TypeError, ValueError, HTTPException, OSError):
+                blockers.append("hosted_specialist_review_unavailable")
         body = RouteCommand(operation="preview", workspace_id=workspace, id=root,
                             objective=prompt, max_output=maximum, seconds=seconds)
         for route in await local_candidates(body, actor, measured_prompt, inventory, True):
