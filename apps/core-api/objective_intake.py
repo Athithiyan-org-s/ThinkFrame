@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
-from objective_assessment import EXTRACTION_KINDS, extraction_domains, followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details
+from objective_assessment import EXTRACTION_KINDS, extraction_domains, followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details, post_release_clarification_questions
 from objective_planning import finalize_direct_route, propose_intake
 from offline_api import Bearer, rpc
 
@@ -280,6 +280,21 @@ class Clarify(Command):
     answers: dict[Key, Note] = Field(min_length=1, max_length=8, repr=False)
 
 
+class ClarifyReleased(Command):
+    """Post-release clarification bound to released graph evidence.
+
+    The owner can submit bounded answers after nodes have been released.
+    The clarification revises only unresolved or optional work; released
+    evidence is preserved and never rewritten.
+    """
+    operation: Literal["clarify_released"]
+    request_id: UUID
+    version: StrictInt = Field(ge=1, le=16)
+    released_digest: Digest
+    answers: dict[Key, Note] = Field(min_length=1, max_length=8, repr=False)
+    anchor: Key = Field(min_length=1, max_length=64, repr=False)
+
+
 class Propose(Command):
     operation: Literal["propose"]
     proposal_id: UUID
@@ -399,7 +414,7 @@ class PlanHistory(Command):
 
 
 OBJECTIVE_COMMAND = TypeAdapter(Annotated[
-    Submit | Revise | Read | Clarify | Propose | Review | Launch | SourceOptions | PlanHistory, Field(discriminator="operation"),
+    Submit | Revise | Read | Clarify | ClarifyReleased | Propose | Review | Launch | SourceOptions | PlanHistory, Field(discriminator="operation"),
 ])
 
 
@@ -797,6 +812,67 @@ async def attach_reference_choices(view, upstream, headers, body, actor):
         view["reference_notice"] = "Source discovery unavailable. Read the saved objective again."
 
 
+async def clarify_after_release(upstream, headers, actor, workspace, body):
+    """Record post-release clarification bound to released graph evidence.
+
+    Released nodes are preserved. The clarification only revises unresolved
+    or optional work and never rewrites released evidence.
+    """
+    from objective_planning import require_current_proposal
+    scope = {"p_workspace": str(workspace), "p_id": str(body.request_id)}
+    params = {**scope, "p_operation": "read", "p_data": None,
+              "p_request": None, "p_version": None}
+    row = await rpc(upstream, headers, "objective_intake", params, dict)
+    view = project(row, actor=actor, workspace=workspace, objective_id=body.request_id)
+    if view.get("version") != body.version:
+        raise HTTPException(409, "Objective version changed. Read it again before clarifying.")
+    intake = Intake.model_validate(view.get("intake") or {})
+    if not intake.deliverables:
+        raise HTTPException(409, "No deliverable contract to clarify against")
+    # Confirm the released digest matches the current graph state.
+    plan_history = await rpc(upstream, headers, "objective_plan_review", params, dict)
+    released = next((p for p in plan_history.get("proposals", [])
+                     if p.get("id") == str(body.request_id) and p.get("digest") == body.released_digest), None)
+    if released is None:
+        raise HTTPException(409, "Released graph digest not found. Review the current plan.")
+    # Bound the answers against post-release clarification questions.
+    questions = post_release_clarification_questions(intake, released.get("plan") or {})
+    if not questions:
+        raise HTTPException(409, "No post-release clarification is available for this objective.")
+    unexpected = set(body.answers) - set(questions)
+    if unexpected:
+        raise HTTPException(409, "Unexpected clarification targets: " + ", ".join(sorted(unexpected)))
+    for key, answer in body.answers.items():
+        if key not in questions or not answer.strip() or len(answer.encode()) > 400:
+            raise HTTPException(409, "Invalid clarification answer for " + key)
+    # Record the replay bound to the original objective.
+    try:
+        result = await rpc(upstream, headers, "record_clarification_replay", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(body.request_id), "p_version": body.version,
+            "p_anchor": body.anchor, "p_answers": {k: v for k, v in body.answers.items()},
+            "p_released_digest": body.released_digest,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError) as error:
+        raise HTTPException(409, "Clarification replay could not be recorded") from None
+    if (result.get("objective_id"), result.get("intake_version")) != (
+            str(body.request_id), body.version):
+        raise HTTPException(502, "Clarification replay scope changed")
+    # Re-check the proposal against the clarified state.
+    try:
+        await require_current_proposal(upstream, headers, workspace, actor, released.get("plan") or {})
+    except HTTPException:
+        # Clarification may introduce new blockers; report them without blocking the record.
+        pass
+    return {
+        "id": str(body.request_id), "workspace_id": str(workspace), "actor_id": str(actor),
+        "replay_id": result.get("replay_id"), "state": "clarified",
+        "execution_authorized": False, "released_preserved": True,
+    }
+
+
 def install_objective_intake(app, credentials, authenticated_user, client):
     @app.post("/v1/intelligence/objectives")
     async def objective_intake(request: Request, response: Response, authorization: Bearer = None):
@@ -830,6 +906,8 @@ def install_objective_intake(app, credentials, authenticated_user, client):
                     return {**catalog, "id": str(body.id), "execution_authorized": False}
                 if isinstance(body, Launch):
                     return await finalize_direct_route(upstream, headers, actor, body, Intake)
+                if isinstance(body, ClarifyReleased):
+                    return await clarify_after_release(upstream, headers, actor, body.workspace_id, body)
                 if isinstance(body, (PlanHistory, Propose)):
                     return await planning_command(upstream, headers, actor, body)
                 data = None

@@ -684,6 +684,38 @@ def classify_blocker(reason):
     return "review_required"
 
 
+def replan_after_release(intake: "Intake", released_plan: dict, answers: dict):
+    """Revise a released plan using clarification answers without rewriting evidence.
+
+    Released nodes are preserved. Only unresolved or optional work is revised.
+    The returned plan keeps the same root and delivers updated criteria.
+    """
+    requirements = list(released_plan.get("requirements", []))
+    tasks = list(released_plan.get("tasks", []))
+    released_ids = {node["id"] for node in released_plan.get("route_graph", {}).get("tasks", []) if node.get("released")}
+    revised = []
+    for item in requirements:
+        item_id = item["id"]
+        if item_id in released_ids:
+            revised.append(item)
+            continue
+        if not item.get("required") and item_id in answers:
+            # Optional work clarified by the owner.
+            revised.append({**item, "outcome": item["outcome"] + " · " + answers[item_id],
+                           "clarified": True})
+        else:
+            revised.append(item)
+    return {
+        "requirements": revised,
+        "tasks": tasks,
+        "strategy": released_plan.get("strategy", "direct"),
+        "revision_based_on_release": True,
+        "released_preserved": sorted(released_ids),
+        "objective_id": released_plan.get("objective_id"),
+        "clarification_answers": answers,
+    }
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities

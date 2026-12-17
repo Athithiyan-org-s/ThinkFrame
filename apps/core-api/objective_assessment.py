@@ -347,6 +347,38 @@ def interpretation_constraint(subject):
             ",".join([*DOMAINS, *MEDIA, "question", "unclassified"]) + ". Spans " + str(spans).replace(" ", ""))
 
 
+def post_release_clarification_questions(intake, plan):
+    """Identify clarification targets after release without rewriting evidence.
+
+    Returns a dict of clarification key to question text for unresolved or
+    optional deliverables. Released evidence is never a clarification target.
+    """
+    questions = {}
+    deliverables = intake.deliverables or []
+    for index, item in enumerate(deliverables):
+        if item.required:
+            continue
+        key = f"optional_{item.id}"
+        questions[key] = f"Clarify optional deliverable '{item.outcome}': {item.completion[:200]}"
+    requirements = plan.get("requirements", [])
+    for item in requirements:
+        if item.get("required"):
+            continue
+        when = item.get("when")
+        if when:
+            key = f"conditional_{item['id']}"
+            questions[key] = f"Conditional work '{item['outcome']}' depends on released condition: {when.get('field', '')} {when.get('op', '')}"
+    if plan.get("compaction"):
+        groups = plan["compaction"].get("groups", [])
+        if groups:
+            questions["compaction_review"] = "Review staged local evidence groups before final synthesis."
+    if plan.get("blockers"):
+        for blocker in plan["blockers"]:
+            if blocker in {"operation_clarification_required", "graph_operation_review_required"}:
+                questions[f"blocker_{blocker}"] = f"Resolve reviewed blocker: {blocker.replace('_', ' ')}."
+    return questions
+
+
 def validate_interpretation(subject, output):
     import json
 
