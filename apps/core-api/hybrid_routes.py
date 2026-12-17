@@ -61,6 +61,7 @@ class RouteCommand(BaseModel):
     media_completion_seconds: int | None = Field(default=None, ge=60, le=3060)
     proposal_id: UUID | None = None
     proposal_digest: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    interpretation_clarification: str | None = Field(default=None, min_length=1, max_length=180, repr=False)
     revision_plan: dict[str, object] | None = None
     revision_reason: Literal["specialist_failure", "capability_unavailable", "dependency_failure", "context_changed", "resource_changed", "budget_changed", "partial_results", "owner_revision"] = "owner_revision"
     revision_replacements: dict[str, str] = Field(default_factory=dict, max_length=14)
@@ -595,6 +596,29 @@ def install_hybrid(app, credentials, authenticated_user, client):
                             or context.get("graph_digest") != body.graph_digest or body.consent
                             or body.proposal_id or body.proposal_digest):
                         raise HTTPException(409, "Read the current graph before proposing an alternative")
+                    if body.interpretation_clarification is not None:
+                        from copy import deepcopy
+                        from objective_intake import attach_assessment, project
+                        answer = body.interpretation_clarification.strip()
+                        if (not answer or "\x00" in answer or body.graph_node != "work_1" or body.revision_plan is not None
+                                or body.revision_replacements or body.revision_alternatives or context["graph_revision"] != 1):
+                            raise HTTPException(409, "Select the first unexecuted interpretation follow-up")
+                        row = await rpc(upstream, headers, "objective_intake", {
+                            "p_workspace": workspace, "p_id": str(body.id), "p_operation": "read",
+                            "p_version": None, "p_request": None, "p_data": None}, dict)
+                        view = project(row, actor=actor, workspace=workspace, objective_id=body.id)
+                        await attach_assessment(view, upstream, headers, body)
+                        if (not (view.get("intake") or {}).get("continue_after_interpretation")
+                                or (view.get("model_assessment") or {}).get("state") != "clarification_required"):
+                            raise HTTPException(409, "No current interpretation clarification")
+                        plan = deepcopy(context["plan"])
+                        node = plan["tasks"][0]
+                        if node["id"] != "work_1":
+                            raise HTTPException(409, "The reviewed follow-up changed")
+                        node["objective"] = view["intake"]["instructions"] + "\nClarification: " + answer
+                        if len(node["objective"].encode()) > 240:
+                            raise HTTPException(413, "Shorten the clarification. The original instructions must remain intact.")
+                        body = body.model_copy(update={"revision_plan": plan, "revision_reason": "owner_revision"})
                     try:
                         alternative = (Alternative(validate_revision_plan(body.revision_plan, allow_final_successor=True), body.revision_reason,
                             body.revision_replacements, body.revision_alternatives) if body.revision_plan is not None

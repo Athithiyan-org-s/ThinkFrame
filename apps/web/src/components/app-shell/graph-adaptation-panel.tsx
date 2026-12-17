@@ -26,6 +26,7 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
   workspace: string; actor: string; root: string; onAccepted: (graph: RouteGraphReport, receipt: string) => void;
 }) {
   const [view, setView] = useState<Adaptation>();
+  const [clarification, setClarification] = useState('');
   const [target, setTarget] = useState('');
   const [consent, setConsent] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -36,7 +37,7 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
   const active = useRef(false);
   const request = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
-    active.current = true; setView(undefined); setConsent(undefined); setTarget(''); setUncertain(false); setBusy(false); setNotice('');
+    active.current = true; setView(undefined); setConsent(undefined); setTarget(''); setClarification(''); setUncertain(false); setBusy(false); setNotice('');
     return () => { active.current = false; request.current?.abort(); request.current = undefined; };
   }, [identity]);
 
@@ -98,6 +99,8 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
       const body: ObjectValue = { operation };
       if (operation !== 'graph_adaptation') Object.assign(body, { graph_root: root, graph_digest: snapshot!.graph_digest });
       if (operation === 'propose_revision' && target) body.graph_node = target;
+      if (operation === 'propose_revision' && target === 'work_1' && clarification.trim())
+        body.interpretation_clarification = clarification.trim();
       if (operation === 'accept_revision' || operation === 'reject_revision') Object.assign(body, { proposal_id: selected!.id, proposal_digest: selected!.digest, consent: true });
       const result = await call(body, controller);
       if (!active.current || current.current !== identity || request.current !== controller) return;
@@ -162,10 +165,14 @@ export default function GraphAdaptationPanel({ workspace, actor, root, onAccepte
         {view.observation.activation_blockers.length ? <ul>{view.observation.activation_blockers.map((item) => <li key={item}>{item.replaceAll('_', ' ')}</li>)}</ul> : <p>No activation blocker was reported in this snapshot. Acceptance rechecks current state.</p>}
         <details><summary>Observed dependencies, attempts, capabilities, budgets and released evidence</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{show(view.observation)}</pre></details>
       </>}
-      <label>Alternative target<select value={target} disabled={busy || uncertain} onChange={(event) => { setTarget(event.target.value); setConsent(undefined); }}>
+      <label>Alternative target<select value={target} disabled={busy || uncertain} onChange={(event) => { setTarget(event.target.value); setClarification(''); setConsent(undefined); }}>
         <option value="">Evaluate the complete current graph</option>
         {view.plan?.tasks.map((node, index, tasks) => <option key={String(node.id)} value={String(node.id)}>{String(node.id)} · {index === tasks.length - 1 ? 'Final synthesis' : String(node.action)}</option>)}
       </select></label>
+      {target === 'work_1' && view.graph_revision === 1 && <label>Answer a pending interpretation question (optional)
+        <input value={clarification} disabled={busy || uncertain} maxLength={180}
+          onChange={event => setClarification(event.target.value)} />
+      </label>}
       <button type="button" disabled={busy || uncertain || view.state !== 'bound' || view.graph_revision >= 8} onClick={() => void send('propose_revision')}>Propose an alternative or continue a limited final</button>
       <h4>Retained proposals</h4>
       {!view.proposals.length && <p>No retained alternative proposals.</p>}

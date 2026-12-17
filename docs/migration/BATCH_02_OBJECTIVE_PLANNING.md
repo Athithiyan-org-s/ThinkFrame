@@ -267,3 +267,7 @@ Unit 176 confirmed at 22e082f5fb14e2b62f86fbbbafda7b301ee44627. apps/core-api/ob
 ### Unit 178 · semantic conflict review
 
 Unit 177 confirmed at a247e29cccdf8d878ce12e78f9ea7302ba69237b. apps/core-api/objective_assessment.py checks conflicting quantity bounds, operation negations, exclusive output formats and direct or hosted-only instructions before proposal. apps/core-api/objective_intake.py surfaces unsupported operation tags as clarification instead of review-ready. The existing 08900 admission fence remains independent. 05 remains partial for post-release clarification and replanning, 06 for mixed-source continuation and hosted roots.
+
+### Unit 179 · reviewed ambiguity resolution
+
+Unit 178 confirmed at 085187695f6fae31c0493cac4dc2dbf852091688. apps/core-api/hybrid_routes.py and apps/web/src/components/app-shell/graph-adaptation-panel.tsx submit a bounded owner clarification through the ordinary graph proposal lifecycle. supabase/migrations/20261216009000_interpretation_clarification.sql extends 08900 to recognize the accepted second revision only after structural observation. Preserve original instructions, work identity and existing resource checks. No operation grant carries forward. Remaining scope includes equivalent native answer entry, unsupported interpretation recovery and mixed-source handoff.
