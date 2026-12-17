@@ -1,0 +1,45 @@
+# Batch 02 — Autonomous objective intake and dynamic planning
+
+PR #90 targets `Develop` from `feat/thinkframe-autonomous-integration`. The independently fetched starting commit is `8b3747e6b3dc96090e228dd987c39d949fe84830` (Unit 120). Preserve Batch 01 and its 239 tracked migrations through `20261216005400_neural_inflight_authority.sql`.
+
+AAI-02 and AAI-03 govern intake and task selection. A direct objective must keep its low-overhead path and original instructions. A compound objective must cover every required deliverable in a validated, bounded graph. Review grants no capability authority. Objective and proposal history must survive retry and cancellation in caller scope. Exact resource and authorization checks remain enforced by the runtime and PostgreSQL admission boundaries.
+
+## Source checklist
+
+1. [~] **Existing source reconciliation** — Unit 121 inspected local/Gemini planning, LangGraph, graph review, and planning-related policies. Trace all remaining intake surfaces as they are integrated.
+2. [~] **Unified objective intake** — Local and hosted entry points preserve source instructions and caller scope in separate existing contracts. A common durable intake contract is required.
+3. [~] **Durable root identity** — Existing reviewed graphs and hosted/local jobs have durable scoped IDs. Bind a canonical cross-surface intake identity before execution.
+4. [~] **Objective lifecycle** — Existing job and graph reads, stops and history cover dispatched work. Durable pre-execution lifecycle remains.
+5. [~] **Structured intent assessment** — Unit 121 adds read-only assessment of explicit objective clauses, intent, evidence, and dependencies. Semantic assessment and durable typed requirements remain.
+6. [~] **Multi-intent interpretation** — Unit 121 detects separate requested capabilities and evidence dependencies; support assessed intent across surfaces.
+7. [~] **Dynamic complexity assessment** — Unit 121 considers capability diversity, dependencies and constrained evidence. Incorporate measured feasibility and planner observation.
+8. [ ] **Intelligent clarification** — Add durable clarification and scoped response history.
+9. [~] **Dynamic capability discovery** — Existing route candidates, deployments, tool registry, policies and readiness evidence need a unified planning projection.
+10. [~] **Capability eligibility and policy** — Existing execution policy and graph grant boundaries apply. Include explicit feasibility and unknown states in planning.
+11. [~] **Single-agent fast path** — Unit 121 retains direct local execution for ordinary requests and same-scope deliverables; extend intake and history across engines.
+12. [~] **Dynamic specialist selection** — Existing bounded LangGraph tasks, dependencies, parallelism, delegation and reviewed branching apply. Strengthen objective-to-team coverage.
+13. [~] **Structured task decomposition** — Existing graph schema has topological dependencies, actions and output bounds. Add immutable requirement mappings and completion criteria.
+14. [~] **Dependency and deliverable coverage** — Existing DAG and final-sink checks enforce graph integrity. Preserve all mandatory outputs across revisions.
+15. [~] **Resource-aware planning** — Existing local tokenizer, route readiness, graph budgets and neural holds are authoritative. Integrate estimates, unknowns and current budget blockers.
+16. [~] **Context-aware planning** — Existing local admission measures exact tokenizer input and packs bounded evidence. Extend explicit context feasibility in proposals.
+17. [~] **Governed model route proposals** — Existing local and Gemini route reviews use exact context, strict-free evidence and explicit transfer consent. Integrate these into plan review.
+18. [~] **Knowledge, memory and media planning** — Existing exact scoped source references and reviewed nodes are available. Integrate source requirements into intake.
+19. [~] **Strict plan validation** — Existing DAG and operation validators enforce structural and action limits. Enforce deliverable coverage and proposal-policy restrictions.
+20. [~] **Plan review and revision** — Existing graph proposals are reviewed and revision-bound. Connect initial plan assessment and proposal lifecycle.
+21. [~] **Durable planning persistence** — Existing worker checkpoints and graph revision histories retain execution plans. Persist intake, clarification and assessment separately from dispatch.
+22. [~] **Recovery and idempotency** — Existing durable dispatch forbids uncertain replay. Extend loss recovery to intake and clarification.
+23. [~] **Next.js integration** — Existing route and graph review UI; intake assessment and clarification pending.
+24. [~] **Python compatibility integration** — Existing route and graph review UI; intake assessment and clarification pending.
+25. [~] **Tauri integration** — Existing secure route and graph review UI; intake assessment and clarification pending.
+26. [~] **SwiftUI integration** — Existing secure route and graph review UI; intake assessment and clarification pending.
+27. [~] **Jetpack Compose integration** — Existing secure route and graph review UI; intake assessment and clarification pending.
+28. [~] **Private operational observability** — Existing graph observer and diagnostics; add identity-free intake and planning pressure.
+29. [~] **Migration and documentation synchronization** — Unit 121 preserved the baseline inventory and created this checklist. Maintain companion continuation records with each source increment.
+30. [ ] **Confirmed GitHub delivery** — Record independently confirmed delivery of each increment.
+
+Initial source reconciliation: 0 complete, 28 partial, 2 pending, 0 blocked. Source completion 0%. Status markers cover the full requirement, including existing evidence.
+
+## Increments and resume checkpoint
+
+- Unit 121 — `apps/core-api/objective_assessment.py`, `apps/core-api/local_agent.py`, and `apps/core-api/Dockerfile` introduce structural local intake triage before specialist work. Existing durable or hosted manifests retain their replay logic. No forward migration.
+- Next — Fetch PR #90, then add durable intake against existing scoped objective admission and graph review. Integrate explicit missing-information handling and proposal coverage without granting execution. Source implementation, runtime acceptance, activation and production deployment remain independently tracked.

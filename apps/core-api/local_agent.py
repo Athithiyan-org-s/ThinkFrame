@@ -13,6 +13,7 @@ from agent_sdk import execute_bound_step
 from agent_plan import Plan
 from durable_worker import JobFailure
 from local_inference import BoundLocalInference, LocalChatRequest, LocalChatResult, LocalInference, LocalUnavailable, PromptMeasurement, build_prompt_measurement
+from objective_assessment import assess_objective
 from provider_contracts import Message
 from tool_registry import valid_tool_result
 
@@ -618,9 +619,12 @@ def reserve_specialists(tasks, slots: int, support: int, maximum: int) -> list[i
 
 def needs_planning(request: LocalChatRequest, mode: Mode) -> bool:
     """Use the conservative fast path for ordinary chat and scarce output budgets."""
-    if len(request.messages) > 2 or request.max_output_tokens < 64:
+    # Specialist prompts receive the current objective rather than the previous turns.
+    if request.max_output_tokens < 64 or any(
+        message.role != "system" for message in request.messages[:-1]
+    ):
         return False
-    return intake(request.messages[-1].content)[0]
+    return assess_objective(objective_subject(request.messages[-1].content)).strategy == "assess_team"
 
 
 async def execute_local_plan(
@@ -878,10 +882,10 @@ async def execute_local_plan(
     if checkpoint is None:
         proposal, planning = LocalGraph(tasks=[]), None
         if slots and needs_planning(request, mode):
-            _, signal = intake(request.messages[-1].content)
+            assessment = assess_objective(subject)
             planner_messages = [
                 Message(role="system", content=PLANNER_INSTRUCTION +
-                    f" Intake signal: {signal}. Available roles: {', '.join(policy.roles)}. Maximum assignments: {slots}."
+                    f" Intake signal: {assessment.signal}. Available roles: {', '.join(policy.roles)}. Maximum assignments: {slots}."
                     f" Loaded usable context: {context} tokens per call. Output ceiling: {ceiling}."
                     " Keep each assignment and its evidence within that envelope."),
                 Message(role="user", content=subject),

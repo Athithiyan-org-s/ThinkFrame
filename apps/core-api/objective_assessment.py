@@ -1,0 +1,112 @@
+"""Conservative intake triage before any model call or capability grant."""
+import re
+from dataclasses import dataclass
+from hashlib import sha256
+
+# These patterns label explicit requests. They are not model capability claims.
+DOMAINS = {
+    "debugging": r"debug|troubleshoot|diagnose|fix",
+    "coding": r"implement|refactor|program|code",
+    "mathematics": r"calculate|compute|solve|derive|prove",
+    "research": r"research|verify|fact.check|cite",
+    "data_analysis": r"analyze|analyse|profile|forecast|estimate",
+    "document": r"extract|summarize|summarise|transcribe",
+    "writing": r"write|draft|rewrite|translate|edit",
+    "creative": r"generate|design|compose|illustrate",
+    "workflow": r"run|execute|schedule",
+    "reasoning": r"compare|evaluate|explain|recommend|assess|outline|review|plan",
+}
+ACTIONS = "|".join(DOMAINS.values())
+ACTION = re.compile(
+    rf"^(?:please\s+|(?:could|can|would|will) you\s+)?(?P<verb>{ACTIONS})\b\s*(?P<target>.+)$",
+    re.I,
+)
+QUESTION = re.compile(r"^(?:what|why|how|when|where|who|which|is|are|does|do|can|should)\b", re.I)
+BOUNDARY = re.compile(
+    rf"\n+|[;!?。！？]\s*|\.\s+|\s+(?=(?:(?:and\s+)?(?:then|finally)|also|and)\s+(?:{ACTIONS})\b)",
+    re.I,
+)
+MARKER = re.compile(r"^(?:\d+[.)]|[-*])\s+")
+JOIN = re.compile(r"^(?:(?:and\s+)?(?:then|finally)|after both|using both results|based on that)\b[:,]?\s*", re.I)
+LINK = re.compile(r"\b(?:previous (?:result|step)|resulting|using (?:the|those) results|from that)\b", re.I)
+DIRECT = re.compile(
+    r"\b(?:single agent|one agent only|do not delegate|don['’]t delegate|without delegation|"
+    r"no (?:delegation|specialists|planning call)|single response only|answer directly|"
+    r"do not use (?:a team|other agents))\b", re.I,
+)
+OPTIONAL = re.compile(r"^(?:optionally|if (?:possible|useful)|optional:)[:,]?\s*", re.I)
+EVIDENCE = re.compile(r"\b(?:citations?|sources?|references?|evidence|provenance)\b", re.I)
+CONSTRAINED = re.compile(r"\b(?:constraints?|requirements?|risks?|costs?|deadlines?|budget)\b", re.I)
+MEDIA = {
+    "image": r"\b(?:image|photo|screenshot|image attachment)\b",
+    "audio": r"\b(?:audio|recording|podcast|speech)\b",
+    "video": r"\b(?:video|footage|clip|caption timeline)\b",
+}
+
+
+@dataclass(frozen=True)
+class Deliverable:
+    clause: str
+    intent: str
+    required: bool
+    after: tuple[int, ...]
+    evidence_requested: bool
+
+
+@dataclass(frozen=True)
+class Assessment:
+    objective_digest: str
+    deliverables: tuple[Deliverable, ...]
+    strategy: str
+    signal: str
+
+
+def assess_objective(subject: str, *, permit_specialists: bool = True) -> Assessment:
+    """Identify explicit deliverables and dependencies without giving evidence authority."""
+    prose = re.sub(r'```[^\n]*\n[\s\S]*?(?:```|$)|```[\s\S]*?(?:```|$)|`[^`\n]*`|^\s*>[^\n]*',
+                   " ", subject, flags=re.M)
+    deliverables: list[Deliverable] = []
+    seen = set()
+    for part in BOUNDARY.split(prose):
+        part = MARKER.sub("", part.strip())
+        dependency = JOIN.match(part)
+        if dependency:
+            part = part[dependency.end():]
+        part = re.sub(r"^(?:and|also)\s+", "", part, flags=re.I)
+        optional = OPTIONAL.match(part)
+        if optional:
+            part = part[optional.end():]
+        if not part or part.casefold() in seen or DIRECT.match(part):
+            continue
+        action = ACTION.match(part)
+        if action:
+            intent = next(domain for domain, verbs in DOMAINS.items()
+                          if re.fullmatch(verbs, action["verb"], re.I))
+            if intent in {"document", "reasoning", "data_analysis", "creative"}:
+                intent = next((domain for domain, pattern in MEDIA.items()
+                               if re.search(pattern, action["target"], re.I)), intent)
+        elif QUESTION.match(part):
+            intent = "question"
+        else:
+            continue
+        parents = ()
+        if deliverables and dependency:
+            parents = (tuple(range(len(deliverables))) if "both" in dependency.group().casefold()
+                       else (len(deliverables) - 1,))
+        elif deliverables and LINK.search(part):
+            parents = (len(deliverables) - 1,)
+        deliverables.append(Deliverable(part, intent, not optional, parents, bool(EVIDENCE.search(part))))
+        seen.add(part.casefold())
+    required = [item for item in deliverables if item.required]
+    strategy, signal = "direct", "direct"
+    if not deliverables and subject.strip():
+        deliverables.append(Deliverable(subject, "unclassified", True, (), False))
+    if not permit_specialists or DIRECT.search(prose):
+        return Assessment(sha256(subject.encode()).hexdigest(), tuple(deliverables), strategy, signal)
+    if any(item.after for item in required):
+        strategy, signal = "assess_team", "dependent deliverables"
+    elif len({item.intent for item in required if item.intent != "question"}) > 1:
+        strategy, signal = "assess_team", "distinct capabilities across required deliverables"
+    elif any(item.evidence_requested and CONSTRAINED.search(item.clause) for item in required):
+        strategy, signal = "assess_team", "evidence-intensive constrained decision"
+    return Assessment(sha256(subject.encode()).hexdigest(), tuple(deliverables), strategy, signal)
