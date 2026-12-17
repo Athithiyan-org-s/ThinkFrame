@@ -125,6 +125,7 @@ class ReviewedExcerpt(Strict):
 
 
 class RetrievalProvenance(Strict):
+    receipt_id: UUID | None = None
     method: Literal["text", "vector", "hybrid"]
     collection: str | None = Field(default=None, min_length=1, max_length=80)
     objective_id: UUID
@@ -369,6 +370,15 @@ async def retrieve_candidates(upstream, headers, actor, body):
             sources.append({"kind": "document", "id": str(hit.document_id), "version": hit.revision,
                             "ordinal": hit.ordinal, "digest": ref.content_digest, "retrieval": provenance})
     await current()
+    if sources:
+        proof = await rpc(upstream, headers, "retain_objective_citations", {
+            **scope, "p_version": discovery.version, "p_query": discovery.query,
+            "p_embedding": params.get("p_embedding"), "p_sources": sources}, dict)
+        if (proof["workspace_id"], proof["actor_id"], proof["id"], proof["version"]) != (
+                str(body.workspace_id), str(actor), str(body.id), discovery.version):
+            raise ValueError("Citation scope changed")
+        for source, identity in zip(sources, proof["receipts"], strict=True):
+            source["retrieval"] = {**source["retrieval"], "receipt_id": str(UUID(identity))}
     return {"id": str(body.id), "workspace_id": str(body.workspace_id), "actor_id": str(actor),
             "sources": sources, "execution_authorized": False}
 
@@ -630,6 +640,8 @@ def review_notes(plan):
             notes.append("Retained extraction only. Video observations are sampled. No new source processing or hosted transfer.")
         if source.get("retrieval"):
             provenance = source["retrieval"]
+            if provenance.get("receipt_id"):
+                notes.append(f"Retrieval receipt {provenance['receipt_id']} · {source.get('assigned_to') or 'reviewed root context'}")
             notes.append(f"{provenance['method']} citation · revision {source['version']} · chunk {source['ordinal']} · verify against current document")
         if source.get("excerpt"):
             notes.append(f"Reviewed selection · {source['id']} · {source['excerpt']['start']} to {source['excerpt']['end']} exclusive · all other characters omitted")
