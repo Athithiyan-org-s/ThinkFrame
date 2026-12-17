@@ -592,4 +592,18 @@ Batch 02 item 13 (Structured task decomposition) and item 14 (Dependency and del
 
 Unit 223 confirmed at 5b824e0f. apps/core-api/hf_models.py adds ModelDiscovery dataclass, ModelRegistry class with discover_models(), get_model(), list_models(), get_compatible_models() methods. FastAPI routes: discover_models (POST /v1/models/discover), get_model (GET /v1/models/{model_id}). supabase/migrations/20261216012900_hf_model_registry.sql adds private.hf_models table with register_hf_model and validate_hf_model functions with RLS.
 
-Batch 02 item 17 (Governed model route proposals) enhanced with Hugging Face local model discovery for Phase 17 local AI infrastructure. No Ollama dependency required.
+### Unit 224 · Hugging Face model discovery and registration for Phase 17
+
+Unit 223 confirmed at 5b824e0f. apps/core-api/hf_models.py adds ModelDiscovery dataclass, ModelRegistry class with discover_models(), get_model(), list_models(), get_compatible_models(). FastAPI routes: POST /v1/models/discover, GET /v1/models/{model_id}. Migration 20261216012900_hf_model_registry.sql with hf_models table, register_hf_model and validate_hf_model functions with RLS. Supports safetensors, GGUF, ONNX, pytorch_bin, quantized formats. No Ollama dependency required.
+
+Batch 02 item 17 enhanced with Hugging Face local model discovery for Phase 17 local AI infrastructure.
+
+### Unit 225 · GPU/CPU hybrid compute optimization for Phase 17
+
+Unit 224 confirmed at db6bc8af. apps/core-api/compute_optimizer.py adds ComputeOptimizer class with discover_hardware(), estimate_model_memory(), check_resource_availability(), get_memory_pressure(). GPUInfo/CPUInfo/HardwareProfile dataclasses. RTX 3050 Laptop (4GB VRAM, 16GB RAM) optimization: Q4_K_M quantization, 2048 context, batch size 1, limited GPU offload. FastAPI routes not yet added (infrastructure layer). Migration 20261216013000_compute_optimizer_hardware.sql with compute_hardware_profiles and compute_memory_pressure tables, register_compute_hardware_profile function with RLS.
+
+Batch 02 item 17 enhanced with hardware-aware compute optimization for Phase 17 local AI infrastructure. No Ollama dependency.
+
+### Unit 226 · Automatic model routing for Phase 17
+
+Coming next: model selection based on task complexity, context requirements, reasoning capability, coding capability, hardware availability, VRAM/RAM, latency, privacy requirements.
