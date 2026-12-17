@@ -788,6 +788,62 @@ async def observe_physical_usage(upstream, headers, workspace, actor):
     }
 
 
+async def record_specialist_alternative(upstream, headers, actor, workspace, objective_id, node_id, role, model, reason, selected=False):
+    """Record a specialist alternative offered during revision.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_specialist_alternative", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_node_id": node_id,
+            "p_role": role, "p_model": model, "p_reason": reason,
+            "p_selected": selected,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
+async def multi_stage_compaction(source_observations, max_stage_bytes=1050, max_stages=4):
+    """Build bounded multi-stage compaction groups from source observations.
+
+    Returns groups for each stage plus omitted sources and alternatives.
+    Never rewrites released evidence; only offers alternatives for revision.
+    """
+    stages = []
+    remaining = list(source_observations)
+    stage_index = 0
+    while remaining and stage_index < max_stages:
+        groups = []
+        stage_bytes = 0
+        for position, row in enumerate(remaining, 1):
+            size = row.get("encoded_bytes", 0) + 200
+            if stage_bytes + size > max_stage_bytes:
+                break
+            if not groups or groups[-1]["estimated_bytes"] + size > max_stage_bytes:
+                groups.append({"assigned_to": f"work_{len(groups) + 1}", "positions": [], "estimated_bytes": 0})
+            groups[-1]["positions"].append(position)
+            groups[-1]["estimated_bytes"] += size
+            stage_bytes += size
+        if not groups:
+            break
+        omitted = remaining[len(groups):] if len(groups) < len(remaining) else []
+        stages.append({
+            "stage_index": stage_index,
+            "method": "complete_local_groups_v1",
+            "groups": groups,
+            "omitted": [{"id": r.get("id"), "kind": r.get("kind")} for r in omitted],
+            "alternatives": ["sequential_review", "intermediate_synthesis"],
+            "requires_revision": True,
+        })
+        remaining = omitted
+        stage_index += 1
+    return stages
+
+
 async def propose_intake(upstream, headers, actor, workspace, root, version, intake: "Intake", answers):
     from gemini_chat_contracts import caller_allowed
     from hybrid_routes import RouteCommand, hosted_candidates, local_candidates, media_capabilities

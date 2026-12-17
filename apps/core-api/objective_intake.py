@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, model
 from knowledge_context import authorize_workspace
 from local_run_contracts import local_database
 from objective_assessment import EXTRACTION_KINDS, extraction_domains, followup_reference, interpretation_constraint, validate_interpretation, assess_objective, explicit_requirement_conflict, missing_objective_details, post_release_clarification_questions
-from objective_planning import finalize_direct_route, propose_intake, record_specialist_usage, admit_cross_engine_media, record_staged_storage
+from objective_planning import finalize_direct_route, propose_intake, record_specialist_usage, admit_cross_engine_media, record_staged_storage, record_compaction_stage
 from offline_api import Bearer, rpc
 
 Key = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
@@ -967,6 +967,26 @@ async def record_staged_storage(upstream, headers, actor, workspace, objective_i
     except (ValueError, KeyError, TypeError):
         return {"attributed": False}
     return {"attributed": True}
+
+
+async def record_compaction_stage(upstream, headers, actor, workspace, objective_id, intake_version, stage_index, method, groups, omitted, alternatives, requires_revision):
+    """Record a multi-stage compaction group for bounded source alternatives.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_compaction_stage", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_stage_index": stage_index, "p_method": method,
+            "p_groups": groups, "p_omitted": omitted, "p_alternatives": alternatives,
+            "p_requires_revision": requires_revision,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
 
 
 def install_objective_intake(app, credentials, authenticated_user, client):
