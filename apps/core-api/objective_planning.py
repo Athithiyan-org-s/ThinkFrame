@@ -15,7 +15,7 @@ from capability_policy import restriction_reason
 from graph_adaptation import canonical, validate_plan
 from local_agent import AgentPolicy, LocalGraph, Specialist
 from local_run_contracts import enabled
-from objective_assessment import DIRECT, grounded_interpretation, assess_objective, explicit_requirement_conflict, requirement_evidence
+from objective_assessment import DIRECT, revision_questions, grounded_interpretation, assess_objective, explicit_requirement_conflict, requirement_evidence
 from offline_api import rpc
 
 if TYPE_CHECKING:
@@ -420,6 +420,7 @@ async def propose_intake(upstream, headers, actor, workspace, root, version, int
     plan = plan_tasks(intake, root, can_delegate=text_ready and agents)
     plan["interpretation"] = grounded_interpretation(intake, plan["requirements"], plan["obligations"], answers)
     blockers = []
+    blockers.extend(revision_questions(intake))
     if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
         blockers.append("required_output_conflicts_with_exclusion")
     optional_ids = {item["id"] for item in plan["requirements"] if not item["required"]}

@@ -329,7 +329,7 @@ def stored_intake(intake: Intake):
         data["deadline"] = intake.deadline.astimezone(timezone.utc).isoformat()
     # A reference explicitly supplied by the intake resolves this question.
     # Quoted attachments in external context are never admitted by this check.
-    from objective_assessment import GENERATED_QUESTIONS
+    from objective_assessment import GENERATED_QUESTIONS, revision_questions
 
     missing = [item for item in data["missing_inputs"]
                if item["id"] not in {"source_evidence", "objective_conflict"}
@@ -338,14 +338,7 @@ def stored_intake(intake: Intake):
                                      has_outputs=bool(intake.deliverables))
     missing.extend({"id": key, "question": question} for key, question in gaps.items()
                    if not any(item["id"] == key for item in missing))
-    if not intake.sources and re.search(
-        r"^\s*(?:please\s+)?(?:analy[sz]e|review|summari[sz]e|transcribe|translate|read|extract from)\s+"
-        r"(?:the|my|this)\s+(?:attached|uploaded)\s+(?:file|document|image|audio|video|recording|data)\b",
-        intake.instructions, re.I,
-    ):
-        missing.append({"id": "source_evidence", "question": "Select the exact attachment or revise the source requirement."})
-    if explicit_requirement_conflict(intake.deliverables, intake.exclusions):
-        missing.append({"id": "objective_conflict", "question": "Revise the required output that is also excluded."})
+    missing.extend({"id": key, "question": value} for key, value in revision_questions(intake).items())
     if len(missing) > 8:
         raise HTTPException(400, "The objective has more than eight missing inputs. Revise its constraints or source requirements.")
     data["missing_inputs"] = missing

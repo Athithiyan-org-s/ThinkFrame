@@ -217,3 +217,45 @@ def grounded_interpretation(intake, requirements, obligations, answers):
             "original_digest": sha256(intake.instructions.encode()).hexdigest(),
             "exclusion_indexes": list(range(len(intake.exclusions))),
             "answered": sorted(answers or {}), "execution_authorized": False}
+
+
+def revision_questions(intake):
+    """Resolve only against explicitly attached references, never recency guesses."""
+    text = intake.instructions.strip()
+    questions = {}
+    kinds = {
+        "document": {"document"}, "project": {"artifact"}, "workflow": {"workflow"},
+        "result": {"released_evidence", "workflow"}, "analysis": {"released_evidence", "artifact"},
+        "file": {"attachment", "document", "image", "audio", "video"},
+        "video": {"video"}, "image": {"image"}, "audio": {"audio"},
+    }
+    pattern = (r"\b(this|that|the previous|the earlier|the current|the latest|the second|the selected|"
+               r"the|my)\s+(?:(attached|uploaded)\s+)?(document|project|workflow|result|analysis|file|video|image|audio)\b")
+    for match in re.finditer(pattern, text, re.I):
+        qualifier, uploaded, noun = match.groups()
+        if qualifier.lower() in {"the", "my"} and not uploaded:
+            continue
+        refs = {(s.id, s.version) for s in intake.sources if s.kind in kinds[noun.lower()]}
+        ordinal = qualifier.lower() == "the second"
+        if len(refs) != (2 if ordinal else 1):
+            questions["source_evidence"] = (
+                "Select exactly two ordered references for the second document, or revise the wording."
+                if ordinal else f"Select one exact {noun.lower()} for “{match[0]}” or revise the reference.")
+            break
+    versions = {}
+    for ref in intake.sources:
+        versions.setdefault((ref.kind, ref.id), set()).add(ref.version)
+    if any(len(values) > 1 for values in versions.values()):
+        questions["source_evidence"] = "Choose one revision per source before planning."
+    policy = "\n".join([text, *intake.constraints])
+    local = re.search(r"\b(?:local[- ]only|offline only|no cloud|never (?:upload|transfer)|do not use gemini)\b", policy, re.I)
+    hosted = re.search(r"(?:^|\n)\s*(?:please )?(?:use|require) (?:only )?gemini\b", policy, re.I)
+    conflict = (local and intake.privacy != "local_only") or (hosted and intake.privacy == "local_only")
+    if conflict:
+        questions["objective_conflict"] = "Revise the privacy setting or conflicting model instruction. No hosted transfer is authorized."
+    elif explicit_requirement_conflict(intake.deliverables, intake.exclusions) or (
+            {t.casefold().strip() for t in intake.constraints} & {t.casefold().strip() for t in intake.exclusions}):
+        questions["objective_conflict"] = "Revise the requirement that is also excluded."
+    elif len(set(re.findall(r"\b(json|csv|pdf|markdown|html) only\b", policy.casefold()))) > 1 and not intake.deliverables:
+        questions["objective_conflict"] = "Specify separate deliverables or choose one exclusive output format."
+    return questions
