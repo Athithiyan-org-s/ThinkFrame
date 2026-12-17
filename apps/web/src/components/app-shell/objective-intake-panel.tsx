@@ -7,7 +7,7 @@ type Intake = {
   id: string; state: string; version: number;
   can_interpret?: boolean; can_continue_interpretation?: boolean;
   model_assessment?: { proposed_outputs?: object[]; state: string; model?: string };
-  intake: { continue_after_interpretation?: boolean; interpretation_only?: boolean; instructions: string; sources?: Source[]; missing_inputs: { id: string; question: string }[] } | null;
+  intake: { privacy?: string; continue_after_interpretation?: boolean; interpretation_only?: boolean; instructions: string; sources?: Source[]; missing_inputs: { id: string; question: string }[] } | null;
   answers: Record<string, string> | null;
   execution?: { id: string; state: string; cancellation_requested?: boolean; graph_open?: boolean; graph_revision?: number; graph_active?: number } | null;
   intake_history?: { request_id: string; previous_version: number; intake: { instructions: string } | null }[];
@@ -62,6 +62,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
   const [options, setOptions] = useState<Source[]>([]);
   const [missing, setMissing] = useState('');
   const [surface, setSurface] = useState(origin ?? 'chat');
+  const [followupModel, setFollowupModel] = useState('');
   const [considerHosted, setConsiderHosted] = useState(false);
   const [id, setId] = useState('');
   const [view, setView] = useState<Intake>();
@@ -105,6 +106,7 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
       }
       else {
         setView(result);
+        setFollowupModel('');
         setRevisionText(undefined);
         setContract(undefined);
         setOptions([]);
@@ -239,16 +241,21 @@ export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
       {open.model_assessment && <p role="status">Interpretation · {open.model_assessment.model} {label(open.model_assessment.state)}</p>}
       {open.intake?.continue_after_interpretation && <p>Interpretation is the first step. Review the released result, then authorize each graph operation separately. All steps share this objective’s budget.</p>}
       {open.state === 'ready_for_planning' && open.can_interpret && open.can_continue_interpretation &&
+        <fieldset disabled={busy}>
+        {open.intake?.privacy === 'review_hosted' && <label>Optional Gemini follow-up model ID
+          <input maxLength={96} value={followupModel} onChange={event => setFollowupModel(event.target.value)} />
+          Leave blank for local work. Sharing requires separate review.
+        </label>}
         <button type="button" disabled={busy} onClick={() => void send('revise', {
           request_id: crypto.randomUUID(), version: open.version,
-          intake: { ...open.intake, interpretation_only: true, continue_after_interpretation: true },
-        })}>Prepare interpretation and reviewed follow-up</button>}
+          intake: { ...open.intake, interpretation_only: true, continue_after_interpretation: true, followup_model: followupModel.trim() || undefined },
+        })}>Prepare interpretation and reviewed follow-up</button></fieldset>}
       {open.state === 'ready_for_planning' && open.intake && (open.can_interpret || open.intake.interpretation_only) &&
         <button type="button" disabled={busy} onClick={() => {
           const active = open.intake!.interpretation_only;
           if (!active && !window.confirm('Use this objective for interpretation only? Launching the reviewed request consumes this objective. The original tasks will need a separate review and submission.')) return;
           void send('revise', { request_id: crypto.randomUUID(), version: open.version,
-            intake: { ...open.intake, interpretation_only: !active, continue_after_interpretation: false, deliverables: [], constraints: [] } });
+            intake: { ...open.intake, interpretation_only: !active, continue_after_interpretation: false, followup_model: undefined, deliverables: [], constraints: [] } });
         }}>{open.intake.interpretation_only ? 'Return to task planning' : 'Prepare interpretation only'}</button>}
       {open.model_assessment?.proposed_outputs && <details>
         <summary>Review suggested outputs and dependencies</summary>

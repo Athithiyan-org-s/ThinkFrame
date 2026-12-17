@@ -147,6 +147,7 @@ class Ceilings(Strict):
 
 
 class Intake(Strict):
+    followup_model: ModelId | None = None
     continue_after_interpretation: bool = Field(default=False, strict=True)
     interpretation_only: bool = Field(default=False, strict=True)
     instructions: str = Field(min_length=1, max_length=2400, repr=False)
@@ -163,6 +164,10 @@ class Intake(Strict):
 
     @model_validator(mode="after")
     def validate_scope(self):
+        if self.followup_model is not None and (
+                not self.continue_after_interpretation or self.privacy != "review_hosted" or self.sources
+                or not self.followup_model.startswith("models/") or self.models and self.followup_model not in self.models):
+            raise ValueError("Hosted follow-up needs independent text-only review")
         if (not self.instructions.strip() or "\x00" in self.instructions
                 or len(self.instructions.encode()) > 2400
                 or self.deadline and self.deadline.utcoffset() is None):
@@ -441,7 +446,7 @@ async def attach_assessment(view, upstream, headers, body):
                     "required": item["required"],
                     "after": [f"output_{parent + 1}" for parent in item["after"]],
                 } for index, item in enumerate(rows, 1)]
-                draft = Intake.model_validate({**contract, "interpretation_only": False, "continue_after_interpretation": False,
+                draft = Intake.model_validate({**contract, "interpretation_only": False, "continue_after_interpretation": False, "followup_model": None,
                                                "constraints": [], "deliverables": outputs})
                 view["model_assessment"]["proposed_outputs"] = stored_intake(draft)["deliverables"]
         except (KeyError, TypeError, ValueError, RecursionError):
@@ -545,8 +550,9 @@ def project(row, *, actor, workspace, objective_id):
         raise HTTPException(502, "Stored objective contract unavailable") from None
     assessment = assess_objective(intake.instructions)
     return {**row, "assessment": asdict(assessment),
-            "can_continue_interpretation": bool(len(intake.instructions.encode()) <= 200 and not intake.exclusions),
-            "can_interpret": bool(not intake.interpretation_only and not intake.constraints and not intake.sources
+            "can_continue_interpretation": bool(not intake.sources and len(intake.instructions.encode()) <= 200 and not intake.exclusions),
+            "can_interpret": bool(not intake.interpretation_only and not intake.constraints
+                                  and all(s.kind in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
                                   and not intake.missing_inputs and not intake.deliverables
                                   and interpretation_constraint(intake.instructions)), "execution_authorized": False,
             "source_authorization": "review_required" if intake.sources else "not_requested"}
@@ -554,6 +560,8 @@ def project(row, *, actor, workspace, objective_id):
 
 def stored_intake(intake: Intake):
     data = intake.model_dump(mode="json")
+    if intake.followup_model is None:
+        data.pop("followup_model", None)
     if not intake.continue_after_interpretation:
         data.pop("continue_after_interpretation", None)
     if intake.continue_after_interpretation:
@@ -562,6 +570,8 @@ def stored_intake(intake: Intake):
                  "required": True, "after": []},
                 {"id": "execute", "outcome": intake.instructions, "completion": "Address every required clause.",
                  "required": True, "after": ["interpret"]}]
+        if intake.followup_model:
+            work[1]["hosted_model"] = intake.followup_model
         if (not intake.interpretation_only or not instruction or len(instruction) > 400
                 or len(intake.instructions.encode()) > 200 or intake.sources or intake.exclusions
                 or intake.missing_inputs or data["deliverables"] not in ([], work)
@@ -570,9 +580,11 @@ def stored_intake(intake: Intake):
         data.update(deliverables=work, constraints=[instruction])
     elif intake.interpretation_only:
         instruction = interpretation_constraint(intake.instructions)
-        if (not instruction or len(instruction) > 400 or intake.sources or intake.deliverables or intake.missing_inputs
+        if (not instruction or len(instruction) > 400
+                or any(s.kind not in {"document", "memory", "artifact", "released_evidence"} for s in intake.sources)
+                or intake.deliverables or intake.missing_inputs
                 or intake.constraints not in ([], [instruction])):
-            raise HTTPException(409, "Assessment requires a compound text objective without separate inputs")
+            raise HTTPException(409, "Assessment requires compound instructions and supported retained text evidence")
         data["constraints"] = [instruction]
     else:
         data.pop("interpretation_only", None)

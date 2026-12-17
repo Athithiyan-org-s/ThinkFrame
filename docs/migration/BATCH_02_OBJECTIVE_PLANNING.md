@@ -259,3 +259,7 @@ For new short compound text requests, apps/core-api/objective_intake.py and apps
 ### Unit 176 · continuation controls
 
 Unit 175 delivered as bc6749711be7a90e78a2b31d9c11421d85c35695. apps/core-api/web_ai.py, native/desktop/src/workspace.ts, native/apple/Sources/ObjectiveIntake.swift and native/android/app/src/main/java/com/thinkframe/mobile/ObjectiveIntake.kt use the same server eligibility flags and versioned revision command as Next.js. The action only prepares review. All surfaces use existing shared review notes and session boundaries. Depends on 08900. No change to completion totals.
+
+### Unit 177 · AAI-03 · engine handoff and retained text
+
+Unit 176 confirmed at 22e082f5fb14e2b62f86fbbbafda7b301ee44627. apps/core-api/objective_intake.py and apps/web/src/components/app-shell/objective-intake-panel.tsx allow an explicit followup_model for local interpretation then separately reviewed Gemini work under 08400 and 08900. Dedicated interpretation may use local document, memory, artifact or released text through existing measured knowledge admission and 07600 release. No raw media, private hosted transfer, hosted-root graph or implicit consent. Mixed-source follow-up still requires exact downstream evidence binding.
