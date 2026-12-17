@@ -1714,3 +1714,98 @@ async def record_connector_authorization(upstream, headers, actor, workspace, co
     except (ValueError, KeyError, TypeError):
         return {"recorded": False}
     return {"recorded": True}
+
+
+def build_mixed_join(plan, join_node_id, predecessor_nodes, join_strategy="fan_in", release_required=True):
+    """Build a mixed join configuration for dynamic specialist selection.
+
+    Combines results from multiple specialists into a join node.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    tasks = plan.get("tasks", [])
+    task_by_id = {task["id"]: task for task in tasks}
+    missing = [pid for pid in predecessor_nodes if pid not in task_by_id]
+    if missing:
+        return {"valid": False, "reason": f"Missing predecessor nodes: {missing}"}
+    if join_strategy not in {"fan_in", "sequential", "conditional"}:
+        return {"valid": False, "reason": f"Invalid join strategy: {join_strategy}"}
+    return {
+        "valid": True,
+        "join_node_id": join_node_id,
+        "predecessor_nodes": predecessor_nodes,
+        "join_strategy": join_strategy,
+        "release_required": release_required,
+        "predecessor_count": len(predecessor_nodes),
+        "released_count": sum(1 for pid in predecessor_nodes if task_by_id[pid].get("action") == "local" and task_by_id[pid].get("max_output", 0) > 0),
+    }
+
+
+def evaluate_conditional_assignment(task, condition, released_nodes):
+    """Evaluate a conditional assignment predicate against released nodes.
+
+    Returns whether the condition is satisfied and the reason.
+    Advisory only; PostgreSQL admission remains authoritative.
+    """
+    condition_node = condition.get("node")
+    condition_field = condition.get("field")
+    condition_op = condition.get("op")
+    condition_value = condition.get("value")
+    if condition_node not in released_nodes:
+        return {"satisfied": False, "reason": f"Condition node {condition_node} not released"}
+    node = released_nodes[condition_node]
+    if condition_field == "kind":
+        node_value = node.get("action", "")
+    elif condition_field == "text":
+        node_value = node.get("objective", "")
+    else:
+        return {"satisfied": False, "reason": f"Invalid condition field: {condition_field}"}
+    if condition_op == "exists":
+        return {"satisfied": bool(node_value), "reason": "Existence check"}
+    if condition_op == "equals":
+        return {"satisfied": node_value == condition_value, "reason": "Equals check"}
+    if condition_op == "not_equals":
+        return {"satisfied": node_value != condition_value, "reason": "Not equals check"}
+    if condition_op == "contains":
+        return {"satisfied": condition_value in (node_value or ""), "reason": "Contains check"}
+    if condition_op == "not_contains":
+        return {"satisfied": condition_value not in (node_value or ""), "reason": "Not contains check"}
+    return {"satisfied": False, "reason": f"Invalid condition op: {condition_op}"}
+
+
+async def record_mixed_join(upstream, headers, actor, workspace, objective_id, intake_version, join_node_id, predecessor_nodes, join_strategy, release_required):
+    """Record mixed join configuration.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_mixed_join", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_join_node_id": join_node_id, "p_predecessor_nodes": predecessor_nodes,
+            "p_join_strategy": join_strategy, "p_release_required": release_required,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
+
+
+async def record_conditional_assignment(upstream, headers, actor, workspace, objective_id, intake_version, task_id, condition_node, condition_field, condition_op, condition_value, satisfied):
+    """Record conditional assignment result.
+
+    Observable history only; does not grant execution authority.
+    """
+    try:
+        result = await rpc(upstream, headers, "record_objective_conditional_assignment", {
+            "p_workspace": str(workspace), "p_actor": str(actor),
+            "p_objective": str(objective_id), "p_intake_version": intake_version,
+            "p_task_id": task_id, "p_condition_node": condition_node,
+            "p_condition_field": condition_field, "p_condition_op": condition_op,
+            "p_condition_value": condition_value, "p_satisfied": satisfied,
+        }, dict)
+    except HTTPException:
+        raise
+    except (ValueError, KeyError, TypeError):
+        return {"recorded": False}
+    return {"recorded": True}
