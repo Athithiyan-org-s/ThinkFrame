@@ -275,3 +275,7 @@ Unit 178 confirmed at 085187695f6fae31c0493cac4dc2dbf852091688. apps/core-api/hy
 ### Unit 180 · clarification controls
 
 Unit 179 confirmed at 36f1038816e2893b1da03aa2872b131847d23ed3. apps/core-api/web_ai.py, native/desktop/src/workspace.ts, native/apple/Sources/GraphAdaptation.swift and native/android/app/src/main/java/com/thinkframe/mobile/GraphAdaptation.kt submit optional work_1 answers through existing secure graph review sessions. Acceptance remains separate from proposal and authorization. Depends on 09000.
+
+### Unit 181 · recovered review state
+
+Unit 180 delivered as eb7f6525d6a08193fa3f2310b78796a8b9278a8e. supabase/migrations/20261216009100_interpretation_review_state.sql wraps the 08800 structure receipt with the 09000 review gate and current shared reservation headroom. apps/core-api/objective_intake.py projects clarification, independent review, admitted work and released final evidence through existing client history. Budget figures describe remaining reservations, not utilization. No additional inference on read.

@@ -410,13 +410,19 @@ async def planning_command(upstream, headers, actor, body):
                     proposal["review_notes"].append("Interpretation unavailable or invalid. Specify the outputs explicitly.")
                 continue
             proposal["review_notes"].append(result["state"].replace("_", " "))
-            if result["state"] != "review_required":
+            continuation = result.get("continuation")
+            if continuation:
+                proposal["review_notes"].append(
+                    f"Graph revision {continuation['graph_revision']} · remaining local input {continuation['local_input_remaining']} "
+                    f"and output {continuation['local_output_remaining']} tokens · hosted allowance "
+                    + (str(continuation["hosted_remaining"]) if continuation.get("hosted_remaining") is not None else "not authorized"))
+            if result["state"] in {"clarification_required", "operation_clarification_required"}:
                 proposal["review_notes"].append("Downstream work is blocked. Clarify the marked clauses before requesting execution.")
             for index, item in enumerate(result["rows"], 1):
                 parents = ", ".join(str(i + 1) for i in item["after"]) or "none"
                 proposal["review_notes"].append(
                     f"Clause {index} · {item['intent']} · predecessors {parents}" +
-                    (" · clarify" if item["ambiguous"] else ""))
+                    (" · clarify" if item["ambiguous"] and result["state"] == "clarification_required" else ""))
     return history
 
 
@@ -446,7 +452,10 @@ async def attach_assessment(view, upstream, headers, body):
                 "proposal_id": receipt["proposal_id"], "input_digest": receipt["input_digest"],
                 "digest": receipt["digest"], "revision": view["version"],
                 "state": "clarification_required" if any(r["ambiguous"] for r in rows) else "review_required"}
-            if view["model_assessment"]["state"] == "review_required":
+            if contract.get("continue_after_interpretation"):
+                continuation = structure.get("continuation") or {"state": "continuation_unavailable"}
+                view["model_assessment"].update(continuation=continuation, state=continuation["state"])
+            if view["model_assessment"]["state"] in {"review_required", "operation_review_required"}:
                 outputs = [{
                     "id": f"output_{index}",
                     "outcome": contract["instructions"][slice(*item["anchor"])],
