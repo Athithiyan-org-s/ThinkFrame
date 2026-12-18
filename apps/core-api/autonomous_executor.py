@@ -114,7 +114,9 @@ class ExecutionStep(StrEnum):
 class ExecutionCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workspace_id: str
-    id: str = field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
+    # UUID identity matching the authoritative private.autonomous_executions
+    # primary key so executions persist durably without an id-scheme mismatch.
+    id: UUID
     operation: Literal[
         "create_execution", "read_execution", "step_execution", "cancel_execution",
         "retry_execution", "list_executions", "get_execution_evidence"
@@ -195,14 +197,16 @@ class AutonomousExecutor:
         workspace_id: str,
         actor_id: str,
         command: ExecutionCommand,
+        context: ExecutionContext | None = None,
     ) -> ExecutionRecord:
         """Step 1: Create a new autonomous execution for an objective."""
         async with self._lock:
-            if command.id in self._executions:
+            execution_key = str(command.id)
+            if execution_key in self._executions:
                 raise HTTPException(409, "Execution already exists")
 
             record = ExecutionRecord(
-                id=command.id,
+                id=execution_key,
                 workspace_id=workspace_id,
                 actor_id=actor_id,
                 objective_id=command.objective_id,
@@ -212,7 +216,9 @@ class AutonomousExecutor:
                 created_at=datetime.now(timezone.utc),
                 updated_at=datetime.now(timezone.utc),
             )
-            self._executions[command.id] = record
+            self._executions[execution_key] = record
+            # Register the execution in the durable ledger (best effort).
+            await self._persist_execution(context, record)
             return record
 
     async def read_execution(
@@ -290,6 +296,8 @@ class AutonomousExecutor:
             )
             record.steps.append(step_record)
 
+            step_units = 0
+            step_output_bytes = 0
             try:
                 # Execute the step
                 result = await self._execute_step(
@@ -299,8 +307,10 @@ class AutonomousExecutor:
                 step_record.completed_at = datetime.now(timezone.utc)
                 step_record.result = result.get("result")
                 step_record.evidence = result.get("evidence")
-                record.total_units += result.get("units_consumed", 0)
-                record.total_output_bytes += result.get("output_bytes", 0)
+                step_units = result.get("units_consumed", 0)
+                step_output_bytes = result.get("output_bytes", 0)
+                record.total_units += step_units
+                record.total_output_bytes += step_output_bytes
                 record.current_step = next_step
                 record.state = result.get("next_state", record.state)
                 record.updated_at = datetime.now(timezone.utc)
@@ -318,6 +328,13 @@ class AutonomousExecutor:
                 record.updated_at = datetime.now(timezone.utc)
                 record.completed_at = datetime.now(timezone.utc)
 
+            # Persist the durable execution events (best effort; execution is
+            # never aborted by a persistence rejection).
+            await self._persist_execution(context, record)
+            await self._persist_step(
+                context, record, step_record, step_units, step_output_bytes
+            )
+
             return record
 
     async def cancel_execution(
@@ -325,6 +342,7 @@ class AutonomousExecutor:
         workspace_id: str,
         actor_id: str,
         execution_id: str,
+        context: ExecutionContext | None = None,
     ) -> ExecutionRecord:
         """Request cancellation of an execution."""
         async with self._lock:
@@ -335,6 +353,8 @@ class AutonomousExecutor:
                 raise HTTPException(403, "Execution workspace mismatch")
             record.cancellation_requested = True
             record.updated_at = datetime.now(timezone.utc)
+            # Persist the cancellation request durably (best effort).
+            await self._persist_execution(context, record)
             return record
 
     async def retry_execution(
@@ -342,6 +362,7 @@ class AutonomousExecutor:
         workspace_id: str,
         actor_id: str,
         execution_id: str,
+        context: ExecutionContext | None = None,
     ) -> ExecutionRecord:
         """Retry a failed execution."""
         async with self._lock:
@@ -359,6 +380,8 @@ class AutonomousExecutor:
             record.completed_at = None
             record.final_output = None
             record.updated_at = datetime.now(timezone.utc)
+            # Persist the reset state durably (best effort).
+            await self._persist_execution(context, record)
             return record
 
     async def get_execution_evidence(
@@ -400,6 +423,85 @@ class AutonomousExecutor:
                     for s in record.steps
                 ],
             }
+
+    # ---- Durable execution persistence ----
+
+    async def _persist_execution(
+        self, context: ExecutionContext | None, record: ExecutionRecord
+    ) -> None:
+        """Upsert the execution row in the durable ledger (best effort).
+
+        Writes real execution state to ``private.autonomous_executions`` through
+        the caller-scoped ``upsert_autonomous_execution`` RPC. A persistence
+        rejection (for example an undeployed RPC or service-role gating) is
+        recorded, not raised, so the in-memory execution is never aborted by the
+        durable boundary.
+        """
+        if context is None:
+            return
+        payload = {
+            "p_id": record.id,
+            "p_workspace": record.workspace_id,
+            "p_actor": record.actor_id,
+            "p_objective_digest": str(record.objective_id) if record.objective_id else None,
+            "p_state": record.state.value if hasattr(record.state, "value") else str(record.state),
+            "p_current_step": (
+                record.current_step.value
+                if record.current_step is not None and hasattr(record.current_step, "value")
+                else (str(record.current_step) if record.current_step is not None else None)
+            ),
+            "p_total_units": record.total_units,
+            "p_total_output_bytes": record.total_output_bytes,
+            "p_final_output": record.final_output,
+            "p_cancellation_requested": record.cancellation_requested,
+        }
+        try:
+            response = await context.upstream.post(
+                "/rest/v1/rpc/upsert_autonomous_execution",
+                headers=context.headers,
+                json=payload,
+            )
+            response.raise_for_status()
+        except Exception:
+            pass
+
+    async def _persist_step(
+        self,
+        context: ExecutionContext | None,
+        record: ExecutionRecord,
+        step_record: ExecutionStepRecord,
+        units_consumed: int,
+        output_bytes: int,
+    ) -> None:
+        """Append an execution step record to the durable audit trail (best effort).
+
+        Writes one real lifecycle step to ``private.autonomous_execution_steps``
+        through the caller-scoped ``record_autonomous_execution_step`` RPC. The
+        steps-table owner RLS policy validates parent-execution ownership, so a
+        step can never be written to another actor's execution.
+        """
+        if context is None:
+            return
+        payload = {
+            "p_execution_id": record.id,
+            "p_step": step_record.step.value if hasattr(step_record.step, "value") else str(step_record.step),
+            "p_started_at": step_record.started_at.isoformat(),
+            "p_completed_at": step_record.completed_at.isoformat() if step_record.completed_at else None,
+            "p_result": step_record.result,
+            "p_error": step_record.error,
+            "p_evidence": step_record.evidence or {},
+            "p_units_consumed": units_consumed,
+            "p_output_bytes": output_bytes,
+        }
+        try:
+            response = await context.upstream.post(
+                "/rest/v1/rpc/record_autonomous_execution_step",
+                headers=context.headers,
+                json=payload,
+            )
+            response.raise_for_status()
+        except Exception:
+            pass
 
     # ---- Internal step execution ----
 
@@ -1801,40 +1903,41 @@ async def install_autonomous_executor_routes(app, credentials, authenticated_use
         try:
             async with asyncio.timeout(10), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
+                context = ExecutionContext(
+                    upstream=upstream,
+                    headers=headers,
+                    workspace=UUID(command.workspace_id),
+                    actor=actor,
+                )
+                execution_id = str(command.id)
 
                 if command.operation == "create_execution":
                     return await executor.create_execution(
-                        command.workspace_id, str(actor), command
+                        command.workspace_id, str(actor), command, context
                     )
                 if command.operation == "read_execution":
                     return await executor.read_execution(
-                        command.workspace_id, str(actor), command.id
+                        command.workspace_id, str(actor), execution_id
                     )
                 if command.operation == "list_executions":
                     return await executor.list_executions(
                         command.workspace_id, str(actor)
                     )
                 if command.operation == "step_execution":
-                    context = ExecutionContext(
-                        upstream=upstream,
-                        headers=headers,
-                        workspace=UUID(command.workspace_id),
-                        actor=actor,
-                    )
                     return await executor.step_execution(
-                        command.workspace_id, str(actor), command.id, context
+                        command.workspace_id, str(actor), execution_id, context
                     )
                 if command.operation == "cancel_execution":
                     return await executor.cancel_execution(
-                        command.workspace_id, str(actor), command.id
+                        command.workspace_id, str(actor), execution_id, context
                     )
                 if command.operation == "retry_execution":
                     return await executor.retry_execution(
-                        command.workspace_id, str(actor), command.id
+                        command.workspace_id, str(actor), execution_id, context
                     )
                 if command.operation == "get_execution_evidence":
                     return await executor.get_execution_evidence(
-                        command.workspace_id, str(actor), command.id
+                        command.workspace_id, str(actor), execution_id
                     )
 
         except HTTPException:

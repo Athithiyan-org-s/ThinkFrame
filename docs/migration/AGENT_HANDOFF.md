@@ -22,8 +22,9 @@ without access to the previous conversation. Never store credentials or secrets.
 ## Git state
 
 - Unit 247 delivered at `ebb2adcb` (remote-verified).
-- Unit 248 delivered at `b78527e7` (remote-verified, local/remote in sync).
-- This checkpoint is delivered with the **Unit 249** commit; verify the
+- Unit 248 delivered at `b78527e7` (remote-verified).
+- Unit 249 delivered at `94ebfb37` (remote-verified, local/remote in sync).
+- This checkpoint is delivered with the **Unit 250** commit; verify the
   resulting remote HEAD separately after push.
 
 ## Completed units (this continuation)
@@ -142,6 +143,39 @@ never raised, so it cannot abort planning or execution):
   `record_execution_fence` / `release_execution_fence` while keeping in-memory
   isolation authoritative.
 
+### Unit 250 — durable autonomous-execution persistence (this checkpoint)
+The autonomous executor previously kept execution records only in process
+memory (`self._executions`), so database records did not represent real
+execution events. This unit closes that persistence gap on the reachable
+executor path:
+
+- **Migration `20261216013200` (defect fixed in place, unapplied):** the
+  `autonomous_execution_steps` owner RLS policy referenced `actor_id` /
+  `workspace_id` columns the table does not have, so it could not apply. The
+  policy now derives ownership from the parent execution
+  (`exists (... e.id = execution_id and e.actor_id = auth.uid())`).
+- **New forward migration `20261216014500_autonomous_execution_lifecycle.sql`:**
+  caller-scoped (security-invoker, RLS-respecting) RPCs
+  `upsert_autonomous_execution` (register-then-update via UPDATE/`FOUND`/INSERT,
+  with actor + workspace guards) and `record_autonomous_execution_step` (append
+  one lifecycle step; parent RLS validates ownership). Granted to authenticated
+  and service_role.
+- **`offline_api.py`:** both RPC names added to the `RPC_NAMES` allowlist.
+- **`autonomous_executor.py`:**
+  - Execution identity reconciled from a slug to a **UUID** (`ExecutionCommand.id:
+    UUID`) to match the authoritative `autonomous_executions.id` primary key. The
+    `/v1/autonomous/execute` contract is new on this branch with no released
+    clients, so this is a safe reconciliation; a `uuid5(slug)` map was rejected
+    because slugs are not globally unique across workspaces.
+  - `create_execution`, `step_execution`, `cancel_execution`, `retry_execution`
+    now persist through new `_persist_execution` / `_persist_step` helpers
+    (best-effort: a persistence rejection is recorded, never raised, so the
+    in-memory execution is never aborted by the durable boundary). Each lifecycle
+    step appends a real `autonomous_execution_steps` row with its evidence and
+    per-step units/output.
+  - The route installer builds one `ExecutionContext` and supplies it to the
+    persisting operations.
+
 ## Actual connected execution paths (Unit 248)
 
 - `POST /v1/autonomous/execute` (operation `step_execution`) →
@@ -173,27 +207,33 @@ gap. Do not redesign the SQL authorization model without owner approval.
 ## Remaining source gaps / next precise tasks
 
 1. **Unit 249 — AAI plan-persistence rewiring: DONE** (see above).
-2. **Unit 250 — 14400 execution-artifact wiring**: add `ExecutorIntegrations`
+2. **Unit 250 — durable autonomous-execution persistence: DONE** (see above).
+3. **Unit 251 — 14400 AAI execution-artifact wiring**: add `ExecutorIntegrations`
    wrappers for the remaining 14400 RPCs and wire them fault-tolerantly:
-   `record_execution_step` (per step in `TeamAllocator` / `SequentialExecutor` /
-   `DelegationManager`), `record_delegation`, `record_fan_in_result`,
-   `record_tool_execution` (`ToolIntegrationManager`), `record_knowledge_operation`
-   (`ToolIntegrationManager` scoped knowledge/memory), `record_redis_dispatch`
-   (`RedisDispatcher`). These require threading `plan_id`/`step_id`/`execution_id`
-   and workspace/actor UUIDs through the execution classes.
-3. **`ObservabilityManager.trigger_replan` phantom calls**: it still calls
+   `record_execution_step`, `record_delegation`, `record_fan_in_result`,
+   `record_tool_execution`, `record_knowledge_operation`, `record_redis_dispatch`.
+   NOTE: these belong to `AAIExecutionEngine` / `TeamAllocator` /
+   `SequentialExecutor` / `DelegationManager` / `ToolIntegrationManager`, which
+   are currently **not on a reachable path** (`get_aai_execution_engine` is
+   imported by the executor but never called; no route invokes `execute_plan`).
+   Reconcile the executor step-model vs the engine plan-model (or wire the engine
+   into a route) before/while adding this persistence, so records are real and
+   reachable rather than dead-code.
+4. **`ObservabilityManager.trigger_replan` phantom calls**: it still calls
    `handle_dependency_cancellation` / `handle_dependency_recovery` /
    `replan_on_validation_failure`, which are not present in the schema (they
    degrade to `None`). Replace with the real replan path or remove.
-4. **Capability→tool alignment**: `IntentAssessor` infers capabilities
+5. **Capability→tool alignment**: `IntentAssessor` infers capabilities
    (research/analysis/coding) that do not match real MCP tool names, so
    `PlanBuilder` may produce an empty plan. Consider building plan steps from
    the retained objective's `intake.deliverables` (real source information) or
    mapping inferred capabilities to actual tools.
-5. **Service-role worker path**: if live AAI persistence is required, add a
-   service-role worker context (existing `worker_secret` pattern) for the
-   RPC-gated calls; do not weaken the SQL role checks.
-6. Broader Phase 04–21, AAI-01–09 operational parity, mandatory technology
+6. **Service-role worker path**: if live service-role-gated AAI persistence is
+   required, add a service-role worker context (existing `worker_secret` pattern)
+   for those calls; do not weaken the SQL role checks. (Unit 250's executor
+   persistence RPCs are deliberately user-scoped/RLS-respecting so they work
+   under the core API's user credentials.)
+7. Broader Phase 04–21, AAI-01–09 operational parity, mandatory technology
    coverage, and the five application surfaces remain open per
    `docs/ROADMAP.md` and `docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md`.
 

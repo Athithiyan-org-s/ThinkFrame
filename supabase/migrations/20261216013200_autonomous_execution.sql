@@ -57,8 +57,11 @@ create index if not exists autonomous_execution_steps_execution_idx on private.a
 alter table private.autonomous_execution_steps enable row level security;
 create policy autonomous_execution_steps_owner_policy on private.autonomous_execution_steps
     for all to authenticated using (
-        actor_id = auth.uid() and workspace_id = (
-            select workspace_id from private.autonomous_executions where id = execution_id
+        exists (
+            select 1
+            from private.autonomous_executions e
+            where e.id = autonomous_execution_steps.execution_id
+              and e.actor_id = auth.uid()
         )
     );
 

@@ -983,3 +983,21 @@ execution-artifact wiring (record_execution_step/delegation/fan_in/tool/
 knowledge/redis) and the trigger_replan phantom-call cleanup are the next unit.
 See docs/migration/AGENT_HANDOFF.md. Implementation-only; no migrations applied;
 no runtime acceptance claimed.
+
+### Unit 250 · Durable autonomous-execution persistence
+
+Continuation after 94ebfb37. The autonomous executor kept execution records only
+in process memory; database records did not represent real execution events.
+Fixed the unapplied 20261216013200 autonomous_execution_steps owner RLS policy
+(it referenced nonexistent actor_id/workspace_id columns; it now derives
+ownership from the parent execution). Added forward migration
+20261216014500_autonomous_execution_lifecycle.sql with caller-scoped,
+RLS-respecting RPCs upsert_autonomous_execution and
+record_autonomous_execution_step (allowlisted in offline_api). Reconciled the
+executor execution identity from a slug to a UUID (ExecutionCommand.id) to match
+the authoritative autonomous_executions primary key — safe because the
+/v1/autonomous/execute contract is new on this branch with no released clients.
+create/step/cancel/retry now persist through fault-tolerant _persist_execution /
+_persist_step helpers, appending a real autonomous_execution_steps row per
+lifecycle step. See docs/migration/AGENT_HANDOFF.md. Implementation-only; no
+migrations applied; no runtime acceptance claimed.
