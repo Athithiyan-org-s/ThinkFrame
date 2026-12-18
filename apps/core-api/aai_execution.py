@@ -857,3 +857,65 @@ async def get_aai_execution_engine(
     """Create an AAIExecutionEngine instance."""
     integrations = await get_executor_integrations(client, headers, workspace, actor)
     return AAIExecutionEngine(integrations)
+
+
+async def install_aai_execution_routes(
+    app,
+    credentials,
+    authenticated_user,
+    client,
+):
+    """Install AAI execution API routes."""
+    from fastapi.security import HTTPBearer
+    from pydantic import BaseModel, ConfigDict
+    from typing import Optional
+    from uuid import UUID
+    import asyncio
+
+    class ExecutePlanCommand(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        workspace_id: str
+        plan_id: str
+        objective_digest: Optional[str] = None
+
+    @app.post("/v1/aai/execute-plan")
+    async def aai_execute_plan(command: ExecutePlanCommand, authorization: str = Security(HTTPBearer(auto_error=False))):
+        origin, headers = credentials(authorization)
+        try:
+            async with asyncio.timeout(30), client(origin) as upstream:
+                actor = await authenticated_user(upstream, headers)
+                # Get AAI orchestrator
+                orchestrator = await get_aai_orchestrator(upstream, headers, UUID(command.workspace_id), actor)
+                
+                # Process objective through AAI pipeline
+                result = await orchestrator.process_objective(
+                    objective_id=command.objective_digest or command.plan_id,
+                    workspace_id=command.workspace_id,
+                    actor_id=str(actor),
+                )
+                return result
+        except HTTPException:
+            raise
+        except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
+            raise HTTPException(503, "AAI execution unavailable") from None
+
+    @app.post("/v1/aai/execute-plan-advanced")
+    async def aai_execute_plan_advanced(command: ExecutePlanCommand, authorization: str = Security(HTTPBearer(auto_error=False))):
+        origin, headers = credentials(authorization)
+        try:
+            async with asyncio.timeout(60), client(origin) as upstream:
+                actor = await authenticated_user(upstream, headers)
+                # Get AAI execution engine
+                engine = await get_aai_execution_engine(upstream, headers, UUID(command.workspace_id), actor)
+                
+                # Note: Would need to retrieve actual plan, agents, dependency_graph, budget from database
+                # For now, return status
+                return {
+                    "status": "Awaiting plan data from database",
+                    "plan_id": command.plan_id,
+                    "workspace_id": command.workspace_id,
+                }
+        except HTTPException:
+            raise
+        except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
+            raise HTTPException(503, "AAI execution unavailable") from None

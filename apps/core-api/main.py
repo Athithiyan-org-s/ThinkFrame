@@ -47,6 +47,7 @@ from gemini_chat_api import install_gemini_chat_routes
 from runtime_metrics import install_metrics, observe_request
 from autonomous_executor import install_autonomous_executor_routes
 from hf_models import install_hf_model_routes
+from aai_execution import install_aai_execution_routes
 from model_hub import ModelHubError, ModelQuery
 from model_hub_api import (HubDetail, HubPage, HubPreferences, PreferenceBody, PreferenceCommand,
     catalog_detail, catalog_page, hub_http_error, model_preferences)
@@ -654,6 +655,7 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     install_gemini_chat_routes(app, credentials, authenticated_user, client)
     install_hf_model_routes(app, credentials, authenticated_user, client)
     install_autonomous_executor_routes(app, credentials, authenticated_user, client)
+    install_aai_execution_routes(app, credentials, authenticated_user, client)
     return app
 
 
