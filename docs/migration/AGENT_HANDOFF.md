@@ -26,10 +26,21 @@ without access to the previous conversation. Never store credentials or secrets.
 - Unit 249 delivered at `94ebfb37` (remote-verified).
 - Unit 250 delivered at `d77c9936` (remote-verified).
 - Checkpoint `0e35b6f0` recorded the AAI service-role gating finding.
-- Unit 251 delivered at `450fbbee` (remote-verified).
-- Unit 252 delivered at `3cfdbfc9` (remote-verified).
-- This checkpoint is delivered with the **Unit 253** commit; verify the
-  resulting remote HEAD separately after push.
+- Unit 251 delivered at `450fbbee`; Unit 252 at `3cfdbfc9`; Unit 253 at
+  `003cc8b9` (all remote-verified).
+- Unit 254 (part 1 execution-step artifacts `58d96132`, part 2
+  deliverable-artifact publication `e86464b0`) delivered.
+- RPC grant repair `d21e1380` (migration `20261216014900`): the 14200/14300/
+  14400 worker-invoked wrappers were granted only to `authenticated` but the
+  trusted worker calls them with a service-role JWT — added `service_role`
+  EXECUTE to all 22; the 14700 owner-facing impls (auth.uid()-scoped) were
+  granted only to `service_role` — added `authenticated` EXECUTE to the 3.
+- Unit 250 persistence repair `6d888943`: 14500 `upsert_autonomous_execution`
+  / `record_autonomous_execution_step` were single `security invoker` functions
+  writing tables with no user grants (would fail at runtime); now `security
+  definer` with explicit owner scoping (tables are RLS-enabled, not forced).
+- Latest delivered HEAD: `6d888943` (remote-verified, in sync). Latest prepared
+  migration: `20261216014900_aai_rpc_grant_repair.sql`.
 
 ## Completed units (this continuation)
 
@@ -346,11 +357,20 @@ gap. Do not redesign the SQL authorization model without owner approval.
    the next AAI coverage expansion. Also still open: `SequentialExecutor`
    partial-execution of independent branches after a failure (currently stops at
    first failure), and dynamic agent reassignment / context preservation.
-6. **Unit 254 — 14400 AAI execution-artifact wiring**: `record_execution_step`,
-   `record_delegation`, `record_fan_in_result`, `record_tool_execution`,
-   `record_knowledge_operation`, `record_redis_dispatch` into
-   `AAIExecutionEngine`/`TeamAllocator`/`SequentialExecutor`/`DelegationManager`/
-   `ToolIntegrationManager` (reachable once execution is wired).
+6. **Unit 254 — execution artifacts + deliverable publication: DONE** (parts 1
+   `58d96132`, 2 `e86464b0`). `record_execution_step` is wired into
+   `execute_plan`; deliverable artifacts (intermediate per step + final
+   synthesis) persist via `_synthesize_artifacts`; owner-authorized
+   `/v1/aai/artifacts` read/publish with immutable receipts. Remaining artifact
+   wiring: `record_delegation`/`record_fan_in_result` (DelegationManager),
+   `record_tool_execution`/`record_knowledge_operation`
+   (ToolIntegrationManager), `record_redis_dispatch` (RedisDispatcher) — these
+   components are not yet on the `execute_plan` path and need plan/step context
+   threading when they join execution.
+   **Unit 255 (next): capability-backend coverage** — register the Rust tool
+   registry + neural-media families as executable capabilities and route
+   execution to them (beyond MCP tools), so deliverable-bound operations stop
+   yielding `limited`. Then `trigger_replan` phantom-call cleanup.
 7. **`ObservabilityManager.trigger_replan` phantom calls**: replace
    `handle_dependency_cancellation` / `handle_dependency_recovery` /
    `replan_on_validation_failure` (absent from the schema; they degrade to
