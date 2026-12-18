@@ -1,0 +1,764 @@
+"""RPC/FastAPI integrations for autonomous executor.
+
+Provides concrete implementations for the RPC/FastAPI integrations that
+the autonomous executor needs but are currently only documented.
+These functions use the Supabase client to call RPCs and FastAPI routes.
+"""
+import asyncio
+import json
+from typing import Any, Optional
+from uuid import UUID
+
+import httpx
+
+
+# ============================================================================
+# Objective Planning Integrations (via Supabase RPC)
+# ============================================================================
+
+async def rpc_inspect_sources(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    sources: list[dict],
+    root: str,
+    version: int,
+) -> dict:
+    """Call inspect_sources RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+        "sources": sources,
+        "root": root,
+        "version": version,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/inspect_sources",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_knowledge_prompt(
+    client: httpx.AsyncClient,
+    headers: dict,
+    actor: UUID,
+    workspace: UUID,
+    root: str,
+    version: int,
+    prompt: str,
+) -> dict:
+    """Call knowledge_prompt RPC via Supabase."""
+    payload = {
+        "actor": str(actor),
+        "workspace": str(workspace),
+        "root": root,
+        "version": version,
+        "prompt": prompt,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/knowledge_prompt",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_specialist_capacity(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> dict:
+    """Call specialist_capacity RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+    }
+    response = await client.post(
+        "/rest/v1/rpc/specialist_capacity",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_require_hosted_assignments(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    plan: dict,
+) -> dict:
+    """Call require_hosted_assignments RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+        "plan": plan,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/require_hosted_assignments",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_supporting_capabilities(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    intake: dict,
+    plan: dict,
+    workflow: dict,
+    agents: dict,
+) -> dict:
+    """Call supporting_capabilities RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+        "intake": intake,
+        "plan": plan,
+        "workflow": workflow,
+        "agents": agents,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/supporting_capabilities",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_record_plan_feasibility(
+    client: httpx.AsyncClient,
+    headers: dict,
+    actor: UUID,
+    workspace: UUID,
+    objective_id: str,
+    intake_version: int,
+    plan_digest: str,
+    feasible: bool,
+    blocking_reasons: list[str],
+    type_compatibility: dict,
+) -> dict:
+    """Call record_plan_feasibility RPC via Supabase."""
+    payload = {
+        "actor": str(actor),
+        "workspace": str(workspace),
+        "objective_id": objective_id,
+        "intake_version": intake_version,
+        "plan_digest": plan_digest,
+        "feasible": feasible,
+        "blocking_reasons": blocking_reasons,
+        "type_compatibility": type_compatibility,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/record_plan_feasibility",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_record_specialist_isolation(
+    client: httpx.AsyncClient,
+    headers: dict,
+    actor: UUID,
+    workspace: UUID,
+    objective_id: str,
+    intake_version: int,
+    isolated: bool,
+    boundary_violations: list[str],
+    shared_context_nodes: list[str],
+) -> dict:
+    """Call record_specialist_isolation RPC via Supabase."""
+    payload = {
+        "actor": str(actor),
+        "workspace": str(workspace),
+        "objective_id": objective_id,
+        "intake_version": intake_version,
+        "isolated": isolated,
+        "boundary_violations": boundary_violations,
+        "shared_context_nodes": shared_context_nodes,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/record_specialist_isolation",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_replan_on_validation_failure(
+    client: httpx.AsyncClient,
+    headers: dict,
+    actor: UUID,
+    workspace: UUID,
+    plan: dict,
+    failed_validation: dict,
+) -> dict:
+    """Call replan_on_validation_failure RPC via Supabase."""
+    payload = {
+        "actor": str(actor),
+        "workspace": str(workspace),
+        "plan": plan,
+        "failed_validation": failed_validation,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/replan_on_validation_failure",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_handle_dependency_cancellation(
+    client: httpx.AsyncClient,
+    headers: dict,
+    actor: UUID,
+    workspace: UUID,
+    objective_id: str,
+    intake_version: int,
+    cancelled_task_id: str,
+    plan: dict,
+) -> dict:
+    """Call handle_dependency_cancellation RPC via Supabase."""
+    payload = {
+        "actor": str(actor),
+        "workspace": str(workspace),
+        "objective_id": objective_id,
+        "intake_version": intake_version,
+        "cancelled_task_id": cancelled_task_id,
+        "plan": plan,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/handle_dependency_cancellation",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_handle_dependency_recovery(
+    client: httpx.AsyncClient,
+    headers: dict,
+    actor: UUID,
+    workspace: UUID,
+    objective_id: str,
+    intake_version: int,
+    recovered_task_id: str,
+    plan: dict,
+) -> dict:
+    """Call handle_dependency_recovery RPC via Supabase."""
+    payload = {
+        "actor": str(actor),
+        "workspace": str(workspace),
+        "objective_id": objective_id,
+        "intake_version": intake_version,
+        "recovered_task_id": recovered_task_id,
+        "plan": plan,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/handle_dependency_recovery",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_validate_dependency_graph(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    plan_steps: list[dict],
+) -> dict:
+    """Call validate_dependency_graph RPC via Supabase (via objective_planning)."""
+    # This would call validate_dependency_graph from objective_planning
+    # For now, we'll call it via a custom RPC or use the existing functions
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+        "plan_steps": plan_steps,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/validate_dependency_graph",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_evaluate_capability_eligibility(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    capability_name: str,
+) -> dict:
+    """Call evaluate_capability_eligibility RPC via Supabase (via capability_policy)."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+        "capability_name": capability_name,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/evaluate_capability_eligibility",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_check_runtime_compatibility(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    plan: dict,
+) -> dict:
+    """Call check_runtime_compatibility RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+        "plan": plan,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/check_runtime_compatibility",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_check_resource_aware_discovery(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    capabilities: list[dict],
+) -> dict:
+    """Call check_resource_aware_discovery RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+        "capabilities": capabilities,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/check_resource_aware_discovery",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_check_permission_aware_discovery(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    capabilities: list[dict],
+) -> dict:
+    """Call check_permission_aware_discovery RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+        "capabilities": capabilities,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/check_permission_aware_discovery",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+# ============================================================================
+# Approval API Integrations (via FastAPI routes)
+# ============================================================================
+
+async def http_request_tool_approval(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    tool_name: str,
+    arguments: dict,
+) -> dict:
+    """Request tool approval via FastAPI route."""
+    payload = {
+        "workspace_id": str(workspace),
+        "id": str(UUID(int=0)),  # Will be generated server-side
+        "tool_name": tool_name,
+        "tool_input": json.dumps(arguments),
+        "payload_digest": "",  # Will be computed server-side
+        "title": f"Execute {tool_name}",
+    }
+    response = await client.post(
+        "/v1/approvals",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def http_change_tool_approval(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    approval_id: UUID,
+    action: str,  # "approve_tool", "reject_tool", "revoke_tool", "execute_tool"
+    payload_digest: str,
+) -> dict:
+    """Change tool approval via FastAPI route."""
+    payload = {
+        "operation": action,
+        "workspace_id": str(workspace),
+        "id": str(approval_id),
+        "payload_digest": payload_digest,
+    }
+    response = await client.post(
+        "/v1/approvals",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def http_list_approvals(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+) -> list[dict]:
+    """List approvals via FastAPI route."""
+    response = await client.post(
+        "/v1/approvals",
+        headers=headers,
+        json={"operation": "list", "workspace_id": str(workspace)},
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+# ============================================================================
+# Capability Policy Integrations (via Supabase RPC)
+# ============================================================================
+
+async def rpc_discover_connector_capabilities(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> dict:
+    """Call discover_connector_capabilities RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+    }
+    response = await client.post(
+        "/rest/v1/rpc/discover_connector_capabilities",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_discover_provider_capabilities(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> dict:
+    """Call discover_provider_capabilities RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+    }
+    response = await client.post(
+        "/rest/v1/rpc/discover_provider_capabilities",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_discover_local_model_capabilities(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> dict:
+    """Call discover_local_model_capabilities RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+    }
+    response = await client.post(
+        "/rest/v1/rpc/discover_local_model_capabilities",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_discover_mcp_capabilities(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> dict:
+    """Call discover_mcp_capabilities RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+    }
+    response = await client.post(
+        "/rest/v1/rpc/discover_mcp_capabilities",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_discover_tool_capabilities(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> dict:
+    """Call discover_tool_capabilities RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+    }
+    response = await client.post(
+        "/rest/v1/rpc/discover_tool_capabilities",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_discover_worker_capabilities(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> dict:
+    """Call discover_worker_capabilities RPC via Supabase."""
+    payload = {
+        "workspace": str(workspace),
+        "actor": str(actor),
+    }
+    response = await client.post(
+        "/rest/v1/rpc/discover_worker_capabilities",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+# ============================================================================
+# Tool API Integrations (via FastAPI routes)
+# ============================================================================
+
+async def http_execute_tool(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    tool_name: str,
+    arguments: dict,
+) -> dict:
+    """Execute tool via FastAPI route."""
+    payload = {
+        "tool_name": tool_name,
+        "arguments": arguments,
+    }
+    response = await client.post(
+        f"/v1/workspaces/{workspace}/tools/execute",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def http_list_tool_capabilities(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> list[dict]:
+    """List tool capabilities via FastAPI route."""
+    response = await client.get(
+        f"/v1/workspaces/{workspace}/tools/capabilities",
+        headers=headers,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+# ============================================================================
+# High-level orchestration functions for autonomous executor
+# ============================================================================
+
+class ExecutorIntegrations:
+    """High-level integration wrapper for autonomous executor."""
+
+    def __init__(self, client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID):
+        self.client = client
+        self.headers = headers
+        self.workspace = workspace
+        self.actor = actor
+
+    # Objective Planning
+    async def inspect_sources(self, sources: list[dict], root: str, version: int) -> dict:
+        return await rpc_inspect_sources(self.client, self.headers, self.workspace, self.actor, sources, root, version)
+
+    async def knowledge_prompt(self, root: str, version: int, prompt: str) -> dict:
+        return await rpc_knowledge_prompt(self.client, self.headers, self.actor, self.workspace, root, version, prompt)
+
+    async def specialist_capacity(self) -> dict:
+        return await rpc_specialist_capacity(self.client, self.headers, self.workspace, self.actor)
+
+    async def require_hosted_assignments(self, plan: dict) -> dict:
+        return await rpc_require_hosted_assignments(self.client, self.headers, self.workspace, self.actor, plan)
+
+    async def supporting_capabilities(self, intake: dict, plan: dict, workflow: dict, agents: dict) -> dict:
+        return await rpc_supporting_capabilities(self.client, self.headers, self.workspace, self.actor, intake, plan, workflow, agents)
+
+    async def record_plan_feasibility(self, objective_id: str, intake_version: int, plan_digest: str,
+                                       feasible: bool, blocking_reasons: list[str], type_compatibility: dict) -> dict:
+        return await rpc_record_plan_feasibility(self.client, self.headers, self.actor, self.workspace,
+                                                  objective_id, intake_version, plan_digest, feasible,
+                                                  blocking_reasons, type_compatibility)
+
+    async def record_specialist_isolation(self, objective_id: str, intake_version: int,
+                                           isolated: bool, boundary_violations: list[str],
+                                           shared_context_nodes: list[str]) -> dict:
+        return await rpc_record_specialist_isolation(self.client, self.headers, self.actor, self.workspace,
+                                                      objective_id, intake_version, isolated,
+                                                      boundary_violations, shared_context_nodes)
+
+    async def replan_on_validation_failure(self, plan: dict, failed_validation: dict) -> dict:
+        return await rpc_replan_on_validation_failure(self.client, self.headers, self.actor, self.workspace,
+                                                        plan, failed_validation)
+
+    async def handle_dependency_cancellation(self, objective_id: str, intake_version: int,
+                                              cancelled_task_id: str, plan: dict) -> dict:
+        return await rpc_handle_dependency_cancellation(self.client, self.headers, self.actor, self.workspace,
+                                                        objective_id, intake_version, cancelled_task_id, plan)
+
+    async def handle_dependency_recovery(self, objective_id: str, intake_version: int,
+                                          recovered_task_id: str, plan: dict) -> dict:
+        return await rpc_handle_dependency_recovery(self.client, self.headers, self.actor, self.workspace,
+                                                      objective_id, intake_version, recovered_task_id, plan)
+
+    # Capability Policy
+    async def validate_dependency_graph(self, plan_steps: list[dict]) -> dict:
+        return await rpc_validate_dependency_graph(self.client, self.headers, self.workspace, self.actor, plan_steps)
+
+    async def evaluate_capability_eligibility(self, capability_name: str) -> dict:
+        return await rpc_evaluate_capability_eligibility(self.client, self.headers, self.workspace, self.actor, capability_name)
+
+    async def check_runtime_compatibility(self, plan: dict) -> dict:
+        return await rpc_check_runtime_compatibility(self.client, self.headers, self.workspace, self.actor, plan)
+
+    async def check_resource_aware_discovery(self, capabilities: list[dict]) -> dict:
+        return await rpc_check_resource_aware_discovery(self.client, self.headers, self.workspace, self.actor, capabilities)
+
+    async def check_permission_aware_discovery(self, capabilities: list[dict]) -> dict:
+        return await rpc_check_permission_aware_discovery(self.client, self.headers, self.workspace, self.actor, capabilities)
+
+    async def discover_connector_capabilities(self) -> dict:
+        return await rpc_discover_connector_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_provider_capabilities(self) -> dict:
+        return await rpc_discover_provider_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_local_model_capabilities(self) -> dict:
+        return await rpc_discover_local_model_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_mcp_capabilities(self) -> dict:
+        return await rpc_discover_mcp_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_tool_capabilities(self) -> dict:
+        return await rpc_discover_tool_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_worker_capabilities(self) -> dict:
+        return await rpc_discover_worker_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    # Approval API
+    async def request_tool_approval(self, tool_name: str, arguments: dict) -> dict:
+        return await http_request_tool_approval(self.client, self.headers, self.workspace, self.actor, tool_name, arguments)
+
+    async def change_tool_approval(self, approval_id: UUID, action: str, payload_digest: str) -> dict:
+        return await http_change_tool_approval(self.client, self.headers, self.workspace, self.actor, approval_id, action, "")
+
+    async def list_approvals(self) -> list[dict]:
+        return await http_list_approvals(self.client, self.headers, self.workspace)
+
+    # Tool API
+    async def execute_tool(self, tool_name: str, arguments: dict) -> dict:
+        return await http_execute_tool(self.client, self.headers, self.workspace, self.actor, tool_name, arguments)
+
+    async def list_tool_capabilities(self) -> list[dict]:
+        return await http_list_tool_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    # Capability Discovery
+    async def discover_connector_capabilities(self) -> dict:
+        return await rpc_discover_connector_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_provider_capabilities(self) -> dict:
+        return await rpc_discover_provider_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_local_model_capabilities(self) -> dict:
+        return await rpc_discover_local_model_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_mcp_capabilities(self) -> dict:
+        return await rpc_discover_mcp_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_tool_capabilities(self) -> dict:
+        return await rpc_discover_tool_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+    async def discover_worker_capabilities(self) -> dict:
+        return await rpc_discover_worker_capabilities(self.client, self.headers, self.workspace, self.actor)
+
+
+async def get_executor_integrations(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+) -> ExecutorIntegrations:
+    """Create an ExecutorIntegrations instance."""
+    return ExecutorIntegrations(client, headers, workspace, actor)

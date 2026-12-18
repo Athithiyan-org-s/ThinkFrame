@@ -815,4 +815,32 @@ apps/core-api/workflow_scheduler.py adds install_workflow_scheduler_routes funct
 
 All routes follow existing patterns with credentials, authenticated_user, client injection. No Ollama dependency.
 
-Batch 02 item 17 enhanced with autonomous executor wiring for Phase 17. No Ollama dependency.
+### Unit 243 · Implement RPC/FastAPI integrations for autonomous executor - objective_planning, capability_policy, approval_api
+
+Unit 242 confirmed at 1f44fc47. apps/core-api/autonomous_executor_integrations.py adds ExecutorIntegrations class with high-level wrappers for all RPC/FastAPI integrations:
+
+**Objective Planning (RPC via Supabase):**
+- inspect_sources, knowledge_prompt, specialist_capacity, require_hosted_assignments, supporting_capabilities
+- record_plan_feasibility, record_specialist_isolation, replan_on_validation_failure
+- handle_dependency_cancellation, handle_dependency_recovery, validate_dependency_graph
+
+**Capability Policy (RPC via Supabase):**
+- evaluate_capability_eligibility, check_runtime_compatibility, check_resource_aware_discovery, check_permission_aware_discovery
+- discover_connector_capabilities, discover_provider_capabilities, discover_local_model_capabilities
+- discover_mcp_capabilities, discover_tool_capabilities, discover_worker_capabilities
+
+**Approval API (FastAPI routes):**
+- request_tool_approval, change_tool_approval, list_approvals
+
+**Tool API (FastAPI routes):**
+- execute_tool, list_tool_capabilities
+
+**Capability Discovery (RPC):**
+- discover_connector_capabilities, discover_provider_capabilities, discover_local_model_capabilities
+- discover_mcp_capabilities, discover_tool_capabilities, discover_worker_capabilities
+
+Migration 20261216014200_autonomous_executor_rpc_functions.sql adds/ensures RPC functions:
+- validate_dependency_graph, evaluate_capability_eligibility, check_runtime_compatibility
+- check_resource_aware_discovery, check_permission_aware_discovery, validate_dependency_graph_policy
+
+Batch 02 item 17 enhanced with autonomous executor RPC integrations for Phase 17. No Ollama dependency.
