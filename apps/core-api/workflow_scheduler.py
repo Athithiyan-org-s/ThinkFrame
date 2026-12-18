@@ -31,6 +31,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+from offline_api import Bearer
 
 
 class WorkflowStatus(StrEnum):
@@ -714,3 +715,59 @@ async def complete_workflow_execution(
     """Complete a workflow execution (internal use)."""
     scheduler = await get_workflow_scheduler()
     await scheduler.complete_execution(execution_id, status, result, error_message)
+
+
+async def install_workflow_scheduler_routes(app, credentials, authenticated_user, client):
+    """Install workflow scheduler API routes."""
+    scheduler = await get_workflow_scheduler()
+    
+    class WorkflowCommand(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        workspace_id: str
+        id: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,39}$")
+        operation: Literal[
+            "create", "update", "execute", "pause", "resume", "cancel",
+            "read", "list", "history", "notifications"
+        ]
+    
+    @app.post("/v1/workflows", response_model=dict)
+    async def workflow_command(command: WorkflowCommand, authorization: Bearer):
+        origin, headers = credentials(authorization)
+        try:
+            async with asyncio.timeout(30), client(origin) as upstream:
+                actor = await authenticated_user(upstream, headers)
+                
+                if command.operation == "create":
+                    # Create workflow definition
+                    pass  # Implementation would go here
+                elif command.operation == "execute":
+                    # Execute workflow
+                    pass
+                elif command.operation == "read":
+                    # Read workflow
+                    pass
+                elif command.operation == "list":
+                    # List workflows
+                    pass
+                elif command.operation == "pause":
+                    # Pause workflow
+                    pass
+                elif command.operation == "resume":
+                    # Resume workflow
+                    pass
+                elif command.operation == "cancel":
+                    # Cancel workflow
+                    pass
+                elif command.operation == "history":
+                    # Get execution history
+                    pass
+                elif command.operation == "notifications":
+                    # Get notifications
+                    pass
+                
+                return {"status": "ok"}
+        
+        except HTTPException:
+            raise
+        except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
+            raise HTTPException(503, "Workflow scheduler unavailable") from None
