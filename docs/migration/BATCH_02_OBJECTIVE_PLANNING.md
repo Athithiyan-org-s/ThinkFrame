@@ -707,3 +707,23 @@ authority. No Ollama dependency.
 
 Batch 02 all 30 requirements: SOURCE-COMPLETE (100%). Unit 229 initiates Batch 03 context
 engineering infrastructure.
+
+### Unit 230 · Workflow automation - durable scheduling, retry policies, backoff, pause/resume/cancellation, workflow history
+
+Unit 229 confirmed at 41e7bf9d. apps/core-api/workflow_scheduler.py adds WorkflowScheduler
+class with durable workflow scheduling: create_workflow, update_workflow,
+execute_workflow, pause_workflow, resume_workflow, cancel_workflow, read_workflow,
+list_workflows, get_execution, get_execution_history, get_notifications,
+complete_execution, complete_execution. Supports triggers: user_request,
+time_based, workflow_event, file_availability, completed_objective, dependency_ready.
+Supports ScheduleFrequency (once, daily, weekly, monthly, custom) with cron_expression
+support. RetryPolicy with max_retries, initial_backoff_seconds, max_backoff_seconds,
+backoff_multiplier, retryable_errors. WorkflowExecution with status tracking,
+retry count, step tracking, error messages, results. WorkflowNotifications for
+execution events (started, succeeded, failed, paused, resumed, cancelled).
+Migration 20261216013500_workflow_scheduler.sql adds workflow_definitions,
+workflow_executions, workflow_notifications tables with RLS, schedule_workflow
+function with RLS.
+
+Batch 02 item 14 completed with durable workflow automation for Phase 14.
+No Ollama dependency.
