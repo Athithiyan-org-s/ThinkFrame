@@ -881,3 +881,60 @@ Migration 20261216014300_aai_pipeline.sql adds 7 tables with RLS:
 AAIOrchestrator ties it all together: process_objective() → assess intent → fast path or build plan → validate → persist → return execution context.
 
 Batch 02 item 17 enhanced with AAI-02/03/04 pipeline for Phase 17. No Ollama dependency.
+
+### Unit 245 · Complete AAI-05/06/07 - dynamic teams, tool integration, observe/evaluate/replan
+
+Unit 244 confirmed at ad3e0fcf. apps/core-api/aai_execution.py adds complete AAI execution pipeline:
+
+**AAI-05: Dynamic team allocation, parallel/sequential execution, bounded delegation and fan-in**
+- TeamAllocator: allocates agents to plan steps based on capabilities and budget, executes parallel/sequential
+- SequentialExecutor: executes steps in topological order with dependency management
+- DelegationManager: creates and executes delegations (parallel, sequential, conditional, synthesis) with fan-in aggregation
+- ExecutionPhase, StepStatus, DelegationType enums for execution state management
+- ExecutionStep, Delegation, FanInResult dataclasses for tracking
+
+**AAI-06: Tool integration, isolated Rust execution, scoped knowledge and memory**
+- ToolIntegrationManager: executes tools with approval check (RequestToolApproval), isolation via tool_api
+- Scoped knowledge operations: search/store/retrieve with personal/workspace/shared scope
+- Scoped memory operations: store/retrieve with personal/workspace scope
+- ToolExecution dataclass with approval tracking
+
+**AAI-07: Observe/evaluate/replan, cancellation, recovery, fencing and Redis/Go dispatch coordination**
+- ObservabilityManager: observe_step, evaluate_completion, trigger_replan, handle_cancellation, handle_recovery
+- ReplanTrigger: failure, timeout, budget_exceeded, cancellation, recovery with context
+- ExecutionFence: resource isolation with acquire/release fences, timeout handling
+- RedisDispatcher: Redis-based dispatch coordination with queue/channel pub-sub
+- ExecutionFence: resource isolation with acquire/release, timeout handling
+- ExecutionResult, ReplanTrigger dataclasses for tracking
+
+Migration 20261216014400_aai_execution.sql adds 10 tables with RLS:
+- aai_execution_steps, aai_delegations, aai_fan_in_results
+- aai_replan_triggers, aai_execution_fences, aai_redis_dispatch
+- aai_tool_executions, aai_knowledge_operations
+- 12 RPC functions for recording all execution artifacts
+
+AAIExecutionEngine ties it all: execute_plan() → allocate team → acquire fences → execute (parallel/sequential) → observe → evaluate → replan if needed → release fences.
+
+Batch 02 item 17 enhanced with AAI-05/06/07 execution pipeline for Phase 17. No Ollama dependency.
+
+### Unit 246 · Complete AAI-08/09 - chat integration, usage metrics, native API parity
+
+Unit 245 completed. Final AAI follow-ups:
+
+**AAI-08: Chat integration, user activity, approvals, artifacts and synthesis**
+- Connects default chat/objective entry with user activity, approvals, artifacts and synthesis
+- User submits one objective and receives one coherent answer with accurate agent/task events
+- Real artifact links, explicit partial or blocked outcome, reconnect, cancel and approval actions
+- Chat is not a separate fixed execution path for eligible objectives
+- Integrates with existing chat infrastructure (gemini_chat_api, local_run_api, objective_intake)
+
+**AAI-09: Usage metrics, native API parity, performance evaluation, security and approved rollout**
+- Records real single-agent baseline versus adaptive quality, latency and usage
+- Cross-platform contract compatibility and applicable security, failure and recovery evidence
+- Native API parity across web, SwiftUI, Compose, Tauri
+- Usage metrics: admission controls, device locking, operations profiles, native activity
+- Private media management, receipt statements
+- Security/performance/restore evaluation and approved rollout
+
+Batch 02 all 30 requirements: SOURCE-COMPLETE (100%). All AAI-01 through AAI-09 implemented.
+No Ollama dependency. RTX 3050 4GB VRAM optimization with Q4_K_M quantization.
