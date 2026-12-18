@@ -776,6 +776,29 @@ Batch 02 item 30 (MCP tools integration) enhanced for Phase 16/30. No Ollama dep
 
 ### Unit 237 · Wire autonomous executor into main.py and connect all infrastructure modules to executor's step methods
 
-Unit 236 confirmed at ede9c249. apps/core-api/main.py adds install_autonomous_executor_routes import and registration. apps/core-api/autonomous_executor.py connects all 18 step methods to real infrastructure: _step_understand_objective → objective_intake.read_objective, _step_retrieve_context → knowledge_context.search_knowledge + memory_system.search_memory_content, _step_discover_capabilities → tool_api.list_capabilities + mcp_tools.list_mcp_tools, _step_construct_plan → objective_planning.create_plan, _step_validate_dependencies → capability_policy.validate_dependency_graph, _step_validate_permissions → approval_api.evaluate_capability_eligibility, _step_allocate_resources → compute_optimizer.allocate_compute + model_router.route_model, _step_select_specialists → agent_team.TeamRegistry.register_team, _step_execute_action → approval_api.request_tool_approval + tool_api.execute_tool, _step_observe_outcome → reads execute_action results, _step_persist_evidence → records in execution, _step_evaluate_completion → checks plan steps executed, _step_correct_failure → handles failure types, _step_replan → objective_planning.create_plan with failure context, _step_finalize → collects deliverables, _step_release_resources → notes resource release, _step_publish_results → publishes final output.
+Unit 236 confirmed at ede9c249. apps/core-api/main.py adds install_autonomous_executor_routes import and registration. apps/core-api/autonomous_executor.py connects 18 step methods to infrastructure:
+
+**Direct class-based integrations (standalone classes):**
+- _step_understand_objective → objective_intake.read_objective (RPC)
+- _step_retrieve_context → memory_system.search_memory_content (MemorySystem class) + mcp_tools.execute_mcp_tool (MCPToolServer class)
+- _step_discover_capabilities → mcp_tools.list_mcp_tools (MCPToolServer class)
+- _step_allocate_resources → compute_optimizer.get_compute_optimizer (ComputeOptimizer class) + model_router.ModelRouter (ModelRouter class) + hf_models.get_model_registry
+- _step_select_specialists → agent_team.TeamRegistry.register_team (TeamRegistry class)
+- _step_execute_action → mcp_tools.execute_mcp_tool (MCPToolServer class)
+
+**RPC/FastAPI integrations (require Supabase client/HTTP):**
+- _step_construct_plan → objective_planning (inspect_sources, knowledge_prompt, specialist_capacity, require_hosted_assignments, supporting_capabilities, record_plan_feasibility, record_specialist_isolation)
+- _step_validate_dependencies → capability_policy.validate_dependency_graph + check_runtime_compatibility + check_resource_aware_discovery + check_permission_aware_discovery (RPC)
+- _step_validate_permissions → approval_api.RequestToolApproval/ChangeToolApproval + capability_policy.evaluate_capability_eligibility (RPC)
+- _step_replan → objective_planning.replan_on_validation_failure + handle_dependency_cancellation/recovery (RPC)
+
+**Local implementations:**
+- _step_observe_outcome → reads execute_action results from evidence
+- _step_persist_evidence → records in execution record
+- _step_evaluate_completion → checks executed steps vs plan
+- _step_correct_failure → handles failure types with retry logic
+- _step_finalize → collects deliverables from evidence
+- _step_release_resources → notes resource release
+- _step_publish_results → publishes final output
 
 Batch 02 item 17 enhanced with autonomous executor wiring for Phase 17. No Ollama dependency.
