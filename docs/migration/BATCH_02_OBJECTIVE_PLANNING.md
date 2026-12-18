@@ -1047,3 +1047,23 @@ dispatch_aai_execution_requests + a bounded dispatch_loop with redis signaling,
 running alongside the job server in a TaskGroup (Unit 251 behavior preserved);
 offline_api.py allowlists the four RPCs. Source-complete at the dispatch
 boundary; no runtime activation claimed. See docs/migration/AGENT_HANDOFF.md.
+
+### Unit 253 · Deliverable-driven planning + execute_plan wiring (Mission v11.0 Priority B)
+
+Continuation after 3cfdbfc9. PlanBuilder.build_plan now builds one plan step per
+retained objective deliverable (real decomposition, dependency graph from the
+deliverable after-ordering), resolving each step's capability against the real
+capability registry and explicitly marking unresolvable steps unavailable rather
+than fabricating identifiers. AAIOrchestrator gained prepare_execution (returning
+a planned/limited/failed bundle) plus shared helpers; process_objective_with_intake
+was refactored onto them and now returns an explicit limited state for
+unsupported/empty plans instead of a fake success. The aai_worker handler now
+executes validated plans via AAIExecutionEngine.execute_plan (results serialized
+with dataclasses.asdict), treating validation failure as a terminal JobFailure
+and an explicit limitation as an honest non-error outcome. Fixed
+SequentialExecutor._execute_step using agent_id as workspace/actor — execution is
+now scoped to the originating objective's trusted durable-record identity. Honest
+boundary: deliverable operation tools and neural-media families are not registered
+MCP capabilities, so those deliverables yield explicit limited states; registering
+those execution backends is the remaining coverage gap. No migrations added; no
+runtime acceptance claimed. See docs/migration/AGENT_HANDOFF.md.

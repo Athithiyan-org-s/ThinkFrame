@@ -313,11 +313,14 @@ class SequentialExecutor:
         arguments = step.get("arguments", {})
 
         try:
+            # Execution is scoped to the originating objective's trusted
+            # workspace/actor from the durable record, never the agent identity.
+            scope = integrations or self._integrations
             result = await execute_mcp_tool(
                 tool_id=capability,
                 arguments=arguments,
-                workspace_id=str(agent.agent_id),  # Would use actual workspace
-                actor_id=str(agent.agent_id),  # Would use actual actor
+                workspace_id=str(scope.workspace),
+                actor_id=str(scope.actor),
             )
 
             exec_time = int((datetime.now(timezone.utc) - start_time).total_seconds() * 1000)

@@ -33,6 +33,7 @@ import json
 import os
 import re
 import signal
+from dataclasses import asdict
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -41,6 +42,7 @@ from worker_secret import worker_secret
 from durable_worker import DurableWorker, JobFailure, WorkerRPC, WorkerStore
 from objective_intake import ObjectiveRecord
 from aai_pipeline import AAIOrchestrator
+from aai_execution import AAIExecutionEngine
 from autonomous_executor_integrations import ExecutorIntegrations
 
 
@@ -148,12 +150,36 @@ def make_aai_handler(client: httpx.AsyncClient, headers: dict):
             raise JobFailure("AAI_OBJECTIVE_NOT_FOUND")
         integrations = ExecutorIntegrations(client, headers, job.workspace_id, job.actor_id)
         orchestrator = AAIOrchestrator(integrations)
-        result = await orchestrator.process_objective_with_intake(
+        bundle = await orchestrator.prepare_execution(
             objective, str(job.workspace_id), str(job.actor_id)
         )
-        if isinstance(result, dict) and result.get("error"):
-            raise JobFailure("AAI_OBJECTIVE_PLAN_FAILED")
-        return result
+        status = bundle.get("status") if isinstance(bundle, dict) else None
+        if status == "failed":
+            # Authoritative validation failure; a retry cannot fix it.
+            raise JobFailure("AAI_PLAN_VALIDATION_FAILED")
+        if status == "limited":
+            # Explicit capability-limitation outcome: not an error, and never a
+            # fabricated executable plan.
+            return bundle
+        if status != "planned":
+            raise JobFailure("AAI_PLAN_UNAVAILABLE")
+        # Execute only the validated, fully capability-resolved plan; the
+        # PlanValidator, capability eligibility and runtime compatibility have
+        # already been enforced and persisted before this point.
+        engine = AAIExecutionEngine(integrations)
+        execution = await engine.execute_plan(
+            bundle["plan"], bundle["agents"], bundle["dependency_graph"], bundle["budget"]
+        )
+        return {
+            "status": "executed",
+            "plan_id": bundle["plan"].plan_id,
+            "execution": {
+                "success": bool(execution.get("success")),
+                "evaluation": execution.get("evaluation"),
+                "results": [asdict(r) for r in execution.get("results", [])],
+                "observations": execution.get("observations", []),
+            },
+        }
     return handler
 
 

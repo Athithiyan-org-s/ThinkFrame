@@ -262,45 +262,50 @@ class PlanBuilder:
         actor_id: str,
         intent: IntentAssessment,
         context: list[dict],
+        deliverables: list | None = None,
     ) -> StructuredPlan:
-        """Build a structured plan from intent assessment."""
-        # Find matching capabilities
-        cap_matches = await self._capability_registry.find_capabilities_for_task(
-            intent.required_capabilities
-        )
+        """Build a structured plan from the objective's real source information.
 
-        # Build steps
-        steps = []
-        dependencies = {}
-        step_counter = 0
+        When the retained objective carries requested deliverables, one plan
+        step is built per deliverable (real decomposition, real dependency
+        graph from the deliverable ``after`` ordering). Each step's capability
+        is resolved against the real capability registry; a step whose
+        capability cannot be resolved is explicitly marked unavailable rather
+        than being given a fabricated identifier. Without deliverables, the
+        prior intent-capability matching is used as a fallback.
+        """
+        steps: list[dict] = []
 
-        for cap_name, matches in cap_matches.items():
-            if not matches:
-                continue
-            
-            # Select best matching capability
-            best_match = matches[0]
-            
-            step_id = f"step_{step_counter}"
-            step_counter += 1
-            
-            step = {
-                "id": step_id,
-                "name": f"{cap_name}_{step_counter}",
-                "capability": best_match.get("name", cap_name),
-                "source": best_match.get("source", "unknown"),
-                "arguments": self._generate_arguments(cap_name, intent, context),
-                "depends_on": [],  # Will be populated after all steps created
-                "estimated_tokens": intent.estimated_tokens // max(1, len(cap_matches)),
-                "estimated_vram_mb": intent.estimated_vram_mb // max(1, len(cap_matches)),
-            }
-            steps.append(step)
-
-        # Build dependencies (simple sequential for now, could be enhanced)
-        for i in range(1, len(steps)):
-            steps[i]["depends_on"] = [steps[i-1]["id"]]
-        
-        deps = {step["id"]: step["depends_on"] for step in steps}
+        if deliverables:
+            steps = await self._build_deliverable_steps(deliverables, intent)
+            deps = {step["id"]: step["depends_on"] for step in steps}
+        else:
+            # Fallback: intent-capability matching against real capabilities.
+            cap_matches = await self._capability_registry.find_capabilities_for_task(
+                intent.required_capabilities
+            )
+            step_counter = 0
+            for cap_name, matches in cap_matches.items():
+                if not matches:
+                    continue
+                best_match = matches[0]
+                step_id = f"step_{step_counter}"
+                step_counter += 1
+                steps.append({
+                    "id": step_id,
+                    "name": f"{cap_name}_{step_counter}",
+                    "capability": best_match.get("name", cap_name),
+                    "source": best_match.get("source", "unknown"),
+                    "executable": True,
+                    "unavailable_reason": None,
+                    "arguments": self._generate_arguments(cap_name, intent, context),
+                    "depends_on": [],
+                    "estimated_tokens": intent.estimated_tokens // max(1, len(cap_matches)),
+                    "estimated_vram_mb": intent.estimated_vram_mb // max(1, len(cap_matches)),
+                })
+            for i in range(1, len(steps)):
+                steps[i]["depends_on"] = [steps[i-1]["id"]]
+            deps = {step["id"]: step["depends_on"] for step in steps}
 
         total_tokens = sum(s["estimated_tokens"] for s in steps)
         total_vram = max(s["estimated_vram_mb"] for s in steps) if steps else 0
@@ -315,6 +320,66 @@ class PlanBuilder:
             total_estimated_tokens=total_tokens,
             total_estimated_vram_mb=total_vram,
             status=PlanStatus.draft,
+        )
+
+    async def _build_deliverable_steps(
+        self, deliverables: list, intent: IntentAssessment
+    ) -> list[dict]:
+        """Build one explicitly-scoped plan step per requested deliverable."""
+        registry_caps = await self._capability_registry.get_all_capabilities()
+        registered = {str(c.get("name")): c for c in registry_caps if c.get("name")}
+        count = max(1, len(deliverables))
+        steps: list[dict] = []
+        for deliverable in deliverables:
+            if not isinstance(deliverable, dict):
+                continue
+            deliverable_id = deliverable.get("id")
+            if not deliverable_id:
+                continue
+            outcome = deliverable.get("outcome", "")
+            completion = deliverable.get("completion", "")
+            capability, source, reason = self._resolve_deliverable_capability(
+                deliverable, registered
+            )
+            steps.append({
+                "id": str(deliverable_id),
+                "name": str(outcome)[:80],
+                "capability": capability,
+                "source": source,
+                "executable": capability is not None,
+                "unavailable_reason": reason,
+                "arguments": {
+                    "outcome": outcome,
+                    "completion": completion,
+                    "required": bool(deliverable.get("required", True)),
+                    "operation": deliverable.get("operation"),
+                    "objective_context": intent.reasoning,
+                },
+                "depends_on": [str(a) for a in (deliverable.get("after") or []) if a],
+                "estimated_tokens": max(1, intent.estimated_tokens // count),
+                "estimated_vram_mb": max(1, intent.estimated_vram_mb // count),
+            })
+        return steps
+
+    def _resolve_deliverable_capability(
+        self, deliverable: dict, registered: dict
+    ) -> tuple:
+        """Resolve a deliverable to a real registered capability, or report why
+        none exists. Only registered tool identities are ever returned; an
+        unresolvable deliverable yields an explicit unavailable reason so an
+        unsupported plan is never mistaken for an executable one.
+        """
+        operation = deliverable.get("operation")
+        if isinstance(operation, dict) and operation.get("action") == "tool":
+            tool = operation.get("tool")
+            if tool and str(tool) in registered:
+                return str(tool), registered[str(tool)].get("source", "mcp"), None
+            if tool:
+                return None, "unavailable", (
+                    f"operation tool '{tool}' is not a registered executable capability"
+                )
+        return None, "unavailable", (
+            "deliverable has no registered executable capability bound"
         )
 
     def _generate_arguments(self, capability: str, intent: IntentAssessment, context: list[dict]) -> dict:
@@ -565,65 +630,23 @@ class AAIOrchestrator:
         path and the trusted service-role worker path share one implementation
         rather than duplicating it.
         """
-        objective_id = str(objective.id)
-        # Get context from memory
-        context = []
-        try:
-            memories = await search_persistent_memory(
-                workspace_id=workspace_id,
-                actor_id=actor_id,
-                query=objective.objective_text[:500],
-                max_results=5,
-            )
-            context = [{"type": "memory", "content": m.content} for m in memories]
-        except Exception:
-            pass
-
-        # AAI-02: Intent assessment and one-agent fast path
-        intent = await self._intent_assessor.assess(objective.objective_text, context)
-
-        # Record the intent assessment through the authoritative RPC when the
-        # caller's credentials permit; a persistence boundary never aborts the
-        # pipeline.
-        try:
-            await self._integrations.record_intent_assessment(
-                objective_id=objective_id,
-                complexity=getattr(intent.complexity, "value", str(intent.complexity)),
-                required_capabilities=intent.required_capabilities,
-                estimated_steps=intent.estimated_steps,
-                estimated_tokens=intent.estimated_tokens,
-                estimated_vram_mb=intent.estimated_vram_mb,
-                confidence=intent.confidence,
-                reasoning=intent.reasoning,
-            )
-        except Exception:
-            pass
+        context, intent = await self._assess_intent(objective, workspace_id, actor_id)
 
         # Check if simple enough for fast path
         if intent.complexity == IntentComplexity.simple and intent.estimated_steps <= 2:
             return await self._execute_fast_path(objective, intent, context)
 
-        # AAI-03: Build and validate plan
         plan = await self._plan_builder.build_plan(
-            objective_id=objective_id,
+            objective_id=str(objective.id),
             workspace_id=workspace_id,
             actor_id=actor_id,
             intent=intent,
             context=context,
+            deliverables=self._extract_deliverables(objective),
         )
 
         validation = await self._plan_validator.validate(plan)
-
-        # Record the validation outcome through the authoritative RPC.
-        try:
-            await self._integrations.record_plan_validation(
-                plan_id=plan.plan_id,
-                valid=bool(validation.get("valid", False)),
-                errors=validation.get("errors", []),
-                warnings=validation.get("warnings", []),
-            )
-        except Exception:
-            pass
+        await self._record_plan_validation(plan, validation)
 
         if not validation["valid"]:
             plan.status = PlanStatus.failed
@@ -633,42 +656,24 @@ class AAIOrchestrator:
                 "validation": validation,
             }
 
-        # AAI-04: Persist plan, agents, dependencies, budget
+        # An unsupported or empty plan is never treated as a successful
+        # executable plan; it yields an explicit, actionable limitation.
+        if not self._plan_is_executable(plan):
+            return {
+                "status": "limited",
+                "reason": "no_executable_plan",
+                "plan_id": plan.plan_id,
+                "detail": self._plan_limitation_detail(plan),
+                "intent": {
+                    "complexity": getattr(intent.complexity, "value", str(intent.complexity)),
+                    "required_capabilities": intent.required_capabilities,
+                    "estimated_steps": intent.estimated_steps,
+                },
+            }
+
         plan.status = PlanStatus.validated
-        
-        # Build dependency graph
-        dep_graph = DependencyGraph(
-            plan_id=plan.plan_id,
-            nodes={step["id"]: step for step in plan.steps},
-            edges=[(dep, step_id) for step_id, deps in plan.dependencies.items() for dep in deps],
-            topological_order=self._topological_sort(plan.dependencies),
-        )
+        dep_graph, budget, agents = self._build_execution_objects(plan)
 
-        # Create root budget
-        budget = RootBudget(
-            budget_id=str(uuid4()),
-            plan_id=plan.plan_id,
-            total_tokens=plan.total_estimated_tokens,
-            total_vram_mb=plan.total_estimated_vram_mb,
-            shared_reserve_tokens=plan.total_estimated_tokens // 10,
-            shared_reserve_vram_mb=plan.total_estimated_vram_mb // 10,
-        )
-
-        # Create agent identities
-        agents = []
-        for i, step in enumerate(plan.steps):
-            agent = AgentIdentity(
-                agent_id=f"agent_{plan.plan_id[:8]}_{i}",
-                plan_id=plan.plan_id,
-                role=step.get("capability", "worker"),
-                capabilities=[step.get("capability", "")],
-                assigned_steps=[step["id"]],
-                budget_tokens=step.get("estimated_tokens", 0),
-                budget_vram_mb=step.get("estimated_vram_mb", 0),
-            )
-            agents.append(agent)
-
-        # Persist everything
         await self._plan_persistence.save_plan(plan, intent)
         await self._plan_persistence.save_dependency_graph(dep_graph)
         await self._plan_persistence.save_root_budget(budget)
@@ -693,6 +698,167 @@ class AAIOrchestrator:
                 "total_vram_mb": budget.total_vram_mb,
             },
         }
+
+    async def prepare_execution(
+        self,
+        objective: "ObjectiveRecord",
+        workspace_id: str,
+        actor_id: str,
+    ) -> dict:
+        """Plan, validate and persist, returning the execution bundle for the
+        trusted worker - or an explicit limitation/clarification state.
+
+        The worker executes only a ``planned`` bundle (a validated plan whose
+        every step resolves to a real registered capability). A ``limited``
+        bundle carries actionable capability-limitation detail; a ``failed``
+        bundle carries authoritative validation errors. No bundle fabricates an
+        executable plan.
+        """
+        context, intent = await self._assess_intent(objective, workspace_id, actor_id)
+
+        plan = await self._plan_builder.build_plan(
+            objective_id=str(objective.id),
+            workspace_id=workspace_id,
+            actor_id=actor_id,
+            intent=intent,
+            context=context,
+            deliverables=self._extract_deliverables(objective),
+        )
+
+        validation = await self._plan_validator.validate(plan)
+        await self._record_plan_validation(plan, validation)
+
+        if not validation["valid"]:
+            plan.status = PlanStatus.failed
+            return {
+                "status": "failed",
+                "error": "Plan validation failed",
+                "plan_id": plan.plan_id,
+                "validation": validation,
+            }
+
+        if not self._plan_is_executable(plan):
+            return {
+                "status": "limited",
+                "reason": "no_executable_plan",
+                "plan_id": plan.plan_id,
+                "detail": self._plan_limitation_detail(plan),
+            }
+
+        plan.status = PlanStatus.validated
+        dep_graph, budget, agents = self._build_execution_objects(plan)
+
+        await self._plan_persistence.save_plan(plan, intent)
+        await self._plan_persistence.save_dependency_graph(dep_graph)
+        await self._plan_persistence.save_root_budget(budget)
+        await self._plan_persistence.save_agent_identities(plan, agents)
+
+        return {
+            "status": "planned",
+            "plan": plan,
+            "dependency_graph": dep_graph,
+            "agents": agents,
+            "budget": budget,
+            "intent": {
+                "complexity": getattr(intent.complexity, "value", str(intent.complexity)),
+                "required_capabilities": intent.required_capabilities,
+            },
+        }
+
+    async def _assess_intent(self, objective, workspace_id, actor_id):
+        """Retrieve memory context and assess/record objective intent."""
+        context = []
+        try:
+            memories = await search_persistent_memory(
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+                query=objective.objective_text[:500],
+                max_results=5,
+            )
+            context = [{"type": "memory", "content": m.content} for m in memories]
+        except Exception:
+            pass
+
+        intent = await self._intent_assessor.assess(objective.objective_text, context)
+        try:
+            await self._integrations.record_intent_assessment(
+                objective_id=str(objective.id),
+                complexity=getattr(intent.complexity, "value", str(intent.complexity)),
+                required_capabilities=intent.required_capabilities,
+                estimated_steps=intent.estimated_steps,
+                estimated_tokens=intent.estimated_tokens,
+                estimated_vram_mb=intent.estimated_vram_mb,
+                confidence=intent.confidence,
+                reasoning=intent.reasoning,
+            )
+        except Exception:
+            pass
+        return context, intent
+
+    async def _record_plan_validation(self, plan, validation) -> None:
+        """Record the validation outcome; never aborts the pipeline."""
+        try:
+            await self._integrations.record_plan_validation(
+                plan_id=plan.plan_id,
+                valid=bool(validation.get("valid", False)),
+                errors=validation.get("errors", []),
+                warnings=validation.get("warnings", []),
+            )
+        except Exception:
+            pass
+
+    def _extract_deliverables(self, objective) -> list:
+        """Return the retained objective's requested deliverables (real source)."""
+        intake = objective.intake
+        if isinstance(intake, dict):
+            deliverables = intake.get("deliverables")
+            if isinstance(deliverables, list):
+                return deliverables
+        return []
+
+    def _plan_is_executable(self, plan) -> bool:
+        """A plan is executable only when it has steps and every step resolves
+        to a real registered capability."""
+        return bool(plan.steps) and all(s.get("executable", True) for s in plan.steps)
+
+    def _plan_limitation_detail(self, plan) -> list:
+        """Actionable per-step capability-limitation detail for a non-executable
+        plan."""
+        return [
+            {"step": s.get("id"), "reason": s.get("unavailable_reason")}
+            for s in plan.steps
+            if not s.get("executable", True)
+        ]
+
+    def _build_execution_objects(self, plan):
+        """Build the dependency graph, root budget and agent identities for a
+        validated plan."""
+        dep_graph = DependencyGraph(
+            plan_id=plan.plan_id,
+            nodes={step["id"]: step for step in plan.steps},
+            edges=[(dep, step_id) for step_id, deps in plan.dependencies.items() for dep in deps],
+            topological_order=self._topological_sort(plan.dependencies),
+        )
+        budget = RootBudget(
+            budget_id=str(uuid4()),
+            plan_id=plan.plan_id,
+            total_tokens=plan.total_estimated_tokens,
+            total_vram_mb=plan.total_estimated_vram_mb,
+            shared_reserve_tokens=plan.total_estimated_tokens // 10,
+            shared_reserve_vram_mb=plan.total_estimated_vram_mb // 10,
+        )
+        agents = []
+        for i, step in enumerate(plan.steps):
+            agents.append(AgentIdentity(
+                agent_id=f"agent_{plan.plan_id[:8]}_{i}",
+                plan_id=plan.plan_id,
+                role=step.get("capability", "worker"),
+                capabilities=[step.get("capability", "")],
+                assigned_steps=[step["id"]],
+                budget_tokens=step.get("estimated_tokens", 0),
+                budget_vram_mb=step.get("estimated_vram_mb", 0),
+            ))
+        return dep_graph, budget, agents
 
     async def _execute_fast_path(
         self,

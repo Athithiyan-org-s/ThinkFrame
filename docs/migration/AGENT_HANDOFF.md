@@ -27,7 +27,8 @@ without access to the previous conversation. Never store credentials or secrets.
 - Unit 250 delivered at `d77c9936` (remote-verified).
 - Checkpoint `0e35b6f0` recorded the AAI service-role gating finding.
 - Unit 251 delivered at `450fbbee` (remote-verified).
-- This checkpoint is delivered with the **Unit 252** commit; verify the
+- Unit 252 delivered at `3cfdbfc9` (remote-verified).
+- This checkpoint is delivered with the **Unit 253** commit; verify the
   resulting remote HEAD separately after push.
 
 ## Completed units (this continuation)
@@ -259,6 +260,44 @@ path can create an authorized durable execution request, and the trusted
 dispatcher can enqueue the corresponding `team_run` job for the Unit 251 worker.
 No runtime activation claimed.
 
+### Unit 253 — deliverable-driven planning + execute_plan wiring (Mission v11.0 Priority B)
+Resolved the "worker plans but does not execute" gap and the empty-plan problem:
+
+- **`aai_pipeline.PlanBuilder.build_plan`** now accepts `deliverables` and, when
+  the retained objective carries requested deliverables, builds one plan step per
+  deliverable (real decomposition; dependency graph from each deliverable's
+  `after` ordering). Each step's capability is resolved by
+  `_resolve_deliverable_capability` against the **real** capability registry: an
+  operation tool is used only when it is a registered MCP tool identity;
+  otherwise the step is explicitly `executable: false` with an actionable
+  `unavailable_reason`. Capabilities are never fabricated. The prior
+  intent-capability matching remains the no-deliverables fallback.
+- **`AAIOrchestrator`**: new shared helpers (`_assess_intent`,
+  `_record_plan_validation`, `_extract_deliverables`, `_plan_is_executable`,
+  `_plan_limitation_detail`, `_build_execution_objects`) and new
+  `prepare_execution(objective, workspace_id, actor_id)` returning a bundle:
+  `planned` (validated plan + dependency graph + agents + budget, persisted),
+  `limited` (explicit actionable capability-limitation detail), or `failed`
+  (authoritative validation errors). `process_objective_with_intake` was
+  refactored onto the same helpers and now returns an explicit `limited` state
+  instead of a fake success for unsupported/empty plans.
+- **`aai_worker.py` handler**: `prepare_execution` → on `planned`, executes via
+  `AAIExecutionEngine.execute_plan` (results converted with `dataclasses.asdict`
+  for durable serialization); `failed` → terminal `JobFailure`; `limited` →
+  returned as an honest non-error outcome. Unvalidated plans are never executed.
+- **`aai_execution.SequentialExecutor._execute_step`**: fixed a real defect — it
+  used `agent.agent_id` as both workspace and actor; execution is now scoped to
+  the originating objective's trusted workspace/actor from the durable record.
+
+Honest boundary (documented, not hidden): deliverable operation tools
+(`text_stats`/`sha256`/`json_keys`/`line_diff`/`media_info`) and neural-media
+families are **not** registered MCP capabilities, so deliverables bound only to
+those yield an explicit `limited` state rather than fabricated execution.
+Exposing those backends (Rust tool registry / neural media / model reasoning) as
+executable capabilities is the remaining coverage gap (next unit). The complete
+source path dispatch → planning → validation → allocation → execution exists and
+is exercised by the trusted worker; runtime acceptance remains pending.
+
 ## Actual connected execution paths (Unit 248)
 
 - `POST /v1/autonomous/execute` (operation `step_execution`) →
@@ -297,13 +336,16 @@ gap. Do not redesign the SQL authorization model without owner approval.
 4. **Unit 252 — user-request → durable-job dispatch: DONE** (see above).
    Authenticated request submission/cancellation + trusted service-role
    dispatcher + worker dispatch loop are connected at source level.
-5. **Unit 253 — deliverable-driven planning + execution wiring (Priority C)**:
-   build plan steps from the retained objective's `intake.deliverables` (real
-   source information) so plans are non-empty, and wire
-   `AAIExecutionEngine.execute_plan` into the worker handler so the plan is
-   actually executed (today the worker plans/validates/persists but does not run
-   steps). Reconcile the executor step-model vs the engine plan-model. Now
-   feasible via the worker (validation succeeds under service_role).
+5. **Unit 253 — deliverable-driven planning + execution wiring: DONE** (see
+   above). The worker now executes validated plans; unsupported plans yield
+   explicit `limited` states.
+   **Remaining coverage gap (Unit 255 candidate):** deliverable operation tools
+   (Rust tool registry) and neural-media families are not registered executable
+   capabilities, so those deliverables yield `limited`. Registering those
+   backends as capabilities and routing execution to them (beyond MCP tools) is
+   the next AAI coverage expansion. Also still open: `SequentialExecutor`
+   partial-execution of independent branches after a failure (currently stops at
+   first failure), and dynamic agent reassignment / context preservation.
 6. **Unit 254 — 14400 AAI execution-artifact wiring**: `record_execution_step`,
    `record_delegation`, `record_fan_in_result`, `record_tool_execution`,
    `record_knowledge_operation`, `record_redis_dispatch` into
