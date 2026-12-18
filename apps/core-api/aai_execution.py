@@ -884,6 +884,9 @@ class AAIExecutionEngine:
             # Evaluate completion
             evaluation = await self._observability.evaluate_completion(plan, results)
 
+            # Persist durable execution-step artifacts (best effort).
+            await self._record_execution_artifacts(plan, allocations, results)
+
             # Release fences
             for step in plan.steps:
                 cap = step.get("capability", "")
@@ -902,6 +905,46 @@ class AAIExecutionEngine:
                 cap = step.get("capability", "")
                 await self._fence.release_fence(f"capability:{cap}", plan.plan_id)
             raise
+
+    async def _record_execution_artifacts(
+        self,
+        plan: StructuredPlan,
+        allocations: dict,
+        results: list,
+    ) -> None:
+        """Record each executed step as a durable execution artifact.
+
+        Best effort: a persistence rejection never aborts or fabricates
+        execution. The executors do not capture per-step absolute timestamps,
+        so the measured duration is recorded and the ledger creation time
+        reflects the artifact write; no timestamp is invented.
+        """
+        steps_by_id = {str(s.get("id")): s for s in plan.steps}
+        for result in results:
+            step = steps_by_id.get(str(result.step_id), {})
+            step_agents = allocations.get(result.step_id, [])
+            agent_id = step_agents[0].agent_id if step_agents else ""
+            arguments = step.get("arguments", {})
+            try:
+                await self._integrations.record_execution_step(
+                    plan_id=plan.plan_id,
+                    step_id=str(result.step_id),
+                    agent_id=agent_id,
+                    capability=str(step.get("capability", "")),
+                    arguments=arguments if isinstance(arguments, dict) else {},
+                    status="completed" if result.success else "failed",
+                    started_at=None,
+                    completed_at=None,
+                    result=result.result if isinstance(result.result, dict)
+                    else ({"value": result.result} if result.result is not None else None),
+                    error=result.error,
+                    tokens_used=int(result.tokens_used or 0),
+                    vram_used_mb=int(result.vram_used_mb or 0),
+                    execution_time_ms=int(result.execution_time_ms or 0),
+                    retry_count=0,
+                )
+            except Exception:
+                pass
 
 
 async def get_aai_execution_engine(

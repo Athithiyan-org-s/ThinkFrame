@@ -672,6 +672,145 @@ async def rpc_release_execution_fence(
     return await _post_rpc(client, headers, "release_execution_fence", payload)
 
 
+async def rpc_record_execution_step(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    plan_id: str, step_id: str, agent_id: str, capability: str, arguments: dict,
+    status: str, started_at: str | None, completed_at: str | None,
+    result: dict | None, error: str | None, tokens_used: int, vram_used_mb: int,
+    execution_time_ms: int, retry_count: int,
+) -> dict:
+    """record_execution_step(p_id, p_workspace, p_actor, p_plan_id, p_step_id,
+    p_agent_id, p_capability, p_arguments, p_status, p_started_at,
+    p_completed_at, p_result, p_error, p_tokens_used, p_vram_used_mb,
+    p_execution_time_ms, p_retry_count). Durable per-step execution record."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": str(plan_id),
+        "p_step_id": step_id,
+        "p_agent_id": agent_id,
+        "p_capability": capability,
+        "p_arguments": arguments,
+        "p_status": status,
+        "p_started_at": started_at,
+        "p_completed_at": completed_at,
+        "p_result": result,
+        "p_error": error,
+        "p_tokens_used": tokens_used,
+        "p_vram_used_mb": vram_used_mb,
+        "p_execution_time_ms": execution_time_ms,
+        "p_retry_count": retry_count,
+    }
+    return await _post_rpc(client, headers, "record_execution_step", payload)
+
+
+async def rpc_record_delegation(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    plan_id: str, delegation_id: str, parent_step_id: str, child_steps: list,
+    delegation_type: str, condition: str | None, status: str,
+) -> dict:
+    """record_delegation(p_id, p_workspace, p_actor, p_plan_id, p_delegation_id,
+    p_parent_step_id, p_child_steps, p_delegation_type, p_condition,
+    p_status)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": str(plan_id),
+        "p_delegation_id": delegation_id,
+        "p_parent_step_id": parent_step_id,
+        "p_child_steps": child_steps,
+        "p_delegation_type": delegation_type,
+        "p_condition": condition,
+        "p_status": status,
+    }
+    return await _post_rpc(client, headers, "record_delegation", payload)
+
+
+async def rpc_record_fan_in_result(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    delegation_id: str, child_results: list, aggregated_result: dict | None,
+    success: bool,
+) -> dict:
+    """record_fan_in_result(p_id, p_workspace, p_actor, p_delegation_id,
+    p_child_results, p_aggregated_result, p_success)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_delegation_id": str(delegation_id),
+        "p_child_results": child_results,
+        "p_aggregated_result": aggregated_result,
+        "p_success": success,
+    }
+    return await _post_rpc(client, headers, "record_fan_in_result", payload)
+
+
+async def rpc_record_tool_execution(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    step_id: str, tool_name: str, arguments: dict, approval_id: str | None,
+    approval_status: str | None, approval_reason: str | None,
+    result: dict | None, error: str | None, executed_at: str | None,
+) -> dict:
+    """record_tool_execution(p_id, p_workspace, p_actor, p_step_id, p_tool_name,
+    p_arguments, p_approval_id, p_approval_status, p_approval_reason, p_result,
+    p_error, p_executed_at)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_step_id": str(step_id),
+        "p_tool_name": tool_name,
+        "p_arguments": arguments,
+        "p_approval_id": str(approval_id) if approval_id else None,
+        "p_approval_status": approval_status,
+        "p_approval_reason": approval_reason,
+        "p_result": result,
+        "p_error": error,
+        "p_executed_at": executed_at,
+    }
+    return await _post_rpc(client, headers, "record_tool_execution", payload)
+
+
+async def rpc_record_knowledge_operation(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    operation: str, scope: str, query: str | None, content: str | None,
+    result: dict | None,
+) -> dict:
+    """record_knowledge_operation(p_id, p_workspace, p_actor, p_operation,
+    p_scope, p_query, p_content, p_result)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_operation": operation,
+        "p_scope": scope,
+        "p_query": query,
+        "p_content": content,
+        "p_result": result,
+    }
+    return await _post_rpc(client, headers, "record_knowledge_operation", payload)
+
+
+async def rpc_record_redis_dispatch(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    queue_name: str, channel_name: str | None, task_payload: dict, status: str,
+) -> dict:
+    """record_redis_dispatch(p_id, p_workspace, p_actor, p_queue_name,
+    p_channel_name, p_task_payload, p_status)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_queue_name": queue_name,
+        "p_channel_name": channel_name,
+        "p_task_payload": task_payload,
+        "p_status": status,
+    }
+    return await _post_rpc(client, headers, "record_redis_dispatch", payload)
+
+
 # ============================================================================
 # Approval API Integrations (via FastAPI routes)
 # ============================================================================
@@ -989,6 +1128,48 @@ class ExecutorIntegrations:
                                     dependencies: dict, changed_by: str, change_reason: str) -> dict:
         return await rpc_record_plan_revision(self.client, self.headers, self.workspace, self.actor,
                                                plan_id, revision_number, steps, dependencies, changed_by, change_reason)
+
+    # AAI-05/06/07 execution artifacts
+    async def record_execution_step(self, plan_id: str, step_id: str, agent_id: str,
+                                     capability: str, arguments: dict, status: str,
+                                     started_at: str | None, completed_at: str | None,
+                                     result: dict | None, error: str | None,
+                                     tokens_used: int, vram_used_mb: int,
+                                     execution_time_ms: int, retry_count: int) -> dict:
+        return await rpc_record_execution_step(self.client, self.headers, self.workspace, self.actor,
+                                                plan_id, step_id, agent_id, capability, arguments,
+                                                status, started_at, completed_at, result, error,
+                                                tokens_used, vram_used_mb, execution_time_ms, retry_count)
+
+    async def record_delegation(self, plan_id: str, delegation_id: str, parent_step_id: str,
+                                 child_steps: list, delegation_type: str,
+                                 condition: str | None, status: str) -> dict:
+        return await rpc_record_delegation(self.client, self.headers, self.workspace, self.actor,
+                                            plan_id, delegation_id, parent_step_id, child_steps,
+                                            delegation_type, condition, status)
+
+    async def record_fan_in_result(self, delegation_id: str, child_results: list,
+                                    aggregated_result: dict | None, success: bool) -> dict:
+        return await rpc_record_fan_in_result(self.client, self.headers, self.workspace, self.actor,
+                                               delegation_id, child_results, aggregated_result, success)
+
+    async def record_tool_execution(self, step_id: str, tool_name: str, arguments: dict,
+                                     approval_id: str | None, approval_status: str | None,
+                                     approval_reason: str | None, result: dict | None,
+                                     error: str | None, executed_at: str | None) -> dict:
+        return await rpc_record_tool_execution(self.client, self.headers, self.workspace, self.actor,
+                                                step_id, tool_name, arguments, approval_id,
+                                                approval_status, approval_reason, result, error, executed_at)
+
+    async def record_knowledge_operation(self, operation: str, scope: str, query: str | None,
+                                          content: str | None, result: dict | None) -> dict:
+        return await rpc_record_knowledge_operation(self.client, self.headers, self.workspace, self.actor,
+                                                     operation, scope, query, content, result)
+
+    async def record_redis_dispatch(self, queue_name: str, channel_name: str | None,
+                                     task_payload: dict, status: str) -> dict:
+        return await rpc_record_redis_dispatch(self.client, self.headers, self.workspace, self.actor,
+                                                queue_name, channel_name, task_payload, status)
 
     async def record_intent_assessment(self, objective_id: str, complexity: str,
                                         required_capabilities: list, estimated_steps: int,
