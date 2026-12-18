@@ -9,6 +9,7 @@ All operations are caller-authenticated, workspace-scoped, and PostgreSQL-author
 No Ollama dependency.
 """
 import asyncio
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -16,9 +17,13 @@ from typing import Any, Literal, Optional
 from uuid import UUID, uuid4
 
 import httpx
-import redis.asyncio as redis
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+
+try:  # redis is an optional dispatch-coordination dependency
+    import redis.asyncio as redis
+except ImportError:  # absent redis must not break module import
+    redis = None
 
 from aai_pipeline import (
     AAIOrchestrator,
@@ -315,7 +320,7 @@ class SequentialExecutor:
                 actor_id=str(agent.agent_id),  # Would use actual actor
             )
 
-            exec_time = int((datetime.now(timezone.utc) - datetime.now(timezone.utc)).total_seconds() * 1000)
+            exec_time = int((datetime.now(timezone.utc) - start_time).total_seconds() * 1000)
 
             if result.success:
                 return ExecutionResult(
@@ -375,27 +380,29 @@ class DelegationManager:
         child_results = []
 
         if delegation.delegation_type == DelegationType.parallel:
-            # Execute all child steps in parallel
+            # Execute all child steps in parallel with a single dispatch. Each
+            # task is awaited exactly once; exceptions become failed results
+            # bound to their originating child step.
             tasks = []
+            task_step_ids = []
             for child_step_id in delegation.child_steps:
                 agents = agent_allocations.get(child_step_id, [])
                 if agents:
                     step = next(s for s in plan.steps if s["id"] == child_step_id)
                     tasks.append(self._execute_child_step(agents[0], step))
+                    task_step_ids.append(child_step_id)
 
-            child_results = await asyncio.gather(*tasks, return_exceptions=True)
-            child_results = [
-                r if isinstance(r, ExecutionResult) else ExecutionResult(
-                    step_id=delegation.child_steps[i],
-                    success=False,
-                    error=str(e),
-                )
-                for i, e in enumerate(child_results)
-                if isinstance(e, Exception)
-            ] + [
-                r for r in (await asyncio.gather(*tasks, return_exceptions=True))
-                if isinstance(r, ExecutionResult)
-            ]
+            gathered = await asyncio.gather(*tasks, return_exceptions=True)
+            child_results = []
+            for i, result in enumerate(gathered):
+                if isinstance(result, ExecutionResult):
+                    child_results.append(result)
+                else:
+                    child_results.append(ExecutionResult(
+                        step_id=task_step_ids[i],
+                        success=False,
+                        error=str(result),
+                    ))
 
         elif delegation.delegation_type == DelegationType.sequential:
             # Execute child steps sequentially
@@ -732,11 +739,18 @@ class RedisDispatcher:
 
     def __init__(self, redis_url: str = "redis://localhost:6379"):
         self._redis_url = redis_url
-        self._redis: redis.Redis | None = None
-        self._pubsub: redis.client.PubSub | None = None
+        self._redis = None
+        self._pubsub = None
+
+    @property
+    def available(self) -> bool:
+        """True when the optional redis dependency is importable."""
+        return redis is not None
 
     async def connect(self) -> None:
         """Connect to Redis."""
+        if redis is None:
+            raise RuntimeError("redis is not installed; dispatch coordination unavailable")
         self._redis = redis.from_url(self._redis_url, decode_responses=True)
         self._pubsub = self._redis.pubsub()
 
@@ -746,6 +760,8 @@ class RedisDispatcher:
         task: dict,
     ) -> bool:
         """Dispatch a task to a queue."""
+        if redis is None:
+            return False
         if not self._redis:
             await self.connect()
         try:
@@ -761,6 +777,8 @@ class RedisDispatcher:
 
     async def publish(self, channel: str, message: dict) -> int:
         """Publish a message to a channel."""
+        if redis is None:
+            return 0
         if not self._redis:
             await self.connect()
         try:
@@ -865,56 +883,35 @@ async def install_aai_execution_routes(
     authenticated_user,
     client,
 ):
-    """Install AAI execution API routes."""
-    from fastapi.security import HTTPBearer
-    from pydantic import BaseModel, ConfigDict
-    from typing import Optional
-    from uuid import UUID
-    import asyncio
+    """Install AAI execution API routes.
+
+    Exposes the operational AAI objective pipeline: a caller submits one
+    retained objective and the authoritative AAIOrchestrator assesses intent,
+    discovers capabilities, builds and validates a plan, and persists it. The
+    route is caller-authenticated and workspace-scoped; it never fabricates a
+    plan or an execution receipt.
+    """
+    from offline_api import Bearer
 
     class ExecutePlanCommand(BaseModel):
         model_config = ConfigDict(extra="forbid")
         workspace_id: str
-        plan_id: str
-        objective_digest: Optional[str] = None
+        objective_id: str
 
     @app.post("/v1/aai/execute-plan")
-    async def aai_execute_plan(command: ExecutePlanCommand, authorization: str = Security(HTTPBearer(auto_error=False))):
+    async def aai_execute_plan(command: ExecutePlanCommand, authorization: Bearer):
         origin, headers = credentials(authorization)
         try:
             async with asyncio.timeout(30), client(origin) as upstream:
                 actor = await authenticated_user(upstream, headers)
-                # Get AAI orchestrator
-                orchestrator = await get_aai_orchestrator(upstream, headers, UUID(command.workspace_id), actor)
-                
-                # Process objective through AAI pipeline
+                workspace = UUID(command.workspace_id)
+                orchestrator = await get_aai_orchestrator(upstream, headers, workspace, actor)
                 result = await orchestrator.process_objective(
-                    objective_id=command.objective_digest or command.plan_id,
+                    objective_id=command.objective_id,
                     workspace_id=command.workspace_id,
                     actor_id=str(actor),
                 )
                 return result
-        except HTTPException:
-            raise
-        except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
-            raise HTTPException(503, "AAI execution unavailable") from None
-
-    @app.post("/v1/aai/execute-plan-advanced")
-    async def aai_execute_plan_advanced(command: ExecutePlanCommand, authorization: str = Security(HTTPBearer(auto_error=False))):
-        origin, headers = credentials(authorization)
-        try:
-            async with asyncio.timeout(60), client(origin) as upstream:
-                actor = await authenticated_user(upstream, headers)
-                # Get AAI execution engine
-                engine = await get_aai_execution_engine(upstream, headers, UUID(command.workspace_id), actor)
-                
-                # Note: Would need to retrieve actual plan, agents, dependency_graph, budget from database
-                # For now, return status
-                return {
-                    "status": "Awaiting plan data from database",
-                    "plan_id": command.plan_id,
-                    "workspace_id": command.workspace_id,
-                }
         except HTTPException:
             raise
         except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):

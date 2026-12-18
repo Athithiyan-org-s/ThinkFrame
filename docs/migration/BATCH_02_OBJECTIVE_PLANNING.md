@@ -938,3 +938,31 @@ Unit 245 completed. Final AAI follow-ups:
 
 Batch 02 all 30 requirements: SOURCE-COMPLETE (100%). All AAI-01 through AAI-09 implemented.
 No Ollama dependency. RTX 3050 4GB VRAM optimization with Q4_K_M quantization.
+
+### Unit 247 · Wire AAI execution pipeline into autonomous executor and install routes
+
+Commit ebb2adcb. apps/core-api/main.py installs install_aai_execution_routes;
+autonomous_executor imports the AAI execution/pipeline/integration surface;
+redis added to requirements.txt. Repaired in Unit 248.
+
+### Unit 248 · Execution-integration repair (operational source, no fabricated receipts)
+
+Continuation after ebb2adcb. Replaced documentation-only and broken integration
+with operational source: repaired the p_id argument-count and grant-semicolon
+defects in the unapplied prepared migrations 20261216014200/14300/14400; added
+objective_intake.ObjectiveRecord + read_objective (fixes the ImportError that
+broke autonomous_executor/aai_pipeline); fixed two orphan-fragment SyntaxErrors,
+missing httpx/Bearer imports, and the invalid persisting_evidence state in
+autonomous_executor; added ExecutionContext threaded through all 17 lifecycle
+steps; wired understand_objective (real objective RPC), construct_plan (AAI
+pipeline), validate_dependencies/validate_permissions/replan (real p_-keyed
+RPCs) and execute_action (MCP approval-gated); corrected the integrations RPC
+payload contracts and added record_replan_trigger/record_plan_revision; made
+aai_pipeline capability discovery use the real MCP tool server and its
+objective read use the new RPC; fixed aai_execution's missing json import,
+optional redis guard, exec-time bug, double-dispatch gather bug, and replaced
+the placeholder route installer with a single operational /v1/aai/execute-plan.
+
+Full detail, the service-role activation constraint, and the next precise tasks
+are recorded in docs/migration/AGENT_HANDOFF.md. Implementation-only; no
+migrations applied; no runtime acceptance claimed.

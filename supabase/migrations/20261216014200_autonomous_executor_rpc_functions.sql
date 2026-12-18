@@ -7,6 +7,7 @@ begin;
 
 -- validate_dependency_graph - validates plan dependency graph
 create or replace function private.validate_dependency_graph(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_steps jsonb
@@ -43,8 +44,8 @@ begin
     return result;
 end
 $body$;
-revoke all on function private.validate_dependency_graph(uuid,uuid,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.validate_dependency_graph(uuid,uuid,jsonb) to service_role;
+revoke all on function private.validate_dependency_graph(uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function private.validate_dependency_graph(uuid,uuid,uuid,jsonb) to service_role;
 
 create function public.validate_dependency_graph(
     p_id uuid,
@@ -61,6 +62,7 @@ grant execute on function public.validate_dependency_graph(uuid,uuid,uuid,jsonb)
 
 -- evaluate_capability_eligibility - checks if actor is eligible for capability
 create or replace function private.evaluate_capability_eligibility(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_capability_name text
@@ -91,8 +93,8 @@ begin
     return jsonb_build_object('eligible', eligible, 'reason', reason);
 end
 $body$;
-revoke all on function private.evaluate_capability_eligibility(uuid,uuid,text) from public,anon,authenticated,service_role;
-grant execute on function private.evaluate_capability_eligibility(uuid,uuid,text) to service_role;
+revoke all on function private.evaluate_capability_eligibility(uuid,uuid,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function private.evaluate_capability_eligibility(uuid,uuid,uuid,text) to service_role;
 
 create function public.evaluate_capability_eligibility(
     p_id uuid,
@@ -109,6 +111,7 @@ grant execute on function public.evaluate_capability_eligibility(uuid,uuid,uuid,
 
 -- check_runtime_compatibility - validates plan runtime compatibility
 create or replace function private.check_runtime_compatibility(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan jsonb
@@ -131,8 +134,8 @@ begin
     return jsonb_build_object('compatible', compatible, 'reasons', reasons);
 end
 $body$;
-revoke all on function private.check_runtime_compatibility(uuid,uuid,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.check_runtime_compatibility(uuid,uuid,jsonb) to service_role;
+revoke all on function private.check_runtime_compatibility(uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function private.check_runtime_compatibility(uuid,uuid,uuid,jsonb) to service_role;
 
 create function public.check_runtime_compatibility(
     p_id uuid,
@@ -149,6 +152,7 @@ grant execute on function public.check_runtime_compatibility(uuid,uuid,uuid,json
 
 -- check_resource_aware_discovery - checks if resources are available for capabilities
 create or replace function private.check_resource_aware_discovery(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_capabilities jsonb
@@ -167,8 +171,8 @@ begin
     return jsonb_build_object('available', available, 'reasons', reasons);
 end
 $body$;
-revoke all on function private.check_resource_aware_discovery(uuid,uuid,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.check_resource_aware_discovery(uuid,uuid,jsonb) to service_role;
+revoke all on function private.check_resource_aware_discovery(uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function private.check_resource_aware_discovery(uuid,uuid,uuid,jsonb) to service_role;
 
 create function public.check_resource_aware_discovery(
     p_id uuid,
@@ -185,6 +189,7 @@ grant execute on function public.check_resource_aware_discovery(uuid,uuid,uuid,j
 
 -- check_permission_aware_discovery - checks permissions for capabilities
 create or replace function private.check_permission_aware_discovery(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_capabilities jsonb
@@ -203,8 +208,8 @@ begin
     return jsonb_build_object('allowed', allowed, 'reasons', reasons);
 end
 $body$;
-revoke all on function private.check_permission_aware_discovery(uuid,uuid,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.check_permission_aware_discovery(uuid,uuid,jsonb) to service_role;
+revoke all on function private.check_permission_aware_discovery(uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function private.check_permission_aware_discovery(uuid,uuid,uuid,jsonb) to service_role;
 
 create function public.check_permission_aware_discovery(
     p_id uuid,
@@ -221,6 +226,7 @@ grant execute on function public.check_permission_aware_discovery(uuid,uuid,uuid
 
 -- validate_dependency_graph (from capability_policy)
 create or replace function private.validate_dependency_graph_policy(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_steps jsonb
@@ -238,8 +244,8 @@ begin
     return result;
 end
 $body$;
-revoke all on function private.validate_dependency_graph_policy(uuid,uuid,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.validate_dependency_graph_policy(uuid,uuid,jsonb) to service_role;
+revoke all on function private.validate_dependency_graph_policy(uuid,uuid,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function private.validate_dependency_graph_policy(uuid,uuid,uuid,jsonb) to service_role;
 
 create function public.validate_dependency_graph_policy(
     p_id uuid,

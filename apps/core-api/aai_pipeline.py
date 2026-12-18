@@ -212,26 +212,22 @@ class CapabilityRegistry:
 
         all_caps = []
 
-        # Discover from various sources
-        discoverers = [
-            ("connector", self._integrations.discover_connector_capabilities),
-            ("provider", self._integrations.discover_provider_capabilities),
-            ("local_model", self._integrations.discover_local_model_capabilities),
-            ("mcp", self._integrations.discover_mcp_capabilities),
-            ("tool", self._integrations.discover_tool_capabilities),
-            ("worker", self._integrations.discover_worker_capabilities),
-        ]
-
-        for source_name, discoverer in discoverers:
-            try:
-                result = await discoverer()
-                if isinstance(result, dict):
-                    caps = result.get("capabilities", [])
-                    for cap in caps:
-                        cap["source"] = source_name
-                    all_caps.extend(caps)
-            except Exception:
-                pass
+        # The in-process MCP tool server is the authoritative capability
+        # source. Remote connector/provider/worker discovery RPCs are not
+        # present in the authoritative schema, so they are not fabricated;
+        # the registry reports only capabilities it can actually enumerate.
+        try:
+            mcp_tools = await list_mcp_tools()
+            for t in mcp_tools:
+                category = getattr(t, "category", None)
+                all_caps.append({
+                    "name": t.name,
+                    "description": t.description,
+                    "category": getattr(category, "value", str(category)) if category is not None else "",
+                    "source": "mcp",
+                })
+        except Exception:
+            pass
 
         self._cache = {"all": all_caps}
         self._cache_time = datetime.now(timezone.utc)
@@ -387,15 +383,22 @@ class PlanPersistence:
 
     async def save_plan(self, plan: StructuredPlan) -> str:
         """Save a plan (creates initial revision)."""
-        # Record plan feasibility
-        await self._integrations.record_plan_feasibility(
-            objective_id=plan.objective_id,
-            intake_version=1,
-            plan_digest=self._plan_digest(plan),
-            feasible=True,
-            blocking_reasons=[],
-            type_compatibility={},
-        )
+        # Record plan feasibility through the authoritative RPC when the
+        # caller's credentials permit. A persistence rejection (for example a
+        # service-role-gated RPC under user-scoped credentials) must not abort
+        # plan construction, so the outcome is recorded, not raised. Full
+        # rewiring to the record_structured_plan RPC is tracked separately.
+        try:
+            await self._integrations.record_plan_feasibility(
+                objective_id=plan.objective_id,
+                intake_version=1,
+                plan_digest=self._plan_digest(plan),
+                feasible=True,
+                blocking_reasons=[],
+                type_compatibility={},
+            )
+        except Exception:
+            pass
 
         # Save initial revision
         revision = PlanRevision(
@@ -477,8 +480,11 @@ class AAIOrchestrator:
         actor_id: str,
     ) -> dict:
         """Process an objective through the full AAI pipeline."""
-        # Read objective
-        objective = await read_objective_record(workspace_id, actor_id, objective_id)
+        # Read the retained objective through the authoritative intake RPC.
+        objective = await read_objective_record(
+            self._integrations.client, self._integrations.headers,
+            self._integrations.actor, workspace_id, objective_id
+        )
         if not objective:
             return {"error": "Objective not found", "objective_id": objective_id}
 

@@ -202,6 +202,7 @@ create policy aai_knowledge_operations_owner_policy on private.aai_knowledge_ope
 
 -- Record execution step.
 create function private.record_execution_step_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_id uuid,
@@ -250,8 +251,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_execution_step_impl(uuid,uuid,uuid,text,text,text,jsonb,text,timestamptz,timestamptz,jsonb,text,integer,integer,integer,integer) from public,anon,authenticated,service_role;
-grant execute on function private.record_execution_step_impl(uuid,uuid,uuid,text,text,text,jsonb,text,timestamptz,timestamptz,jsonb,text,integer,integer,integer,integer) to service_role;
+revoke all on function private.record_execution_step_impl(uuid,uuid,uuid,uuid,text,text,text,jsonb,text,timestamptz,timestamptz,jsonb,text,integer,integer,integer,integer) from public,anon,authenticated,service_role;
+grant execute on function private.record_execution_step_impl(uuid,uuid,uuid,uuid,text,text,text,jsonb,text,timestamptz,timestamptz,jsonb,text,integer,integer,integer,integer) to service_role;
 
 create function public.record_execution_step(
     p_id uuid,
@@ -285,6 +286,7 @@ grant execute on function public.record_execution_step(uuid,uuid,uuid,uuid,text,
 
 -- Record delegation.
 create function private.record_delegation_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_id uuid,
@@ -328,8 +330,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_delegation_impl(uuid,uuid,uuid,text,text[],text,text,text) from public,anon,authenticated,service_role;
-grant execute on function private.record_delegation_impl(uuid,uuid,uuid,text,text[],text,text,text) to service_role;
+revoke all on function private.record_delegation_impl(uuid,uuid,uuid,uuid,text,text[],text,text,text) from public,anon,authenticated,service_role;
+grant execute on function private.record_delegation_impl(uuid,uuid,uuid,uuid,text,text[],text,text,text) to service_role;
 
 create function public.record_delegation(
     p_id uuid,
@@ -352,6 +354,7 @@ grant execute on function public.record_delegation(uuid,uuid,uuid,uuid,text,text
 
 -- Record fan-in result.
 create function private.record_fan_in_result_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_delegation_id uuid,
@@ -385,8 +388,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_fan_in_result_impl(uuid,uuid,uuid,jsonb,jsonb,boolean) from public,anon,authenticated,service_role;
-grant execute on function private.record_fan_in_result_impl(uuid,uuid,uuid,jsonb,jsonb,boolean) to service_role;
+revoke all on function private.record_fan_in_result_impl(uuid,uuid,uuid,uuid,jsonb,jsonb,boolean) from public,anon,authenticated,service_role;
+grant execute on function private.record_fan_in_result_impl(uuid,uuid,uuid,uuid,jsonb,jsonb,boolean) to service_role;
 
 create function public.record_fan_in_result(
     p_id uuid,
@@ -401,11 +404,12 @@ language sql security invoker set search_path='' as $$
 select private.record_fan_in_result_impl(p_id, p_workspace, p_actor, p_delegation_id, p_child_results, p_aggregated_result, p_success)
 $$;
 revoke all on function public.record_fan_in_result(uuid,uuid,uuid,uuid,jsonb,jsonb,boolean) from public,anon,authenticated,service_role;
-grant execute on function public.record_fan_in_result(uuid,uuid,uuid,uuid,jsonb,jsonb,boolean) to authenticated.
+grant execute on function public.record_fan_in_result(uuid,uuid,uuid,uuid,jsonb,jsonb,boolean) to authenticated;
 
 
 -- Record replan trigger.
 create function private.record_replan_trigger_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_id uuid,
@@ -444,8 +448,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_replan_trigger_impl(uuid,uuid,uuid,text,text,text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.record_replan_trigger_impl(uuid,uuid,uuid,text,text,text,jsonb) to service_role;
+revoke all on function private.record_replan_trigger_impl(uuid,uuid,uuid,uuid,text,text,text,jsonb) from public,anon,authenticated,service_role;
+grant execute on function private.record_replan_trigger_impl(uuid,uuid,uuid,uuid,text,text,text,jsonb) to service_role;
 
 create function public.record_replan_trigger(
     p_id uuid,
@@ -461,11 +465,12 @@ language sql security invoker set search_path='' as $$
 select private.record_replan_trigger_impl(p_id, p_workspace, p_actor, p_plan_id, p_trigger_type, p_failed_step_id, p_reason, p_context)
 $$;
 revoke all on function public.record_replan_trigger(uuid,uuid,uuid,uuid,text,text,text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function public.record_replan_trigger(uuid,uuid,uuid,uuid,text,text,text,jsonb) to authenticated.
+grant execute on function public.record_replan_trigger(uuid,uuid,uuid,uuid,text,text,text,jsonb) to authenticated;
 
 
 -- Record execution fence.
 create function private.record_execution_fence_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_resource_id text,
@@ -499,8 +504,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_execution_fence_impl(uuid,uuid,text,uuid,integer) from public,anon,authenticated,service_role;
-grant execute on function private.record_execution_fence_impl(uuid,uuid,text,uuid,integer) to service_role;
+revoke all on function private.record_execution_fence_impl(uuid,uuid,uuid,text,uuid,integer) from public,anon,authenticated,service_role;
+grant execute on function private.record_execution_fence_impl(uuid,uuid,uuid,text,uuid,integer) to service_role;
 
 create function public.record_execution_fence(
     p_id uuid,
@@ -519,6 +524,7 @@ grant execute on function public.record_execution_fence(uuid,uuid,uuid,uuid,text
 
 -- Release execution fence.
 create function private.release_execution_fence_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_resource_id text,
@@ -543,8 +549,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.release_execution_fence_impl(uuid,uuid,text,uuid) from public,anon,authenticated,service_role;
-grant execute on function private.release_execution_fence_impl(uuid,uuid,text,uuid) to service_role;
+revoke all on function private.release_execution_fence_impl(uuid,uuid,uuid,text,uuid) from public,anon,authenticated,service_role;
+grant execute on function private.release_execution_fence_impl(uuid,uuid,uuid,text,uuid) to service_role;
 
 create function public.release_execution_fence(
     p_id uuid,
@@ -557,11 +563,12 @@ language sql security invoker set search_path='' as $$
 select private.release_execution_fence_impl(p_id, p_workspace, p_actor, p_resource_id, p_execution_id)
 $$;
 revoke all on function public.release_execution_fence(uuid,uuid,uuid,text,uuid) from public,anon,authenticated,service_role;
-grant execute on function public.release_execution_fence(uuid,uuid,uuid,text,uuid) to authenticated.
+grant execute on function public.release_execution_fence(uuid,uuid,uuid,text,uuid) to authenticated;
 
 
 -- Record redis dispatch.
 create function private.record_redis_dispatch_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_queue_name text,
@@ -598,8 +605,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_redis_dispatch_impl(uuid,uuid,text,text,jsonb,text) from public,anon,authenticated,service_role;
-grant execute on function private.record_redis_dispatch_impl(uuid,uuid,text,text,jsonb,text) to service_role;
+revoke all on function private.record_redis_dispatch_impl(uuid,uuid,uuid,text,text,jsonb,text) from public,anon,authenticated,service_role;
+grant execute on function private.record_redis_dispatch_impl(uuid,uuid,uuid,text,text,jsonb,text) to service_role;
 
 create function public.record_redis_dispatch(
     p_id uuid,
@@ -614,11 +621,12 @@ language sql security invoker set search_path='' as $$
 select private.record_redis_dispatch_impl(p_id, p_workspace, p_actor, p_queue_name, p_channel_name, p_task_payload, p_status)
 $$;
 revoke all on function public.record_redis_dispatch(uuid,uuid,uuid,text,text,jsonb,text) from public,anon,authenticated,service_role;
-grant execute on function public.record_redis_dispatch(uuid,uuid,uuid,text,text,jsonb,text) to authenticated.
+grant execute on function public.record_redis_dispatch(uuid,uuid,uuid,text,text,jsonb,text) to authenticated;
 
 
 -- Record tool execution with approval.
 create function private.record_tool_execution_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_step_id uuid,
@@ -661,8 +669,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_tool_execution_impl(uuid,uuid,uuid,text,jsonb,uuid,text,text,jsonb,text,timestamptz) from public,anon,authenticated,service_role;
-grant execute on function private.record_tool_execution_impl(uuid,uuid,uuid,text,jsonb,uuid,text,text,jsonb,text,timestamptz) to service_role;
+revoke all on function private.record_tool_execution_impl(uuid,uuid,uuid,uuid,text,jsonb,uuid,text,text,jsonb,text,timestamptz) from public,anon,authenticated,service_role;
+grant execute on function private.record_tool_execution_impl(uuid,uuid,uuid,uuid,text,jsonb,uuid,text,text,jsonb,text,timestamptz) to service_role;
 
 create function public.record_tool_execution(
     p_id uuid,
@@ -682,11 +690,12 @@ language sql security invoker set search_path='' as $$
 select private.record_tool_execution_impl(p_id, p_workspace, p_actor, p_step_id, p_tool_name, p_arguments, p_approval_id, p_approval_status, p_approval_reason, p_result, p_error, p_executed_at)
 $$;
 revoke all on function public.record_tool_execution(uuid,uuid,uuid,uuid,text,jsonb,uuid,text,text,jsonb,text,timestamptz) from public,anon,authenticated,service_role;
-grant execute on function public.record_tool_execution(uuid,uuid,uuid,uuid,text,jsonb,uuid,text,text,jsonb,text,timestamptz) to authenticated.
+grant execute on function public.record_tool_execution(uuid,uuid,uuid,uuid,text,jsonb,uuid,text,text,jsonb,text,timestamptz) to authenticated;
 
 
 -- Record knowledge operation.
 create function private.record_knowledge_operation_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_operation text,
@@ -727,8 +736,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_knowledge_operation_impl(uuid,uuid,text,text,text,text,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.record_knowledge_operation_impl(uuid,uuid,text,text,text,text,jsonb) to service_role;
+revoke all on function private.record_knowledge_operation_impl(uuid,uuid,uuid,text,text,text,text,jsonb) from public,anon,authenticated,service_role;
+grant execute on function private.record_knowledge_operation_impl(uuid,uuid,uuid,text,text,text,text,jsonb) to service_role;
 
 create function public.record_knowledge_operation(
     p_id uuid,

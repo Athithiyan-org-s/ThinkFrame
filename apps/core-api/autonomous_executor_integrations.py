@@ -7,7 +7,7 @@ These functions use the Supabase client to call RPCs and FastAPI routes.
 import asyncio
 import json
 from typing import Any, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 
@@ -287,13 +287,17 @@ async def rpc_validate_dependency_graph(
     actor: UUID,
     plan_steps: list[dict],
 ) -> dict:
-    """Call validate_dependency_graph RPC via Supabase (via objective_planning)."""
-    # This would call validate_dependency_graph from objective_planning
-    # For now, we'll call it via a custom RPC or use the existing functions
+    """Call validate_dependency_graph RPC via Supabase.
+
+    The public wrapper signature is
+    ``validate_dependency_graph(p_id uuid, p_workspace uuid, p_actor uuid,
+    p_plan_steps jsonb)``; ``p_id`` binds the validation operation identity.
+    """
     payload = {
-        "workspace": str(workspace),
-        "actor": str(actor),
-        "plan_steps": plan_steps,
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_steps": plan_steps,
     }
     response = await client.post(
         "/rest/v1/rpc/validate_dependency_graph",
@@ -311,11 +315,16 @@ async def rpc_evaluate_capability_eligibility(
     actor: UUID,
     capability_name: str,
 ) -> dict:
-    """Call evaluate_capability_eligibility RPC via Supabase (via capability_policy)."""
+    """Call evaluate_capability_eligibility RPC via Supabase.
+
+    Public wrapper: ``evaluate_capability_eligibility(p_id uuid, p_workspace
+    uuid, p_actor uuid, p_capability_name text)``.
+    """
     payload = {
-        "workspace": str(workspace),
-        "actor": str(actor),
-        "capability_name": capability_name,
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_capability_name": capability_name,
     }
     response = await client.post(
         "/rest/v1/rpc/evaluate_capability_eligibility",
@@ -333,11 +342,16 @@ async def rpc_check_runtime_compatibility(
     actor: UUID,
     plan: dict,
 ) -> dict:
-    """Call check_runtime_compatibility RPC via Supabase."""
+    """Call check_runtime_compatibility RPC via Supabase.
+
+    Public wrapper: ``check_runtime_compatibility(p_id uuid, p_workspace uuid,
+    p_actor uuid, p_plan jsonb)``.
+    """
     payload = {
-        "workspace": str(workspace),
-        "actor": str(actor),
-        "plan": plan,
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan": plan,
     }
     response = await client.post(
         "/rest/v1/rpc/check_runtime_compatibility",
@@ -355,11 +369,16 @@ async def rpc_check_resource_aware_discovery(
     actor: UUID,
     capabilities: list[dict],
 ) -> dict:
-    """Call check_resource_aware_discovery RPC via Supabase."""
+    """Call check_resource_aware_discovery RPC via Supabase.
+
+    Public wrapper: ``check_resource_aware_discovery(p_id uuid, p_workspace
+    uuid, p_actor uuid, p_capabilities jsonb)``.
+    """
     payload = {
-        "workspace": str(workspace),
-        "actor": str(actor),
-        "capabilities": capabilities,
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_capabilities": capabilities,
     }
     response = await client.post(
         "/rest/v1/rpc/check_resource_aware_discovery",
@@ -377,14 +396,97 @@ async def rpc_check_permission_aware_discovery(
     actor: UUID,
     capabilities: list[dict],
 ) -> dict:
-    """Call check_permission_aware_discovery RPC via Supabase."""
+    """Call check_permission_aware_discovery RPC via Supabase.
+
+    Public wrapper: ``check_permission_aware_discovery(p_id uuid, p_workspace
+    uuid, p_actor uuid, p_capabilities jsonb)``.
+    """
     payload = {
-        "workspace": str(workspace),
-        "actor": str(actor),
-        "capabilities": capabilities,
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_capabilities": capabilities,
     }
     response = await client.post(
         "/rest/v1/rpc/check_permission_aware_discovery",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+# ============================================================================
+# AAI execution persistence (via Supabase RPC)
+# ============================================================================
+
+async def rpc_record_replan_trigger(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    plan_id: str | None,
+    trigger_type: str,
+    failed_step_id: str | None,
+    reason: str,
+    context: dict,
+) -> dict:
+    """Call record_replan_trigger RPC via Supabase (AAI-07).
+
+    Public wrapper: ``record_replan_trigger(p_id uuid, p_workspace uuid,
+    p_actor uuid, p_plan_id uuid, p_trigger_type text, p_failed_step_id text,
+    p_reason text, p_context jsonb)``.
+    """
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": plan_id,
+        "p_trigger_type": trigger_type,
+        "p_failed_step_id": failed_step_id,
+        "p_reason": reason,
+        "p_context": context,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/record_replan_trigger",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_record_plan_revision(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    plan_id: str,
+    revision_number: int,
+    steps: list,
+    dependencies: dict,
+    changed_by: str,
+    change_reason: str,
+) -> dict:
+    """Call record_plan_revision RPC via Supabase (AAI-04).
+
+    Public wrapper: ``record_plan_revision(p_id uuid, p_workspace uuid,
+    p_actor uuid, p_plan_id uuid, p_revision_number integer, p_steps jsonb,
+    p_dependencies jsonb, p_changed_by text, p_change_reason text)``.
+    """
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": plan_id,
+        "p_revision_number": revision_number,
+        "p_steps": steps,
+        "p_dependencies": dependencies,
+        "p_changed_by": changed_by,
+        "p_change_reason": change_reason,
+    }
+    response = await client.post(
+        "/rest/v1/rpc/record_plan_revision",
         headers=headers,
         json=payload,
     )
@@ -698,6 +800,17 @@ class ExecutorIntegrations:
 
     async def check_permission_aware_discovery(self, capabilities: list[dict]) -> dict:
         return await rpc_check_permission_aware_discovery(self.client, self.headers, self.workspace, self.actor, capabilities)
+
+    # AAI execution persistence
+    async def record_replan_trigger(self, plan_id: str | None, trigger_type: str,
+                                     failed_step_id: str | None, reason: str, context: dict) -> dict:
+        return await rpc_record_replan_trigger(self.client, self.headers, self.workspace, self.actor,
+                                                plan_id, trigger_type, failed_step_id, reason, context)
+
+    async def record_plan_revision(self, plan_id: str, revision_number: int, steps: list,
+                                    dependencies: dict, changed_by: str, change_reason: str) -> dict:
+        return await rpc_record_plan_revision(self.client, self.headers, self.workspace, self.actor,
+                                               plan_id, revision_number, steps, dependencies, changed_by, change_reason)
 
     async def discover_connector_capabilities(self) -> dict:
         return await rpc_discover_connector_capabilities(self.client, self.headers, self.workspace, self.actor)

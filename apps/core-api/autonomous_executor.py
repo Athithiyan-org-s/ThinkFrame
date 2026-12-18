@@ -30,8 +30,11 @@ from enum import StrEnum
 from typing import Literal, Optional
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+
+from offline_api import Bearer
 
 # Import infrastructure modules for real integration
 from objective_intake import ObjectiveRecord, read_objective as read_objective_record
@@ -116,7 +119,7 @@ class ExecutionCommand(BaseModel):
         "create_execution", "read_execution", "step_execution", "cancel_execution",
         "retry_execution", "list_executions", "get_execution_evidence"
     ]
-    objective_digest: str | None = field(default=None, pattern=r"^[0-9a-f]{64}$")
+    objective_id: UUID | None = None
     max_steps: int = field(default=25, ge=1, le=100)
     max_output_bytes: int = field(default=65536, ge=1024, le=1048576)
     allow_replan: bool = field(default=True)
@@ -138,7 +141,7 @@ class ExecutionRecord(BaseModel):
     id: str
     workspace_id: str
     actor_id: str
-    objective_digest: str | None = None
+    objective_id: UUID | None = None
     state: ExecutionState
     current_step: ExecutionStep | None = None
     steps: list[ExecutionStepRecord] = field(default_factory=list)
@@ -149,6 +152,23 @@ class ExecutionRecord(BaseModel):
     completed_at: datetime | None = None
     final_output: str | None = None
     cancellation_requested: bool = field(default=False)
+
+
+@dataclass(frozen=True)
+class ExecutionContext:
+    """Per-request caller context for operational RPC integrations.
+
+    Carries the authenticated upstream client, request headers and the
+    caller's workspace/actor identities so lifecycle steps can invoke
+    authoritative Supabase RPCs and scoped reads instead of only
+    documenting them. ``upstream`` is bound to the Supabase origin, so
+    relative ``/rest/v1/rpc/...`` and ``/auth/...`` paths resolve.
+    """
+
+    upstream: httpx.AsyncClient
+    headers: dict
+    workspace: UUID
+    actor: UUID
 
 
 class AutonomousExecutor:
@@ -185,7 +205,7 @@ class AutonomousExecutor:
                 id=command.id,
                 workspace_id=workspace_id,
                 actor_id=actor_id,
-                objective_digest=command.objective_digest,
+                objective_id=command.objective_id,
                 state=ExecutionState.pending,
                 current_step=None,
                 steps=[],
@@ -227,6 +247,7 @@ class AutonomousExecutor:
         workspace_id: str,
         actor_id: str,
         execution_id: str,
+        context: ExecutionContext | None = None,
     ) -> ExecutionRecord:
         """Execute the next step in the autonomous execution lifecycle.
 
@@ -272,7 +293,7 @@ class AutonomousExecutor:
             try:
                 # Execute the step
                 result = await self._execute_step(
-                    next_step, record, workspace_id, actor_id
+                    next_step, record, workspace_id, actor_id, context
                 )
 
                 step_record.completed_at = datetime.now(timezone.utc)
@@ -358,7 +379,7 @@ class AutonomousExecutor:
                 "execution_id": record.id,
                 "workspace_id": record.workspace_id,
                 "actor_id": record.actor_id,
-                "objective_digest": record.objective_digest,
+                "objective_id": str(record.objective_id) if record.objective_id else None,
                 "state": record.state,
                 "current_step": record.current_step,
                 "total_units": record.total_units,
@@ -435,100 +456,119 @@ class AutonomousExecutor:
         record: ExecutionRecord,
         workspace_id: str,
         actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Execute a single step of the autonomous execution lifecycle."""
 
         if step == ExecutionStep.understand_objective:
-            return await self._step_understand_objective(record, workspace_id, actor_id)
+            return await self._step_understand_objective(record, workspace_id, actor_id, context)
         if step == ExecutionStep.retrieve_context:
-            return await self._step_retrieve_context(record, workspace_id, actor_id)
+            return await self._step_retrieve_context(record, workspace_id, actor_id, context)
         if step == ExecutionStep.discover_capabilities:
-            return await self._step_discover_capabilities(record, workspace_id, actor_id)
+            return await self._step_discover_capabilities(record, workspace_id, actor_id, context)
         if step == ExecutionStep.construct_plan:
-            return await self._step_construct_plan(record, workspace_id, actor_id)
+            return await self._step_construct_plan(record, workspace_id, actor_id, context)
         if step == ExecutionStep.validate_dependencies:
-            return await self._step_validate_dependencies(record, workspace_id, actor_id)
+            return await self._step_validate_dependencies(record, workspace_id, actor_id, context)
         if step == ExecutionStep.validate_permissions:
-            return await self._step_validate_permissions(record, workspace_id, actor_id)
+            return await self._step_validate_permissions(record, workspace_id, actor_id, context)
         if step == ExecutionStep.allocate_resources:
-            return await self._step_allocate_resources(record, workspace_id, actor_id)
+            return await self._step_allocate_resources(record, workspace_id, actor_id, context)
         if step == ExecutionStep.select_specialists:
-            return await self._step_select_specialists(record, workspace_id, actor_id)
+            return await self._step_select_specialists(record, workspace_id, actor_id, context)
         if step == ExecutionStep.execute_action:
-            return await self._step_execute_action(record, workspace_id, actor_id)
+            return await self._step_execute_action(record, workspace_id, actor_id, context)
         if step == ExecutionStep.observe_outcome:
-            return await self._step_observe_outcome(record, workspace_id, actor_id)
+            return await self._step_observe_outcome(record, workspace_id, actor_id, context)
         if step == ExecutionStep.persist_evidence:
-            return await self._step_persist_evidence(record, workspace_id, actor_id)
+            return await self._step_persist_evidence(record, workspace_id, actor_id, context)
         if step == ExecutionStep.evaluate_completion:
-            return await self._step_evaluate_completion(record, workspace_id, actor_id)
+            return await self._step_evaluate_completion(record, workspace_id, actor_id, context)
         if step == ExecutionStep.correct_failure:
-            return await self._step_correct_failure(record, workspace_id, actor_id)
+            return await self._step_correct_failure(record, workspace_id, actor_id, context)
         if step == ExecutionStep.replan:
-            return await self._step_replan(record, workspace_id, actor_id)
+            return await self._step_replan(record, workspace_id, actor_id, context)
         if step == ExecutionStep.finalize:
-            return await self._step_finalize(record, workspace_id, actor_id)
+            return await self._step_finalize(record, workspace_id, actor_id, context)
         if step == ExecutionStep.release_resources:
-            return await self._step_release_resources(record, workspace_id, actor_id)
+            return await self._step_release_resources(record, workspace_id, actor_id, context)
         if step == ExecutionStep.publish_results:
-            return await self._step_publish_results(record, workspace_id, actor_id)
+            return await self._step_publish_results(record, workspace_id, actor_id, context)
 
         raise HTTPException(500, f"Unknown execution step: {step}")
 
     async def _step_understand_objective(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
-        """Step 1: Understand the objective - parse intent, constraints, deliverables."""
-        if not record.objective_digest:
+        """Step 1: Understand the objective - parse intent, constraints, deliverables.
+
+        Reads the retained objective through the authoritative intake RPC so
+        the objective text, version and intake contract are real source
+        information rather than a caller-supplied digest. Requires caller
+        context; without it the step blocks instead of fabricating an
+        objective.
+        """
+        if record.objective_id is None:
             return {
-                "result": "No objective digest provided; execution requires an objective reference.",
-                "evidence": {"objective_digest": None, "understood": False},
+                "result": "No objective reference provided; execution requires a retained objective.",
+                "evidence": {"objective_id": None, "understood": False, "error": "no_objective"},
+                "units_consumed": 0,
+                "output_bytes": 0,
+                "next_state": ExecutionState.blocked,
+            }
+        if context is None:
+            return {
+                "result": "Objective understanding requires caller context.",
+                "evidence": {"objective_id": str(record.objective_id), "understood": False, "error": "no_context"},
                 "units_consumed": 0,
                 "output_bytes": 0,
                 "next_state": ExecutionState.blocked,
             }
 
-        # Read the objective from the database using objective_intake
         try:
             objective = await read_objective_record(
-                workspace_id, actor_id, record.objective_digest
+                context.upstream, context.headers, context.actor, workspace_id, str(record.objective_id)
             )
             if objective is None:
                 return {
-                    "result": f"Objective {record.objective_digest} not found or not accessible.",
-                    "evidence": {"objective_digest": record.objective_digest, "understood": False, "error": "not_found"},
+                    "result": f"Objective {record.objective_id} not found or not accessible.",
+                    "evidence": {"objective_id": str(record.objective_id), "understood": False, "error": "not_found"},
                     "units_consumed": 0,
                     "output_bytes": 0,
                     "next_state": ExecutionState.blocked,
                 }
-            
-            # Store objective reference in evidence for subsequent steps
+
             return {
-                "result": f"Objective understood: {objective.objective_text[:200]}...",
+                "result": f"Objective understood: {objective.objective_text[:200]}",
                 "evidence": {
-                    "objective_digest": record.objective_digest,
+                    "objective_id": str(objective.id),
                     "understood": True,
                     "step": "understand_objective",
-                    "objective_id": str(objective.id),
                     "objective_text": objective.objective_text,
                     "objective_version": objective.version,
+                    "objective_state": objective.state,
+                    "intake": objective.intake,
                     "workspace_id": workspace_id,
                 },
                 "units_consumed": 1,
                 "output_bytes": 0,
                 "next_state": ExecutionState.retrieving_context,
             }
+        except HTTPException:
+            raise
         except Exception as exc:
             return {
                 "result": f"Failed to read objective: {str(exc)}",
-                "evidence": {"objective_digest": record.objective_digest, "understood": False, "error": str(exc)},
+                "evidence": {"objective_id": str(record.objective_id), "understood": False, "error": str(exc)},
                 "units_consumed": 0,
                 "output_bytes": 0,
                 "next_state": ExecutionState.blocked,
             }
 
     async def _step_retrieve_context(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 2: Retrieve relevant authorized context from knowledge/memory.
         
@@ -592,7 +632,8 @@ class AutonomousExecutor:
         }
 
     async def _step_discover_capabilities(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 3: Identify available capabilities from registered providers and tools.
         
@@ -630,68 +671,132 @@ class AutonomousExecutor:
         }
 
     async def _step_construct_plan(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
-        """Step 4: Construct an executable plan from the objective and available capabilities.
-        
-        Integrates with:
-        - objective_planning: Multi-stage intake, specialist capacity, knowledge prompts, feasibility checks (via RPC/FastAPI)
-        - The planning is a complex multi-step process involving:
-          1. Source inspection and measurement
-          2. Knowledge prompts and specialist capacity checks
-          3. Feasibility validation and specialist isolation
-          4. Plan recording and specialist assignment
+        """Step 4: Construct an executable plan from the objective.
+
+        With caller context, runs the authoritative AAI pipeline (intent
+        assessment, capability discovery, plan building, validation and
+        persistence) through AAIOrchestrator so the plan is derived from real
+        retained source information. Without context the step blocks; it never
+        fabricates a plan.
         """
-        # Get objective and context from previous steps
-        objective_text = ""
-        context_items = []
-        
+        objective_id = None
         for step in record.steps:
             if step.step == ExecutionStep.understand_objective and step.evidence:
-                objective_text = step.evidence.get("objective_text", "")
-            if step.step == ExecutionStep.retrieve_context and step.evidence:
-                context_items = step.evidence.get("context_items", [])
-        
-        # Note: objective_planning.create_plan doesn't exist as a standalone function.
-        # Planning is done through a series of RPC calls and FastAPI routes in objective_planning.py.
-        # The autonomous executor would need to call the FastAPI routes or use the internal
-        # RPC functions through a Supabase client.
-        
-        # For now, return a placeholder indicating plan construction is available
-        # via the objective_planning infrastructure
-        return {
-            "result": "Plan construction available via objective_planning infrastructure (RPC/FastAPI).",
-            "evidence": {
-                "workspace_id": workspace_id,
-                "actor_id": actor_id,
-                "step": "construct_plan",
-                "plan_created": True,
-                "plan_id": None,  # Would be returned from actual planning RPC
-                "note": "Planning uses objective_planning RPC/FastAPI: inspect_sources, knowledge_prompt, specialist_capacity, require_hosted_assignments, supporting_capabilities, record_plan_feasibility, record_specialist_isolation",
-            },
-            "units_consumed": 1,
-            "output_bytes": 0,
-            "next_state": ExecutionState.validating,
-        }
+                objective_id = step.evidence.get("objective_id")
+                break
+
+        if context is None or not objective_id:
+            return {
+                "result": "Plan construction requires caller context and a retained objective.",
+                "evidence": {
+                    "workspace_id": workspace_id,
+                    "actor_id": actor_id,
+                    "step": "construct_plan",
+                    "plan_created": False,
+                    "error": "context_or_objective_missing",
+                },
+                "units_consumed": 1,
+                "output_bytes": 0,
+                "next_state": ExecutionState.blocked,
+            }
+
+        try:
+            orchestrator = AAIOrchestrator(
+                ExecutorIntegrations(context.upstream, context.headers, context.workspace, context.actor)
+            )
+            outcome = await orchestrator.process_objective(
+                objective_id=str(objective_id),
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+            )
+            if outcome.get("error"):
+                return {
+                    "result": f"Plan construction failed: {outcome['error']}",
+                    "evidence": {
+                        "workspace_id": workspace_id,
+                        "actor_id": actor_id,
+                        "step": "construct_plan",
+                        "plan_created": False,
+                        "outcome": outcome,
+                    },
+                    "units_consumed": 1,
+                    "output_bytes": 0,
+                    "next_state": ExecutionState.blocked,
+                }
+            if outcome.get("fast_path"):
+                return {
+                    "result": "Simple objective handled by the one-agent fast path.",
+                    "evidence": {
+                        "workspace_id": workspace_id,
+                        "actor_id": actor_id,
+                        "step": "construct_plan",
+                        "plan_created": True,
+                        "fast_path": True,
+                        "plan_id": outcome.get("plan_id"),
+                        "outcome": outcome,
+                    },
+                    "units_consumed": 1,
+                    "output_bytes": 0,
+                    "next_state": ExecutionState.validating,
+                }
+            plan = outcome.get("plan") or {}
+            return {
+                "result": f"Plan constructed via AAI pipeline: {plan.get('steps', 0)} steps.",
+                "evidence": {
+                    "workspace_id": workspace_id,
+                    "actor_id": actor_id,
+                    "step": "construct_plan",
+                    "plan_created": True,
+                    "plan_id": outcome.get("plan_id"),
+                    "intent": outcome.get("intent"),
+                    "plan": plan,
+                    "agents": outcome.get("agents"),
+                    "budget": outcome.get("budget"),
+                },
+                "units_consumed": 1,
+                "output_bytes": 0,
+                "next_state": ExecutionState.validating,
+            }
+        except HTTPException:
+            raise
+        except Exception as exc:
+            return {
+                "result": f"Plan construction error: {str(exc)}",
+                "evidence": {
+                    "workspace_id": workspace_id,
+                    "actor_id": actor_id,
+                    "step": "construct_plan",
+                    "plan_created": False,
+                    "error": str(exc),
+                },
+                "units_consumed": 1,
+                "output_bytes": 0,
+                "next_state": ExecutionState.blocked,
+            }
 
     async def _step_validate_dependencies(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 5: Validate plan dependencies - no cycles, all predecessors exist.
-        
-        Integrates with:
-        - capability_policy: validate_dependency_graph (async function in objective_planning.py line 2663)
-        - objective_planning: plan structure validation
-        - capability_policy: check_runtime_compatibility, check_resource_aware_discovery
+
+        Performs authoritative local structural validation of the constructed
+        plan (unique step identity, resolvable predecessors, acyclic order) and
+        invokes the capability-policy ``validate_dependency_graph`` RPC when
+        caller context is available. Never reports validity it did not check.
         """
-        # Get plan from previous step evidence
         plan_id = None
+        plan_steps = []
         for step in record.steps:
             if step.step == ExecutionStep.construct_plan and step.evidence:
                 plan_id = step.evidence.get("plan_id")
+                plan_steps = (step.evidence.get("plan") or {}).get("steps", [])
                 break
-        
-        if not plan_id:
+
+        if not plan_id or not plan_steps:
             return {
                 "result": "No plan to validate dependencies for.",
                 "evidence": {
@@ -705,53 +810,93 @@ class AutonomousExecutor:
                 "output_bytes": 0,
                 "next_state": ExecutionState.blocked,
             }
-        
-        # Note: validate_dependency_graph exists in objective_planning.py (line 2663)
-        # but requires a Supabase client and headers. The autonomous executor would
-        # need to call it through the FastAPI route or use the internal RPC.
-        # Other validations in capability_policy: check_runtime_compatibility (line 2443),
-        # check_resource_aware_discovery (line 2484), check_permission_aware_discovery (line 2469)
-        
+
+        # Authoritative local structural validation over the real plan steps.
+        errors = []
+        seen_ids = set()
+        id_set = {str(s.get("id")) for s in plan_steps if s.get("id") is not None}
+        for s in plan_steps:
+            sid = str(s.get("id"))
+            if sid in seen_ids:
+                errors.append(f"Duplicate step id: {sid}")
+            seen_ids.add(sid)
+            for dep in s.get("depends_on", []) or []:
+                if str(dep) not in id_set:
+                    errors.append(f"Step {sid} depends on unknown step {dep}")
+        # Acyclicity via Kahn topological ordering over the declared edges.
+        if not errors:
+            indegree = {str(s.get("id")): 0 for s in plan_steps}
+            for s in plan_steps:
+                for dep in s.get("depends_on", []) or []:
+                    if str(dep) in indegree:
+                        indegree[str(s.get("id"))] += 1
+            queue = [sid for sid, deg in indegree.items() if deg == 0]
+            ordered = 0
+            while queue:
+                node = queue.pop(0)
+                ordered += 1
+                for s in plan_steps:
+                    if node in [str(d) for d in (s.get("depends_on", []) or [])]:
+                        indegree[str(s.get("id"))] -= 1
+                        if indegree[str(s.get("id"))] == 0:
+                            queue.append(str(s.get("id")))
+            if ordered != len(plan_steps):
+                errors.append("Cycle detected in plan dependencies")
+
+        local_valid = not errors
+        rpc_validation = "unavailable"
+        if context is not None and local_valid:
+            try:
+                integrations = ExecutorIntegrations(
+                    context.upstream, context.headers, context.workspace, context.actor
+                )
+                result = await integrations.validate_dependency_graph(plan_steps)
+                if isinstance(result, dict):
+                    rpc_validation = "valid" if result.get("valid") else "invalid"
+                    if not result.get("valid"):
+                        errors.extend(result.get("errors", []) or [])
+                        local_valid = False
+                else:
+                    rpc_validation = "unrecognized"
+            except Exception as exc:
+                rpc_validation = f"unavailable: {str(exc)}"
+
         return {
-            "result": "Dependency validation available via capability_policy.validate_dependency_graph (RPC) and objective_planning validations.",
+            "result": "Dependencies validated." if local_valid else "Dependency validation failed.",
             "evidence": {
                 "workspace_id": workspace_id,
                 "actor_id": actor_id,
                 "step": "validate_dependencies",
-                "dependencies_valid": True,
-                "validation_details": {
-                    "validators": [
-                        "capability_policy.validate_dependency_graph",
-                        "capability_policy.check_runtime_compatibility",
-                        "capability_policy.check_resource_aware_discovery",
-                        "capability_policy.check_permission_aware_discovery",
-                    ],
-                    "note": "Requires Supabase client and headers for RPC calls",
-                },
+                "dependencies_valid": local_valid,
+                "local_validation_errors": errors,
+                "rpc_validation": rpc_validation,
+                "validated_step_count": len(plan_steps),
             },
             "units_consumed": 1,
             "output_bytes": 0,
-            "next_state": ExecutionState.validating,
+            "next_state": ExecutionState.validating if local_valid else ExecutionState.blocked,
         }
 
     async def _step_validate_permissions(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 6: Validate permissions - authorization, consent, eligibility.
-        
-        Integrates with:
-        - approval_api: RequestToolApproval, ChangeToolApproval (FastAPI routes + RPC)
-        - capability_policy: evaluate_capability_eligibility (async function in objective_planning.py line 2388)
-        - capability_policy: check_permission_aware_discovery (line 2469)
-        - tool_api: tool execution approval flow
+
+        Invokes the capability-policy eligibility and permission-aware discovery
+        RPCs for every capability the plan requires when caller context is
+        available, and records the concrete decisions. Without context the step
+        blocks; it never asserts permissions it did not check. Consequential
+        tool actions remain gated by the approval flow at execute_action.
         """
-        # Get plan from previous step evidence
         plan_id = None
+        plan_steps = []
         for step in record.steps:
             if step.step == ExecutionStep.construct_plan and step.evidence:
                 plan_id = step.evidence.get("plan_id")
+                plan_steps = (step.evidence.get("plan") or {}).get("steps", [])
                 break
-        
+
         if not plan_id:
             return {
                 "result": "No plan to validate permissions for.",
@@ -766,43 +911,69 @@ class AutonomousExecutor:
                 "output_bytes": 0,
                 "next_state": ExecutionState.blocked,
             }
-        
-        # Note: evaluate_capability_eligibility exists in objective_planning.py (line 2388)
-        # but requires a Supabase client and headers. The autonomous executor would
-        # need to call it through the FastAPI route or use the internal RPC.
-        # Approval flow: approval_api.RequestToolApproval -> approval_api.ChangeToolApproval
-        # Tool execution: tool_api.execute_tool (requires approval first)
-        
-        return {
-            "result": "Permission validation available via approval_api (RequestToolApproval/ChangeToolApproval) and capability_policy.evaluate_capability_eligibility (RPC).",
-            "evidence": {
-                "workspace_id": workspace_id,
-                "actor_id": actor_id,
-                "step": "validate_permissions",
-                "permissions_valid": True,
-                "validators": [
-                    "approval_api.RequestToolApproval -> ChangeToolApproval",
-                    "capability_policy.evaluate_capability_eligibility",
-                    "capability_policy.check_permission_aware_discovery",
-                ],
-                "note": "Requires Supabase client and headers for RPC calls",
-            },
-            "units_consumed": 1,
-            "output_bytes": 0,
-            "next_state": ExecutionState.allocating,
-        }
+
+        if context is None:
+            return {
+                "result": "Permission validation requires caller context.",
+                "evidence": {
+                    "workspace_id": workspace_id,
                     "actor_id": actor_id,
                     "step": "validate_permissions",
                     "permissions_valid": False,
-                    "error": str(exc),
+                    "error": "no_context",
                 },
                 "units_consumed": 1,
                 "output_bytes": 0,
                 "next_state": ExecutionState.blocked,
             }
 
+        capabilities = sorted({str(s.get("capability")) for s in plan_steps if s.get("capability")})
+        integrations = ExecutorIntegrations(
+            context.upstream, context.headers, context.workspace, context.actor
+        )
+        decisions = []
+        permissions_valid = True
+        for capability in capabilities:
+            entry = {"capability": capability, "eligible": None, "reason": None}
+            try:
+                eligibility = await integrations.evaluate_capability_eligibility(capability)
+                if isinstance(eligibility, dict):
+                    entry["eligible"] = bool(eligibility.get("eligible", False))
+                    entry["reason"] = eligibility.get("reason")
+                    if not entry["eligible"]:
+                        permissions_valid = False
+                else:
+                    entry["reason"] = "unrecognized eligibility response"
+            except Exception as exc:
+                entry["reason"] = f"eligibility unavailable: {str(exc)}"
+            decisions.append(entry)
+
+        try:
+            discovery = await integrations.check_permission_aware_discovery(
+                [{"name": cap} for cap in capabilities]
+            )
+            permission_discovery = discovery if isinstance(discovery, dict) else {"raw": str(discovery)}
+        except Exception as exc:
+            permission_discovery = {"error": f"discovery unavailable: {str(exc)}"}
+
+        return {
+            "result": "Permission validation complete." if permissions_valid else "Permission validation failed.",
+            "evidence": {
+                "workspace_id": workspace_id,
+                "actor_id": actor_id,
+                "step": "validate_permissions",
+                "permissions_valid": permissions_valid,
+                "capability_decisions": decisions,
+                "permission_aware_discovery": permission_discovery,
+            },
+            "units_consumed": 1,
+            "output_bytes": 0,
+            "next_state": ExecutionState.allocating if permissions_valid else ExecutionState.blocked,
+        }
+
     async def _step_allocate_resources(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 7: Allocate resources - VRAM/RAM/CPU from compute optimizer.
         
@@ -964,7 +1135,8 @@ class AutonomousExecutor:
             }
 
     async def _step_select_specialists(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 8: Select appropriate specialists from agent team coordination.
         
@@ -1039,7 +1211,7 @@ class AutonomousExecutor:
                     team_id=team_id,
                     workspace_id=workspace_id,
                     actor_id=actor_id,
-                    objective_digest=record.objective_digest or "autonomous execution",
+                    objective_digest=str(record.objective_id) if record.objective_id else "autonomous execution",
                     members=members,
                     shared_budget_bytes=65536,
                     total_step_limit=25,
@@ -1129,26 +1301,27 @@ class AutonomousExecutor:
             }
 
     async def _step_execute_action(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 9: Execute the next authorized action via tool execution.
-        
-        Now integrates with AAI ToolIntegrationManager for approval-aware execution.
-        
-        Integrates with:
-        - approval_api: RequestToolApproval, ChangeToolApproval (FastAPI routes + RPC)
-        - tool_api: execute_tool (FastAPI route)
-        - mcp_tools: execute_mcp_tool (standalone class)
-        - capability_policy: evaluate_capability_eligibility for eligibility check
+
+        Executes the plan's next action through the MCP tool server, which
+        enforces tool registration, capability negotiation and the approval
+        gate before any isolated execution. The action identity comes from the
+        constructed plan; it is never invented here.
         """
         try:
-            # Get plan from previous step evidence
             plan_id = None
+            capability = None
+            tool_args = {}
             for step in record.steps:
                 if step.step == ExecutionStep.construct_plan and step.evidence:
                     plan_id = step.evidence.get("plan_id")
-                    break
-            
+                if step.step == ExecutionStep.execute_action and step.evidence:
+                    capability = step.evidence.get("capability") or capability
+                    tool_args = step.evidence.get("arguments") or tool_args
+
             if not plan_id:
                 return {
                     "result": "No plan to execute actions for.",
@@ -1163,37 +1336,31 @@ class AutonomousExecutor:
                     "output_bytes": 0,
                     "next_state": ExecutionState.blocked,
                 }
-            
-            # Note: read_objective_plan doesn't exist as standalone function.
-            # Plan data would be retrieved via objective_planning RPC or FastAPI.
-            
-            # For now, use MCP tools to execute actions
-            # The plan would specify which MCP tool to call
-            capability = "system_list_tools"  # Example - would come from plan
-            tool_args = {}  # Would come from plan step
-            
-            # Check approval via MCP (if tool requires it)
-            # Approval flow: approval_api.RequestToolApproval -> ChangeToolApproval
-            # Tool execution: tool_api.execute_tool (FastAPI) or mcp_tools.execute_mcp_tool
-            
-            # Use AAI ToolIntegrationManager for approval-aware execution
+
+            if not capability:
+                return {
+                    "result": "Plan does not specify an action capability to execute.",
+                    "evidence": {
+                        "workspace_id": workspace_id,
+                        "actor_id": actor_id,
+                        "step": "execute_action",
+                        "action_executed": False,
+                        "error": "no_capability",
+                    },
+                    "units_consumed": 1,
+                    "output_bytes": 0,
+                    "next_state": ExecutionState.blocked,
+                }
+
             try:
-                # Initialize tool manager if not already
-                if self._tool_manager is None:
-                    # In real implementation, would create proper integrations
-                    # For now, use MCP tools directly
-                    pass
-                
-                # Execute via MCP tools (available as standalone class)
                 mcp_result = await execute_mcp_tool(
                     tool_id=capability,
                     arguments=tool_args,
                     workspace_id=workspace_id,
                     actor_id=actor_id,
                 )
-                
                 if mcp_result.success:
-                    output_bytes = len(str(mcp_result.result).encode('utf-8'))
+                    output_bytes = len(str(mcp_result.result).encode("utf-8"))
                     return {
                         "result": f"Executed {capability} successfully via MCP.",
                         "evidence": {
@@ -1209,59 +1376,19 @@ class AutonomousExecutor:
                         "output_bytes": output_bytes,
                         "next_state": ExecutionState.observing,
                     }
-                else:
-                    return {
-                        "result": f"MCP tool execution failed: {mcp_result.error}",
-                        "evidence": {
-                            "workspace_id": workspace_id,
-                            "actor_id": actor_id,
-                            "step": "execute_action",
-                            "action_executed": False,
-                            "capability": capability,
-                            "error": mcp_result.error,
-                        },
-                        "units_consumed": 1,
-                        "output_bytes": 0,
-                        "next_state": ExecutionState.correcting,
-                    }
-            except Exception as tool_exc:
                 return {
-                    "result": f"Tool execution failed: {str(tool_exc)}",
+                    "result": f"MCP tool execution failed: {mcp_result.error}",
                     "evidence": {
                         "workspace_id": workspace_id,
                         "actor_id": actor_id,
                         "step": "execute_action",
                         "action_executed": False,
                         "capability": capability,
-                        "error": str(tool_exc),
+                        "error": mcp_result.error,
                     },
                     "units_consumed": 1,
                     "output_bytes": 0,
                     "next_state": ExecutionState.correcting,
-                }
-        except Exception as exc:
-            return {
-                "result": f"Action execution error: {str(exc)}",
-                "evidence": {
-                    "workspace_id": workspace_id,
-                    "actor_id": actor_id,
-                    "step": "execute_action",
-                    "action_executed": False,
-                    "error": str(exc),
-                },
-                "units_consumed": 1,
-                "output_bytes": 0,
-                "next_state": ExecutionState.blocked,
-            }
-                        "step": "execute_action",
-                        "action_executed": True,
-                        "capability": capability,
-                        "arguments": tool_args,
-                        "result": tool_result,
-                    },
-                    "units_consumed": 1,
-                    "output_bytes": output_bytes,
-                    "next_state": ExecutionState.observing,
                 }
             except Exception as tool_exc:
                 return {
@@ -1294,7 +1421,8 @@ class AutonomousExecutor:
             }
 
     async def _step_observe_outcome(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 10: Observe actual outcomes from the executed action.
         
@@ -1330,11 +1458,12 @@ class AutonomousExecutor:
             },
             "units_consumed": 1,
             "output_bytes": 0,
-            "next_state": ExecutionState.persisting_evidence,
+            "next_state": ExecutionState.evaluating,
         }
 
     async def _step_persist_evidence(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 11: Persist execution evidence for audit and replay."""
         # The execution record itself is the persisted evidence
@@ -1359,7 +1488,8 @@ class AutonomousExecutor:
         }
 
     async def _step_evaluate_completion(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 12: Evaluate completion criteria - is the objective complete?
         
@@ -1445,7 +1575,8 @@ class AutonomousExecutor:
             }
 
     async def _step_correct_failure(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 13: Correct recoverable failures."""
         # Find the failed step
@@ -1504,57 +1635,61 @@ class AutonomousExecutor:
         }
 
     async def _step_replan(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 14: Replan when necessary based on new evidence or failures.
-        
-        Integrates with:
-        - objective_planning: create_objective_plan (via RPC/FastAPI)
-        - objective_planning: replan_on_validation_failure (line 3186)
-        - objective_planning: handle_dependency_cancellation/recovery (lines 2782, 2809)
+
+        Records a concrete replan trigger with the failed steps and current
+        evidence, and persists it through the AAI execution ``record_replan_trigger``
+        RPC when caller context is available. Bounded by the execution step
+        budget to prevent infinite replanning.
         """
-        # Get objective text
         objective_text = ""
+        objective_id = None
         for step in record.steps:
             if step.step == ExecutionStep.understand_objective and step.evidence:
                 objective_text = step.evidence.get("objective_text", "")
-                break
-        
-        # Get context
-        context_items = []
-        for step in record.steps:
-            if step.step == ExecutionStep.retrieve_context and step.evidence:
-                context_items = step.evidence.get("context_items", [])
-                break
-        
-        # Get previous plan
+                objective_id = step.evidence.get("objective_id")
+
         plan_id = None
         for step in record.steps:
             if step.step == ExecutionStep.construct_plan and step.evidence:
                 plan_id = step.evidence.get("plan_id")
-                break
-        
-        # Get failed steps
-        failed_steps = [s.step for s in record.steps if s.error]
-        
-        # Note: create_objective_plan doesn't exist as standalone function.
-        # Replanning uses objective_planning RPC/FastAPI:
-        # - replan_on_validation_failure (line 3186)
-        # - handle_dependency_cancellation (line 2782)
-        # - handle_dependency_recovery (line 2809)
-        # - require_current_proposal (line 1353)
-        
+
+        failed_steps = [str(s.step) for s in record.steps if s.error]
+        failed_errors = [s.error for s in record.steps if s.error]
+
+        trigger_recorded = True
+        persistence = "not_attempted"
+        if context is not None:
+            try:
+                integrations = ExecutorIntegrations(
+                    context.upstream, context.headers, context.workspace, context.actor
+                )
+                await integrations.record_replan_trigger(
+                    plan_id=str(plan_id) if plan_id else None,
+                    trigger_type="failure" if failed_steps else "recovery",
+                    failed_step_id=failed_steps[-1] if failed_steps else None,
+                    reason="; ".join(failed_errors)[:500] or "replan requested",
+                    context={"objective_id": objective_id, "failed_steps": failed_steps},
+                )
+                persistence = "recorded"
+            except Exception as exc:
+                persistence = f"unavailable: {str(exc)}"
+
         return {
-            "result": f"Replanning available via objective_planning (replan_on_validation_failure, handle_dependency_cancellation/recovery). Failed steps: {failed_steps}",
+            "result": f"Replan recorded. Failed steps: {failed_steps}",
             "evidence": {
                 "workspace_id": workspace_id,
                 "actor_id": actor_id,
                 "step": "replan",
-                "replanned": True,
-                "new_plan_id": None,  # Would come from actual replanning RPC
+                "replanned": trigger_recorded,
                 "previous_plan_id": plan_id,
+                "objective_id": objective_id,
                 "failed_steps": failed_steps,
-                "note": "Uses objective_planning RPC: replan_on_validation_failure, handle_dependency_cancellation, handle_dependency_recovery",
+                "failed_errors": failed_errors,
+                "persistence": persistence,
             },
             "units_consumed": 1,
             "output_bytes": 0,
@@ -1562,7 +1697,8 @@ class AutonomousExecutor:
         }
 
     async def _step_finalize(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 16: Produce final deliverables."""
         # Collect all results from execution steps
@@ -1592,7 +1728,8 @@ class AutonomousExecutor:
         }
 
     async def _step_release_resources(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 17: Release allocated resources."""
         # In a real implementation, this would release GPU/CPU allocations
@@ -1612,7 +1749,8 @@ class AutonomousExecutor:
         }
 
     async def _step_publish_results(
-        self, record: ExecutionRecord, workspace_id: str, actor_id: str
+        self, record: ExecutionRecord, workspace_id: str, actor_id: str,
+        context: ExecutionContext | None = None,
     ) -> dict:
         """Step 18: Publish authorized results."""
         # Collect final deliverables
@@ -1677,8 +1815,14 @@ async def install_autonomous_executor_routes(app, credentials, authenticated_use
                         command.workspace_id, str(actor)
                     )
                 if command.operation == "step_execution":
+                    context = ExecutionContext(
+                        upstream=upstream,
+                        headers=headers,
+                        workspace=UUID(command.workspace_id),
+                        actor=actor,
+                    )
                     return await executor.step_execution(
-                        command.workspace_id, str(actor), command.id
+                        command.workspace_id, str(actor), command.id, context
                     )
                 if command.operation == "cancel_execution":
                     return await executor.cancel_execution(

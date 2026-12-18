@@ -178,6 +178,7 @@ create policy aai_plan_validations_owner_policy on private.aai_plan_validations
 
 -- Record intent assessment.
 create function private.record_intent_assessment_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_objective_id uuid,
@@ -228,8 +229,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_intent_assessment_impl(uuid,uuid,uuid,text,text[],integer,integer,integer,double precision,text) from public,anon,authenticated,service_role;
-grant execute on function private.record_intent_assessment_impl(uuid,uuid,uuid,text,text[],integer,integer,integer,double precision,text) to service_role;
+revoke all on function private.record_intent_assessment_impl(uuid,uuid,uuid,uuid,text,text[],integer,integer,integer,double precision,text) from public,anon,authenticated,service_role;
+grant execute on function private.record_intent_assessment_impl(uuid,uuid,uuid,uuid,text,text[],integer,integer,integer,double precision,text) to service_role;
 
 create function public.record_intent_assessment(
     p_id uuid,
@@ -257,6 +258,7 @@ grant execute on function public.record_intent_assessment(uuid,uuid,uuid,uuid,te
 
 -- Record structured plan.
 create function private.record_structured_plan_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_objective_id uuid,
@@ -319,8 +321,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_structured_plan_impl(uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,text,text,text[],integer,integer,double precision,text) from public,anon,authenticated,service_role;
-grant execute on function private.record_structured_plan_impl(uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,text,text,text[],integer,integer,double precision,text) to service_role;
+revoke all on function private.record_structured_plan_impl(uuid,uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,text,text,text[],integer,integer,double precision,text) from public,anon,authenticated,service_role;
+grant execute on function private.record_structured_plan_impl(uuid,uuid,uuid,uuid,uuid,jsonb,jsonb,integer,integer,text,text,text[],integer,integer,double precision,text) to service_role;
 
 create function public.record_structured_plan(
     p_id uuid,
@@ -356,6 +358,7 @@ grant execute on function public.record_structured_plan(uuid,uuid,uuid,uuid,uuid
 
 -- Record plan revision.
 create function private.record_plan_revision_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_id uuid,
@@ -395,8 +398,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_plan_revision_impl(uuid,uuid,uuid,integer,jsonb,jsonb,text,text) from public,anon,authenticated,service_role;
-grant execute on function private.record_plan_revision_impl(uuid,uuid,uuid,integer,jsonb,jsonb,text,text) to service_role;
+revoke all on function private.record_plan_revision_impl(uuid,uuid,uuid,uuid,integer,jsonb,jsonb,text,text) from public,anon,authenticated,service_role;
+grant execute on function private.record_plan_revision_impl(uuid,uuid,uuid,uuid,integer,jsonb,jsonb,text,text) to service_role;
 
 create function public.record_plan_revision(
     p_id uuid,
@@ -418,6 +421,7 @@ grant execute on function public.record_plan_revision(uuid,uuid,uuid,uuid,intege
 
 -- Record agent identity.
 create function private.record_agent_identity_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_id uuid,
@@ -455,8 +459,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_agent_identity_impl(uuid,uuid,uuid,text,text,text[],text[],integer,integer) from public,anon,authenticated,service_role;
-grant execute on function private.record_agent_identity_impl(uuid,uuid,uuid,text,text,text[],text[],integer,integer) to service_role;
+revoke all on function private.record_agent_identity_impl(uuid,uuid,uuid,uuid,text,text,text[],text[],integer,integer) from public,anon,authenticated,service_role;
+grant execute on function private.record_agent_identity_impl(uuid,uuid,uuid,uuid,text,text,text[],text[],integer,integer) to service_role;
 
 create function public.record_agent_identity(
     p_id uuid,
@@ -479,6 +483,7 @@ grant execute on function public.record_agent_identity(uuid,uuid,uuid,uuid,text,
 
 -- Record dependency graph.
 create function private.record_dependency_graph_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_id uuid,
@@ -510,8 +515,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_dependency_graph_impl(uuid,uuid,uuid,jsonb,jsonb,text[]) from public,anon,authenticated,service_role;
-grant execute on function private.record_dependency_graph_impl(uuid,uuid,uuid,jsonb,jsonb,text[]) to service_role;
+revoke all on function private.record_dependency_graph_impl(uuid,uuid,uuid,uuid,jsonb,jsonb,text[]) from public,anon,authenticated,service_role;
+grant execute on function private.record_dependency_graph_impl(uuid,uuid,uuid,uuid,jsonb,jsonb,text[]) to service_role;
 
 create function public.record_dependency_graph(
     p_id uuid,
@@ -531,6 +536,7 @@ grant execute on function public.record_dependency_graph(uuid,uuid,uuid,uuid,jso
 
 -- Record root budget.
 create function private.record_root_budget_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_id uuid,
@@ -571,8 +577,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_root_budget_impl(uuid,uuid,uuid,uuid,integer,integer,integer,integer,integer,integer) from public,anon,authenticated,service_role;
-grant execute on function private.record_root_budget_impl(uuid,uuid,uuid,uuid,integer,integer,integer,integer,integer,integer) to service_role;
+revoke all on function private.record_root_budget_impl(uuid,uuid,uuid,uuid,uuid,integer,integer,integer,integer,integer,integer) from public,anon,authenticated,service_role;
+grant execute on function private.record_root_budget_impl(uuid,uuid,uuid,uuid,uuid,integer,integer,integer,integer,integer,integer) to service_role;
 
 create function public.record_root_budget(
     p_id uuid,
@@ -596,6 +602,7 @@ grant execute on function public.record_root_budget(uuid,uuid,uuid,uuid,uuid,int
 
 -- Record plan validation.
 create function private.record_plan_validation_impl(
+    p_id uuid,
     p_workspace uuid,
     p_actor uuid,
     p_plan_id uuid,
@@ -627,8 +634,8 @@ begin
     );
 end
 $body$;
-revoke all on function private.record_plan_validation_impl(uuid,uuid,uuid,boolean,jsonb,jsonb) from public,anon,authenticated,service_role;
-grant execute on function private.record_plan_validation_impl(uuid,uuid,uuid,boolean,jsonb,jsonb) to service_role;
+revoke all on function private.record_plan_validation_impl(uuid,uuid,uuid,uuid,boolean,jsonb,jsonb) from public,anon,authenticated,service_role;
+grant execute on function private.record_plan_validation_impl(uuid,uuid,uuid,uuid,boolean,jsonb,jsonb) to service_role;
 
 create function public.record_plan_validation(
     p_id uuid,

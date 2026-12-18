@@ -860,6 +860,59 @@ def project(row, *, actor, workspace, objective_id):
             "source_authorization": "review_required" if intake.sources else "not_requested"}
 
 
+class ObjectiveRecord(Strict):
+    """Lightweight retained-objective projection for autonomous execution consumers.
+
+    Carries only the fields the autonomous executor and AAI pipeline require so
+    they can read an authoritative objective without re-validating the full
+    intake contract. ``objective_text`` is the retained ``intake.instructions``.
+    """
+
+    id: str
+    workspace_id: str
+    actor_id: str
+    version: int = Field(default=1, ge=1)
+    objective_text: str = ""
+    state: str | None = None
+    intake: dict | None = None
+
+
+async def read_objective(upstream, headers, actor, workspace_id, objective_id) -> ObjectiveRecord | None:
+    """Read a retained objective through the authoritative intake RPC.
+
+    Returns ``None`` when the objective does not exist or carries no retained
+    identity in the caller's response. Raises :class:`HTTPException` when the
+    returned row is scoped to a different actor/workspace or the stored
+    contract cannot be read. This is the operational read path used by the
+    autonomous executor and AAI pipeline; it never fabricates an objective.
+    """
+    scope = {"p_workspace": str(workspace_id), "p_id": str(objective_id)}
+    params = {**scope, "p_operation": "read", "p_data": None, "p_request": None, "p_version": None}
+    row = await rpc(upstream, headers, "objective_intake", params, dict)
+    if not isinstance(row, dict) or row.get("id") is None:
+        return None
+    if (row.get("actor_id"), row.get("workspace_id"), str(row.get("id"))) != (
+            str(actor), str(workspace_id), str(objective_id)):
+        raise HTTPException(502, "Objective response scope changed")
+    intake_raw = row.get("intake")
+    objective_text = ""
+    if isinstance(intake_raw, dict):
+        instructions = intake_raw.get("instructions")
+        if isinstance(instructions, str):
+            objective_text = instructions
+    state = row.get("state")
+    version = row.get("version")
+    return ObjectiveRecord(
+        id=str(row["id"]),
+        workspace_id=str(row.get("workspace_id") or workspace_id),
+        actor_id=str(row.get("actor_id") or actor),
+        version=int(version) if isinstance(version, int) and version >= 1 else 1,
+        objective_text=objective_text,
+        state=state if isinstance(state, str) else None,
+        intake=intake_raw if isinstance(intake_raw, dict) else None,
+    )
+
+
 def stored_intake(intake: Intake):
     data = intake.model_dump(mode="json")
     if intake.conversation_anchor is None:
