@@ -887,6 +887,9 @@ class AAIExecutionEngine:
             # Persist durable execution-step artifacts (best effort).
             await self._record_execution_artifacts(plan, allocations, results)
 
+            # Synthesize and persist deliverable-associated artifacts (best effort).
+            await self._synthesize_artifacts(plan, results)
+
             # Release fences
             for step in plan.steps:
                 cap = step.get("capability", "")
@@ -945,6 +948,79 @@ class AAIExecutionEngine:
                 )
             except Exception:
                 pass
+
+    async def _synthesize_artifacts(self, plan: StructuredPlan, results: list) -> None:
+        """Persist deliverable-associated artifacts from actual execution
+        results: one intermediate artifact per executed step (tied to its
+        deliverable) plus a final synthesis artifact binding the authoritative
+        outcome.
+
+        Best effort: a persistence rejection never aborts or fabricates
+        execution. Completion is never inferred from a bare model response —
+        each artifact binds the authoritative per-deliverable execution
+        outcome, and the synthesis records the real per-deliverable success
+        state. Publication remains an owner-authorized, receipted action.
+        """
+        objective_id = plan.objective_id
+        steps_by_id = {str(s.get("id")): s for s in plan.steps}
+        succeeded = 0
+        deliverable_outcomes = []
+        for result in results:
+            step = steps_by_id.get(str(result.step_id), {})
+            deliverable_id = str(result.step_id)
+            title = str(step.get("name") or deliverable_id)[:200]
+            content = {
+                "step_id": str(result.step_id),
+                "success": bool(result.success),
+                "result": result.result if isinstance(result.result, dict)
+                else ({"value": result.result} if result.result is not None else None),
+                "error": result.error,
+            }
+            if result.success:
+                succeeded += 1
+            deliverable_outcomes.append({
+                "deliverable_id": deliverable_id,
+                "success": bool(result.success),
+            })
+            try:
+                await self._integrations.record_deliverable_artifact(
+                    plan_id=plan.plan_id,
+                    objective_id=objective_id,
+                    deliverable_id=deliverable_id,
+                    step_id=str(result.step_id),
+                    artifact_kind="intermediate",
+                    title=title,
+                    content=content,
+                    version=1,
+                    storage_ref=None,
+                    provenance={"plan_id": plan.plan_id, "artifact_origin": "execution_step"},
+                )
+            except Exception:
+                pass
+
+        final_content = {
+            "objective_id": str(objective_id),
+            "plan_id": plan.plan_id,
+            "steps_total": len(plan.steps),
+            "steps_succeeded": succeeded,
+            "deliverable_outcomes": deliverable_outcomes,
+            "execution_complete": len(plan.steps) > 0 and succeeded == len(plan.steps),
+        }
+        try:
+            await self._integrations.record_deliverable_artifact(
+                plan_id=plan.plan_id,
+                objective_id=objective_id,
+                deliverable_id=None,
+                step_id=None,
+                artifact_kind="final",
+                title="Deliverable synthesis",
+                content=final_content,
+                version=1,
+                storage_ref=None,
+                provenance={"plan_id": plan.plan_id, "artifact_origin": "synthesis"},
+            )
+        except Exception:
+            pass
 
 
 async def get_aai_execution_engine(
@@ -1084,3 +1160,57 @@ async def install_aai_execution_routes(
             raise
         except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
             raise HTTPException(503, "AAI execution requests unavailable") from None
+
+    class AAIOutputCommand(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        workspace_id: str
+        operation: Literal["read", "publish"]
+        objective_id: UUID | None = None
+        artifact_id: UUID | None = None
+        limit: int | None = Field(default=None, ge=1, le=50)
+
+    @app.post("/v1/aai/artifacts")
+    async def aai_artifacts(command: AAIOutputCommand, authorization: Bearer):
+        """Read the caller's deliverable artifacts for an objective, or publish
+        an owned draft artifact.
+
+        Publication is owner-authorized and produces an immutable receipt bound
+        to the published content. Artifacts outside the caller's scope are never
+        returned, and a published artifact is never re-published or resurrected
+        from a revoked state.
+        """
+        origin, headers = credentials(authorization)
+        try:
+            workspace = UUID(command.workspace_id)
+        except ValueError:
+            raise HTTPException(400, "Invalid workspace identifier") from None
+
+        if command.operation == "read":
+            if command.objective_id is None:
+                raise HTTPException(400, "Objective identity is required")
+            name = "read_deliverable_artifacts"
+            payload = {
+                "p_workspace": str(workspace),
+                "p_objective_id": str(command.objective_id),
+                "p_limit": command.limit,
+            }
+        else:
+            if command.artifact_id is None:
+                raise HTTPException(400, "Artifact identity is required")
+            name = "publish_deliverable_artifact"
+            payload = {
+                "p_workspace": str(workspace),
+                "p_artifact_id": str(command.artifact_id),
+            }
+
+        try:
+            async with asyncio.timeout(15), client(origin) as upstream:
+                actor = await authenticated_user(upstream, headers)
+                response = await upstream.post(
+                    "/rest/v1/rpc/" + name, headers=headers, json=payload
+                )
+                return await _aai_rpc_json(response)
+        except HTTPException:
+            raise
+        except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
+            raise HTTPException(503, "AAI artifacts unavailable") from None

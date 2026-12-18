@@ -811,6 +811,60 @@ async def rpc_record_redis_dispatch(
     return await _post_rpc(client, headers, "record_redis_dispatch", payload)
 
 
+async def rpc_record_deliverable_artifact(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    plan_id: str, objective_id: str, deliverable_id: str | None, step_id: str | None,
+    artifact_kind: str, title: str, content: dict | None, version: int,
+    storage_ref: str | None, provenance: dict,
+) -> dict:
+    """record_deliverable_artifact(p_workspace, p_actor, p_plan_id,
+    p_objective_id, p_deliverable_id, p_step_id, p_artifact_kind, p_title,
+    p_content, p_version, p_storage_ref, p_provenance). Worker-side durable
+    artifact recording (service_role)."""
+    payload = {
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": str(plan_id),
+        "p_objective_id": str(objective_id),
+        "p_deliverable_id": deliverable_id,
+        "p_step_id": step_id,
+        "p_artifact_kind": artifact_kind,
+        "p_title": title,
+        "p_content": content,
+        "p_version": version,
+        "p_storage_ref": storage_ref,
+        "p_provenance": provenance,
+    }
+    return await _post_rpc(client, headers, "record_deliverable_artifact", payload)
+
+
+async def rpc_publish_deliverable_artifact(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, artifact_id: str,
+) -> dict:
+    """publish_deliverable_artifact(p_workspace, p_artifact_id). Owner-authorized
+    publication with an immutable receipt; the actor derives from the
+    authenticated context inside the RPC."""
+    payload = {
+        "p_workspace": str(workspace),
+        "p_artifact_id": str(artifact_id),
+    }
+    return await _post_rpc(client, headers, "publish_deliverable_artifact", payload)
+
+
+async def rpc_read_deliverable_artifacts(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, objective_id: str,
+    limit: int | None,
+) -> dict:
+    """read_deliverable_artifacts(p_workspace, p_objective_id, p_limit).
+    Owner-scoped artifact read."""
+    payload = {
+        "p_workspace": str(workspace),
+        "p_objective_id": str(objective_id),
+        "p_limit": limit,
+    }
+    return await _post_rpc(client, headers, "read_deliverable_artifacts", payload)
+
+
 # ============================================================================
 # Approval API Integrations (via FastAPI routes)
 # ============================================================================
@@ -1170,6 +1224,16 @@ class ExecutorIntegrations:
                                      task_payload: dict, status: str) -> dict:
         return await rpc_record_redis_dispatch(self.client, self.headers, self.workspace, self.actor,
                                                 queue_name, channel_name, task_payload, status)
+
+    async def record_deliverable_artifact(self, plan_id: str, objective_id: str,
+                                           deliverable_id: str | None, step_id: str | None,
+                                           artifact_kind: str, title: str, content: dict | None,
+                                           version: int, storage_ref: str | None,
+                                           provenance: dict) -> dict:
+        return await rpc_record_deliverable_artifact(self.client, self.headers, self.workspace, self.actor,
+                                                      plan_id, objective_id, deliverable_id, step_id,
+                                                      artifact_kind, title, content, version,
+                                                      storage_ref, provenance)
 
     async def record_intent_assessment(self, objective_id: str, complexity: str,
                                         required_capabilities: list, estimated_steps: int,
