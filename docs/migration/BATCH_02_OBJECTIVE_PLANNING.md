@@ -624,4 +624,60 @@ Batch 02 all 30 requirements: SOURCE-COMPLETE (100%).
 
 ### Unit 226 · Automatic model routing for Phase 17
 
-Coming next: model selection based on task complexity, context requirements, reasoning capability, coding capability, hardware availability, VRAM/RAM, latency, privacy requirements.
+Unit 225 confirmed at 683ae2c0. apps/core-api/model_router.py adds ModelRouter class with route_model()
+method that automatically selects models based on task complexity, context requirements,
+reasoning capability, coding capability, required modality, tool capability, structured
+output support, hardware availability, VRAM/RAM, current loaded models, expected latency,
+historical reliability, privacy requirements, provider availability, and execution budget.
+Supports model roles: general conversation, reasoning, coding, planning, mathematics,
+research, embeddings, reranking, vision, OCR, speech recognition, speech synthesis,
+image generation, video understanding, translation, document analysis, summarization.
+Includes record_inference_result() for reliability tracking and latency history.
+Migration 20261216013100_model_router_routing.sql adds model_routing_decisions and
+model_performance_tracking tables with RLS, record_routing_decision and
+record_model_performance functions.
+
+Batch 02 item 17 enhanced with automatic model routing for Phase 17 local AI infrastructure.
+No mandatory Fast/Standard/Deep reasoning selectors. No Ollama dependency.
+
+Batch 02 all 30 requirements: SOURCE-COMPLETE (100%).
+
+### Unit 227 · Autonomous execution engine - connects planning, authorization, execution
+
+Unit 226 confirmed at 031d4a9e. apps/core-api/autonomous_executor.py adds AutonomousExecutor
+class implementing the complete execution lifecycle (18 steps): understand_objective,
+retrieve_context, discover_capabilities, construct_plan, validate_dependencies,
+validate_permissions, allocate_resources, select_specialists, execute_action,
+observe_outcome, persist_evidence, evaluate_completion, correct_failure, replan,
+finalize, release_resources, publish_results. FastAPI routes: create_execution,
+read_execution, list_executions, step_execution, cancel_execution, retry_execution,
+get_execution_evidence. Migration 20261216013200_autonomous_execution.sql adds
+autonomous_executions and autonomous_execution_steps tables with RLS,
+register_autonomous_execution function with RLS.
+
+Connects all previously implemented infrastructure (objective intake, planning,
+capability discovery, authorization, tool execution, model routing, compute optimization,
+multi-agent orchestration) into a functional autonomous execution loop. No Ollama dependency.
+No production inference transport.
+
+### Unit 228 · Persistent memory system - extraction, classification, relevance scoring,
+consolidation, deduplication
+
+Unit 227 confirmed at 120e9f4e. apps/core-api/memory_system.py adds MemorySystem class
+with MemoryType enum (short_term, long_term, semantic, episodic, procedural),
+extract_memory(), store_memory(), search_memory(), consolidate_memory(),
+deduplicate_memory(), get_memory_provenance(), expire_memory(). ExtractedMemory,
+MemoryClassification, MemoryRelevance, MemorySearchResult, MemoryConsolidationResult
+dataclasses. FastAPI helper functions: extract_memory_content(), store_extracted_memory(),
+search_memory_content(), consolidate_memory_system(), deduplicate_memory_system(),
+get_memory_provenance_info(), expire_old_memory(). Migration
+20261216013300_persistent_memory_system.sql adds private.persistent_memories table with
+extract_memory, consolidate_memories, deduplicate_memories, get_memory_provenance,
+expire_memories functions with RLS.
+
+Batch 02 item 12 enhanced with persistent memory system for Phase 12 knowledge/memory
+infrastructure. Memory types: short_term (7-day retention), long_term (90-day),
+semantic (90-day), episodic (30-day), procedural (60-day).
+
+Batch 02 all 30 requirements: SOURCE-COMPLETE (100%). Unit 228 initiates Batch 03 memory
+infrastructure.
