@@ -802,3 +802,17 @@ Unit 236 confirmed at ede9c249. apps/core-api/main.py adds install_autonomous_ex
 - _step_publish_results → publishes final output
 
 Batch 02 item 17 enhanced with autonomous executor wiring for Phase 17. No Ollama dependency.
+
+### Unit 242 · Add missing route installations for workflow_scheduler, hf_models, agent_team, billing
+
+Unit 241 confirmed at 4028ad73. apps/core-api/main.py adds route installations for:
+- install_workflow_scheduler_routes (workflow_scheduler - Phase 14 durable scheduling)
+- install_hf_model_routes (hf_models - Phase 17 HF model discovery/registration)
+- install_agent_team_routes (agent_team - Phase 13 multi-agent orchestration)
+- install_billing (billing - Phase 19 org/analytics/billing)
+
+apps/core-api/workflow_scheduler.py adds install_workflow_scheduler_routes function with Bearer auth.
+
+All routes follow existing patterns with credentials, authenticated_user, client injection. No Ollama dependency.
+
+Batch 02 item 17 enhanced with autonomous executor wiring for Phase 17. No Ollama dependency.
