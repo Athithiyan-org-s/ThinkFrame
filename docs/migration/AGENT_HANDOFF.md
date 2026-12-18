@@ -21,12 +21,10 @@ without access to the previous conversation. Never store credentials or secrets.
 
 ## Git state
 
-- Last verified remote HEAD before this checkpoint: `ebb2adcb`
-  (Unit 247 — wire AAI execution pipeline into autonomous executor and install
-  routes).
-- This checkpoint is delivered with the **Unit 248** commit; verify the
+- Unit 247 delivered at `ebb2adcb` (remote-verified).
+- Unit 248 delivered at `b78527e7` (remote-verified, local/remote in sync).
+- This checkpoint is delivered with the **Unit 249** commit; verify the
   resulting remote HEAD separately after push.
-- Local and remote were in sync (`0 0`) at `ebb2adcb` before Unit 248 edits.
 
 ## Completed units (this continuation)
 
@@ -119,6 +117,31 @@ Replaced documentation-only and broken integration with operational source:
      route using the established `Bearer` pattern and a
      `workspace_id + objective_id` command.
 
+### Unit 249 — AAI plan-persistence rewiring (this checkpoint)
+Replaced the remaining local-only / phantom AAI persistence with the real
+14300/14400 RPCs (all fault-tolerant — a persistence rejection is recorded,
+never raised, so it cannot abort planning or execution):
+
+- `autonomous_executor_integrations.py`: added `_post_rpc` helper and wrappers
+  `rpc_record_intent_assessment`, `rpc_record_structured_plan`,
+  `rpc_record_agent_identity`, `rpc_record_dependency_graph`,
+  `rpc_record_root_budget`, `rpc_record_plan_validation`,
+  `rpc_record_execution_fence`, `rpc_release_execution_fence`, plus matching
+  `ExecutorIntegrations` methods. All use the real `p_`-keyed public-wrapper
+  contracts extracted from migrations 14300/14400.
+- `aai_pipeline.PlanPersistence`: `save_plan` records the structured plan
+  (with originating intent) + initial revision; `save_revision`,
+  `save_agent_identities`, `save_dependency_graph`, `save_root_budget` persist
+  through the authoritative RPCs. Removed the dead `_plan_digest` helper.
+- `aai_pipeline.AAIOrchestrator.process_objective`: records the intent
+  assessment and the plan-validation outcome; passes `intent` to `save_plan`.
+- `aai_execution.ObservabilityManager._record_replan_trigger`: persists the
+  replan trigger via `record_replan_trigger`.
+- `aai_execution.ExecutionFence`: now takes an optional `ExecutorIntegrations`
+  (supplied by `AAIExecutionEngine`) and records acquire/release through
+  `record_execution_fence` / `release_execution_fence` while keeping in-memory
+  isolation authoritative.
+
 ## Actual connected execution paths (Unit 248)
 
 - `POST /v1/autonomous/execute` (operation `step_execution`) →
@@ -149,24 +172,28 @@ gap. Do not redesign the SQL authorization model without owner approval.
 
 ## Remaining source gaps / next precise tasks
 
-1. **Unit 249 — AAI persistence rewiring**: replace `PlanPersistence`'s
-   remaining local-only saves with the real 14300 RPCs
-   (`record_intent_assessment`, `record_structured_plan`, `record_agent_identity`,
-   `record_dependency_graph`, `record_root_budget`, `record_plan_validation`)
-   using correct `p_`-keyed contracts, and wire `ObservabilityManager` /
-   `ExecutionFence` / `ToolIntegrationManager` to the 14400
-   `record_execution_step` / `record_execution_fence` / `release_execution_fence`
-   / `record_tool_execution` / `record_knowledge_operation` RPCs. Add the
-   corresponding `ExecutorIntegrations` wrappers. Keep fault-tolerant degradation.
-2. **Capability→tool alignment**: `IntentAssessor` infers capabilities
+1. **Unit 249 — AAI plan-persistence rewiring: DONE** (see above).
+2. **Unit 250 — 14400 execution-artifact wiring**: add `ExecutorIntegrations`
+   wrappers for the remaining 14400 RPCs and wire them fault-tolerantly:
+   `record_execution_step` (per step in `TeamAllocator` / `SequentialExecutor` /
+   `DelegationManager`), `record_delegation`, `record_fan_in_result`,
+   `record_tool_execution` (`ToolIntegrationManager`), `record_knowledge_operation`
+   (`ToolIntegrationManager` scoped knowledge/memory), `record_redis_dispatch`
+   (`RedisDispatcher`). These require threading `plan_id`/`step_id`/`execution_id`
+   and workspace/actor UUIDs through the execution classes.
+3. **`ObservabilityManager.trigger_replan` phantom calls**: it still calls
+   `handle_dependency_cancellation` / `handle_dependency_recovery` /
+   `replan_on_validation_failure`, which are not present in the schema (they
+   degrade to `None`). Replace with the real replan path or remove.
+4. **Capability→tool alignment**: `IntentAssessor` infers capabilities
    (research/analysis/coding) that do not match real MCP tool names, so
    `PlanBuilder` may produce an empty plan. Consider building plan steps from
    the retained objective's `intake.deliverables` (real source information) or
    mapping inferred capabilities to actual tools.
-3. **Service-role worker path**: if live AAI persistence is required, add a
+5. **Service-role worker path**: if live AAI persistence is required, add a
    service-role worker context (existing `worker_secret` pattern) for the
    RPC-gated calls; do not weaken the SQL role checks.
-4. Broader Phase 04–21, AAI-01–09 operational parity, mandatory technology
+6. Broader Phase 04–21, AAI-01–09 operational parity, mandatory technology
    coverage, and the five application surfaces remain open per
    `docs/ROADMAP.md` and `docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md`.
 

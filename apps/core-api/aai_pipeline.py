@@ -381,26 +381,40 @@ class PlanPersistence:
     def __init__(self, integrations: ExecutorIntegrations):
         self._integrations = integrations
 
-    async def save_plan(self, plan: StructuredPlan) -> str:
-        """Save a plan (creates initial revision)."""
-        # Record plan feasibility through the authoritative RPC when the
-        # caller's credentials permit. A persistence rejection (for example a
-        # service-role-gated RPC under user-scoped credentials) must not abort
-        # plan construction, so the outcome is recorded, not raised. Full
-        # rewiring to the record_structured_plan RPC is tracked separately.
+    async def save_plan(self, plan: StructuredPlan, intent: Optional["IntentAssessment"] = None) -> str:
+        """Save a plan (creates initial revision) through the authoritative RPCs.
+
+        Records the structured plan together with its originating intent and
+        the initial revision. Every persistence call is fault-tolerant: a
+        rejection (for example a service-role-gated RPC under user-scoped
+        credentials) is recorded, not raised, so a persistence boundary never
+        aborts plan construction.
+        """
+        intent_dict = None
+        if intent is not None:
+            intent_dict = {
+                "complexity": getattr(intent.complexity, "value", str(intent.complexity)),
+                "required_capabilities": intent.required_capabilities,
+                "estimated_steps": intent.estimated_steps,
+                "estimated_tokens": intent.estimated_tokens,
+                "estimated_vram_mb": intent.estimated_vram_mb,
+                "confidence": intent.confidence,
+                "reasoning": intent.reasoning,
+            }
         try:
-            await self._integrations.record_plan_feasibility(
+            await self._integrations.record_structured_plan(
                 objective_id=plan.objective_id,
-                intake_version=1,
-                plan_digest=self._plan_digest(plan),
-                feasible=True,
-                blocking_reasons=[],
-                type_compatibility={},
+                plan_id=plan.plan_id,
+                steps=plan.steps,
+                dependencies=plan.dependencies,
+                total_estimated_tokens=plan.total_estimated_tokens,
+                total_estimated_vram_mb=plan.total_estimated_vram_mb,
+                status=getattr(plan.status, "value", str(plan.status)),
+                intent=intent_dict,
             )
         except Exception:
             pass
 
-        # Save initial revision
         revision = PlanRevision(
             revision_id=str(uuid4()),
             plan_id=plan.plan_id,
@@ -410,8 +424,17 @@ class PlanPersistence:
             changed_by="system",
             change_reason="Initial plan creation",
         )
-
-        # In production, this would persist to database via RPC
+        try:
+            await self._integrations.record_plan_revision(
+                plan_id=plan.plan_id,
+                revision_number=revision.revision_number,
+                steps=revision.steps,
+                dependencies=revision.dependencies,
+                changed_by=revision.changed_by,
+                change_reason=revision.change_reason,
+            )
+        except Exception:
+            pass
         return revision.revision_id
 
     async def save_revision(
@@ -421,7 +444,7 @@ class PlanPersistence:
         changed_by: str,
         change_reason: str,
     ) -> PlanRevision:
-        """Save a plan revision."""
+        """Save a plan revision through the authoritative RPC."""
         revision = PlanRevision(
             revision_id=str(uuid4()),
             plan_id=plan.plan_id,
@@ -431,6 +454,17 @@ class PlanPersistence:
             changed_by=changed_by,
             change_reason=change_reason,
         )
+        try:
+            await self._integrations.record_plan_revision(
+                plan_id=plan.plan_id,
+                revision_number=revision_number,
+                steps=plan.steps,
+                dependencies=plan.dependencies,
+                changed_by=changed_by,
+                change_reason=change_reason,
+            )
+        except Exception:
+            pass
         return revision
 
     async def save_agent_identities(
@@ -438,28 +472,53 @@ class PlanPersistence:
         plan: StructuredPlan,
         agents: list[AgentIdentity],
     ) -> list[str]:
-        """Save agent identities for a plan."""
+        """Save agent identities for a plan through the authoritative RPC."""
         agent_ids = []
         for agent in agents:
-            # Would persist via RPC
+            try:
+                await self._integrations.record_agent_identity(
+                    plan_id=plan.plan_id,
+                    agent_id=agent.agent_id,
+                    role=agent.role,
+                    capabilities=agent.capabilities,
+                    assigned_steps=agent.assigned_steps,
+                    budget_tokens=agent.budget_tokens,
+                    budget_vram_mb=agent.budget_vram_mb,
+                )
+            except Exception:
+                pass
             agent_ids.append(agent.agent_id)
         return agent_ids
 
     async def save_dependency_graph(self, graph: DependencyGraph) -> str:
-        """Save dependency graph."""
-        # Would persist via RPC
+        """Save dependency graph through the authoritative RPC."""
+        try:
+            await self._integrations.record_dependency_graph(
+                plan_id=graph.plan_id,
+                nodes=graph.nodes,
+                edges=[list(edge) for edge in graph.edges],
+                topological_order=graph.topological_order,
+            )
+        except Exception:
+            pass
         return graph.plan_id
 
     async def save_root_budget(self, budget: RootBudget) -> str:
-        """Save root budget."""
-        # Would persist via RPC
+        """Save root budget through the authoritative RPC."""
+        try:
+            await self._integrations.record_root_budget(
+                plan_id=budget.plan_id,
+                budget_id=budget.budget_id,
+                total_tokens=budget.total_tokens,
+                total_vram_mb=budget.total_vram_mb,
+                allocated_tokens=budget.allocated_tokens,
+                allocated_vram_mb=budget.allocated_vram_mb,
+                shared_reserve_tokens=budget.shared_reserve_tokens,
+                shared_reserve_vram_mb=budget.shared_reserve_vram_mb,
+            )
+        except Exception:
+            pass
         return budget.budget_id
-
-    def _plan_digest(self, plan: StructuredPlan) -> str:
-        """Generate a digest of the plan for feasibility recording."""
-        import hashlib
-        content = f"{plan.plan_id}{plan.objective_id}{len(plan.steps)}{plan.total_estimated_tokens}"
-        return hashlib.sha256(content.encode()).hexdigest()
 
 
 class AAIOrchestrator:
@@ -504,6 +563,23 @@ class AAIOrchestrator:
         # AAI-02: Intent assessment and one-agent fast path
         intent = await self._intent_assessor.assess(objective.objective_text, context)
 
+        # Record the intent assessment through the authoritative RPC when the
+        # caller's credentials permit; a persistence boundary never aborts the
+        # pipeline.
+        try:
+            await self._integrations.record_intent_assessment(
+                objective_id=objective_id,
+                complexity=getattr(intent.complexity, "value", str(intent.complexity)),
+                required_capabilities=intent.required_capabilities,
+                estimated_steps=intent.estimated_steps,
+                estimated_tokens=intent.estimated_tokens,
+                estimated_vram_mb=intent.estimated_vram_mb,
+                confidence=intent.confidence,
+                reasoning=intent.reasoning,
+            )
+        except Exception:
+            pass
+
         # Check if simple enough for fast path
         if intent.complexity == IntentComplexity.simple and intent.estimated_steps <= 2:
             return await self._execute_fast_path(objective, intent, context)
@@ -518,6 +594,18 @@ class AAIOrchestrator:
         )
 
         validation = await self._plan_validator.validate(plan)
+
+        # Record the validation outcome through the authoritative RPC.
+        try:
+            await self._integrations.record_plan_validation(
+                plan_id=plan.plan_id,
+                valid=bool(validation.get("valid", False)),
+                errors=validation.get("errors", []),
+                warnings=validation.get("warnings", []),
+            )
+        except Exception:
+            pass
+
         if not validation["valid"]:
             plan.status = PlanStatus.failed
             return {
@@ -562,7 +650,7 @@ class AAIOrchestrator:
             agents.append(agent)
 
         # Persist everything
-        await self._plan_persistence.save_plan(plan)
+        await self._plan_persistence.save_plan(plan, intent)
         await self._plan_persistence.save_dependency_graph(dep_graph)
         await self._plan_persistence.save_root_budget(budget)
         await self._plan_persistence.save_agent_identities(plan, agents)

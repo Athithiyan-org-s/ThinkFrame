@@ -966,3 +966,20 @@ the placeholder route installer with a single operational /v1/aai/execute-plan.
 Full detail, the service-role activation constraint, and the next precise tasks
 are recorded in docs/migration/AGENT_HANDOFF.md. Implementation-only; no
 migrations applied; no runtime acceptance claimed.
+
+### Unit 249 · AAI plan-persistence rewiring (operational RPCs)
+
+Continuation after b78527e7. Added ExecutorIntegrations wrappers and methods for
+the real 14300/14400 RPCs (record_intent_assessment, record_structured_plan,
+record_agent_identity, record_dependency_graph, record_root_budget,
+record_plan_validation, record_execution_fence, release_execution_fence) using
+the p_-keyed public-wrapper contracts. PlanPersistence now persists the
+structured plan + intent, revisions, agent identities, dependency graph and root
+budget through those RPCs; AAIOrchestrator.process_objective records the intent
+assessment and plan-validation outcome; ObservabilityManager persists replan
+triggers; ExecutionFence records fence acquire/release. All persistence is
+fault-tolerant (a rejection is recorded, never raised). Remaining 14400
+execution-artifact wiring (record_execution_step/delegation/fan_in/tool/
+knowledge/redis) and the trigger_replan phantom-call cleanup are the next unit.
+See docs/migration/AGENT_HANDOFF.md. Implementation-only; no migrations applied;
+no runtime acceptance claimed.

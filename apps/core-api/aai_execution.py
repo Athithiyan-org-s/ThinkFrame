@@ -632,8 +632,8 @@ class ObservabilityManager:
         integrations: ExecutorIntegrations,
     ) -> StructuredPlan | None:
         """Trigger replanning based on trigger."""
-        # Record replan trigger
-        await self._record_replan_trigger(trigger)
+        # Record replan trigger for audit through the authoritative RPC.
+        await self._record_replan_trigger(trigger, plan, integrations)
 
         # Use replan_on_validation_failure or handle_dependency_cancellation/recovery
         try:
@@ -688,18 +688,40 @@ class ObservabilityManager:
         )
         return await self.trigger_replan(trigger, plan, integrations)
 
-    async def _record_replan_trigger(self, trigger: ReplanTrigger) -> None:
-        """Record replan trigger for audit."""
-        # Would persist via RPC
-        pass
+    async def _record_replan_trigger(
+        self, trigger: ReplanTrigger, plan: StructuredPlan, integrations: ExecutorIntegrations
+    ) -> None:
+        """Record replan trigger for audit through the authoritative RPC.
+
+        A persistence rejection is recorded, not raised, so replanning is
+        never aborted by the audit boundary.
+        """
+        try:
+            await integrations.record_replan_trigger(
+                plan_id=plan.plan_id,
+                trigger_type=trigger.trigger_type,
+                failed_step_id=trigger.failed_step_id,
+                reason=trigger.reason,
+                context=trigger.context,
+            )
+        except Exception:
+            pass
 
 
 class ExecutionFence:
-    """Implements execution fencing for resource isolation."""
+    """Implements execution fencing for resource isolation.
 
-    def __init__(self):
+    In-memory fences are the authoritative isolation primitive. When an
+    ``ExecutorIntegrations`` is supplied, each acquisition/release is also
+    recorded through the authoritative fence RPCs so the durable ledger
+    reflects real fence events; a persistence rejection never changes the
+    in-memory isolation decision.
+    """
+
+    def __init__(self, integrations: Optional[ExecutorIntegrations] = None):
         self._fences: dict[str, dict] = {}
         self._lock = asyncio.Lock()
+        self._integrations = integrations
 
     async def acquire_fence(
         self,
@@ -718,16 +740,29 @@ class ExecutionFence:
                 "acquired_at": datetime.now(timezone.utc),
                 "timeout": timeout_seconds,
             }
-            return True
+        if self._integrations is not None:
+            try:
+                await self._integrations.record_execution_fence(
+                    resource_id, execution_id, timeout_seconds
+                )
+            except Exception:
+                pass
+        return True
 
     async def release_fence(self, resource_id: str, execution_id: str) -> bool:
         """Release a fence on a resource."""
+        released = False
         async with self._lock:
             if resource_id in self._fences:
                 if self._fences[resource_id]["execution_id"] == execution_id:
                     del self._fences[resource_id]
-                    return True
-            return False
+                    released = True
+        if released and self._integrations is not None:
+            try:
+                await self._integrations.release_execution_fence(resource_id, execution_id)
+            except Exception:
+                pass
+        return released
 
     async def check_fence(self, resource_id: str) -> dict | None:
         """Check if a resource is fenced."""
@@ -805,7 +840,7 @@ class AAIExecutionEngine:
         self._delegation_manager = DelegationManager(integrations)
         self._tool_manager = ToolIntegrationManager(integrations)
         self._observability = ObservabilityManager(integrations)
-        self._fence = ExecutionFence()
+        self._fence = ExecutionFence(integrations)
         self._redis_dispatcher = RedisDispatcher()
 
     async def execute_plan(

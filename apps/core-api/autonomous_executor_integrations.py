@@ -494,6 +494,184 @@ async def rpc_record_plan_revision(
     return response.json()
 
 
+async def _post_rpc(client: httpx.AsyncClient, headers: dict, name: str, payload: dict) -> dict:
+    """POST an RPC payload and return the decoded JSON response."""
+    response = await client.post("/rest/v1/rpc/" + name, headers=headers, json=payload)
+    response.raise_for_status()
+    return response.json()
+
+
+async def rpc_record_intent_assessment(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    objective_id: str, complexity: str, required_capabilities: list,
+    estimated_steps: int, estimated_tokens: int, estimated_vram_mb: int,
+    confidence: float, reasoning: str,
+) -> dict:
+    """record_intent_assessment(p_id, p_workspace, p_actor, p_objective_id,
+    p_complexity, p_required_capabilities, p_estimated_steps,
+    p_estimated_tokens, p_estimated_vram_mb, p_confidence, p_reasoning)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_objective_id": str(objective_id),
+        "p_complexity": complexity,
+        "p_required_capabilities": required_capabilities,
+        "p_estimated_steps": estimated_steps,
+        "p_estimated_tokens": estimated_tokens,
+        "p_estimated_vram_mb": estimated_vram_mb,
+        "p_confidence": confidence,
+        "p_reasoning": reasoning,
+    }
+    return await _post_rpc(client, headers, "record_intent_assessment", payload)
+
+
+async def rpc_record_structured_plan(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    objective_id: str, plan_id: str, steps: list, dependencies: dict,
+    total_estimated_tokens: int, total_estimated_vram_mb: int, status: str,
+    intent: dict | None,
+) -> dict:
+    """record_structured_plan(...) - the plan plus its originating intent."""
+    intent = intent or {}
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_objective_id": str(objective_id),
+        "p_plan_id": str(plan_id),
+        "p_steps": steps,
+        "p_dependencies": dependencies,
+        "p_total_estimated_tokens": total_estimated_tokens,
+        "p_total_estimated_vram_mb": total_estimated_vram_mb,
+        "p_status": status,
+        "p_intent_complexity": intent.get("complexity"),
+        "p_intent_required_capabilities": intent.get("required_capabilities") or [],
+        "p_intent_estimated_steps": intent.get("estimated_steps"),
+        "p_intent_estimated_tokens": intent.get("estimated_tokens"),
+        "p_intent_estimated_vram_mb": intent.get("estimated_vram_mb"),
+        "p_intent_confidence": intent.get("confidence"),
+        "p_intent_reasoning": intent.get("reasoning"),
+    }
+    return await _post_rpc(client, headers, "record_structured_plan", payload)
+
+
+async def rpc_record_agent_identity(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    plan_id: str, agent_id: str, role: str, capabilities: list,
+    assigned_steps: list, budget_tokens: int, budget_vram_mb: int,
+) -> dict:
+    """record_agent_identity(p_id, p_workspace, p_actor, p_plan_id, p_agent_id,
+    p_role, p_capabilities, p_assigned_steps, p_budget_tokens, p_budget_vram_mb)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": str(plan_id),
+        "p_agent_id": agent_id,
+        "p_role": role,
+        "p_capabilities": capabilities,
+        "p_assigned_steps": assigned_steps,
+        "p_budget_tokens": budget_tokens,
+        "p_budget_vram_mb": budget_vram_mb,
+    }
+    return await _post_rpc(client, headers, "record_agent_identity", payload)
+
+
+async def rpc_record_dependency_graph(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    plan_id: str, nodes: dict, edges: list, topological_order: list,
+) -> dict:
+    """record_dependency_graph(p_id, p_workspace, p_actor, p_plan_id, p_nodes,
+    p_edges, p_topological_order)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": str(plan_id),
+        "p_nodes": nodes,
+        "p_edges": edges,
+        "p_topological_order": topological_order,
+    }
+    return await _post_rpc(client, headers, "record_dependency_graph", payload)
+
+
+async def rpc_record_root_budget(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    plan_id: str, budget_id: str, total_tokens: int, total_vram_mb: int,
+    allocated_tokens: int, allocated_vram_mb: int,
+    shared_reserve_tokens: int, shared_reserve_vram_mb: int,
+) -> dict:
+    """record_root_budget(p_id, p_workspace, p_actor, p_plan_id, p_budget_id,
+    p_total_tokens, p_total_vram_mb, p_allocated_tokens, p_allocated_vram_mb,
+    p_shared_reserve_tokens, p_shared_reserve_vram_mb)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": str(plan_id),
+        "p_budget_id": str(budget_id),
+        "p_total_tokens": total_tokens,
+        "p_total_vram_mb": total_vram_mb,
+        "p_allocated_tokens": allocated_tokens,
+        "p_allocated_vram_mb": allocated_vram_mb,
+        "p_shared_reserve_tokens": shared_reserve_tokens,
+        "p_shared_reserve_vram_mb": shared_reserve_vram_mb,
+    }
+    return await _post_rpc(client, headers, "record_root_budget", payload)
+
+
+async def rpc_record_plan_validation(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    plan_id: str, valid: bool, errors: list, warnings: list,
+) -> dict:
+    """record_plan_validation(p_id, p_workspace, p_actor, p_plan_id, p_valid,
+    p_errors, p_warnings)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_plan_id": str(plan_id),
+        "p_valid": valid,
+        "p_errors": errors,
+        "p_warnings": warnings,
+    }
+    return await _post_rpc(client, headers, "record_plan_validation", payload)
+
+
+async def rpc_record_execution_fence(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    resource_id: str, execution_id: str, timeout_seconds: int,
+) -> dict:
+    """record_execution_fence(p_id, p_workspace, p_actor, p_resource_id,
+    p_execution_id, p_timeout_seconds)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_resource_id": resource_id,
+        "p_execution_id": str(execution_id),
+        "p_timeout_seconds": timeout_seconds,
+    }
+    return await _post_rpc(client, headers, "record_execution_fence", payload)
+
+
+async def rpc_release_execution_fence(
+    client: httpx.AsyncClient, headers: dict, workspace: UUID, actor: UUID,
+    resource_id: str, execution_id: str,
+) -> dict:
+    """release_execution_fence(p_id, p_workspace, p_actor, p_resource_id,
+    p_execution_id)."""
+    payload = {
+        "p_id": str(uuid4()),
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_resource_id": resource_id,
+        "p_execution_id": str(execution_id),
+    }
+    return await _post_rpc(client, headers, "release_execution_fence", payload)
+
+
 # ============================================================================
 # Approval API Integrations (via FastAPI routes)
 # ============================================================================
@@ -811,6 +989,58 @@ class ExecutorIntegrations:
                                     dependencies: dict, changed_by: str, change_reason: str) -> dict:
         return await rpc_record_plan_revision(self.client, self.headers, self.workspace, self.actor,
                                                plan_id, revision_number, steps, dependencies, changed_by, change_reason)
+
+    async def record_intent_assessment(self, objective_id: str, complexity: str,
+                                        required_capabilities: list, estimated_steps: int,
+                                        estimated_tokens: int, estimated_vram_mb: int,
+                                        confidence: float, reasoning: str) -> dict:
+        return await rpc_record_intent_assessment(self.client, self.headers, self.workspace, self.actor,
+                                                   objective_id, complexity, required_capabilities,
+                                                   estimated_steps, estimated_tokens, estimated_vram_mb,
+                                                   confidence, reasoning)
+
+    async def record_structured_plan(self, objective_id: str, plan_id: str, steps: list,
+                                      dependencies: dict, total_estimated_tokens: int,
+                                      total_estimated_vram_mb: int, status: str,
+                                      intent: dict | None) -> dict:
+        return await rpc_record_structured_plan(self.client, self.headers, self.workspace, self.actor,
+                                                 objective_id, plan_id, steps, dependencies,
+                                                 total_estimated_tokens, total_estimated_vram_mb,
+                                                 status, intent)
+
+    async def record_agent_identity(self, plan_id: str, agent_id: str, role: str,
+                                     capabilities: list, assigned_steps: list,
+                                     budget_tokens: int, budget_vram_mb: int) -> dict:
+        return await rpc_record_agent_identity(self.client, self.headers, self.workspace, self.actor,
+                                                plan_id, agent_id, role, capabilities,
+                                                assigned_steps, budget_tokens, budget_vram_mb)
+
+    async def record_dependency_graph(self, plan_id: str, nodes: dict, edges: list,
+                                       topological_order: list) -> dict:
+        return await rpc_record_dependency_graph(self.client, self.headers, self.workspace, self.actor,
+                                                  plan_id, nodes, edges, topological_order)
+
+    async def record_root_budget(self, plan_id: str, budget_id: str, total_tokens: int,
+                                  total_vram_mb: int, allocated_tokens: int, allocated_vram_mb: int,
+                                  shared_reserve_tokens: int, shared_reserve_vram_mb: int) -> dict:
+        return await rpc_record_root_budget(self.client, self.headers, self.workspace, self.actor,
+                                             plan_id, budget_id, total_tokens, total_vram_mb,
+                                             allocated_tokens, allocated_vram_mb,
+                                             shared_reserve_tokens, shared_reserve_vram_mb)
+
+    async def record_plan_validation(self, plan_id: str, valid: bool, errors: list,
+                                      warnings: list) -> dict:
+        return await rpc_record_plan_validation(self.client, self.headers, self.workspace, self.actor,
+                                                 plan_id, valid, errors, warnings)
+
+    async def record_execution_fence(self, resource_id: str, execution_id: str,
+                                      timeout_seconds: int) -> dict:
+        return await rpc_record_execution_fence(self.client, self.headers, self.workspace, self.actor,
+                                                  resource_id, execution_id, timeout_seconds)
+
+    async def release_execution_fence(self, resource_id: str, execution_id: str) -> dict:
+        return await rpc_release_execution_fence(self.client, self.headers, self.workspace, self.actor,
+                                                  resource_id, execution_id)
 
     async def discover_connector_capabilities(self) -> dict:
         return await rpc_discover_connector_capabilities(self.client, self.headers, self.workspace, self.actor)
