@@ -43,8 +43,9 @@ from capability_policy import (
 )
 from approval_api import request_tool_approval, evaluate_approval_status
 from tool_api import execute_tool as execute_registered_tool, list_capabilities as list_tool_capabilities
-from model_router import route_model, ModelRole
-from compute_optimizer import allocate_compute, get_compute_optimizer
+from model_router import ModelRouter
+from hf_models import get_model_registry
+from compute_optimizer import get_compute_optimizer
 from agent_team import TeamRegistry, get_team_registry
 from knowledge_context import search_knowledge as search_knowledge_context
 from memory_system import search_memory_content as search_persistent_memory
@@ -847,24 +848,107 @@ class AutonomousExecutor:
                     "next_state": ExecutionState.blocked,
                 }
             
-            # Determine resource requirements from plan
-            # For now, use a default allocation request
-            allocation = await allocate_compute(
-                workspace_id=workspace_id,
-                actor_id=actor_id,
-                model_role=ModelRole.general_conversation,  # Default role
-                context_tokens_estimate=2048,
-                output_tokens_estimate=512,
-            )
+            # Get objective text for model routing
+            objective_text = ""
+            for step in record.steps:
+                if step.step == ExecutionStep.understand_objective and step.evidence:
+                    objective_text = step.evidence.get("objective_text", "")
+                    break
+            
+            # Discover hardware profile
+            optimizer = await get_compute_optimizer()
+            profile = await optimizer.discover_hardware()
+            
+            # Route model for the task
+            router = None
+            try:
+                from model_router import ModelRouter
+                from hf_models import get_model_registry
+                registry = await get_model_registry()
+                router = ModelRouter(registry, optimizer)
+            except Exception:
+                pass
+            
+            allocation_info = {
+                "profile": {
+                    "gpu_available": profile.gpu.available,
+                    "gpu_name": profile.gpu.name,
+                    "total_vram_mb": profile.gpu.total_vram_bytes // (1024 * 1024) if profile.gpu.total_vram_bytes else 0,
+                    "free_vram_mb": profile.gpu.free_vram_bytes // (1024 * 1024) if profile.gpu.free_vram_bytes else 0,
+                    "cpu_cores": profile.cpu.logical_cores,
+                    "total_ram_mb": profile.cpu.total_ram_bytes // (1024 * 1024) if profile.cpu.total_ram_bytes else 0,
+                    "recommended_engine": profile.recommended_engine,
+                    "recommended_quantization": profile.recommended_quantization,
+                    "max_context_length": profile.max_context_length,
+                },
+                "model_selection": None,
+            }
+            
+            # Use model router if available
+            if router and objective_text:
+                try:
+                    routing_decision = await router.route_model(
+                        task_type="general",
+                        instructions=objective_text,
+                        context_length=2048,
+                        workspace_id=workspace_id,
+                        actor_id=actor_id,
+                        privacy="local_only",
+                    )
+                    allocation_info["model_selection"] = {
+                        "selected_model": routing_decision.selected_model.model_id,
+                        "selected_alias": routing_decision.selected_model.alias,
+                        "reasoning": routing_decision.reasoning,
+                        "confidence": routing_decision.confidence,
+                        "estimated_latency_ms": routing_decision.estimated_latency_ms,
+                        "estimated_vram_mb": routing_decision.estimated_vram_mb,
+                    }
+                except Exception as route_exc:
+                    allocation_info["model_selection"] = {"error": str(route_exc)}
+            
+            # Estimate memory for a default model
+            try:
+                mem_estimate = await optimizer.estimate_model_memory(
+                    profile=profile,
+                    model_params_b=7,  # Default 7B model
+                    quantization="Q4_K_M",
+                    context_length=2048,
+                )
+                allocation_info["memory_estimate"] = mem_estimate
+                
+                # Check resource availability
+                required_bytes = mem_estimate.get("total_required_bytes", 0)
+                availability = await optimizer.check_resource_availability(profile, required_bytes)
+                allocation_info["resource_availability"] = availability
+                
+                resources_ok = availability.get("can_load", False)
+            except Exception as mem_exc:
+                resources_ok = False
+                allocation_info["memory_error"] = str(mem_exc)
+            
+            if not resources_ok:
+                return {
+                    "result": "Insufficient resources for model allocation.",
+                    "evidence": {
+                        "workspace_id": workspace_id,
+                        "actor_id": actor_id,
+                        "step": "allocate_resources",
+                        "resources_allocated": False,
+                        "allocation": allocation_info,
+                    },
+                    "units_consumed": 1,
+                    "output_bytes": 0,
+                    "next_state": ExecutionState.blocked,
+                }
             
             return {
-                "result": f"Resources allocated: {allocation.get('model', 'unknown')} on {allocation.get('device', 'unknown')}.",
+                "result": f"Resources allocated: {allocation_info['profile']['recommended_engine']} on {'GPU' if allocation_info['profile']['gpu_available'] else 'CPU'}.",
                 "evidence": {
                     "workspace_id": workspace_id,
                     "actor_id": actor_id,
                     "step": "allocate_resources",
                     "resources_allocated": True,
-                    "allocation": allocation,
+                    "allocation": allocation_info,
                 },
                 "units_consumed": 1,
                 "output_bytes": 0,
