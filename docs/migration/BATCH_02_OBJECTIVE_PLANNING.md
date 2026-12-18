@@ -1028,3 +1028,22 @@ under the worker; runtime acceptance and enablement remain pending. Next:
 user-request dispatch (Unit 252), deliverable-driven planning + execution wiring
 (Unit 253). See docs/migration/AGENT_HANDOFF.md. Implementation-only; no
 migrations applied; no runtime acceptance claimed.
+
+### Unit 252 · User-request → durable-job dispatch (Mission v11.0 Priority A)
+
+Continuation after 450fbbee. New prepared migration
+20261216014700_aai_execution_requests.sql adds private.aai_execution_requests
+(deny-by-default FORCE RLS, definer-RPC-only access) with four RPC pairs:
+user-scoped submit (auth.uid() actor, job_actor_allowed workspace membership,
+objective ownership/availability, idempotent on p_id), read (own rows only,
+bounded), cancel (pending-only, explicit outcomes), and a service_role-gated
+dispatcher that claims pending requests with FOR UPDATE SKIP LOCKED, revalidates
+authority, and enqueues the team_run durable job through
+enqueue_durable_job_impl's authorized boundary — job insert and status transition
+commit atomically, so interrupted dispatches roll back and retry while dispatched
+requests are never dispatched twice. aai_execution.py gains
+POST /v1/aai/execution-requests (submit/read/cancel); aai_worker.py gains
+dispatch_aai_execution_requests + a bounded dispatch_loop with redis signaling,
+running alongside the job server in a TaskGroup (Unit 251 behavior preserved);
+offline_api.py allowlists the four RPCs. Source-complete at the dispatch
+boundary; no runtime activation claimed. See docs/migration/AGENT_HANDOFF.md.

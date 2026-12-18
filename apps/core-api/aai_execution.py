@@ -912,6 +912,30 @@ async def get_aai_execution_engine(
     return AAIExecutionEngine(integrations)
 
 
+async def _aai_rpc_json(response: httpx.Response):
+    """Map an AAI RPC HTTP response to a JSON body or a scoped HTTPException."""
+    if response.status_code == 200:
+        return response.json()
+    if response.status_code == 401:
+        raise HTTPException(401, "Unauthorized")
+    if response.status_code == 403:
+        raise HTTPException(403, "Forbidden")
+    if response.status_code == 404:
+        raise HTTPException(404, "Not found")
+    if response.status_code == 409:
+        raise HTTPException(409, "Request conflict")
+    if response.status_code == 400:
+        detail = "Invalid request"
+        try:
+            body = response.json()
+            if isinstance(body, dict) and isinstance(body.get("message"), str):
+                detail = body["message"][:200]
+        except Exception:
+            pass
+        raise HTTPException(400, detail)
+    raise HTTPException(503, "AAI service unavailable")
+
+
 async def install_aai_execution_routes(
     app,
     credentials,
@@ -951,3 +975,66 @@ async def install_aai_execution_routes(
             raise
         except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
             raise HTTPException(503, "AAI execution unavailable") from None
+
+    class AAIExecutionRequestCommand(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        workspace_id: str
+        operation: Literal["submit", "read", "cancel"]
+        id: UUID | None = None
+        objective_id: UUID | None = None
+        config: dict | None = None
+        limit: int | None = Field(default=None, ge=1, le=50)
+
+    @app.post("/v1/aai/execution-requests")
+    async def aai_execution_request(command: AAIExecutionRequestCommand, authorization: Bearer):
+        """Submit, read or cancel a durable AAI execution request.
+
+        The actor derives from the authenticated server context inside the RPC;
+        workspace membership and objective ownership are enforced there, never
+        from client-supplied identities. The trusted dispatcher later enqueues
+        the team_run durable job for an authorized pending request; this route
+        never fabricates a job or execution receipt.
+        """
+        origin, headers = credentials(authorization)
+        try:
+            workspace = UUID(command.workspace_id)
+        except ValueError:
+            raise HTTPException(400, "Invalid workspace identifier") from None
+
+        if command.operation == "submit":
+            if command.id is None or command.objective_id is None:
+                raise HTTPException(400, "Request identity and objective are required")
+            name = "submit_aai_execution_request"
+            payload = {
+                "p_id": str(command.id),
+                "p_workspace": str(workspace),
+                "p_objective_id": str(command.objective_id),
+                "p_config": command.config if command.config is not None else {},
+            }
+        elif command.operation == "read":
+            name = "read_aai_execution_request"
+            payload = {
+                "p_workspace": str(workspace),
+                "p_id": str(command.id) if command.id is not None else None,
+                "p_limit": command.limit,
+            }
+        else:
+            if command.id is None:
+                raise HTTPException(400, "Request identity is required")
+            name = "cancel_aai_execution_request"
+            payload = {
+                "p_workspace": str(workspace),
+                "p_id": str(command.id),
+            }
+
+        try:
+            async with asyncio.timeout(15), client(origin) as upstream:
+                actor = await authenticated_user(upstream, headers)
+                response = await upstream.post(
+                    "/rest/v1/rpc/" + name, headers=headers, json=payload
+                )
+                return await _aai_rpc_json(response)
+        except HTTPException:
+            raise
+        except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError):
+            raise HTTPException(503, "AAI execution requests unavailable") from None

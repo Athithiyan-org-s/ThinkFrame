@@ -26,7 +26,8 @@ without access to the previous conversation. Never store credentials or secrets.
 - Unit 249 delivered at `94ebfb37` (remote-verified).
 - Unit 250 delivered at `d77c9936` (remote-verified).
 - Checkpoint `0e35b6f0` recorded the AAI service-role gating finding.
-- This checkpoint is delivered with the **Unit 251** commit; verify the
+- Unit 251 delivered at `450fbbee` (remote-verified).
+- This checkpoint is delivered with the **Unit 252** commit; verify the
   resulting remote HEAD separately after push.
 
 ## Completed units (this continuation)
@@ -220,6 +221,44 @@ capability discovery → plan building → `evaluate_capability_eligibility` /
 credentials. The user-scoped path is unchanged and still cannot run the
 service-role-gated steps directly (by design).
 
+### Unit 252 — user-request → durable-job dispatch (Mission v11.0 Priority A)
+Connected authenticated objective submissions to the trusted AAI worker:
+
+- **New migration `20261216014700_aai_execution_requests.sql`** (prepared,
+  unapplied): `private.aai_execution_requests` (id, workspace, actor, objective,
+  config jsonb ≤4096, status pending/dispatched/cancelled/failed, job_id,
+  dispatched_at, dispatch_error, cancelled_at, timestamps; state-consistency
+  checks; deny-by-default FORCE RLS + revoked grants, definer-RPC-only access —
+  the proven `objective_intakes` pattern) plus four RPC pairs:
+  - `submit_aai_execution_request` (authenticated; `security definer` impl with
+    `actor := auth.uid()`; workspace membership via `job_actor_allowed`;
+    objective ownership + not-erased/cancelled/expired; idempotent on `p_id`).
+  - `read_aai_execution_request` (authenticated; caller's own rows only; single
+    or bounded recent list ≤50).
+  - `cancel_aai_execution_request` (authenticated; pending-only cancellation;
+    explicit ALREADY_DISPATCHED / ALREADY_FAILED / ALREADY_CANCELLED /
+    NOT_FOUND outcomes; no existence leakage).
+  - `dispatch_aai_execution_requests` (**service_role-gated**); claims pending
+    requests with `FOR UPDATE SKIP LOCKED` (bounded 1–20), revalidates current
+    authority + objective availability, then enqueues the existing `team_run`
+    durable job **through `enqueue_durable_job_impl`'s authorized boundary**
+    (job insert + status transition commit atomically → interrupted dispatch
+    rolls back and is retried; dispatched requests are never dispatched twice;
+    actionable `failed` states AUTHORITY_REVOKED / OBJECTIVE_UNAVAILABLE).
+- **`aai_execution.py`**: `POST /v1/aai/execution-requests` command route
+  (submit/read/cancel) + `_aai_rpc_json` status mapper; actor from authenticated
+  server context only.
+- **`aai_worker.py`**: `AAIRPC` extended with `dispatch_aai_execution_requests`;
+  new `dispatch_loop` (bounded ticks, redis `signal_job` on dispatch, PostgreSQL
+  authoritative on uncertainty); `main()` now runs `worker.serve` +
+  `dispatch_loop` in a TaskGroup. Unit 251 behavior preserved unchanged.
+- **`offline_api.py`**: the four RPC names allowlisted.
+
+Completion condition met at source level: an authenticated objective submission
+path can create an authorized durable execution request, and the trusted
+dispatcher can enqueue the corresponding `team_run` job for the Unit 251 worker.
+No runtime activation claimed.
+
 ## Actual connected execution paths (Unit 248)
 
 - `POST /v1/autonomous/execute` (operation `step_execution`) →
@@ -255,14 +294,9 @@ gap. Do not redesign the SQL authorization model without owner approval.
 3. **Unit 251 — trusted service-role AAI worker: DONE** (see above). The AAI
    planning/validation/persistence chain is now executable under `aai_worker.py`;
    runtime acceptance and worker enablement remain pending.
-4. **Unit 252 — user-request → durable-job dispatch (Mission v10.0 Priority B
-   entry)**: connect authenticated user requests to `team_run` AAI jobs.
-   `enqueue_durable_job` is service-role-only, so dispatch must derive from a
-   trusted record: add a user-scoped AAI execution-request record (forward
-   migration) plus a service-role dispatch path (worker loop or scoped RPC) that
-   enqueues `team_run` jobs from pending requests, deriving workspace/actor/
-   objective from the trusted record — never from client assertions. Until this
-   exists the worker has no jobs to process.
+4. **Unit 252 — user-request → durable-job dispatch: DONE** (see above).
+   Authenticated request submission/cancellation + trusted service-role
+   dispatcher + worker dispatch loop are connected at source level.
 5. **Unit 253 — deliverable-driven planning + execution wiring (Priority C)**:
    build plan steps from the retained objective's `intake.deliverables` (real
    source information) so plans are non-empty, and wire
@@ -326,13 +360,12 @@ path — are follow-up units that build on the worker, not user-scoped dead ends
 ## Unapplied migrations
 
 All migrations remain **prepared only**; none applied by this work. The latest
-identifier on the branch is `20261216014600_aai_worker_objective_read.sql`.
-New since the last checkpoint: `20261216014500_autonomous_execution_lifecycle.sql`
-(Unit 250, user-scoped executor persistence RPCs) and
-`20261216014600_aai_worker_objective_read.sql` (Unit 251, service-role worker
-objective read). Migrations 14200/14300/14400 were defect-corrected in place
-(unapplied, same branch) — ordering preserved. Do not auto-apply or reset any
-database.
+identifier on the branch is `20261216014700_aai_execution_requests.sql`.
+Recent additions: `20261216014500` (Unit 250 executor persistence),
+`20261216014600` (Unit 251 worker objective read), `20261216014700` (Unit 252
+execution requests + dispatch). Migrations 14200/14300/14400 were
+defect-corrected in place (unapplied, same branch) — ordering preserved. Do not
+auto-apply or reset any database.
 
 ## External dependencies
 

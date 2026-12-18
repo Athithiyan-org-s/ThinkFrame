@@ -48,10 +48,13 @@ class AAIRPC(WorkerRPC):
     """Worker RPC surface for the AAI worker.
 
     Job-lifecycle calls (claim / heartbeat / mark-effect / finish / reap / read)
-    reuse the fixed service-only set from ``WorkerRPC``. AAI pipeline RPCs are
-    invoked by the handler over the same trusted service-role client through
+    reuse the fixed service-only set from ``WorkerRPC``, extended with the
+    service-role execution-request dispatcher. AAI pipeline RPCs are invoked by
+    the handler over the same trusted service-role client through
     ``ExecutorIntegrations``, so no privileged RPC is forwarded to clients.
     """
+
+    _names = WorkerRPC._names | {"dispatch_aai_execution_requests"}
 
 
 def connection() -> tuple[str, str]:
@@ -154,6 +157,34 @@ def make_aai_handler(client: httpx.AsyncClient, headers: dict):
     return handler
 
 
+async def dispatch_loop(rpc, stop):
+    """Discover authorized pending execution requests and enqueue team_run jobs.
+
+    PostgreSQL remains authoritative: the dispatcher claims requests atomically
+    and commits the job enqueue with the request status transition in one
+    transaction, so a bounded tick reconciles after any uncertain outcome and
+    never replays a particular request after an unknown result.
+    """
+    from redis_coordination import signal_job
+    from durable_worker import WorkerUnavailable
+    while not stop.is_set():
+        try:
+            value = json.loads(await rpc("dispatch_aai_execution_requests", {"p_limit": 10}))
+            if (not isinstance(value, dict) or type(value.get("dispatched")) is not int
+                    or not 0 <= value["dispatched"] <= 20
+                    or type(value.get("failed")) is not int or not 0 <= value["failed"] <= 20):
+                raise WorkerUnavailable("Invalid dispatch outcome")
+            if value["dispatched"]:
+                await signal_job()
+        except (WorkerUnavailable, ValueError, TypeError):
+            # The next bounded tick reconciles against durable state.
+            pass
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=2)
+        except TimeoutError:
+            pass
+
+
 async def main():
     if os.getenv("THINKFRAME_AAI_WORKER_ENABLED") != "true":
         raise RuntimeError("AAI worker is disabled")
@@ -177,7 +208,9 @@ async def main():
             lease_seconds=30,
             worker_id=worker_id,
         )
-        await worker.serve(stop)
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(worker.serve(stop))
+            tasks.create_task(dispatch_loop(rpc, stop))
 
 
 if __name__ == "__main__":
