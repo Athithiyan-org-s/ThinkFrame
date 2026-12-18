@@ -227,12 +227,47 @@ gap. Do not redesign the SQL authorization model without owner approval.
    (research/analysis/coding) that do not match real MCP tool names, so
    `PlanBuilder` may produce an empty plan. Consider building plan steps from
    the retained objective's `intake.deliverables` (real source information) or
-   mapping inferred capabilities to actual tools.
-6. **Service-role worker path**: if live service-role-gated AAI persistence is
-   required, add a service-role worker context (existing `worker_secret` pattern)
-   for those calls; do not weaken the SQL role checks. (Unit 250's executor
-   persistence RPCs are deliberately user-scoped/RLS-respecting so they work
-   under the core API's user credentials.)
+   mapping inferred capabilities to actual tools. **BLOCKER — see finding below:
+   do not pursue this on the user-scoped path until the service-role worker
+   exists; non-empty plans fail validation under user credentials.**
+6. **Service-role worker path (the true prerequisite for the AAI chain)**: add a
+   service-role worker context (existing `worker_secret` pattern, as in
+   `workflow_worker.py` / `local_run_worker.py`) for the service-role-gated AAI
+   RPCs; do not weaken the SQL role checks. (Unit 250's executor persistence
+   RPCs are deliberately user-scoped/RLS-respecting so they work under the core
+   API's user credentials.)
+
+### Architectural finding — the AAI chain is service-role gated (2026-12-18)
+
+Source-level reconciliation established a hard boundary that redirects the next
+units. Every `private.*` impl behind the AAI/executor RPCs — including
+`evaluate_capability_eligibility`, `validate_dependency_graph`,
+`check_runtime_compatibility`, and all 14300/14400 `record_*` impls — begins
+with `if auth.role() is distinct from 'service_role' then raise Forbidden`.
+The `public.*` wrappers are `security invoker` granted to `authenticated`, but
+the private impls still reject user-role callers.
+
+Consequences (verified by source inspection, not runtime):
+
+- `AAIOrchestrator` → `PlanValidator.validate` calls
+  `evaluate_capability_eligibility` for **every** plan step. Under user-scoped
+  core-API credentials that RPC raises `Forbidden`, so **any non-empty AAI plan
+  fails validation**; only an empty plan "validates". This is why the
+  capability-mismatch "empty plan" symptom currently masks the validation wall.
+- Therefore deliverable-driven planning, `AAIExecutionEngine` reachability, and
+  the 14400 execution-artifact wiring are **blocked on the user-scoped path** —
+  writing more user-scoped code against them cannot succeed at runtime.
+- The **only** way to make the AAI planning/execution/persistence chain live is
+  the service-role worker path (item 6). Until then, treat the AAI chain as
+  source-present but activation-blocked; do not mark it operational.
+
+What *is* operational under user credentials today (the safe zone for further
+units): the autonomous executor lifecycle — objective read
+(`objective_intake` RPC, allowlisted, user-scoped), MCP tool execution, and the
+Unit 250 executor persistence RPCs (`upsert_autonomous_execution`,
+`record_autonomous_execution_step`, deliberately user-scoped/RLS-respecting).
+Further executor-path or user-scoped-surface work remains actionable; deeper AAI
+chain work does not, until the service-role worker exists.
 7. Broader Phase 04–21, AAI-01–09 operational parity, mandatory technology
    coverage, and the five application surfaces remain open per
    `docs/ROADMAP.md` and `docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md`.
