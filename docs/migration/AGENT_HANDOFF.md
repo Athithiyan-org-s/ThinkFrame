@@ -23,8 +23,10 @@ without access to the previous conversation. Never store credentials or secrets.
 
 - Unit 247 delivered at `ebb2adcb` (remote-verified).
 - Unit 248 delivered at `b78527e7` (remote-verified).
-- Unit 249 delivered at `94ebfb37` (remote-verified, local/remote in sync).
-- This checkpoint is delivered with the **Unit 250** commit; verify the
+- Unit 249 delivered at `94ebfb37` (remote-verified).
+- Unit 250 delivered at `d77c9936` (remote-verified).
+- Checkpoint `0e35b6f0` recorded the AAI service-role gating finding.
+- This checkpoint is delivered with the **Unit 251** commit; verify the
   resulting remote HEAD separately after push.
 
 ## Completed units (this continuation)
@@ -176,6 +178,48 @@ executor path:
   - The route installer builds one `ExecutionContext` and supplies it to the
     persisting operations.
 
+### Unit 251 — trusted service-role worker for the AAI chain (Mission v10.0 Priority A)
+Resolved the service-role execution boundary (the prior checkpoint's finding)
+with actual source rather than documentation:
+
+- **New migration `20261216014600_aai_worker_objective_read.sql`** (prepared,
+  unapplied): `read_objective_for_worker(p_workspace, p_actor, p_objective_id)`
+  — a `security definer` private impl gated to `service_role`, reading exactly
+  the objective in the explicit (workspace, actor, objective) scope and
+  returning null for missing/erased/expired rows, plus a `security invoker`
+  public wrapper granted only to `service_role`. This is the dedicated worker
+  objective read: the user-scoped `objective_intake` RPC derives its actor from
+  `auth.uid()` (null for service-role), so it cannot serve the worker. No
+  existing restriction is removed, no RLS disabled, no credentials exposed, no
+  cross-tenant access.
+- **`aai_pipeline.py`**: `process_objective` split into the user-scoped read +
+  new `process_objective_with_intake(objective, workspace_id, actor_id)`. The
+  worker and the user path now share one pipeline implementation (no
+  duplication); the existing `process_objective` contract is preserved for the
+  executor `construct_plan` step and the `/v1/aai/execute-plan` route.
+- **New `apps/core-api/aai_worker.py`** (standalone worker entry point, like
+  `workflow_worker.py`; not imported by `main.py`): fail-closed `worker_secret`
+  auth + JWT `role == service_role` verification + validated origin; trusted
+  service-role `httpx` client; reuses the shared `DurableWorker`/`WorkerStore`/
+  `WorkerRPC` engine (claim/heartbeat/finish/fencing) rather than a competing
+  system; handles the **`team_run`** durable job kind (already an accepted kind
+  with no competing handler, so no job-schema migration is needed); handler
+  reads the objective via the new service-role RPC, derives authority from the
+  durable-record workspace/actor/objective fields (never client assertions),
+  runs `process_objective_with_intake`, and converts trusted-record failures to
+  terminal `JobFailure`s. Gated by `THINKFRAME_AAI_WORKER_ENABLED`. Secret
+  env: `THINKFRAME_AAI_WORKER_SERVICE_ROLE_KEY` (+ `_FILE`), origin
+  `THINKFRAME_AAI_WORKER_SUPABASE_URL`. Never logged.
+- **`aai_execution.py`**: fixed `execute_plan` team allocation that discarded
+  the `agents` argument (`allocate_team(plan, [])` → `allocate_team(plan, agents)`).
+
+Effect: the AAI planning/validation/persistence chain (intent assessment →
+capability discovery → plan building → `evaluate_capability_eligibility` /
+`validate_dependency_graph` / `check_runtime_compatibility` validation →
+`record_*` persistence) can now execute under the trusted worker's service-role
+credentials. The user-scoped path is unchanged and still cannot run the
+service-role-gated steps directly (by design).
+
 ## Actual connected execution paths (Unit 248)
 
 - `POST /v1/autonomous/execute` (operation `step_execution`) →
@@ -208,34 +252,37 @@ gap. Do not redesign the SQL authorization model without owner approval.
 
 1. **Unit 249 — AAI plan-persistence rewiring: DONE** (see above).
 2. **Unit 250 — durable autonomous-execution persistence: DONE** (see above).
-3. **Unit 251 — 14400 AAI execution-artifact wiring**: add `ExecutorIntegrations`
-   wrappers for the remaining 14400 RPCs and wire them fault-tolerantly:
-   `record_execution_step`, `record_delegation`, `record_fan_in_result`,
-   `record_tool_execution`, `record_knowledge_operation`, `record_redis_dispatch`.
-   NOTE: these belong to `AAIExecutionEngine` / `TeamAllocator` /
-   `SequentialExecutor` / `DelegationManager` / `ToolIntegrationManager`, which
-   are currently **not on a reachable path** (`get_aai_execution_engine` is
-   imported by the executor but never called; no route invokes `execute_plan`).
-   Reconcile the executor step-model vs the engine plan-model (or wire the engine
-   into a route) before/while adding this persistence, so records are real and
-   reachable rather than dead-code.
-4. **`ObservabilityManager.trigger_replan` phantom calls**: it still calls
+3. **Unit 251 — trusted service-role AAI worker: DONE** (see above). The AAI
+   planning/validation/persistence chain is now executable under `aai_worker.py`;
+   runtime acceptance and worker enablement remain pending.
+4. **Unit 252 — user-request → durable-job dispatch (Mission v10.0 Priority B
+   entry)**: connect authenticated user requests to `team_run` AAI jobs.
+   `enqueue_durable_job` is service-role-only, so dispatch must derive from a
+   trusted record: add a user-scoped AAI execution-request record (forward
+   migration) plus a service-role dispatch path (worker loop or scoped RPC) that
+   enqueues `team_run` jobs from pending requests, deriving workspace/actor/
+   objective from the trusted record — never from client assertions. Until this
+   exists the worker has no jobs to process.
+5. **Unit 253 — deliverable-driven planning + execution wiring (Priority C)**:
+   build plan steps from the retained objective's `intake.deliverables` (real
+   source information) so plans are non-empty, and wire
+   `AAIExecutionEngine.execute_plan` into the worker handler so the plan is
+   actually executed (today the worker plans/validates/persists but does not run
+   steps). Reconcile the executor step-model vs the engine plan-model. Now
+   feasible via the worker (validation succeeds under service_role).
+6. **Unit 254 — 14400 AAI execution-artifact wiring**: `record_execution_step`,
+   `record_delegation`, `record_fan_in_result`, `record_tool_execution`,
+   `record_knowledge_operation`, `record_redis_dispatch` into
+   `AAIExecutionEngine`/`TeamAllocator`/`SequentialExecutor`/`DelegationManager`/
+   `ToolIntegrationManager` (reachable once execution is wired).
+7. **`ObservabilityManager.trigger_replan` phantom calls**: replace
    `handle_dependency_cancellation` / `handle_dependency_recovery` /
-   `replan_on_validation_failure`, which are not present in the schema (they
-   degrade to `None`). Replace with the real replan path or remove.
-5. **Capability→tool alignment**: `IntentAssessor` infers capabilities
-   (research/analysis/coding) that do not match real MCP tool names, so
-   `PlanBuilder` may produce an empty plan. Consider building plan steps from
-   the retained objective's `intake.deliverables` (real source information) or
-   mapping inferred capabilities to actual tools. **BLOCKER — see finding below:
-   do not pursue this on the user-scoped path until the service-role worker
-   exists; non-empty plans fail validation under user credentials.**
-6. **Service-role worker path (the true prerequisite for the AAI chain)**: add a
-   service-role worker context (existing `worker_secret` pattern, as in
-   `workflow_worker.py` / `local_run_worker.py`) for the service-role-gated AAI
-   RPCs; do not weaken the SQL role checks. (Unit 250's executor persistence
-   RPCs are deliberately user-scoped/RLS-respecting so they work under the core
-   API's user credentials.)
+   `replan_on_validation_failure` (absent from the schema; they degrade to
+   `None`) with the real replan path or remove them.
+8. Broader Phase 04–21, AAI-01–09 operational parity, mandatory technology
+   coverage, and the five application surfaces remain open per
+   `docs/ROADMAP.md` and
+   `docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md`.
 
 ### Architectural finding — the AAI chain is service-role gated (2026-12-18)
 
@@ -258,26 +305,34 @@ Consequences (verified by source inspection, not runtime):
   the 14400 execution-artifact wiring are **blocked on the user-scoped path** —
   writing more user-scoped code against them cannot succeed at runtime.
 - The **only** way to make the AAI planning/execution/persistence chain live is
-  the service-role worker path (item 6). Until then, treat the AAI chain as
-  source-present but activation-blocked; do not mark it operational.
+  the service-role worker path. **Unit 251 implements that worker**
+  (`aai_worker.py` + the `read_objective_for_worker` service-role read + the
+  `process_objective_with_intake` split), so the AAI
+  planning/validation/persistence chain is now executable under the trusted
+  worker. It remains source-complete and worker-activated only; runtime
+  acceptance and worker deployment/enablement stay pending. Do not mark it
+  operationally live without runtime evidence.
 
-What *is* operational under user credentials today (the safe zone for further
-units): the autonomous executor lifecycle — objective read
-(`objective_intake` RPC, allowlisted, user-scoped), MCP tool execution, and the
-Unit 250 executor persistence RPCs (`upsert_autonomous_execution`,
-`record_autonomous_execution_step`, deliberately user-scoped/RLS-respecting).
-Further executor-path or user-scoped-surface work remains actionable; deeper AAI
-chain work does not, until the service-role worker exists.
-7. Broader Phase 04–21, AAI-01–09 operational parity, mandatory technology
-   coverage, and the five application surfaces remain open per
-   `docs/ROADMAP.md` and `docs/migration/TECHNOLOGY_STACK_COMPLETION_CHECKLIST.md`.
+What *is* operational under user credentials today: the autonomous executor
+lifecycle — objective read (`objective_intake` RPC, allowlisted, user-scoped),
+MCP tool execution, and the Unit 250 executor persistence RPCs
+(`upsert_autonomous_execution`, `record_autonomous_execution_step`, deliberately
+user-scoped/RLS-respecting). Further executor-path or user-scoped-surface work
+remains actionable. Deeper AAI chain work is now actionable **via the trusted
+worker** (Unit 251); the remaining AAI gaps — `AAIExecutionEngine` execution
+wiring, deliverable-driven planning, and the user-request → durable-job dispatch
+path — are follow-up units that build on the worker, not user-scoped dead ends.
 
 ## Unapplied migrations
 
 All migrations remain **prepared only**; none applied by this work. The latest
-identifier on the branch is `20261216014400_aai_execution.sql`. Migrations
-14200/14300/14400 were defect-corrected in place (unapplied, same branch) —
-ordering preserved. Do not auto-apply or reset any database.
+identifier on the branch is `20261216014600_aai_worker_objective_read.sql`.
+New since the last checkpoint: `20261216014500_autonomous_execution_lifecycle.sql`
+(Unit 250, user-scoped executor persistence RPCs) and
+`20261216014600_aai_worker_objective_read.sql` (Unit 251, service-role worker
+objective read). Migrations 14200/14300/14400 were defect-corrected in place
+(unapplied, same branch) — ordering preserved. Do not auto-apply or reset any
+database.
 
 ## External dependencies
 

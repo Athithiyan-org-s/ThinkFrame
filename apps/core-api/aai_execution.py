@@ -851,8 +851,8 @@ class AAIExecutionEngine:
         budget: RootBudget,
     ) -> dict:
         """Execute a full plan with all AAI-05/06/07 features."""
-        # AAI-05: Team allocation
-        allocations = await self._team_allocator.allocate_team(plan, [])
+        # AAI-05: Team allocation over the plan's actual agent identities.
+        allocations = await self._team_allocator.allocate_team(plan, agents)
 
         # Acquire fences for resources
         for step in plan.steps:

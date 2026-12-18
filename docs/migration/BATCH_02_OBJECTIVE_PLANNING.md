@@ -1001,3 +1001,30 @@ create/step/cancel/retry now persist through fault-tolerant _persist_execution /
 _persist_step helpers, appending a real autonomous_execution_steps row per
 lifecycle step. See docs/migration/AGENT_HANDOFF.md. Implementation-only; no
 migrations applied; no runtime acceptance claimed.
+
+### Unit 250 checkpoint · 0e35b6f0
+
+Recorded the AAI chain service-role gating finding (PlanValidator.validate calls
+evaluate_capability_eligibility per step, so non-empty plans fail under
+user-scoped credentials).
+
+### Unit 251 · Trusted service-role worker for the AAI chain (Mission v10.0 Priority A)
+
+Resolved the service-role execution boundary with source, not documentation.
+New prepared migration 20261216014600_aai_worker_objective_read.sql adds
+read_objective_for_worker — a service_role-gated security-definer read scoped to
+an explicit (workspace, actor, objective), needed because the user-scoped
+objective_intake RPC derives its actor from auth.uid() (null for service-role).
+aai_pipeline.process_objective was split so the user path and a trusted worker
+share one pipeline via process_objective_with_intake (no duplication; the
+existing contract is preserved). New standalone apps/core-api/aai_worker.py
+reuses the shared DurableWorker/WorkerStore/WorkerRPC engine with fail-closed
+worker_secret + JWT role verification, handles the team_run durable kind (already
+accepted, no competing handler, so no job-schema migration), derives authority
+from durable-record fields, and converts trusted-record failures to terminal
+JobFailures. Fixed aai_execution.execute_plan team allocation that discarded the
+agents argument. The AAI planning/validation/persistence chain is now executable
+under the worker; runtime acceptance and enablement remain pending. Next:
+user-request dispatch (Unit 252), deliverable-driven planning + execution wiring
+(Unit 253). See docs/migration/AGENT_HANDOFF.md. Implementation-only; no
+migrations applied; no runtime acceptance claimed.

@@ -538,15 +538,34 @@ class AAIOrchestrator:
         workspace_id: str,
         actor_id: str,
     ) -> dict:
-        """Process an objective through the full AAI pipeline."""
-        # Read the retained objective through the authoritative intake RPC.
+        """Process an objective through the full AAI pipeline.
+
+        Reads the retained objective through the authoritative user-scoped
+        intake RPC, then runs the pipeline. A trusted service-role worker that
+        reads the objective across the worker boundary calls
+        ``process_objective_with_intake`` directly instead.
+        """
         objective = await read_objective_record(
             self._integrations.client, self._integrations.headers,
             self._integrations.actor, workspace_id, objective_id
         )
         if not objective:
             return {"error": "Objective not found", "objective_id": objective_id}
+        return await self.process_objective_with_intake(objective, workspace_id, actor_id)
 
+    async def process_objective_with_intake(
+        self,
+        objective: "ObjectiveRecord",
+        workspace_id: str,
+        actor_id: str,
+    ) -> dict:
+        """Run the AAI pipeline for an already-read retained objective.
+
+        Separating the objective read from the pipeline lets the user-scoped
+        path and the trusted service-role worker path share one implementation
+        rather than duplicating it.
+        """
+        objective_id = str(objective.id)
         # Get context from memory
         context = []
         try:
