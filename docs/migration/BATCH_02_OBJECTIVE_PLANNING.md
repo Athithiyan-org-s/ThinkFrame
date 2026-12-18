@@ -681,3 +681,29 @@ semantic (90-day), episodic (30-day), procedural (60-day).
 
 Batch 02 all 30 requirements: SOURCE-COMPLETE (100%). Unit 228 initiates Batch 03 memory
 infrastructure.
+
+### Unit 229 · Context engineering - token management and context budgeting
+
+Unit 228 confirmed at ac10f5df. apps/core-api/context_engineering.py adds ContextEngineer
+class with TokenCounter (model-specific tokenization using tiktoken),
+ContextBudgetAllocator (priority-based context budget allocation with truncation),
+ContextCompressor (hierarchical, semantic, extractive, abstractive compression),
+ContextReconstructor (context reconstruction from compressed observations).
+ContextAllocation, TokenBudget, CompressionResult dataclasses. FastAPI helper
+functions: allocate_context_budget(), compress_context_content(),
+reconstruct_context_content(), count_context_tokens(), count_context_messages().
+Migration 20261216013400_context_engineering.sql adds private.context_budget_allocations,
+context_component_allocations, context_compression_history, context_reconstruction_history
+tables with RLS, register_context_budget, register_context_compression,
+register_context_reconstruction functions with RLS.
+
+RTX 3050 Laptop optimization: context budgeting respects 4GB VRAM constraints,
+safety margins for model overhead, priority-based truncation (critical components
+preserved first).
+
+Batch 02 item 14 enhanced with context engineering for Phase 14 context management
+infrastructure. All operations are observable history only; does not grant execution
+authority. No Ollama dependency.
+
+Batch 02 all 30 requirements: SOURCE-COMPLETE (100%). Unit 229 initiates Batch 03 context
+engineering infrastructure.
