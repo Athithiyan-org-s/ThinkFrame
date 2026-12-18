@@ -371,6 +371,49 @@ gap. Do not redesign the SQL authorization model without owner approval.
    registry + neural-media families as executable capabilities and route
    execution to them (beyond MCP tools), so deliverable-bound operations stop
    yielding `limited`. Then `trigger_replan` phantom-call cleanup.
+
+   **Unit 255 implementation intelligence (gathered, verified by source):**
+   - The deliverable operation tools live in `apps/core-api/tool_registry.py`:
+     `ToolName = Literal["text_stats","sha256","json_keys","media_info",
+     "line_diff","render_media","knowledge_search","graph_advance"]`; the
+     `CAPABILITIES` table describes each. `ToolRegistry().execute(ToolRequest,
+     *, authorize, on_dispatch=None, on_response=None)` runs them over a UNIX
+     socket (`SOCKET`) to the Rust sandbox; `ToolResult.data` / `.error`;
+     raises `ToolUnavailable` when `enabled()` is false or the sandbox is down.
+     `knowledge_search`/`graph_advance` raise `ToolUnavailable` (fenced-workflow
+     / internal only) — do NOT route those from AAI.
+   - `ToolRequest(invocation_id: UUID, workspace_id: UUID, name: ToolName,
+     input: str <=16384, payload_digest: hex64|None)`.
+   - Proven usage pattern (`workflow_runtime.make_workflow_handler`):
+     `registry.execute(ToolRequest(invocation_id=uuid5(job.id,node.id),
+     workspace_id=job.workspace_id, name=node.tool, input=raw),
+     authorize=authorize, on_dispatch=..., on_response=...)`; on
+     `(ToolUnavailable, TimeoutError, WorkerUnavailable)` raise a retryable
+     `JobFailure`.
+   - **Security-critical `authorize` callback**: workflow's `authorize`
+     (workflow_runtime.py:159) checks `workspace_id == job.workspace_id` AND
+     re-reads + compares the immutable workflow context (lease/plan/cancellation)
+     before each tool. For AAI there is no workflow context; the AAI
+     `execute_plan` runs inside the durable job handler, where the DurableWorker
+     already provides job-level lease/heartbeat/cancellation. A correct minimal
+     AAI authorize must at least enforce workspace match to the job and must not
+     be a no-op. Do NOT weaken it; if per-tool re-validation is desired, scope
+     it to the AAI execution-request/durable-job state. The deliverable
+     `operation` (ToolOutput) carries `tool` + `input` — feed `operation.input`
+     as `ToolRequest.input`.
+   - Wiring points: `aai_pipeline.CapabilityRegistry.get_all_capabilities`
+     (add the Rust tool capabilities so `_resolve_deliverable_capability`
+     resolves them) and a shared execution helper used by BOTH
+     `TeamAllocator._execute_step` and `SequentialExecutor._execute_step`
+     (route Rust-tool capabilities to `ToolRegistry.execute`, MCP capabilities
+     to `execute_mcp_tool`; `ToolUnavailable` -> explicit unavailable
+     `ExecutionResult`, never a fabricated success or a crash).
+   - Neural-media families (`GeneratedOutput.family`: stable-diffusion, musicgen,
+     vits, text-to-video, blip-vqa, ...) map to the neural-media worker /
+     `neural_media` MCP tools (`image_analyze`, `image_generate`,
+     `audio_transcribe`, `audio_synthesize`, `video_analyze` exist as MCP tools)
+     — align those deliverables to the existing MCP media tools rather than a
+     new backend where possible.
 7. **`ObservabilityManager.trigger_replan` phantom calls**: replace
    `handle_dependency_cancellation` / `handle_dependency_recovery` /
    `replan_on_validation_failure` (absent from the schema; they degrade to
