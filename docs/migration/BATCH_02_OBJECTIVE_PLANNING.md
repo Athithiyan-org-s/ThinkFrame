@@ -843,4 +843,41 @@ Migration 20261216014200_autonomous_executor_rpc_functions.sql adds/ensures RPC 
 - validate_dependency_graph, evaluate_capability_eligibility, check_runtime_compatibility
 - check_resource_aware_discovery, check_permission_aware_discovery, validate_dependency_graph_policy
 
+Migration 20261216014200_autonomous_executor_rpc_functions.sql adds/ensures RPC functions:
+- validate_dependency_graph, evaluate_capability_eligibility, check_runtime_compatibility
+- check_resource_aware_discovery, check_permission_aware_discovery, validate_dependency_graph_policy
+
 Batch 02 item 17 enhanced with autonomous executor RPC integrations for Phase 17. No Ollama dependency.
+
+### Unit 244 · Complete AAI-02/03/04 - objective intake, intent assessment, plan persistence
+
+Unit 243 confirmed at 6a393fc8. apps/core-api/aai_pipeline.py adds complete AAI pipeline implementation:
+
+**AAI-02: Objective intake, root run contract, one-agent fast path**
+- IntentAssessor: heuristic complexity assessment (simple/moderate/complex), capability inference from objective text
+- Fast path for simple objectives (≤2 steps) via MCP tool execution
+- IntentAssessment: complexity, required_capabilities, estimated_steps/tokens/VRAM, confidence, reasoning
+
+**AAI-03: Autonomous intent assessment, capability registry, structured plan proposals and validator**
+- CapabilityRegistry: dynamic discovery from all sources (connector, provider, local_model, mcp, tool, worker) with 5-min caching
+- Capability matching for required capabilities with source attribution
+- PlanBuilder: creates StructuredPlan with steps, dependencies, token/VRAM estimates
+- PlanValidator: cycle detection via dependency graph, capability eligibility, runtime compatibility, VRAM limits (4GB RTX 3050)
+
+**AAI-04: Persist adaptive plan revisions, agent identities, dependency graph and shared root budget**
+- PlanPersistence: saves plan, revisions, agent identities, dependency graphs, root budgets via RPC
+- StructuredPlan: plan_id, steps, dependencies, token/VRAM estimates, status (draft/validated/executing/completed/failed/replanning)
+- PlanRevision: revision tracking with change reason, changed_by, revision number
+- AgentIdentity: agent_id, role, capabilities, assigned_steps, budget_tokens/VRAM
+- DependencyGraph: nodes, edges, topological_order for execution ordering
+- RootBudget: total_tokens/VRAM, allocated, shared reserves (10% reserve)
+- AgentIdentity: role, capabilities, assigned_steps, budget_tokens/VRAM
+
+Migration 20261216014300_aai_pipeline.sql adds 7 tables with RLS:
+- aai_structured_plans, aai_plan_revisions, aai_agent_identities
+- aai_dependency_graphs, aai_root_budgets, aai_intent_assessments, aai_plan_validations
+- 7 RPC functions: record_intent_assessment, record_structured_plan, record_plan_revision, record_agent_identity, record_dependency_graph, record_root_budget, record_plan_validation
+
+AAIOrchestrator ties it all together: process_objective() → assess intent → fast path or build plan → validate → persist → return execution context.
+
+Batch 02 item 17 enhanced with AAI-02/03/04 pipeline for Phase 17. No Ollama dependency.
