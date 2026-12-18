@@ -22,7 +22,7 @@ create or replace function public.upsert_autonomous_execution(
     p_final_output text,
     p_cancellation_requested boolean
 ) returns jsonb
-language plpgsql security invoker set search_path='' as $$
+language plpgsql security definer set search_path='' as $$
 declare
     result jsonb;
 begin
@@ -50,7 +50,9 @@ begin
         final_output = coalesce(p_final_output, final_output),
         cancellation_requested = coalesce(p_cancellation_requested, cancellation_requested),
         updated_at = statement_timestamp()
-    where id = p_id;
+    -- Definer runs as owner (RLS not forced), so scope the update to the
+    -- caller's own execution row explicitly; p_actor is auth.uid()-verified.
+    where id = p_id and actor_id = p_actor and workspace_id = p_workspace;
 
     if not found then
         insert into private.autonomous_executions (
@@ -92,8 +94,18 @@ create or replace function public.record_autonomous_execution_step(
     p_units_consumed bigint,
     p_output_bytes bigint
 ) returns jsonb
-language plpgsql security invoker set search_path='' as $$
+language plpgsql security definer set search_path='' as $$
 begin
+    -- Definer runs as owner (the steps table is RLS-enabled but not forced),
+    -- so verify the originating execution belongs to the calling actor before
+    -- recording a step; this preserves owner isolation without table grants.
+    if not exists (
+        select 1 from private.autonomous_executions
+        where id = p_execution_id and actor_id = auth.uid()
+    ) then
+        raise exception 'Execution not available' using errcode='42501';
+    end if;
+
     insert into private.autonomous_execution_steps (
         execution_id, step, started_at, completed_at, result, error,
         evidence, units_consumed, output_bytes
