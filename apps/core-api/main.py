@@ -42,6 +42,7 @@ from local_api import install_local_routes
 from local_run_api import install_local_run_routes
 from gemini_chat_api import install_gemini_chat_routes
 from runtime_metrics import install_metrics, observe_request
+from autonomous_executor import install_autonomous_executor_routes
 from model_hub import ModelHubError, ModelQuery
 from model_hub_api import (HubDetail, HubPage, HubPreferences, PreferenceBody, PreferenceCommand,
     catalog_detail, catalog_page, hub_http_error, model_preferences)
@@ -644,6 +645,7 @@ def create_app(transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     local_direct = install_local_routes(app, credentials, authenticated_user, client)
     install_local_run_routes(app, credentials, authenticated_user, client, local_direct)
     install_gemini_chat_routes(app, credentials, authenticated_user, client)
+    install_autonomous_executor_routes(app, credentials, authenticated_user, client)
     return app
 
 
