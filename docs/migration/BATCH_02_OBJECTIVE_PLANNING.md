@@ -727,3 +727,19 @@ function with RLS.
 
 Batch 02 item 14 completed with durable workflow automation for Phase 14.
 No Ollama dependency.
+
+### Unit 231 · Document and artifact intelligence - document reading, content extraction, structured analysis, document editing, format conversion, document generation
+
+Unit 230 confirmed at def3f63b. apps/core-api/document_intelligence.py adds DocumentProcessor
+class for reading/extracting content from PDF, DOCX, XLSX, PPTX, TXT, Markdown, CSV, JSON,
+HTML, source code. ArtifactManager class for artifact lifecycle management with versioning,
+ownership, sharing, publication tracking. DocumentGenerator class for reports, spreadsheets,
+presentations, tables, formulas. DocumentPreviewer for file previews. Supports formats:
+PDF, DOCX, XLSX, PPTX, TXT, Markdown, CSV, JSON, HTML, source code, images, audio, video.
+Migration 20261216013600_document_intelligence_artifacts.sql adds private.document_metadata,
+private.artifacts, private.artifact_versions tables with RLS, and RPC functions:
+create_artifact, update_artifact, get_artifact, delete_artifact, get_artifact_versions,
+restore_artifact_version, share_artifact, download_artifact, get_artifact_version with RLS.
+
+Batch 02 item 15 (Productivity studios) enhanced with document/artifact intelligence for
+Phase 15. No Ollama dependency.
