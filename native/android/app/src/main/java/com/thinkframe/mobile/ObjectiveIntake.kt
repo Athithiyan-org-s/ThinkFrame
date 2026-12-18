@@ -1,0 +1,269 @@
+package com.thinkframe.mobile
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+private fun JSONArray?.objects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+
+private fun label(value: String) = value.replace('_', ' ')
+
+@Composable
+fun ObjectiveIntake(api: NativeApi, workspace: String) {
+    val scope = rememberCoroutineScope()
+    var expanded by remember(api, workspace) { mutableStateOf(false) }
+    var instructions by remember(api, workspace) { mutableStateOf("") }
+    var missing by remember(api, workspace) { mutableStateOf("") }
+    var id by remember(api, workspace) { mutableStateOf("") }
+    var intake by remember(api, workspace) { mutableStateOf<JSONObject?>(null) }
+    var history by remember(api, workspace) { mutableStateOf<JSONObject?>(null) }
+    val answers = remember(api, workspace) { mutableStateMapOf<String, String>() }
+    var launch by remember(api, workspace) { mutableStateOf<JSONObject?>(null) }
+    var executionChoice by remember(api, workspace) { mutableStateOf<JSONObject?>(null) }
+    var pending by remember(api, workspace) { mutableStateOf(false) }
+    var notice by remember(api, workspace) { mutableStateOf("") }
+    var confirmation by remember(api, workspace) { mutableStateOf<Pair<String, JSONObject?>?>(null) }
+    val owner = remember(api, workspace) { Any() }
+    val currentOwner by rememberUpdatedState(owner)
+
+    fun send(operation: String, values: JSONObject = JSONObject()) {
+        val target = runCatching { UUID.fromString(id).toString() }.getOrNull() ?: return
+        if (pending || id.lowercase() != target) return
+        pending = true
+        notice = if (operation == "propose") "Assessing deliverables and routes…" else "Reading objective state…"
+        scope.launch {
+            try {
+                val actor = api.approvalIdentity()
+                suspend fun request(kind: String, body: JSONObject = JSONObject()): JSONObject {
+                    body.put("id", target).put("operation", kind)
+                    val launching = kind in setOf("launch", "launch_preview")
+                    return JSONObject(api.templateCommand(workspace, actor, "objectives", body)).also {
+                        require(it.getString("id") == target && it.getString("workspace_id") == workspace &&
+                            it.getString("actor_id") == actor && (launching || !it.getBoolean("execution_authorized")))
+                        if (launching) require(it.getString("proposal_id") == body.getString("proposal_id") &&
+                            it.getString("digest") == body.getString("digest"))
+                    }
+                }
+                val result = request(operation, values)
+                val proposed = if (result.has("proposals")) result else request("plans")
+                val launching = operation in setOf("launch", "launch_preview")
+                val retained = if (result.has("proposals") || launching) request("read") else result
+                require(api.approvalIdentity() == actor)
+                currentCoroutineContext().ensureActive()
+                if (currentOwner !== owner) return@launch
+                intake = retained
+                history = proposed
+                launch = if (launching) result else null
+                answers.clear()
+                notice = ""
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                if (currentOwner === owner) {
+                    intake = null
+                    history = null
+                    launch = null
+                    answers.clear()
+                    notice = "Objective state unconfirmed. Read the saved ID and history before another action."
+                }
+            } finally {
+                if (currentOwner === owner) pending = false
+            }
+        }
+    }
+
+    Button({ expanded = !expanded }, enabled = !pending) {
+        Text(if (expanded) "Hide objective planning" else "Plan an objective")
+    }
+    if (!expanded) return
+    var hosted by remember { mutableStateOf(false) }
+    Column {
+        Button({ hosted = !hosted }, enabled = !pending) { Text(if (hosted) "Consider Gemini for separate review" else "Local only · change") }
+        OutlinedTextField(instructions, { if (it.length <= 2400) instructions = it },
+            label = { Text("Objective instructions") }, enabled = !pending)
+        OutlinedTextField(missing, { if (it.length <= 400) missing = it },
+            label = { Text("Missing information to request, if known") }, enabled = !pending)
+        Button({
+            id = UUID.randomUUID().toString()
+            val required = JSONArray()
+            if (missing.isNotBlank()) required.put(JSONObject().put("id", "details").put("question", missing))
+            send("submit", JSONObject().put("intake", JSONObject()
+                .put("instructions", instructions).put("surface", "chat").put("privacy", if (hosted) "review_hosted" else "local_only").put("missing_inputs", required)))
+        }, enabled = !pending && id.isBlank() && instructions.isNotBlank()) { Text("Save objective") }
+        OutlinedTextField(id, {
+            id = it.trim().take(36).lowercase()
+            intake = null
+            history = null
+            launch = null
+            answers.clear()
+        }, label = { Text("Saved objective ID") }, enabled = !pending)
+        Button({ send("read") }, enabled = !pending && id.length == 36) { Text("Read objective and history") }
+        if (notice.isNotEmpty()) Text(notice)
+        val retained = intake
+        if (retained != null && retained.optString("id") == id) {
+            val state = retained.getString("state")
+            val version = retained.getInt("version")
+            Text(label(state) + " · revision " + version)
+            val execution = retained.optJSONObject("execution")
+            if (execution != null) Text("Objective job " + execution.getString("id") + " · " + label(execution.getString("state")) +
+                if (execution.optBoolean("cancellation_requested")) " · cancellation requested" else "")
+            if (execution?.has("graph_revision") == true)
+                Text("Graph revision " + execution.getInt("graph_revision") + " · active jobs " + execution.getInt("graph_active") +
+                    if (execution.getBoolean("graph_open")) " · open" else " · closed")
+            for (prior in retained.optJSONArray("intake_history").objects())
+                Text("Earlier revision " + prior.getInt("previous_version") + " · " +
+                    (prior.optJSONObject("intake")?.optString("instructions") ?: "Unavailable"))
+            val contract = retained.optJSONObject("intake")
+            if (contract != null && state in setOf("ready_for_planning", "clarification_required")) {
+                if (retained.has("reference_notice")) Text(retained.getString("reference_notice"))
+                for (choice in retained.optJSONArray("reference_choices").objects()) {
+                    Button({
+                        val draft = JSONObject(contract.toString())
+                        val sources = draft.optJSONArray("sources") ?: JSONArray()
+                        draft.put("sources", sources.put(JSONObject(choice.getString("reference"))))
+                        send("revise", JSONObject().put("version", version)
+                            .put("request_id", UUID.randomUUID().toString()).put("intake", draft))
+                    }, enabled = !pending) { Text(choice.getString("label")) }
+                }
+                if (state == "ready_for_planning" && retained.optBoolean("can_interpret") &&
+                    retained.optBoolean("can_continue_interpretation")) {
+                    Button({
+                        val draft = JSONObject(contract.toString()).put("interpretation_only", true)
+                            .put("continue_after_interpretation", true)
+                        send("revise", JSONObject().put("version", version)
+                            .put("request_id", UUID.randomUUID().toString()).put("intake", draft))
+                    }, enabled = !pending) { Text("Prepare interpretation and reviewed follow-up") }
+                }
+                var revision by remember(id, version) { mutableStateOf(contract.toString(2)) }
+                OutlinedTextField(revision, { revision = it }, enabled = !pending,
+                    label = { Text("Edit objective contract and sources") })
+                Button({
+                    val updated = runCatching { JSONObject(revision) }.getOrNull()
+                    if (updated == null) notice = "Invalid objective JSON"
+                    else send("revise", JSONObject().put("version", version)
+                        .put("request_id", UUID.randomUUID().toString()).put("intake", updated))
+                }, enabled = !pending && revision != contract.toString(2)) { Text("Save new revision for review") }
+            }
+            contract?.optString("instructions")?.let { SelectionContainer { Text(it) } }
+            for (item in contract?.optJSONArray("missing_inputs").objects()) {
+                val question = item.getString("question")
+                val key = item.getString("id")
+                val previous = retained.optJSONObject("answers")?.optString(key).orEmpty()
+                if (previous.isNotEmpty()) Text("$question · $previous")
+                else if (key in setOf("source_evidence", "objective_conflict")) Text(question)
+                else if (state == "clarification_required") {
+                    OutlinedTextField(answers[key].orEmpty(), { if (it.length <= 400) answers[key] = it },
+                        label = { Text(question) }, enabled = !pending)
+                    Button({
+                        send("clarify", JSONObject().put("request_id", UUID.randomUUID().toString())
+                            .put("version", version).put("answers", JSONObject().put(key, answers[key])))
+                    }, enabled = !pending && !answers[key].isNullOrBlank()) { Text("Save clarification") }
+                }
+            }
+            if (state == "ready_for_planning")
+                Button({ send("propose", JSONObject().put("version", version)
+                    .put("proposal_id", UUID.randomUUID().toString())) }, enabled = !pending) { Text("Propose plan") }
+            if (state in setOf("ready_for_planning", "clarification_required") ||
+                (state == "admitted" && (execution?.optBoolean("graph_open") == true || execution?.optString("state") in setOf("queued", "running"))))
+                Button({ confirmation = "cancel" to null }, enabled = !pending) { Text("Cancel objective") }
+
+            for (evaluation in history?.optJSONArray("evaluations").objects()) {
+                if (evaluation.getString("state") == "completed") continue
+                Text("Planning evaluation · " + label(evaluation.getString("state")))
+                if (evaluation.getBoolean("retryable") && state == "ready_for_planning") Button({
+                    send("propose", JSONObject().put("version", evaluation.getInt("intake_version"))
+                        .put("proposal_id", evaluation.getString("proposal_id")))
+                }, enabled = !pending) { Text("Resume planning evaluation") }
+            }
+            for (proposal in history?.optJSONArray("proposals").objects()) {
+                Text("Plan " + proposal.getInt("revision") + " · " + label(proposal.getString("state")))
+                val plan = proposal.optJSONObject("plan")
+                if (plan != null) {
+                    Text(label(plan.getString("strategy")))
+                    proposal.optJSONArray("review_notes")?.let { notes ->
+                        for (index in 0 until notes.length()) Text(notes.getString(index))
+                    }
+                    plan.optJSONObject("route_graph")?.let { SelectionContainer { Text(it.toString(2)) } }
+                    for (requirement in plan.optJSONArray("requirements").objects())
+                        Text(requirement.getString("outcome") + " · " + requirement.getString("completion"))
+                    for (task in plan.optJSONArray("tasks").objects())
+                        Text(task.getString("id") + " · deliverables " + task.getJSONArray("deliverables") +
+                            " · dependencies " + task.getJSONArray("after"))
+                    for (route in plan.optJSONArray("routes").objects())
+                        Text(route.getString("model") + " · " + route.getString("reason") + " · measured input " +
+                            route.optString("input_tokens", "unavailable") + " · output ceiling " + route.getInt("output_ceiling"))
+                    val capabilities = plan.optJSONObject("capabilities")
+                    if (capabilities != null) Text("Local text " + label(capabilities.getString("local_text")) +
+                        " · Gemini " + label(capabilities.getString("gemini")))
+                    val blockers = plan.getJSONArray("blockers")
+                    for (index in 0 until blockers.length()) Text(label(blockers.getString(index)))
+                }
+                if (proposal.getString("state") == "accepted" && plan != null && plan.getJSONArray("blockers").length() == 0)
+                    Button({
+                        send("launch_preview", JSONObject().put("proposal_id", proposal.getString("id"))
+                            .put("digest", proposal.getString("digest"))
+                            .put("seconds", if (plan.getString("strategy") == "direct") 60 else 180))
+                    }, enabled = !pending) { Text("Review exact execution") }
+                val reviewed = launch
+                if (reviewed?.optString("proposal_id") == proposal.getString("id")) {
+                    val job = reviewed?.optJSONObject("job")
+                    if (job != null) Text("Objective job " + job.getString("id") + " · " + label(job.getString("state")))
+                    else {
+                        SelectionContainer { Text(reviewed?.optString("prompt").orEmpty()) }
+                        val routes = reviewed?.optJSONArray("routes").objects()
+                        if (routes.isEmpty()) Text("No reviewed route is currently available.")
+                        for (route in routes) {
+                            Text(route.getString("model") + " · " + route.getString("processor") + " · " +
+                                route.getInt("input_tokens") + if (route.has("transfer")) " input token upper bound" else " measured input tokens")
+                            var consent by remember(route.getString("decision")) { mutableStateOf(false) }
+                            if (route.has("transfer")) {
+                                SelectionContainer { Text(route.getString("transfer")) }
+                                Button({ consent = !consent }) { Text(if (consent) "Revoke transfer consent" else "Consent to this Gemini transfer") }
+                            }
+                            Button({
+                                executionChoice = JSONObject().put("proposal_id", proposal.getString("id"))
+                                    .put("digest", proposal.getString("digest")).put("decision", route.getString("decision"))
+                                    .put("transfer_confirmed", consent).put("seconds", reviewed?.getInt("seconds") ?: 30).put("confirmed", true)
+                                confirmation = "launch" to proposal
+                            }, enabled = !pending && (!route.has("transfer") || consent)) { Text("Authorize execution") }
+                        }
+                    }
+                }
+                if (proposal.getString("state") == "awaiting_review" && state == "ready_for_planning") {
+                    Button({ confirmation = "accept" to proposal }, enabled = !pending) { Text("Accept plan") }
+                    Button({ confirmation = "reject" to proposal }, enabled = !pending) { Text("Reject plan") }
+                }
+            }
+        }
+    }
+    confirmation?.let { (operation, proposal) ->
+        AlertDialog(onDismissRequest = { confirmation = null },
+            title = { Text("Confirm objective action") },
+            text = { Text(when (operation) {
+                "launch" -> "Authorize the exact reviewed request."
+                "accept" -> "Execution requires separate authorization."
+                else -> "This updates your saved objective or proposal."
+            }) },
+            confirmButton = { Button({
+                confirmation = null
+                if (operation == "launch") executionChoice?.let { send(operation, it) }
+                else if (proposal == null) send(operation)
+                else send(operation, JSONObject().put("proposal_id", proposal.getString("id"))
+                    .put("version", proposal.getInt("intake_version")).put("digest", proposal.getString("digest"))
+                    .put("confirmed", true))
+            }) { Text("Confirm") } },
+            dismissButton = { Button({ confirmation = null }) { Text("Back") } })
+    }
+}

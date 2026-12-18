@@ -1,0 +1,243 @@
+"""Trusted service-role worker for the AAI autonomous execution chain.
+
+The AAI planning/validation/persistence RPCs (capability eligibility, plan
+validation, plan/agent/budget persistence) are service-role gated, so they
+cannot succeed under user-scoped core-API credentials; and the user-scoped
+objective_intake RPC derives its actor from auth.uid(), which is null for a
+service-role caller. This independent worker resolves both sides of that
+boundary: it authenticates with a worker-only service-role secret (the
+established ``worker_secret`` pattern), claims durable ``team_run`` jobs from
+the authoritative PostgreSQL queue, reads each originating objective through
+the dedicated service-role worker read, and runs the AAI objective pipeline
+strictly within the authority granted to that objective.
+
+Design constraints honored here:
+- Privileged credentials never leave the trusted backend and are never exposed
+  to application clients; the secret is resolved fail-closed and never logged.
+- No service-role restriction is removed, no RLS is disabled, and no
+  unrestricted privileged RPC forwarding is introduced.
+- Execution authority derives from trusted durable-record fields (workspace,
+  actor, objective identity), never from client assertions.
+- The shared durable-worker engine (claim / heartbeat / finish / fencing) is
+  reused rather than a competing execution system.
+- No provider credentials, no outbound tools, no paid fallback.
+
+The worker handles the ``team_run`` durable job kind. AAI execution is a
+multi-agent team execution; ``team_run`` is already an accepted kind in the
+authoritative job schema and has no competing handler, so no job-schema
+migration is required to activate this path.
+"""
+import asyncio
+import base64
+import json
+import os
+import re
+import signal
+from dataclasses import asdict
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
+
+import httpx
+from worker_secret import worker_secret
+from durable_worker import DurableWorker, JobFailure, WorkerRPC, WorkerStore
+from objective_intake import ObjectiveRecord
+from aai_pipeline import AAIOrchestrator
+from aai_execution import AAIExecutionEngine
+from autonomous_executor_integrations import ExecutorIntegrations
+
+
+class AAIRPC(WorkerRPC):
+    """Worker RPC surface for the AAI worker.
+
+    Job-lifecycle calls (claim / heartbeat / mark-effect / finish / reap / read)
+    reuse the fixed service-only set from ``WorkerRPC``, extended with the
+    service-role execution-request dispatcher. AAI pipeline RPCs are invoked by
+    the handler over the same trusted service-role client through
+    ``ExecutorIntegrations``, so no privileged RPC is forwarded to clients.
+    """
+
+    _names = WorkerRPC._names | {"dispatch_aai_execution_requests"}
+
+
+def connection() -> tuple[str, str]:
+    """Resolve the trusted Supabase origin and service-role key; fail closed.
+
+    Mirrors the established worker authentication: a bounded mounted file or
+    environment secret, a validated origin, and a JWT whose ``role`` claim is
+    ``service_role``. Any defect raises without surfacing the secret.
+    """
+    origin = os.environ.get("THINKFRAME_AAI_WORKER_SUPABASE_URL", "").rstrip("/")
+    try:
+        key = worker_secret("THINKFRAME_AAI_WORKER_SERVICE_ROLE_KEY")
+        url = urlsplit(origin)
+        _ = url.port
+        if not url.hostname or url.username or url.password or url.path or url.query or url.fragment:
+            raise ValueError
+        if not (url.scheme == "https" or (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"})):
+            raise ValueError
+        if not 1 <= len(key) <= 8192 or not re.fullmatch(r"[A-Za-z0-9_.-]+", key):
+            raise ValueError
+        _, payload, _ = key.split(".")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        if not isinstance(claims, dict) or claims.get("role") != "service_role":
+            raise ValueError
+    except Exception:
+        # Fail closed: never surface the secret or fall back to a weaker identity.
+        raise RuntimeError("AAI worker configuration unavailable") from None
+    return origin, key
+
+
+async def read_worker_objective(
+    client: httpx.AsyncClient,
+    headers: dict,
+    workspace: UUID,
+    actor: UUID,
+    objective_id: UUID,
+) -> ObjectiveRecord | None:
+    """Read a retained objective across the trusted service-role worker boundary.
+
+    Uses the dedicated ``read_objective_for_worker`` RPC, which is
+    service_role-gated and scope-explicit. Returns ``None`` when the objective
+    does not exist or is erased/expired; never fabricates an objective.
+    """
+    payload = {
+        "p_workspace": str(workspace),
+        "p_actor": str(actor),
+        "p_objective_id": str(objective_id),
+    }
+    response = await client.post(
+        "/rest/v1/rpc/read_objective_for_worker",
+        headers=headers,
+        json=payload,
+    )
+    response.raise_for_status()
+    row = response.json()
+    if not isinstance(row, dict) or row.get("id") is None:
+        return None
+    intake = row.get("intake") if isinstance(row.get("intake"), dict) else None
+    objective_text = ""
+    if isinstance(intake, dict):
+        instructions = intake.get("instructions")
+        if isinstance(instructions, str):
+            objective_text = instructions
+    version = row.get("version")
+    return ObjectiveRecord(
+        id=str(row["id"]),
+        workspace_id=str(row.get("workspace_id") or workspace),
+        actor_id=str(row.get("actor_id") or actor),
+        version=int(version) if isinstance(version, int) and version >= 1 else 1,
+        objective_text=objective_text,
+        state=None,
+        intake=intake,
+    )
+
+
+def make_aai_handler(client: httpx.AsyncClient, headers: dict):
+    """Build the durable-job handler for AAI ``team_run`` execution.
+
+    Each job carries its originating workspace, actor and objective identity.
+    The handler derives execution authority from those trusted durable-record
+    fields - never from client assertions - and runs the AAI objective pipeline
+    strictly within that scope. A trusted-record failure (missing/erased/
+    expired objective, or a plan that fails authoritative validation) is a
+    terminal job failure, never a silent success.
+    """
+    async def handler(job):
+        objective = await read_worker_objective(
+            client, headers, job.workspace_id, job.actor_id, job.resource_id
+        )
+        if objective is None:
+            raise JobFailure("AAI_OBJECTIVE_NOT_FOUND")
+        integrations = ExecutorIntegrations(client, headers, job.workspace_id, job.actor_id)
+        orchestrator = AAIOrchestrator(integrations)
+        bundle = await orchestrator.prepare_execution(
+            objective, str(job.workspace_id), str(job.actor_id)
+        )
+        status = bundle.get("status") if isinstance(bundle, dict) else None
+        if status == "failed":
+            # Authoritative validation failure; a retry cannot fix it.
+            raise JobFailure("AAI_PLAN_VALIDATION_FAILED")
+        if status == "limited":
+            # Explicit capability-limitation outcome: not an error, and never a
+            # fabricated executable plan.
+            return bundle
+        if status != "planned":
+            raise JobFailure("AAI_PLAN_UNAVAILABLE")
+        # Execute only the validated, fully capability-resolved plan; the
+        # PlanValidator, capability eligibility and runtime compatibility have
+        # already been enforced and persisted before this point.
+        engine = AAIExecutionEngine(integrations)
+        execution = await engine.execute_plan(
+            bundle["plan"], bundle["agents"], bundle["dependency_graph"], bundle["budget"]
+        )
+        return {
+            "status": "executed",
+            "plan_id": bundle["plan"].plan_id,
+            "execution": {
+                "success": bool(execution.get("success")),
+                "evaluation": execution.get("evaluation"),
+                "results": [asdict(r) for r in execution.get("results", [])],
+                "observations": execution.get("observations", []),
+            },
+        }
+    return handler
+
+
+async def dispatch_loop(rpc, stop):
+    """Discover authorized pending execution requests and enqueue team_run jobs.
+
+    PostgreSQL remains authoritative: the dispatcher claims requests atomically
+    and commits the job enqueue with the request status transition in one
+    transaction, so a bounded tick reconciles after any uncertain outcome and
+    never replays a particular request after an unknown result.
+    """
+    from redis_coordination import signal_job
+    from durable_worker import WorkerUnavailable
+    while not stop.is_set():
+        try:
+            value = json.loads(await rpc("dispatch_aai_execution_requests", {"p_limit": 10}))
+            if (not isinstance(value, dict) or type(value.get("dispatched")) is not int
+                    or not 0 <= value["dispatched"] <= 20
+                    or type(value.get("failed")) is not int or not 0 <= value["failed"] <= 20):
+                raise WorkerUnavailable("Invalid dispatch outcome")
+            if value["dispatched"]:
+                await signal_job()
+        except (WorkerUnavailable, ValueError, TypeError):
+            # The next bounded tick reconciles against durable state.
+            pass
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=2)
+        except TimeoutError:
+            pass
+
+
+async def main():
+    if os.getenv("THINKFRAME_AAI_WORKER_ENABLED") != "true":
+        raise RuntimeError("AAI worker is disabled")
+    origin, key = connection()
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:
+            signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
+    headers = {"apikey": key, "Authorization": "Bearer " + key}
+    async with httpx.AsyncClient(base_url=origin, headers=headers, trust_env=False,
+                                  follow_redirects=False, timeout=30) as client:
+        rpc = AAIRPC(client)
+        store = WorkerStore(rpc)
+        worker_id = uuid4()
+        worker = DurableWorker(
+            store,
+            {"team_run": make_aai_handler(client, headers)},
+            lease_seconds=30,
+            worker_id=worker_id,
+        )
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(worker.serve(stop))
+            tasks.create_task(dispatch_loop(rpc, stop))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

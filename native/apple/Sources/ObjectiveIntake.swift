@@ -1,0 +1,341 @@
+import SwiftUI
+
+private struct IntakeSnapshot: Decodable {
+    struct Intake: Decodable {
+        struct Missing: Decodable, Identifiable { let id, question: String }
+        let instructions: String
+        let missing_inputs: [Missing]
+    }
+    struct Proposal: Decodable, Identifiable {
+        struct Plan: Decodable {
+            struct Task: Decodable, Identifiable { let id: String; let after, deliverables: [String] }
+            struct Requirement: Decodable, Identifiable { let id, outcome, completion: String }
+            struct Route: Decodable { let model, reason: String; let input_tokens: Int?; let output_ceiling: Int }
+            struct Capability: Decodable { let local_text, gemini: String }
+            struct Graph: Decodable {
+                struct Operation: Decodable, Identifiable {
+                    let id, action, objective: String
+                    let tool, input, family, prompt: String?
+                    let seed: Int?
+                }
+                let tasks: [Operation]
+            }
+            let route_graph: Graph?
+            let strategy: String
+            let blockers: [String]
+            let tasks: [Task]
+            let requirements: [Requirement]
+            let routes: [Route]
+            let capabilities: Capability
+        }
+        let id: UUID
+        let digest, state: String
+        let revision, intake_version: Int
+        let review_notes: [String]?
+        let plan: Plan?
+    }
+    struct ExecutionRoute: Decodable, Identifiable {
+        var id: String { decision }
+        let decision, model, processor: String
+        let transfer: String?
+        let input_tokens, output_ceiling: Int
+    }
+    struct Job: Decodable {
+        let id: UUID
+        let state: String
+        let cancellation_requested, graph_open: Bool?
+        let graph_revision, graph_active: Int?
+    }
+    let proposal_id: UUID?
+    let digest, prompt: String?
+    let seconds: Int?
+    let routes: [ExecutionRoute]?
+    let job: Job?
+    let execution: Job?
+    struct Evaluation: Decodable, Identifiable {
+        var id: UUID { proposal_id }
+        let proposal_id: UUID
+        let intake_version: Int
+        let state: String
+        let retryable: Bool
+    }
+    let evaluations: [Evaluation]?
+    let id, actor_id, workspace_id: UUID
+    let execution_authorized: Bool
+    let reference_choices: [[String: String]]?
+    let reference_notice: String?
+    let can_interpret, can_continue_interpretation: Bool?
+    let state: String?
+    let version: Int?
+    struct Previous: Decodable {
+        let previous_version: Int
+        let intake: Intake?
+    }
+    let intake_history: [Previous]?
+    let intake: Intake?
+    let answers: [String: String]?
+    let proposals: [Proposal]?
+}
+
+struct ObjectiveIntake: View {
+    let api: NativeAPI
+    let workspace: UUID
+    @State private var retainedContract = ""
+    @State private var revisionText = ""
+    @State private var instructions = ""
+    @State private var missing = ""
+    @State private var id = ""
+    @State private var view: IntakeSnapshot?
+    @State private var proposals: [IntakeSnapshot.Proposal] = []
+    @State private var evaluations: [IntakeSnapshot.Evaluation] = []
+    @State private var answers: [String: String] = [:]
+    @State private var notice = ""
+    @State private var pending: Task<Void, Never>?
+    @State private var confirmation: String?
+    @State private var selected: IntakeSnapshot.Proposal?
+    @State private var launch: IntakeSnapshot?
+    @State private var selectedRoute: IntakeSnapshot.ExecutionRoute?
+    @State private var hosted = false
+    @State private var transferDecision: String?
+    @State private var generation = UUID()
+
+    private func label(_ value: String) -> String { value.replacingOccurrences(of: "_", with: " ") }
+
+    var body: some View {
+        DisclosureGroup("Plan an objective") {
+            Toggle("Consider strict-free Gemini for separate review", isOn: $hosted)
+            TextField("Objective instructions", text: $instructions, axis: .vertical)
+            TextField("Missing information to request, if known", text: $missing)
+            Button("Save objective") {
+                id = UUID().uuidString.lowercased()
+                let question = missing.trimmingCharacters(in: .whitespacesAndNewlines)
+                let inputs = question.isEmpty ? [] : [["id": "details", "question": question]]
+                send("submit", ["intake": ["instructions": instructions, "surface": "chat", "privacy": hosted ? "review_hosted" : "local_only", "missing_inputs": inputs]])
+            }.disabled(!id.isEmpty || instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || missing.count > 400)
+            TextField("Saved objective ID", text: $id)
+                .onChange(of: id) { _, _ in view = nil; proposals = []; evaluations = []; answers = [:]; launch = nil }
+            Button("Read objective and history") { send("read") }.disabled(UUID(uuidString: id) == nil)
+            if !notice.isEmpty { Text(notice) }
+            if let view, view.id == UUID(uuidString: id), let version = view.version {
+                Text(label(view.state ?? "unavailable") + " · revision " + String(version))
+                if let job = view.execution {
+                    Text("Objective job " + job.id.uuidString + " · " + label(job.state) +
+                         (job.cancellation_requested == true ? " · cancellation requested" : "")).textSelection(.enabled)
+                }
+                if let graph = view.execution?.graph_revision {
+                    Text("Graph revision " + String(graph) + " · active jobs " +
+                         (view.execution?.graph_active.map { String($0) } ?? "unknown") +
+                         (view.execution?.graph_open == true ? " · open" : " · closed"))
+                }
+                ForEach(view.intake_history ?? [], id: \.previous_version) { prior in
+                    Text("Earlier revision " + String(prior.previous_version) + " · " + (prior.intake?.instructions ?? "Unavailable"))
+                }
+                if let intake = view.intake {
+                    if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") {
+                        if let notice = view.reference_notice { Text(notice) }
+                        ForEach(view.reference_choices ?? [], id: \.self) { choice in
+                            Button(choice["label"] ?? "Review evidence") {
+                                guard var draft = try? JSONSerialization.jsonObject(with: Data(retainedContract.utf8)) as? [String: Any],
+                                      let reference = choice["reference"],
+                                      let item = try? JSONSerialization.jsonObject(with: Data(reference.utf8)) as? [String: Any]
+                                else { notice = "Reload this objective before revising."; return }
+                                draft["sources"] = (draft["sources"] as? [[String: Any]] ?? []) + [item]
+                                send("revise", ["intake": draft, "version": version, "request_id": UUID().uuidString.lowercased()])
+                            }
+                        }
+                        if view.state == "ready_for_planning", view.can_interpret == true, view.can_continue_interpretation == true {
+                            Button("Prepare interpretation and reviewed follow-up") {
+                                guard var draft = try? JSONSerialization.jsonObject(with: Data(retainedContract.utf8)) as? [String: Any]
+                                else { notice = "Reload this objective before revising."; return }
+                                draft["interpretation_only"] = true
+                                draft["continue_after_interpretation"] = true
+                                send("revise", ["intake": draft, "version": version, "request_id": UUID().uuidString.lowercased()])
+                            }
+                        }
+                        DisclosureGroup("Edit objective contract and sources") {
+                            TextEditor(text: $revisionText).frame(minHeight: 160)
+                            Button("Save new revision for review") {
+                                guard let updated = try? JSONSerialization.jsonObject(with: Data(revisionText.utf8)) as? [String: Any]
+                                else { notice = "Invalid objective JSON"; return }
+                                send("revise", ["intake": updated, "version": version, "request_id": UUID().uuidString.lowercased()])
+                            }
+                        }
+                    }
+                    Text(intake.instructions).textSelection(.enabled)
+                    ForEach(intake.missing_inputs) { item in
+                        if let answer = view.answers?[item.id] {
+                            Text(item.question + " · " + answer)
+                        } else if ["source_evidence", "objective_conflict"].contains(item.id) {
+                            Text(item.question)
+                        } else if view.state == "clarification_required" {
+                            TextField(item.question, text: Binding(get: { answers[item.id] ?? "" },
+                                set: { answers[item.id] = $0 }))
+                            Button("Save clarification") {
+                                send("clarify", ["version": version, "request_id": UUID().uuidString.lowercased(),
+                                                 "answers": [item.id: answers[item.id] ?? ""]])
+                            }.disabled((answers[item.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                       (answers[item.id]?.count ?? 0) > 400)
+                        }
+                    }
+                }
+                if view.state == "ready_for_planning" {
+                    Button("Propose plan") {
+                        send("propose", ["version": version, "proposal_id": UUID().uuidString.lowercased()])
+                    }
+                }
+                if ["ready_for_planning", "clarification_required"].contains(view.state ?? "") ||
+                    (view.state == "admitted" && (view.execution?.graph_open == true || ["queued", "running"].contains(view.execution?.state ?? ""))) {
+                    Button("Cancel objective", role: .destructive) { confirmation = "cancel" }
+                }
+                ForEach(evaluations.filter { $0.state != "completed" }) { evaluation in
+                    Text("Planning evaluation · " + label(evaluation.state))
+                    if evaluation.retryable && view.state == "ready_for_planning" {
+                        Button("Resume planning evaluation") {
+                            send("propose", ["proposal_id": evaluation.proposal_id.uuidString.lowercased(),
+                                             "version": evaluation.intake_version])
+                        }
+                    }
+                }
+                ForEach(proposals) { proposal in
+                    DisclosureGroup("Plan " + String(proposal.revision) + " · " + label(proposal.state)) {
+                        if let plan = proposal.plan {
+                            Text(label(plan.strategy))
+                            if let notes = proposal.review_notes {
+                                ForEach(notes.indices, id: \.self) { index in Text(notes[index]) }
+                            }
+                            ForEach(plan.requirements) { Text($0.outcome + " · " + $0.completion) }
+                            ForEach(plan.tasks) { task in
+                                Text(task.id + " · " + task.deliverables.joined(separator: ", ") +
+                                     (task.after.isEmpty ? "" : " · after " + task.after.joined(separator: ", ")))
+                            }
+                            ForEach(plan.route_graph?.tasks ?? []) { node in
+                                Text(node.action + " · " + node.objective)
+                                Text([node.tool, node.input, node.family, node.prompt, node.seed.map { String($0) }].compactMap { $0 }.joined(separator: " · "))
+                            }
+                            Text("Local text " + label(plan.capabilities.local_text) + " · Gemini " + label(plan.capabilities.gemini))
+                            ForEach(plan.routes.indices, id: \.self) { index in
+                                let route = plan.routes[index]
+                                Text(route.model + " · " + route.reason)
+                                Text("Measured input " + (route.input_tokens.map { String($0) } ?? "unavailable") +
+                                     " · output ceiling " + String(route.output_ceiling))
+                            }
+                            ForEach(plan.blockers, id: \.self) { Text(label($0)) }
+                        }
+                        if proposal.state == "accepted", let plan = proposal.plan, plan.blockers.isEmpty {
+                            Button("Review exact execution") {
+                                send("launch_preview", ["proposal_id": proposal.id.uuidString.lowercased(),
+                                     "digest": proposal.digest, "seconds": plan.strategy == "direct" ? 60 : 180])
+                            }
+                        }
+                        if let launch, launch.proposal_id == proposal.id {
+                            if let job = launch.job {
+                                Text("Objective job " + job.id.uuidString + " · " + label(job.state)).textSelection(.enabled)
+                            } else {
+                                Text(launch.prompt ?? "").textSelection(.enabled)
+                                if launch.routes?.isEmpty != false { Text("No reviewed route is currently available.") }
+                                ForEach(launch.routes ?? []) { route in
+                                    Text(route.model + " · " + route.processor + " · " + String(route.input_tokens) + (route.transfer == nil ? " measured input tokens" : " input token upper bound"))
+                                    if let transfer = route.transfer {
+                                        Text(transfer).textSelection(.enabled)
+                                        Toggle("Consent to this exact Gemini transfer", isOn: Binding(
+                                            get: { transferDecision == route.decision },
+                                            set: { transferDecision = $0 ? route.decision : nil }))
+                                    }
+                                    Button(route.transfer == nil ? "Authorize local execution" : "Authorize Gemini execution") {
+                                        selected = proposal; selectedRoute = route; confirmation = "launch"
+                                    }.disabled(route.transfer != nil && transferDecision != route.decision)
+                                }
+                            }
+                        }
+                        if proposal.state == "awaiting_review" && view.state == "ready_for_planning" {
+                            Button("Accept plan") { selected = proposal; confirmation = "accept" }
+                            Button("Reject plan", role: .destructive) { selected = proposal; confirmation = "reject" }
+                        }
+                    }
+                }
+            }
+        }
+        .disabled(pending != nil)
+        .confirmationDialog("Confirm objective action", isPresented: Binding(get: { confirmation != nil },
+            set: { if !$0 { confirmation = nil } }), titleVisibility: .visible) {
+            Button("Confirm") {
+                guard let operation = confirmation else { return }
+                if operation == "launch", let proposal = selected, let route = selectedRoute, let seconds = launch?.seconds {
+                    send(operation, ["proposal_id": proposal.id.uuidString.lowercased(),
+                                     "digest": proposal.digest, "decision": route.decision, "seconds": seconds, "confirmed": true,
+                                     "transfer_confirmed": route.transfer != nil && transferDecision == route.decision])
+                    transferDecision = nil
+                } else if let proposal = selected, ["accept", "reject"].contains(operation) {
+                    send(operation, ["proposal_id": proposal.id.uuidString.lowercased(),
+                                     "digest": proposal.digest, "version": proposal.intake_version, "confirmed": true])
+                } else if operation == "cancel" {
+                    send("cancel")
+                }
+                confirmation = nil; selected = nil; selectedRoute = nil
+            }
+        } message: {
+            Text(confirmation == "launch" ? "Authorize the exact reviewed request." :
+                 confirmation == "accept" ? "Execution requires separate authorization." : "This updates the saved objective or proposal.")
+        }
+        .onDisappear { generation = UUID(); pending?.cancel(); pending = nil }
+    }
+
+    private func send(_ operation: String, _ values: [String: Any] = [:]) {
+        guard pending == nil, let target = UUID(uuidString: id) else { return }
+        let epoch = generation
+        notice = operation == "propose" ? "Assessing deliverables and routes…" : "Reading objective state…"
+        pending = Task {
+            defer { if generation == epoch { pending = nil } }
+            do {
+                let actor = try await api.approvalIdentity()
+                var rawContract = ""
+                func request(_ operation: String, _ values: [String: Any] = [:]) async throws -> IntakeSnapshot {
+                    var body = values
+                    body["operation"] = operation
+                    body["id"] = target.uuidString.lowercased()
+                    let data = try await api.templateCommand(workspace, actor, "objectives", body)
+                    let response = try JSONDecoder().decode(IntakeSnapshot.self, from: data)
+                    let isLaunch = ["launch", "launch_preview"].contains(operation)
+                    guard response.workspace_id == workspace, response.actor_id == actor, response.id == target,
+                          isLaunch || !response.execution_authorized else { throw APIError.invalidResponse }
+                    if isLaunch {
+                        guard response.proposal_id?.uuidString.lowercased() == values["proposal_id"] as? String,
+                              response.digest == values["digest"] as? String else { throw APIError.invalidResponse }
+                    }
+                    if response.intake != nil, let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let contract = envelope["intake"] as? [String: Any] {
+                        let encoded = try JSONSerialization.data(withJSONObject: contract, options: [.prettyPrinted, .sortedKeys])
+                        rawContract = String(decoding: encoded, as: UTF8.self)
+                    }
+                    return response
+                }
+                let result = try await request(operation, values)
+                let history: IntakeSnapshot
+                let intake: IntakeSnapshot
+                let isLaunch = ["launch", "launch_preview"].contains(operation)
+                if isLaunch {
+                    intake = try await request("read")
+                    history = try await request("plans")
+                } else if result.proposals != nil {
+                    history = result
+                    intake = try await request("read")
+                } else {
+                    intake = result
+                    history = try await request("plans")
+                }
+                try Task.checkCancellation()
+                guard generation == epoch, try await api.approvalIdentity() == actor else { return }
+                retainedContract = rawContract
+                revisionText = rawContract
+                view = intake; proposals = history.proposals ?? []; evaluations = history.evaluations ?? []
+                answers = [:]; notice = ""
+                launch = isLaunch ? result : nil
+            } catch {
+                if generation == epoch && !Task.isCancelled {
+                    view = nil; proposals = []; evaluations = []; answers = [:]; launch = nil
+                    notice = "Objective state unconfirmed. Read the saved ID and history before another action."
+                }
+            }
+        }
+    }
+}

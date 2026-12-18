@@ -1,0 +1,433 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+
+type Source = { retrieval?: object; kind: string; id: string; version: string; digest: string; ordinal?: number };
+type Intake = {
+  id: string; state: string; version: number;
+  reference_choices?: {label: string; reference: string}[]; reference_notice?: string;
+  can_interpret?: boolean; can_continue_interpretation?: boolean;
+  model_assessment?: { proposed_outputs?: object[]; state: string; model?: string };
+  intake: { privacy?: string; continue_after_interpretation?: boolean; interpretation_only?: boolean; instructions: string; sources?: Source[]; missing_inputs: { id: string; question: string }[] } | null;
+  answers: Record<string, string> | null;
+  execution?: { id: string; state: string; cancellation_requested?: boolean; graph_open?: boolean; graph_revision?: number; graph_active?: number } | null;
+  intake_history?: { request_id: string; previous_version: number; intake: { instructions: string } | null }[];
+  assessment?: { signal: string; deliverables: { clause: string; intent: string; required: boolean }[] };
+};
+type Proposal = {
+  review_notes?: string[];
+  id: string; digest: string; intake_version: number; revision: number; state: string;
+  plan: {
+    recommended_route?: { provider: string; model: string; reason: string };
+    route_graph?: { tasks: object[] }; strategy: string; blockers: string[];
+    local_token_budget?: { input_ceiling: number; output_ceiling: number; final_output_ceiling: number; specialist_output_ceiling: number };
+    hosted_routes?: { model: string; state: string; reason: string; reserved_token_ceiling?: number }[];
+    sources?: { id: string; kind: string; state: string; ordinal?: number }[];
+    requirements: { id: string; outcome: string; completion: string; required: boolean }[];
+    tasks: { id: string; action: string; authorization: string; after: string[]; deliverables: string[] }[];
+    routes: { model: string; state: string; reason: string; input_tokens: number | null; output_ceiling: number }[];
+    capabilities: { registry?: object; tools?: object[]; media?: object[]; local_text: string; gemini: string; workflow: boolean; approved_tools: boolean; knowledge: boolean };
+  } | null;
+};
+type Evaluation = { proposal_id: string; intake_version: number; state: string; retryable: boolean };
+type Launch = {
+  proposal_id: string; digest: string; prompt?: string; seconds?: number;
+  job: { id: string; state: string; deadline: string } | null;
+  routes: { model: string; processor: string; transfer?: string; decision: string; input_tokens: number; output_ceiling: number }[];
+};
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const label = (value: string) => value.replaceAll('_', ' ');
+
+const generators = ['stable-diffusion', 'musicgen', 'vits', 'text-to-video', 'blip-vqa', 'stable-edit', 'image-filter', 'audio-filter', 'video-frame', 'video-clip', 'speech-caption-srt', 'speech-caption-vtt', 'video-understanding'];
+const tools = ['sha256', 'text_stats', 'line_diff', 'json_keys', 'media_info'];
+type Operation = { action: 'tool'; tool: string; input: string } |
+  { action: 'media'; family: string; prompt: string; seed: number };
+type Output = { when?: {node: string; field: 'text' | 'kind'; op: 'exists' | 'contains'; value?: string}; hosted_model?: string; operation?: Operation; id: string; outcome: string; completion: string; required: boolean; after: string[] };
+
+export default function ObjectiveIntakePanel({ workspace, origin, draft }: {
+  workspace: string; origin?: string; draft?: string;
+}) {
+  const [outputs, setOutputs] = useState<Output[]>([]);
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const [deadline, setDeadline] = useState('');
+  function updateOutput(index: number, patch: Partial<Output>) {
+    setOutputs(outputs.map((item, position) => position === index ? { ...item, ...patch } : item));
+  }
+  const [instructions, setInstructions] = useState('');
+  const [contract, setContract] = useState<string>();
+  const [revisionText, setRevisionText] = useState<string>();
+  const [source, setSource] = useState({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
+  const [query, setQuery] = useState('');
+  const [collection, setCollection] = useState('');
+  const [method, setMethod] = useState('text');
+  const [options, setOptions] = useState<Source[]>([]);
+  const [missing, setMissing] = useState('');
+  const [surface, setSurface] = useState(origin ?? 'chat');
+  const [followupModel, setFollowupModel] = useState('');
+  const [considerHosted, setConsiderHosted] = useState(false);
+  const [id, setId] = useState('');
+  const [view, setView] = useState<Intake>();
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [launch, setLaunch] = useState<Launch>();
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function send(operation: string, extra: Record<string, unknown> = {}, target = id) {
+    if (pending.current || !uuid.test(target)) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    if (operation !== 'launch') setLaunch(undefined);
+    setNotice(operation === 'propose' ? 'Assessing deliverables and current routes…' : 'Reading objective state…');
+    const call = async (command: string, values = {}) => {
+      const response = await fetch('/api/ai/objectives', {
+        method: 'POST', cache: 'no-store', signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: target, workspace_id: workspace, operation: command, ...values }),
+      });
+      if (!response.ok) throw Error();
+      const value = await response.json();
+      const launchOperation = ['launch_preview', 'launch'].includes(command);
+      if (value.id !== target || value.workspace_id !== workspace || typeof value.execution_authorized !== 'boolean' ||
+          (!launchOperation && value.execution_authorized)) throw Error();
+      return value;
+    };
+    try {
+      const result = await call(operation, extra);
+      if (controller.signal.aborted) return;
+      if (operation === 'source_options') setOptions(result.sources);
+      else if (operation === 'launch' || operation === 'launch_preview') setLaunch(result);
+      else if (Array.isArray(result.proposals)) {
+        setProposals(result.proposals);
+        setEvaluations(result.evaluations ?? []);
+      }
+      else {
+        setView(result);
+        setFollowupModel('');
+        setRevisionText(undefined);
+        setContract(undefined);
+        setOptions([]);
+        setSource({ kind: 'document', id: '', version: '', digest: '', ordinal: '' });
+        setAnswers({});
+        if (operation === 'read' || operation === 'revise' || operation === 'cancel') {
+          const history = await call('plans');
+          if (!controller.signal.aborted) {
+            setProposals(history.proposals);
+            setEvaluations(history.evaluations ?? []);
+          }
+        }
+      }
+      setNotice('');
+    } catch {
+      if (!controller.signal.aborted) {
+        setView(undefined);
+        setProposals([]);
+        setEvaluations([]);
+        setAnswers({});
+        setLaunch(undefined);
+        setNotice('Objective state could not be confirmed. Read the saved ID and proposal history before trying again.');
+      }
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  const open = view?.id === id ? view : undefined;
+  return <details>
+    <summary>Plan an objective</summary>
+    {draft && <button type="button" disabled={busy || !!id || draft.length > 2400}
+      onClick={() => setInstructions(draft)}>Use current draft text only</button>}
+    <label>Objective instructions<textarea maxLength={2400} value={instructions}
+      onChange={(event) => setInstructions(event.target.value)} disabled={busy} /></label>
+    <label>Missing information to request, if known<input maxLength={400} value={missing}
+      onChange={(event) => setMissing(event.target.value)} disabled={busy} /></label>
+    <label>Objective origin<select value={surface} onChange={(event) => setSurface(event.target.value)} disabled={busy || !!origin}>
+      <option value="chat">Chat</option><option value="agent_studio">Agent Studio</option>
+      <option value="workflow">Workflow</option><option value="productivity">Productivity</option>
+      <option value="knowledge">Knowledge</option><option value="media">Media</option>
+    </select></label>
+    <label><input type="checkbox" checked={considerHosted} disabled={busy}
+      onChange={(event) => setConsiderHosted(event.target.checked)} />Include strict-free Gemini readiness</label>
+    <details>
+      <summary>Deliverables, dependencies and budget</summary>
+      <fieldset disabled={busy || !!id}>
+        <legend>Required and optional outputs</legend>
+        {outputs.map((item, index) => <fieldset key={item.id}>
+          <legend>Output {index + 1}</legend>
+          <label>Outcome<input maxLength={400} value={item.outcome}
+            onChange={event => updateOutput(index, { outcome: event.target.value })} /></label>
+          <label>Completion criteria<input maxLength={400} value={item.completion}
+            onChange={event => updateOutput(index, { completion: event.target.value })} /></label>
+          {(index > 0 || outputs.length === 1) && <label>Separate operation<select value={
+            item.operation?.action === 'tool' ? item.operation.tool : item.operation?.family ?? ''
+          } onChange={event => {
+            const name = event.target.value;
+            updateOutput(index, { operation: !name ? undefined : tools.includes(name)
+              ? { action: 'tool', tool: name, input: '' }
+              : { action: 'media', family: name, prompt: '', seed: 0 } });
+          }}>
+            <option value="">Automatic text or knowledge planning</option>
+            {[...tools, ...(index ? generators : [])].map(name => <option key={name} value={name}>{label(name)}</option>)}
+          </select></label>}
+          {index > 0 && considerHosted && !item.operation && <label>Optional strict-free specialist model
+            <input value={item.hosted_model ?? ''} placeholder="models/…" maxLength={96}
+              onChange={event => updateOutput(index, { hosted_model: event.target.value || undefined })} />
+          </label>}
+          {item.operation?.action === 'tool' && <label>Exact tool input<textarea value={item.operation.input}
+            maxLength={512} onChange={event => {
+              if (item.operation?.action === 'tool') updateOutput(index, { operation: { ...item.operation, input: event.target.value } });
+            }} /></label>}
+          {item.operation?.action === 'media' && <>
+            <label>Exact prompt or approved media preset<input value={item.operation.prompt} maxLength={256}
+              onChange={event => {
+                if (item.operation?.action === 'media') updateOutput(index, { operation: { ...item.operation, prompt: event.target.value } });
+              }} /></label>
+            <label>Seed<input type="number" min={0} max={2147483647} value={item.operation.seed}
+              onChange={event => {
+                if (item.operation?.action === 'media') updateOutput(index, { operation: { ...item.operation, seed: Number(event.target.value) } });
+              }} /></label>
+          </>}
+          <label><input type="checkbox" checked={item.required}
+            onChange={event => updateOutput(index, { required: event.target.checked, when: undefined })} />Required</label>
+          {outputs.slice(0, index).map((previous, i) => <label key={previous.id}>
+            <input type="checkbox" checked={item.after.includes(previous.id)}
+              onChange={event => updateOutput(index, { when: !event.target.checked && item.when?.node === previous.id ? undefined : item.when,
+                after: event.target.checked
+                ? [...item.after, previous.id] : item.after.filter(key => key !== previous.id) })} />
+            Depends on output {i + 1}</label>)}
+          {!item.required && index > 1 && <>
+            <label>Optional condition<select value={item.when?.node ?? ''} onChange={event => updateOutput(index, {
+              when: event.target.value ? {node: event.target.value, field: 'kind', op: 'exists'} : undefined,
+            })}>
+              <option value="">No additional condition</option>
+              {outputs.slice(1, index).map((prev, pos) => item.after.includes(prev.id) &&
+                <option key={prev.id} value={prev.id}>Released output {pos + 2}</option>)}
+            </select></label>
+            {item.when && <label>Required text in the first 240 released characters (blank for existence only)
+              <input maxLength={240} value={item.when.value ?? ''} onChange={event => updateOutput(index, {
+                when: event.target.value ? {node: item.when!.node, field: 'text', op: 'contains', value: event.target.value}
+                  : {node: item.when!.node, field: 'kind', op: 'exists'},
+              })} /></label>}
+          </>}
+        </fieldset>)}
+        <button type="button" disabled={outputs.length >= 12} onClick={() => setOutputs([...outputs, {
+          id: 'output_' + (outputs.length + 1), outcome: '', completion: '', required: true, after: [],
+        }])}>Add output</button>
+        {outputs.length > 0 && <button type="button" onClick={() => setOutputs(outputs.slice(0, -1))}>Remove last output</button>}
+        {['local_input_tokens', 'local_output_tokens', 'hosted_tokens'].map(name =>
+          <label key={name}>{label(name)} ceiling<input type="number" min={name === 'hosted_tokens' ? 2 : 1}
+            value={limits[name] ?? ''} onChange={event => {
+              const next = { ...limits };
+              if (event.target.value) next[name] = event.target.valueAsNumber;
+              else delete next[name];
+              setLimits(next);
+            }} /></label>)}
+        <label>Deadline in local time<input type="datetime-local" value={deadline}
+          onChange={event => setDeadline(event.target.value)} /></label>
+      </fieldset>
+    </details>
+    <button type="button" disabled={busy || !!id || !instructions.trim() ||
+      outputs.some(item => !item.outcome.trim() || !item.completion.trim())} onClick={() => {
+      const target = crypto.randomUUID();
+      setId(target);
+      void send('submit', { intake: { instructions, surface, deliverables: outputs,
+        ceilings: limits, deadline: deadline ? new Date(deadline).toISOString() : undefined, privacy: considerHosted ? 'review_hosted' : 'local_only',
+        missing_inputs: missing.trim() ? [{ id: 'details', question: missing }] : [] } }, target);
+    }}>Save objective</button>
+    <label>Saved objective ID<input maxLength={36} value={id} disabled={busy} onChange={(event) => {
+      setId(event.target.value.trim().toLowerCase()); setView(undefined); setProposals([]); setEvaluations([]); setAnswers({}); setLaunch(undefined);
+    }} /></label>
+    <button type="button" disabled={busy || !uuid.test(id)} onClick={() => void send('read')}>Read objective and history</button>
+    <button type="button" disabled={busy || !id} onClick={() => {
+      setId(''); setView(undefined); setProposals([]); setEvaluations([]); setAnswers({}); setLaunch(undefined); setNotice('');
+    }}>Clear selection</button>
+    <p role="status">{notice}</p>
+    {open && <>
+      <p>{label(open.state)} · revision {open.version}</p>
+      {open.execution && <p>Objective job {open.execution.id} · {label(open.execution.state)}
+        {open.execution.cancellation_requested ? ' · cancellation requested' : ''}</p>}
+      {open.execution?.graph_revision && <p>Graph revision {open.execution.graph_revision} · {open.execution.graph_active} active jobs ·
+        {open.execution.graph_open ? ' open for review' : ' closed'}</p>}
+      {open.intake && <p>{open.intake.instructions}</p>}
+      {open.model_assessment && <p role="status">Interpretation · {open.model_assessment.model} {label(open.model_assessment.state)}</p>}
+      {open.intake?.continue_after_interpretation && <p>Interpretation is the first step. Review the released result, then authorize each graph operation separately. All steps share this objective’s budget.</p>}
+      {open.reference_notice && <p role="status">{open.reference_notice}</p>}
+      {open.reference_choices?.map(choice => <button key={choice.reference} type="button" disabled={busy}
+        onClick={() => void send('revise', {request_id: crypto.randomUUID(), version: open.version,
+          intake: {...open.intake, sources: [...(open.intake?.sources ?? []), JSON.parse(choice.reference)]}})}>
+        {choice.label}</button>)}
+      {open.state === 'ready_for_planning' && open.can_interpret && open.can_continue_interpretation &&
+        <fieldset disabled={busy}>
+        {open.intake?.privacy === 'review_hosted' && !open.intake.sources?.length && <label>Optional Gemini follow-up model ID
+          <input maxLength={96} value={followupModel} onChange={event => setFollowupModel(event.target.value)} />
+          Leave blank for local work. Sharing requires separate review.
+        </label>}
+        <button type="button" disabled={busy} onClick={() => void send('revise', {
+          request_id: crypto.randomUUID(), version: open.version,
+          intake: { ...open.intake, interpretation_only: true, continue_after_interpretation: true, followup_model: followupModel.trim() || undefined },
+        })}>Prepare interpretation and reviewed follow-up</button></fieldset>}
+      {open.state === 'ready_for_planning' && open.intake && (open.can_interpret || open.intake.interpretation_only) &&
+        <button type="button" disabled={busy} onClick={() => {
+          const active = open.intake!.interpretation_only;
+          if (!active && !window.confirm('Use this objective for interpretation only? Launching the reviewed request consumes this objective. The original tasks will need a separate review and submission.')) return;
+          void send('revise', { request_id: crypto.randomUUID(), version: open.version,
+            intake: { ...open.intake, interpretation_only: !active, continue_after_interpretation: false, followup_model: undefined, deliverables: [], constraints: [] } });
+        }}>{open.intake.interpretation_only ? 'Return to task planning' : 'Prepare interpretation only'}</button>}
+      {open.model_assessment?.proposed_outputs && <details>
+        <summary>Review suggested outputs and dependencies</summary>
+        <p>These suggestions carry no permission to run tools or share context.</p>
+        <pre>{JSON.stringify(open.model_assessment.proposed_outputs, null, 2)}</pre>
+      </details>}
+      {open.assessment && <ul>{open.assessment.deliverables.map((item, index) =>
+        <li key={index}>{item.clause} · {label(item.intent)}{item.required ? '' : ' · optional'}</li>)}</ul>}
+      {open.state === 'clarification_required' && open.intake?.missing_inputs.map((item) =>
+        ["source_evidence", "objective_conflict"].includes(item.id) ? <p key={item.id}>{item.question}</p> :
+          open.answers?.[item.id] ? <p key={item.id}>{item.question} — {open.answers[item.id]}</p> :
+          <label key={item.id}>{item.question}<input maxLength={400} value={answers[item.id] ?? ''}
+            disabled={busy} onChange={(event) => setAnswers({ ...answers, [item.id]: event.target.value })} /></label>)}
+      {open.state === 'clarification_required' && <button type="button"
+        disabled={busy || !Object.values(answers).some((answer) => answer.trim())} onClick={() => void send('clarify', {
+          request_id: crypto.randomUUID(), version: open.version,
+          answers: Object.fromEntries(Object.entries(answers).filter(([, answer]) => answer.trim())),
+        })}>Save clarification</button>}
+      {open.state === 'ready_for_planning' && <button type="button" disabled={busy}
+        onClick={() => void send('propose', { proposal_id: crypto.randomUUID(), version: open.version })}>Propose plan</button>}
+      {(['clarification_required', 'ready_for_planning'].includes(open.state) ||
+        (open.state === 'admitted' && (open.execution?.graph_open || ['queued', 'running'].includes(open.execution?.state ?? '')))) && <button type="button" disabled={busy}
+        onClick={() => { if (window.confirm('Cancel this saved objective?')) void send('cancel'); }}>Cancel objective</button>}
+      {open.intake && ['ready_for_planning', 'clarification_required'].includes(open.state) && !launch?.job && <details>
+        <summary>Revise objective or add an exact source</summary>
+        <details>
+          <summary>Edit all constraints, outputs and references</summary>
+          <p>Saving this version replaces the whole intake. Previous reviews stay in history.</p>
+          <label>Full objective JSON<textarea rows={14} disabled={busy}
+            value={contract ?? JSON.stringify(open.intake, null, 2)}
+            onChange={(event) => setContract(event.target.value)} /></label>
+          <button type="button" disabled={busy || !contract} onClick={() => {
+            try {
+              const intake = JSON.parse(contract ?? '');
+              if (!intake || typeof intake.instructions !== 'string') throw Error();
+              void send('revise', { request_id: crypto.randomUUID(), version: open.version, intake });
+            } catch {
+              setNotice('Enter a JSON object with objective instructions.');
+            }
+          }}>Save full revision</button>
+          <button type="button" disabled={busy} onClick={() => setContract(undefined)}>Discard JSON edits</button>
+        </details>
+        <label>Revised instructions<textarea maxLength={2400} value={revisionText ?? open.intake.instructions}
+          onChange={(event) => setRevisionText(event.target.value)} disabled={busy} /></label>
+        <label>Source type<select disabled={busy} value={source.kind} onChange={(event) => setSource({ ...source, kind: event.target.value })}>
+          <option value="document">Document chunk</option><option value="memory">Memory</option>
+          {['artifact', 'image', 'video', 'audio', 'attachment', 'image_extraction', 'audio_extraction', 'video_extraction'].map(kind => <option key={kind} value={kind}>{kind}</option>)}
+          <option value="released_evidence">Released evidence</option><option value="workflow">Released workflow evidence</option>
+        </select></label>
+        <button type="button" disabled={busy} onClick={() => void send('source_options')}>Find artifacts, uploads and released extractions</button>
+        <label>Find document evidence<input maxLength={256} value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <label>Collection (optional)<input maxLength={80} value={collection} onChange={event => setCollection(event.target.value)} /></label>
+        <select aria-label="Private retrieval method" value={method} onChange={event => setMethod(event.target.value)}>
+          <option value="text">Full text</option><option value="vector">Local semantic</option><option value="hybrid">Hybrid</option>
+        </select>
+        <button type="button" disabled={busy || !query.trim()} onClick={() => {
+          if (method !== 'text' && !window.confirm('Embed this query using the registered local model?')) return;
+          void send('source_options', { discovery: { method, query, collection: collection || null, version: open.version, confirmed: true } });
+        }}>Find exact citations</button>
+        {options.map(item => <button type="button" key={item.id + item.version + item.ordinal} disabled={busy}
+          onClick={() => setSource({ ...item, ordinal: item.ordinal?.toString() ?? '' })}>
+          {item.kind} · {item.id} · {item.version} {item.ordinal !== undefined && ' · chunk ' + item.ordinal}</button>)}
+        <p>Video extractions contain sampled evidence only. Media tokens identify a storage version. Processing still requires a separate operation review.</p>
+        <label>Exact source ID<input disabled={busy} maxLength={36} value={source.id}
+          onChange={(event) => setSource({ ...source, id: event.target.value.trim().toLowerCase() })} /></label>
+        <label>Source version<input disabled={busy} maxLength={128} value={source.version}
+          onChange={(event) => setSource({ ...source, version: event.target.value.trim() })} /></label>
+        <label>Source digest<input disabled={busy} maxLength={64} value={source.digest}
+          onChange={(event) => setSource({ ...source, digest: event.target.value.trim().toLowerCase() })} /></label>
+        {source.kind === 'document' && <label>Chunk ordinal<input type="number" min={0} max={511}
+          disabled={busy} value={source.ordinal} onChange={(event) => setSource({ ...source, ordinal: event.target.value })} /></label>}
+        <button type="button" disabled={busy || contract !== undefined || (!revisionText?.trim() && !source.id)} onClick={() => {
+          const existing = open.intake!.sources ?? [];
+          const sources = source.id ? [...existing, { ...source,
+            ordinal: source.kind === 'document' && source.ordinal !== '' ? Number(source.ordinal) : undefined,
+          }] : existing;
+          void send('revise', { request_id: crypto.randomUUID(), version: open.version,
+            intake: { ...open.intake, instructions: revisionText ?? open.intake!.instructions, sources } });
+        }}>Save objective revision</button>
+      </details>}
+      {open.intake_history?.map((entry) => <details key={entry.request_id}>
+        <summary>Previous objective revision {entry.previous_version}</summary>
+        <p>{entry.intake?.instructions ?? 'Objective text unavailable'}</p>
+      </details>)}
+      {evaluations.filter((evaluation) => evaluation.state !== 'completed').map((evaluation) =>
+        <div key={evaluation.proposal_id}>
+          <p>Planning evaluation · {label(evaluation.state)}</p>
+          {evaluation.retryable && open.state === 'ready_for_planning' &&
+            <button type="button" disabled={busy} onClick={() => void send('propose', {
+              proposal_id: evaluation.proposal_id, version: evaluation.intake_version,
+            })}>Resume planning evaluation</button>}
+        </div>)}
+      {proposals.map((proposal) => <details key={proposal.id}>
+        <summary>Plan {proposal.revision} · {label(proposal.state)}{proposal.plan ? ' · ' + label(proposal.plan.strategy) : ''}</summary>
+        {proposal.plan && <>
+          {proposal.review_notes && <details><summary>Assignments, evidence and authorization</summary>
+            <ul>{proposal.review_notes.map((note, i) => <li key={i}>{note}</li>)}</ul></details>}
+          <ul>{proposal.plan.requirements.map((item) => <li key={item.id}>{item.outcome} · {item.completion}</li>)}</ul>
+          <ul>{proposal.plan.tasks.map((task) => <li key={task.id}>{task.id} covers {task.deliverables.join(', ')}
+            {task.after.length ? ' after ' + task.after.join(', ') : ''}</li>)}</ul>
+          <p>Local text {label(proposal.plan.capabilities.local_text)} · Gemini {label(proposal.plan.capabilities.gemini)}</p>
+          {proposal.plan.local_token_budget && <p>
+            Objective ceilings · {proposal.plan.local_token_budget.input_ceiling} input tokens ·{' '}
+            {proposal.plan.local_token_budget.output_ceiling} output tokens ·{' '}
+            {proposal.plan.local_token_budget.specialist_output_ceiling} for specialists
+          </p>}
+          {proposal.plan.recommended_route && <p>Recommended for review · {proposal.plan.recommended_route.model} ·
+            {label(proposal.plan.recommended_route.reason)}</p>}
+          {proposal.plan.capabilities.registry && <details><summary>Observed capabilities and execution limits</summary>
+            <pre>{JSON.stringify(proposal.plan.capabilities, null, 2)}</pre></details>}
+          {proposal.plan.route_graph && <details><summary>Exact downstream requests · separate approvals required</summary>
+            <pre>{JSON.stringify(proposal.plan.route_graph.tasks, null, 2)}</pre></details>}
+          {proposal.plan.tasks.map(task => <p key={task.id}>{task.id} · {task.action} · {label(task.authorization ?? "review required")}</p>)}
+          {proposal.plan.routes.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
+            {route.input_tokens !== null ? ' · ' + route.input_tokens + ' measured input tokens' : ''} · {route.output_ceiling} output ceiling</p>)}
+          {proposal.plan.hosted_routes?.map((route, index) => <p key={index}>{route.model} · {label(route.state)} · {route.reason}
+            {route.reserved_token_ceiling !== undefined ? ' · ' + route.reserved_token_ceiling + ' proposed token ceiling' : ''}</p>)}
+          {proposal.plan.sources?.map((source) => <p key={source.kind + source.id + (source.ordinal ?? '')}>
+            {label(source.kind)} {source.id} · {label(source.state)}</p>)}
+          {proposal.plan.blockers.length > 0 && <ul>{proposal.plan.blockers.map((blocker) => <li key={blocker}>{label(blocker)}</li>)}</ul>}
+        </>}
+        {proposal.state === 'accepted' && proposal.plan &&
+          proposal.plan.blockers.length === 0 && open.state === 'ready_for_planning' &&
+          <button type="button" disabled={busy} onClick={() => void send('launch_preview', {
+            proposal_id: proposal.id, digest: proposal.digest, seconds: proposal.plan?.strategy === "direct" ? 60 : 180,
+          })}>Review exact execution</button>}
+        {launch?.proposal_id === proposal.id && <div>
+          {launch.job ? <p role="status">Objective job {launch.job.id} · {label(launch.job.state)} · deadline {launch.job.deadline}</p> : <>
+            <p>{launch.prompt}</p>
+            {launch.routes.length === 0 && <p>No reviewed route is currently available.</p>}
+            {launch.routes.map((route) => <div key={route.decision}>
+              <p>{route.model} · {route.processor} · {route.input_tokens} {route.transfer ? "input token upper bound" : "measured input tokens"} · {route.output_ceiling} output ceiling</p>
+              {route.transfer && <pre>{route.transfer}</pre>}
+              <button type="button" disabled={busy} onClick={() => {
+                if (route.transfer && !window.confirm('Transfer this exact request to Gemini?')) return;
+                if (window.confirm('Authorize this exact request on ' + route.model + '?')) {
+                  void send('launch', { proposal_id: proposal.id, digest: proposal.digest, decision: route.decision,
+                    seconds: launch.seconds, confirmed: true, transfer_confirmed: Boolean(route.transfer) });
+                }
+              }}>{route.transfer ? 'Review Gemini transfer and execution' : 'Authorize local execution'}</button>
+            </div>)}
+          </>}
+        </div>}
+        {proposal.state === 'awaiting_review' && open.state === 'ready_for_planning' &&
+          (['accept', 'reject'] as const).map((operation) => <button key={operation} type="button" disabled={busy} onClick={() => {
+            if (window.confirm(operation === 'accept' ? 'Accept this plan for review history? Execution requires separate authorization.' : 'Reject this plan?')) {
+              void send(operation, { proposal_id: proposal.id, digest: proposal.digest,
+                version: proposal.intake_version, confirmed: true });
+            }
+          }}>{operation === 'accept' ? 'Accept plan' : 'Reject plan'}</button>)}
+      </details>)}
+    </>}
+  </details>;
+}
